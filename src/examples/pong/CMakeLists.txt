@@ -5,7 +5,8 @@ find_library(PONG_METAL_FRAMEWORK Metal REQUIRED)
 find_library(PONG_METALKIT_FRAMEWORK MetalKit REQUIRED)
 find_library(PONG_QUARTZCORE_FRAMEWORK QuartzCore REQUIRED)
 
-set(crt_resources CRT.metal assets/studio.mesh assets/veneer.png)
+set(crt_resources CRT.metal assets/studio.mesh assets/veneer.png
+    assets/ivory.png assets/charcoal.png assets/plaster.png assets/walnut.png)
 set_source_files_properties(${crt_resources} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 add_executable(pong_viewer MACOSX_BUNDLE main.mm ${crt_resources})
 set_target_properties(pong_viewer PROPERTIES

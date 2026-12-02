@@ -39,4 +39,6 @@ with (out / "studio.mesh").open("wb") as f:
     f.write(struct.pack("<4fII", *camera.matrix_world.translation, 1, len(vertices), len(indices)))
     f.write(b"".join(vertices))
     f.write(struct.pack(f"<{len(indices)}I", *indices))
-(out / "veneer.png").write_bytes(bpy.data.images["veneer.png"].packed_file.data)
+for texture in ("veneer", "ivory", "charcoal", "plaster", "walnut"):
+    name = texture + ".png"
+    (out / name).write_bytes(bpy.data.images[name].packed_file.data)

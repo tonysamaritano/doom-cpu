@@ -30,9 +30,43 @@ vertex Surface sceneVertex(uint id [[vertex_id]],
     return {clip, v.position, v.normal, v.uv, v.material};
 }
 
-float grain(float2 p)
+// Project the scanned height tiles in world units so the grain continues
+// around the radiused edges of the housing without requiring cabinet UVs.
+float surfaceHeight(texture2d<float> tile, float3 pos, float3 normal,
+                    float density)
 {
-    return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
+    constexpr sampler detail(filter::linear, mip_filter::linear,
+                             address::repeat);
+    float2 scale = density / float2(tile.get_width(), tile.get_height());
+    float3 w = pow(abs(normal), float3(6));
+    w /= max(dot(w, float3(1)), 1e-5f);
+    return dot(w, float3(tile.sample(detail, pos.yz * scale).r,
+                         tile.sample(detail, pos.xz * scale).r,
+                         tile.sample(detail, pos.xy * scale).r));
+}
+
+// Convert the height gradient on the visible surface to a shading normal.
+float3 bumpedNormal(float3 pos, float3 n, float height)
+{
+    float3 tx = cross(dfdy(pos), n), ty = cross(n, dfdx(pos));
+    float det = dot(dfdx(pos), tx);
+    return normalize(n - (dfdx(height) * tx + dfdy(height) * ty) *
+                             (sign(det) / max(abs(det), 1e-9f)));
+}
+
+// Isotropic GGX distribution with Smith visibility and Schlick Fresnel.
+float highlight(float3 n, float3 v, float3 l, float roughness, float f0)
+{
+    float3 h = normalize(l + v);
+    float nv = max(dot(n, v), .001f), nl = saturate(dot(n, l)),
+          nh = saturate(dot(n, h));
+    float a2 = pow(roughness, 4.f);
+    float d = nh * nh * (a2 - 1.f) + 1.f;
+    float visibility =
+        .5f / max(.001f, nl * sqrt(nv * nv * (1.f - a2) + a2) +
+                             nv * sqrt(nl * nl * (1.f - a2) + a2));
+    float fresnel = f0 + (1.f - f0) * pow(1.f - saturate(dot(v, h)), 5.f);
+    return nl * a2 * visibility * fresnel / (3.14159f * d * d);
 }
 
 float phosphor(texture2d<float> frame, float2 uv)
@@ -82,7 +116,11 @@ float3 tube(Surface s, float3 view, float3 normal, texture2d<float> frame)
 fragment float4 sceneFragment(Surface s [[stage_in]],
                               constant Camera &camera [[buffer(1)]],
                               texture2d<float> frame [[texture(0)]],
-                              texture2d<float> wood [[texture(1)]])
+                              texture2d<float> wood [[texture(1)]],
+                              texture2d<float> ivory [[texture(2)]],
+                              texture2d<float> charcoal [[texture(3)]],
+                              texture2d<float> plaster [[texture(4)]],
+                              texture2d<float> walnut [[texture(5)]])
 {
     float3 view = normalize(camera.eye.xyz - s.world);
     float3 n = normalize(s.normal);
@@ -91,10 +129,36 @@ fragment float4 sceneFragment(Surface s [[stage_in]],
     if (s.material == 7)
         return float4(tube(s, view, n, frame), 1);
     float3 key = normalize(float3(-.73, -.64, .97));
+    const float roughnesses[] = {.46, .64, .72, .63, .78,
+                                 .31, .56, .21, .57, .92};
+    float rough = roughnesses[s.material];
+    float relief = 0, depth = 0;
+    if (s.material == 0)
+    {
+        relief = surfaceHeight(ivory, s.world, n, 157.) - .5;
+        depth = .015;
+    }
+    else if (s.material == 1 || s.material == 2)
+    {
+        relief = surfaceHeight(charcoal, s.world, n, 210.) - .5;
+        depth = .014;
+    }
+    else if (s.material == 8)
+    {
+        constexpr sampler pores(filter::linear, mip_filter::linear,
+                                address::mirrored_repeat);
+        relief = walnut.sample(pores, float2(s.uv.x, 1. - s.uv.y) * .5).r - .5;
+        depth = .008;
+    }
+    else if (s.material == 9)
+    {
+        relief = surfaceHeight(plaster, s.world, n, 170.) - .5;
+        depth = .008;
+    }
+    n = bumpedNormal(s.world, n, relief * depth);
+    rough = clamp(rough - relief * .36, .12, .96);
     float light = .46 + .61 * max(dot(n, key), 0.) + .10 * max(n.z, 0.);
-    float spec = pow(max(dot(n, normalize(key + view)), 0.), 32.);
-    float noise =
-        grain(floor(s.world.xy * 330. + s.world.z * float2(3., 329.))) - .5;
+    float spec = highlight(n, view, key, rough, s.material == 5 ? .55 : .043);
     const float3 palette[] = {float3(.88, .76, .59), float3(.265, .235, .20),
                               float3(.20, .17, .14), float3(.08, .074, .063),
                               float3(.028),          float3(.82, .73, .56),
@@ -102,7 +166,8 @@ fragment float4 sceneFragment(Surface s [[stage_in]],
     float3 color;
     if (s.material == 8)
     {
-        constexpr sampler veneer(filter::linear, address::mirrored_repeat);
+        constexpr sampler veneer(filter::linear, mip_filter::linear,
+                                 address::mirrored_repeat);
         color = wood.sample(veneer, float2(s.uv.x, 1. - s.uv.y)).rgb;
         float2 dist =
             max(abs(s.world.xy - float2(.14, .16)) - float2(1.93, 1.01), 0.);
@@ -120,7 +185,5 @@ fragment float4 sceneFragment(Surface s [[stage_in]],
     {
         color = palette[min(s.material, 6u)];
     }
-    return float4(color * light * (1. + .047 * noise) +
-                      spec * (s.material == 5 ? .21 : .029),
-                  1);
+    return float4(color * light * (1. + .48 * relief) + spec, 1);
 }

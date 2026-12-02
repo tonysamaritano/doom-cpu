@@ -182,19 +182,31 @@ class MetalRenderer
         depth.depthCompareFunction = MTLCompareFunctionLess;
         depth.depthWriteEnabled = YES;
         depthState_ = [device newDepthStencilStateWithDescriptor:depth];
-        auto woodURL = [bundle URLForResource:@"veneer" withExtension:@"png"];
         auto meshURL = [bundle URLForResource:@"studio" withExtension:@"mesh"];
-        if (!woodURL || !meshURL)
-            return @"Missing CRT model resources.";
+        if (!meshURL)
+            return @"Missing CRT mesh.";
         MTKTextureLoader *loader =
             [[MTKTextureLoader alloc] initWithDevice:device];
-        wood_ = [loader newTextureWithContentsOfURL:woodURL
-                                            options:@{
-                                                MTKTextureLoaderOptionSRGB : @NO
-                                            }
-                                              error:&error];
-        if (!wood_)
-            return error.localizedDescription;
+        NSArray<NSString *> *names =
+            @[ @"veneer", @"ivory", @"charcoal", @"plaster", @"walnut" ];
+        for (NSUInteger i = 0; i < names.count; ++i)
+        {
+            NSURL *mapURL = [bundle URLForResource:names[i]
+                                     withExtension:@"png"];
+            if (!mapURL)
+                return
+                    [@"Missing surface map: " stringByAppendingString:names[i]];
+            maps_[i] = [loader
+                newTextureWithContentsOfURL:mapURL
+                                    options:@{
+                                        MTKTextureLoaderOptionSRGB : @NO,
+                                        MTKTextureLoaderOptionGenerateMipmaps :
+                                            @YES
+                                    }
+                                      error:&error];
+            if (!maps_[i])
+                return error.localizedDescription;
+        }
         NSData *data = [NSData dataWithContentsOfURL:meshURL];
         if (data.length < 88)
             return @"Invalid scene header.";
@@ -288,7 +300,7 @@ class MetalRenderer
         [encoder setRenderPipelineState:pipeline_];
         [encoder setViewport:viewport];
         [encoder setDepthStencilState:depthState_];
-        [encoder setFragmentTexture:wood_ atIndex:1];
+        [encoder setFragmentTextures:maps_ withRange:NSMakeRange(1, 5)];
         [encoder setVertexBytes:camera_.data() length:80 atIndex:1];
         [encoder setFragmentBytes:camera_.data() length:80 atIndex:1];
         [encoder setVertexBuffer:vertices_ offset:0 atIndex:0];
@@ -309,7 +321,8 @@ class MetalRenderer
     std::array<float, 20> camera_;
     id<MTLBuffer> vertices_, indices_;
     NSUInteger indexCount_;
-    id<MTLTexture> wood_, source_, depth_;
+    id<MTLTexture> maps_[5];
+    id<MTLTexture> source_, depth_;
     id<MTLCommandQueue> queue_;
     id<MTLCommandBuffer> inFlight_;
 };
