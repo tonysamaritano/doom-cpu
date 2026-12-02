@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Check or apply the repository's C-family and Verilog formatting."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[2]
+VERSION = "20.1.8"
+EXTENSIONS = {
+    ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp",
+    ".m", ".mm", ".v", ".vh", ".sv", ".svh",
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("check", "fix"), default="check", nargs="?")
+    args = parser.parse_args()
+
+    formatter = shutil.which(os.environ.get("CLANG_FORMAT", "clang-format"))
+    if not formatter:
+        parser.exit(2, f"Install clang-format {VERSION}, or set CLANG_FORMAT to its path.\n")
+    version = subprocess.check_output([formatter, "--version"], text=True).strip()
+    if not re.search(rf"\bversion {re.escape(VERSION)}(?:\s|$)", version):
+        parser.exit(2, f"Expected clang-format {VERSION}, found {version}.\n")
+
+    # Include new files before they are staged. Skip ignored build output.
+    listing = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+    )
+    files = []
+    for name in filter(None, listing.split(b"\0")):
+        path = Path(os.fsdecode(name))
+        source = ROOT / path
+        if path.suffix.lower() in EXTENSIONS and source.is_file() and not source.is_symlink():
+            files.append(str(path))
+
+    options = ["--dry-run", "--Werror"] if args.mode == "check" else ["-i"]
+    for offset in range(0, len(files), 100):
+        batch = files[offset:offset + 100]
+        command = [formatter, f"--style=file:{ROOT / '.clang-format'}", *options, "--", *batch]
+        result = subprocess.run(command, cwd=ROOT)
+        if result.returncode:
+            return result.returncode
+    print(f"Format {args.mode} passed for {len(files)} files.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

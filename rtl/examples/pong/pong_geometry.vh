@@ -1,0 +1,22 @@
+`ifndef PONG_GEOMETRY_VH
+`define PONG_GEOMETRY_VH
+
+`define PONG_WIDTH 9'd320
+`define PONG_HEIGHT 8'd180
+
+`define PONG_LEFT_PADDLE_X 9'd12
+`define PONG_RIGHT_PADDLE_X 9'd302
+`define PONG_PADDLE_WIDTH 9'd6
+`define PONG_PADDLE_HALF 8'd14
+
+`define PONG_BUMPER_X 9'd157
+`define PONG_BUMPER_WIDTH 9'd6
+`define PONG_BUMPER_HALF 8'd14
+
+`define PONG_BALL_RADIUS 8'd2
+
+`define PONG_READY 2'b00
+`define PONG_PLAYING 2'b01
+`define PONG_GAME_OVER 2'b10
+
+`endif

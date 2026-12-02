@@ -1,0 +1,91 @@
+"""Merge and check Verilator's text coverage records from the Pong tests."""
+
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+
+HEADER = "# SystemC::Coverage-3"
+RECORD = re.compile(r"C '(.*)' ([0-9]+)")
+
+
+def read_coverage(path):
+    lines = path.read_text(encoding="utf-8").split("\n")
+    if lines[0] != HEADER:
+        raise ValueError(f"{path}: unexpected coverage header")
+
+    counts = {}
+    for line in filter(None, lines[1:]):
+        match = RECORD.fullmatch(line)
+        if match is None:
+            raise ValueError(f"{path}: malformed coverage record {line!r}")
+        key, hits = match.groups()
+        if key in counts:
+            raise ValueError(f"{path}: duplicate coverage point {key!r}")
+        counts[key] = int(hits)
+    if not counts:
+        raise ValueError(f"{path}: no coverage points")
+    return counts
+
+
+def main(output_dir, rtl_dir, input_files):
+    if not input_files:
+        raise ValueError("Provide at least one test coverage file")
+
+    counts = Counter(read_coverage(input_files[0]))
+    for path in input_files[1:]:
+        result = read_coverage(path)
+        if result.keys() != counts.keys():
+            raise ValueError(f"{path}: coverage points differ across test runs")
+        counts.update(result)
+
+    expected_files = set(rtl_dir.glob("*.v"))
+    files_seen = set()
+    totals = Counter()
+    covered = Counter()
+    misses = []
+    for key, hits in counts.items():
+        fields = dict(field.split("\x02", 1) for field in key.split("\x01")[1:])
+        source = Path(fields["f"]).resolve()
+        if source not in expected_files:
+            continue
+        files_seen.add(source)
+        kind = fields["t"]
+        totals[kind] += 1
+        if hits:
+            covered[kind] += 1
+        else:
+            misses.append(
+                (source.name, int(fields["l"]), int(fields.get("n", 0)), kind, fields.get("o", ""))
+            )
+
+    merged = [HEADER]
+    merged.extend(f"C '{key}' {hits}" for key, hits in sorted(counts.items()))
+    (output_dir / "merged.dat").write_text("\n".join(merged) + "\n", encoding="utf-8")
+
+    summary = [f"{kind}: {covered[kind]}/{total}" for kind, total in sorted(totals.items())]
+    details = [
+        f"{source}:{line}:{column} {kind} {point}"
+        for source, line, column, kind, point in sorted(misses)
+    ]
+    (output_dir / "report.txt").write_text(
+        "\n".join(summary + details) + "\n", encoding="utf-8"
+    )
+    print("\n".join(summary))
+
+    if not expected_files or files_seen != expected_files:
+        missing = ", ".join(str(path) for path in sorted(expected_files - files_seen))
+        raise ValueError(f"Missing game RTL coverage: {missing}")
+    for kind in ("line", "branch", "expr", "toggle"):
+        if not totals[kind]:
+            raise ValueError(f"No {kind} coverage points")
+    if misses:
+        raise ValueError(f"{len(misses)} uncovered coverage points. See {output_dir / 'report.txt'}")
+
+
+if __name__ == "__main__":
+    try:
+        main(Path(sys.argv[1]), Path(sys.argv[2]).resolve(), [Path(arg) for arg in sys.argv[3:]])
+    except (IndexError, KeyError, OSError, ValueError) as error:
+        sys.exit(str(error))

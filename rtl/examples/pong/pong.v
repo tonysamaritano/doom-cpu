@@ -1,0 +1,75 @@
+// One rising edge per raster pixel. Reset and controls are synchronous to clk.
+module pong
+    (input wire clk,
+     input wire reset,
+     input wire start,
+     input wire left_up,
+     input wire left_down,
+     input wire right_up,
+     input wire right_down,
+
+     output wire [8 : 0] pixel_x,
+     output wire [7 : 0] pixel_y,
+     output wire video_active,
+     output wire hsync,
+     output wire vsync,
+     // High on the last pixel. The next rising edge advances gameplay.
+     output wire frame_tick,
+     output wire [7 : 0] red,
+     output wire [7 : 0] green,
+     output wire [7 : 0] blue,
+
+     output wire [1 : 0] game_state,
+     // Ready = 0, playing = 1, game over = 2.
+     output wire [2 : 0] left_score,
+     output wire [2 : 0] right_score,
+     output wire [7 : 0] left_paddle_y,
+     output wire [7 : 0] right_paddle_y,
+     output wire [8 : 0] ball_x,
+     output wire [7 : 0] ball_y,
+     output wire [7 : 0] bumper_y,
+     // From bit 6 to bit 0: win, right point, left point, bumper, right paddle,
+     // left paddle, wall.
+     output wire [6 : 0] game_events);
+    pong_timing timing(.clk(clk),
+                       .reset(reset),
+                       .pixel_x(pixel_x),
+                       .pixel_y(pixel_y),
+                       .video_active(video_active),
+                       .hsync(hsync),
+                       .vsync(vsync),
+                       .frame_tick(frame_tick));
+
+    pong_game game(.clk(clk),
+                   .reset(reset),
+                   .frame_tick(frame_tick),
+                   .start(start),
+                   .left_up(left_up),
+                   .left_down(left_down),
+                   .right_up(right_up),
+                   .right_down(right_down),
+                   .game_state(game_state),
+                   .left_score(left_score),
+                   .right_score(right_score),
+                   .left_paddle_y(left_paddle_y),
+                   .right_paddle_y(right_paddle_y),
+                   .ball_x(ball_x),
+                   .ball_y(ball_y),
+                   .bumper_y(bumper_y),
+                   .game_events(game_events));
+
+    pong_render render(.pixel_x(pixel_x),
+                       .pixel_y(pixel_y),
+                       .video_active(video_active),
+                       .game_state(game_state),
+                       .left_score(left_score),
+                       .right_score(right_score),
+                       .left_paddle_y(left_paddle_y),
+                       .right_paddle_y(right_paddle_y),
+                       .ball_x(ball_x),
+                       .ball_y(ball_y),
+                       .bumper_y(bumper_y),
+                       .red(red),
+                       .green(green),
+                       .blue(blue));
+endmodule
