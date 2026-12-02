@@ -137,35 +137,23 @@ class PongMachine
     Frame frame_{};
 };
 
-constexpr auto shaderSource = R"metal(
-#include <metal_stdlib>
-using namespace metal;
-
-struct Vertex {
-    float4 position [[position]];
-    float2 uv;
-};
-
-vertex Vertex scanoutVertex(uint vertexID [[vertex_id]])
-{
-    float2 uv = float2((vertexID << 1) & 2, vertexID & 2);
-    return {float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), uv};
-}
-
-fragment float4 scanoutFragment(Vertex in [[stage_in]], texture2d<float> frame [[texture(0)]])
-{
-    constexpr sampler pixelSampler(coord::normalized, address::clamp_to_edge, filter::nearest);
-    return frame.sample(pixelSampler, in.uv);
-}
-)metal";
-
 class MetalRenderer
 {
   public:
     NSString *initialize(id<MTLDevice> device)
     {
         NSError *error = nil;
-        id<MTLLibrary> library = [device newLibraryWithSource:@(shaderSource)
+        auto bundle = NSBundle.mainBundle;
+        auto url = [bundle URLForResource:@"CRT" withExtension:@"metal"];
+        if (!url)
+            return @"Missing CRT shader.";
+        NSString *shader =
+            [NSString stringWithContentsOfURL:url
+                                     encoding:NSUTF8StringEncoding
+                                        error:&error];
+        if (!shader)
+            return error.localizedDescription;
+        id<MTLLibrary> library = [device newLibraryWithSource:shader
                                                       options:nil
                                                         error:&error];
         if (!library)
@@ -177,10 +165,11 @@ class MetalRenderer
         MTLRenderPipelineDescriptor *descriptor =
             [MTLRenderPipelineDescriptor new];
         descriptor.vertexFunction =
-            [library newFunctionWithName:@"scanoutVertex"];
+            [library newFunctionWithName:@"sceneVertex"];
         descriptor.fragmentFunction =
-            [library newFunctionWithName:@"scanoutFragment"];
+            [library newFunctionWithName:@"sceneFragment"];
         descriptor.colorAttachments[0].pixelFormat = displayFormat;
+        descriptor.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
         pipeline_ = [device newRenderPipelineStateWithDescriptor:descriptor
                                                            error:&error];
         if (!pipeline_)
@@ -188,6 +177,45 @@ class MetalRenderer
             return error.localizedDescription
                        ?: @"Could not create the Metal render pipeline.";
         }
+
+        auto depth = [MTLDepthStencilDescriptor new];
+        depth.depthCompareFunction = MTLCompareFunctionLess;
+        depth.depthWriteEnabled = YES;
+        depthState_ = [device newDepthStencilStateWithDescriptor:depth];
+        auto woodURL = [bundle URLForResource:@"veneer" withExtension:@"png"];
+        auto meshURL = [bundle URLForResource:@"studio" withExtension:@"mesh"];
+        if (!woodURL || !meshURL)
+            return @"Missing CRT model resources.";
+        MTKTextureLoader *loader =
+            [[MTKTextureLoader alloc] initWithDevice:device];
+        wood_ = [loader newTextureWithContentsOfURL:woodURL
+                                            options:@{
+                                                MTKTextureLoaderOptionSRGB : @NO
+                                            }
+                                              error:&error];
+        if (!wood_)
+            return error.localizedDescription;
+        NSData *data = [NSData dataWithContentsOfURL:meshURL];
+        if (data.length < 88)
+            return @"Invalid scene header.";
+        const auto *bytes = static_cast<const uint8_t *>(data.bytes);
+        memcpy(camera_.data(), bytes, 80);
+        uint32_t counts[2];
+        memcpy(counts, bytes + 80, 8);
+        NSUInteger vertexBytes = NSUInteger(counts[0]) * 36;
+        NSUInteger indexBytes = NSUInteger(counts[1]) * 4;
+        if (!vertexBytes || !indexBytes ||
+            data.length != 88 + vertexBytes + indexBytes)
+            return @"Invalid scene mesh.";
+        vertices_ = [device newBufferWithBytes:bytes + 88
+                                        length:vertexBytes
+                                       options:MTLResourceStorageModeShared];
+        indices_ = [device newBufferWithBytes:bytes + 88 + vertexBytes
+                                       length:indexBytes
+                                      options:MTLResourceStorageModeShared];
+        if (!vertices_ || !indices_ || !depthState_)
+            return @"Could not allocate scene resources.";
+        indexCount_ = counts[1];
 
         auto textureDescriptor = [MTLTextureDescriptor
             texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
@@ -226,13 +254,9 @@ class MetalRenderer
 
         const double width = attachment.texture.width;
         const double height = attachment.texture.height;
-        double scale = std::min(width / rasterWidth, height / rasterHeight);
-        if (scale >= 1)
-        {
-            scale = std::floor(scale);
-        }
-        const double scaledWidth = std::floor(rasterWidth * scale);
-        const double scaledHeight = std::floor(rasterHeight * scale);
+        double scale = std::min(width / 1536., height / 1024.);
+        const double scaledWidth = std::floor(1536. * scale);
+        const double scaledHeight = std::floor(1024. * scale);
         const MTLViewport viewport = {
             std::floor((width - scaledWidth) / 2),
             std::floor((height - scaledHeight) / 2),
@@ -242,15 +266,38 @@ class MetalRenderer
             1,
         };
 
+        if (!depth_ || depth_.width != attachment.texture.width ||
+            depth_.height != attachment.texture.height)
+        {
+            auto d = [MTLTextureDescriptor
+                texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
+                                             width:attachment.texture.width
+                                            height:attachment.texture.height
+                                         mipmapped:NO];
+            d.usage = MTLTextureUsageRenderTarget;
+            d.storageMode = MTLStorageModePrivate;
+            depth_ = [source_.device newTextureWithDescriptor:d];
+        }
+        pass.depthAttachment.texture = depth_;
+        pass.depthAttachment.loadAction = MTLLoadActionClear;
+        pass.depthAttachment.storeAction = MTLStoreActionDontCare;
+        pass.depthAttachment.clearDepth = 1;
         id<MTLCommandBuffer> command = [queue_ commandBuffer];
         id<MTLRenderCommandEncoder> encoder =
             [command renderCommandEncoderWithDescriptor:pass];
         [encoder setRenderPipelineState:pipeline_];
         [encoder setViewport:viewport];
+        [encoder setDepthStencilState:depthState_];
+        [encoder setFragmentTexture:wood_ atIndex:1];
+        [encoder setVertexBytes:camera_.data() length:80 atIndex:1];
+        [encoder setFragmentBytes:camera_.data() length:80 atIndex:1];
+        [encoder setVertexBuffer:vertices_ offset:0 atIndex:0];
         [encoder setFragmentTexture:source_ atIndex:0];
-        [encoder drawPrimitives:MTLPrimitiveTypeTriangle
-                    vertexStart:0
-                    vertexCount:3];
+        [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                            indexCount:indexCount_
+                             indexType:MTLIndexTypeUInt32
+                           indexBuffer:indices_
+                     indexBufferOffset:0];
         [encoder endEncoding];
         inFlight_ = command;
         return command;
@@ -258,7 +305,11 @@ class MetalRenderer
 
   private:
     id<MTLRenderPipelineState> pipeline_;
-    id<MTLTexture> source_;
+    id<MTLDepthStencilState> depthState_;
+    std::array<float, 20> camera_;
+    id<MTLBuffer> vertices_, indices_;
+    NSUInteger indexCount_;
+    id<MTLTexture> wood_, source_, depth_;
     id<MTLCommandQueue> queue_;
     id<MTLCommandBuffer> inFlight_;
 };
@@ -302,10 +353,7 @@ int smokeTest(id<MTLDevice> device)
         return 1;
     }
 
-    constexpr NSUInteger borderX = 16;
-    constexpr NSUInteger borderY = 10;
-    constexpr NSUInteger width = 2 * rasterWidth + 2 * borderX;
-    constexpr NSUInteger height = 2 * rasterHeight + 2 * borderY;
+    constexpr NSUInteger width = 1152, height = 768;
     constexpr NSUInteger bytesPerRow =
         (width * sizeof(Pixel) + 255) / 256 * 256;
     auto targetDescriptor =
@@ -329,53 +377,72 @@ int smokeTest(id<MTLDevice> device)
     MTLRenderPassDescriptor *pass =
         [MTLRenderPassDescriptor renderPassDescriptor];
     pass.colorAttachments[0].texture = target;
-    id<MTLCommandBuffer> command = renderer.encode(playing, pass);
-    id<MTLBlitCommandEncoder> blit = [command blitCommandEncoder];
-    [blit copyFromTexture:target
-                     sourceSlice:0
-                     sourceLevel:0
-                    sourceOrigin:MTLOriginMake(0, 0, 0)
-                      sourceSize:MTLSizeMake(width, height, 1)
-                        toBuffer:readback
-               destinationOffset:0
-          destinationBytesPerRow:bytesPerRow
-        destinationBytesPerImage:bytesPerRow * height];
-    [blit endEncoding];
-    [command commit];
-    [command waitUntilCompleted];
-    if (command.status != MTLCommandBufferStatusCompleted)
+    auto render = [&](const Frame &input)
     {
-        NSString *error = command.error.localizedDescription
-                              ?: @"Could not complete the Metal command.";
-        std::fprintf(stderr, "Metal rendering failed: %s\n", error.UTF8String);
-        return 1;
-    }
+        id<MTLCommandBuffer> command = renderer.encode(input, pass);
+        id<MTLBlitCommandEncoder> blit = [command blitCommandEncoder];
+        [blit copyFromTexture:target
+                         sourceSlice:0
+                         sourceLevel:0
+                        sourceOrigin:MTLOriginMake(0, 0, 0)
+                          sourceSize:MTLSizeMake(width, height, 1)
+                            toBuffer:readback
+                   destinationOffset:0
+              destinationBytesPerRow:bytesPerRow
+            destinationBytesPerImage:bytesPerRow * height];
+        [blit endEncoding];
+        [command commit];
+        [command waitUntilCompleted];
+        if (command.status != MTLCommandBufferStatusCompleted)
+        {
+            NSString *error = command.error.localizedDescription
+                                  ?: @"Could not complete the Metal command.";
+            std::fprintf(stderr, "Metal rendering failed: %s\n",
+                         error.UTF8String);
+            return false;
+        }
 
+        return true;
+    };
+    Frame dark{};
+    if (!render(dark))
+        return 1;
+    NSData *baseline = [NSData dataWithBytes:readback.contents
+                                      length:readback.length];
+    if (!render(playing))
+        return 1;
     const auto *data = static_cast<const std::uint8_t *>(readback.contents);
+    const auto *base = static_cast<const uint8_t *>(baseline.bytes);
+    NSUInteger lit = 0, paddleSamples = 0;
     for (NSUInteger y = 0; y < height; ++y)
     {
         for (NSUInteger x = 0; x < width; ++x)
         {
-            Pixel expected = {0, 0, 0, 255};
-            if (x >= borderX && x < width - borderX && y >= borderY &&
-                y < height - borderY)
+            NSUInteger offset = y * bytesPerRow + x * 4;
+            int green = data[offset + 1] - base[offset + 1];
+            if (green > 2)
             {
-                expected = playing[((y - borderY) / 2) * rasterWidth +
-                                   (x - borderX) / 2];
-            }
-            const auto *bgra = data + y * bytesPerRow + x * sizeof(Pixel);
-            if (bgra[0] != expected.blue || bgra[1] != expected.green ||
-                bgra[2] != expected.red || bgra[3] != expected.alpha)
-            {
-                std::fprintf(stderr,
-                             "Metal scanout differs from RTL at (%lu, %lu).\n",
-                             static_cast<unsigned long>(x),
-                             static_cast<unsigned long>(y));
-                return 1;
+                if (x < width * .22 || x > width * .65 || y < height * .16 ||
+                    y > height * .72 ||
+                    green < data[offset + 2] - base[offset + 2])
+                {
+                    std::fprintf(
+                        stderr,
+                        "Phosphor escaped the glass or lost its green tint.\n");
+                    return 1;
+                }
+                ++lit;
+                if (green > 80)
+                    ++paddleSamples;
             }
         }
     }
-    std::printf("Metal scanout matched the RTL frame at 2x scale on %s.\n",
+    if (lit < 10000 || paddleSamples < 70)
+    {
+        std::fprintf(stderr, "CRT scanout missing visible game detail.\n");
+        return 1;
+    }
+    std::printf("Live green phosphor verified on %s.\n",
                 device.name.UTF8String);
     return 0;
 }
@@ -544,7 +611,7 @@ int smokeTest(id<MTLDevice> device)
 
     constexpr CGFloat controlsHeight = 36;
     _window = [[NSWindow alloc]
-        initWithContentRect:NSMakeRect(0, 0, 960, 540 + controlsHeight)
+        initWithContentRect:NSMakeRect(0, 0, 1080, 720 + controlsHeight)
                   styleMask:NSWindowStyleMaskTitled |
                             NSWindowStyleMaskClosable |
                             NSWindowStyleMaskMiniaturizable |

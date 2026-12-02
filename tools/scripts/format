@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 VERSION = "20.1.8"
 EXTENSIONS = {
     ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp",
-    ".m", ".mm", ".v", ".vh", ".sv", ".svh",
+    ".m", ".mm", ".metal", ".v", ".vh", ".sv", ".svh",
 }
 
 
