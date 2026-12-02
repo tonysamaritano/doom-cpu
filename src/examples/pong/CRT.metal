@@ -15,8 +15,8 @@ struct Camera
 struct Surface
 {
     float4 clip [[position]];
-    float3 world, normal;
-    float2 uv;
+    float3 world [[centroid_perspective]], normal [[centroid_perspective]];
+    float2 uv [[centroid_perspective]];
     uint material [[flat]];
 };
 
@@ -32,26 +32,38 @@ vertex Surface sceneVertex(uint id [[vertex_id]],
 
 // Project the scanned height tiles in world units so the grain continues
 // around the radiused edges of the housing without requiring cabinet UVs.
-float surfaceHeight(texture2d<float> tile, float3 pos, float3 normal,
-                    float density)
+// Filter height and its gradient at the same footprint. Taking screen-space
+// derivatives of a sampled height directly produces visible 2x2 shading quads.
+float3 heightAndSlope(texture2d<float> tile, float2 uv)
 {
     constexpr sampler detail(filter::linear, mip_filter::linear,
-                             address::repeat);
+                             address::repeat, max_anisotropy(4));
+    float2 size = float2(tile.get_width(), tile.get_height());
+    float2 dx = dfdx(uv), dy = dfdy(uv);
+    float2 step = max(1. / size, max(abs(dx), abs(dy)));
+    auto footprint = gradient2d(dx * 1.25, dy * 1.25);
+    float h = tile.sample(detail, uv, footprint).r;
+    float2 du = float2(step.x, 0), dv = float2(0, step.y);
+    float2 slope = float2(tile.sample(detail, uv + du, footprint).r -
+                              tile.sample(detail, uv - du, footprint).r,
+                          tile.sample(detail, uv + dv, footprint).r -
+                              tile.sample(detail, uv - dv, footprint).r);
+    return float3(h - .5, slope / (2. * step));
+}
+
+float4 surfaceDetail(texture2d<float> tile, float3 pos, float3 normal,
+                     float density)
+{
     float2 scale = density / float2(tile.get_width(), tile.get_height());
     float3 w = pow(abs(normal), float3(6));
     w /= max(dot(w, float3(1)), 1e-5f);
-    return dot(w, float3(tile.sample(detail, pos.yz * scale).r,
-                         tile.sample(detail, pos.xz * scale).r,
-                         tile.sample(detail, pos.xy * scale).r));
-}
-
-// Convert the height gradient on the visible surface to a shading normal.
-float3 bumpedNormal(float3 pos, float3 n, float height)
-{
-    float3 tx = cross(dfdy(pos), n), ty = cross(n, dfdx(pos));
-    float det = dot(dfdx(pos), tx);
-    return normalize(n - (dfdx(height) * tx + dfdy(height) * ty) *
-                             (sign(det) / max(abs(det), 1e-9f)));
+    float3 yz = heightAndSlope(tile, pos.yz * scale) * w.x;
+    float3 xz = heightAndSlope(tile, pos.xz * scale) * w.y;
+    float3 xy = heightAndSlope(tile, pos.xy * scale) * w.z;
+    float3 slope =
+        float3((xz.y + xy.y) * scale.x, yz.y * scale.x + xy.z * scale.y,
+               (yz.z + xz.z) * scale.y);
+    return float4(yz.x + xz.x + xy.x, slope);
 }
 
 // Isotropic GGX distribution with Smith visibility and Schlick Fresnel.
@@ -71,7 +83,8 @@ float highlight(float3 n, float3 v, float3 l, float roughness, float f0)
 
 float phosphor(texture2d<float> frame, float2 uv)
 {
-    constexpr sampler beam(filter::linear, address::clamp_to_edge);
+    constexpr sampler beam(filter::linear, mip_filter::linear,
+                           address::clamp_to_edge);
     return dot(frame.sample(beam, uv).rgb, float3(.24, .65, .11));
 }
 
@@ -88,8 +101,9 @@ float3 tube(Surface s, float3 view, float3 normal, texture2d<float> frame)
         0., 1.,
         min(min(uv.x, 1. - uv.x) / texel.x, min(uv.y, 1. - uv.y) / texel.y));
     float row = uv.y / texel.y;
-    float lines =
-        .76 - .24 * cos(6.2831853 * row) * saturate(1.0 - .65 * fwidth(row));
+    float cyclesPerPixel = max(abs(dfdx(row)), abs(dfdy(row)));
+    float contrast = 1. - smoothstep(.25, .5, cyclesPerPixel);
+    float lines = .76 - .24 * cos(6.2831853 * row) * contrast;
     float signal = pow(phosphor(frame, uv), 1.65);
     float bloom = 0.;
     for (int i = 0; i < 4; ++i)
@@ -132,30 +146,40 @@ fragment float4 sceneFragment(Surface s [[stage_in]],
     const float roughnesses[] = {.46, .64, .72, .63, .78,
                                  .31, .56, .21, .57, .92};
     float rough = roughnesses[s.material];
-    float relief = 0, depth = 0;
+    float4 detail = 0;
+    float depth = 0;
     if (s.material == 0)
     {
-        relief = surfaceHeight(ivory, s.world, n, 157.) - .5;
+        detail = surfaceDetail(ivory, s.world, n, 157.);
         depth = .015;
     }
     else if (s.material == 1 || s.material == 2)
     {
-        relief = surfaceHeight(charcoal, s.world, n, 210.) - .5;
+        detail = surfaceDetail(charcoal, s.world, n, 210.);
         depth = .014;
     }
     else if (s.material == 8)
     {
-        constexpr sampler pores(filter::linear, mip_filter::linear,
-                                address::mirrored_repeat);
-        relief = walnut.sample(pores, float2(s.uv.x, 1. - s.uv.y) * .5).r - .5;
+        float2 uv = float2(s.uv.x, 1. - s.uv.y) * .5;
+        // Fold the veneer UVs to preserve the mirrored grain on each board.
+        float2 repeat = fract(uv * .5) * 2.;
+        float3 sampled = heightAndSlope(walnut, 1. - abs(repeat - 1.));
+        detail.x = sampled.x;
+        float2 slopes = sampled.yz * sign(1. - repeat);
+        float3 tx = cross(dfdy(s.world), n), ty = cross(n, dfdx(s.world));
+        float det = dot(dfdx(s.world), tx);
+        detail.yzw = (dot(slopes, dfdx(uv)) * tx + dot(slopes, dfdy(uv)) * ty) *
+                     (sign(det) / max(abs(det), 1e-9f));
         depth = .008;
     }
     else if (s.material == 9)
     {
-        relief = surfaceHeight(plaster, s.world, n, 170.) - .5;
+        detail = surfaceDetail(plaster, s.world, n, 170.);
         depth = .008;
     }
-    n = bumpedNormal(s.world, n, relief * depth);
+    float relief = detail.x;
+    float3 slope = detail.yzw - n * dot(n, detail.yzw);
+    n = normalize(n - depth * slope);
     rough = clamp(rough - relief * .36, .12, .96);
     float light = .46 + .61 * max(dot(n, key), 0.) + .10 * max(n.z, 0.);
     float spec = highlight(n, view, key, rough, s.material == 5 ? .55 : .043);

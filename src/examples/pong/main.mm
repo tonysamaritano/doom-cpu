@@ -169,6 +169,10 @@ class MetalRenderer
         descriptor.fragmentFunction =
             [library newFunctionWithName:@"sceneFragment"];
         descriptor.colorAttachments[0].pixelFormat = displayFormat;
+        samples_ = [device supportsTextureSampleCount:4]
+                       ? 4
+                       : ([device supportsTextureSampleCount:2] ? 2 : 1);
+        descriptor.rasterSampleCount = samples_;
         descriptor.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
         pipeline_ = [device newRenderPipelineStateWithDescriptor:descriptor
                                                            error:&error];
@@ -233,7 +237,7 @@ class MetalRenderer
             texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
                                          width:rasterWidth
                                         height:rasterHeight
-                                     mipmapped:NO];
+                                     mipmapped:YES];
         textureDescriptor.storageMode = device.hasUnifiedMemory
                                             ? MTLStorageModeShared
                                             : MTLStorageModeManaged;
@@ -259,7 +263,11 @@ class MetalRenderer
                      withBytes:frame.data()
                    bytesPerRow:rasterWidth * sizeof(Pixel)];
 
+        // Leave the caller's single-sample target intact for presentation or
+        // readback.
+        pass = [pass copy];
         auto *attachment = pass.colorAttachments[0];
+        id<MTLTexture> target = attachment.texture;
         attachment.loadAction = MTLLoadActionClear;
         attachment.storeAction = MTLStoreActionStore;
         attachment.clearColor = MTLClearColorMake(0, 0, 0, 1);
@@ -286,15 +294,32 @@ class MetalRenderer
                                              width:attachment.texture.width
                                             height:attachment.texture.height
                                          mipmapped:NO];
+            d.sampleCount = samples_;
+            if (samples_ > 1)
+                d.textureType = MTLTextureType2DMultisample;
             d.usage = MTLTextureUsageRenderTarget;
             d.storageMode = MTLStorageModePrivate;
             depth_ = [source_.device newTextureWithDescriptor:d];
+            if (samples_ > 1)
+            {
+                d.pixelFormat = displayFormat;
+                multisampleColor_ = [source_.device newTextureWithDescriptor:d];
+            }
+        }
+        if (samples_ > 1)
+        {
+            attachment.texture = multisampleColor_;
+            attachment.resolveTexture = target;
+            attachment.storeAction = MTLStoreActionMultisampleResolve;
         }
         pass.depthAttachment.texture = depth_;
         pass.depthAttachment.loadAction = MTLLoadActionClear;
         pass.depthAttachment.storeAction = MTLStoreActionDontCare;
         pass.depthAttachment.clearDepth = 1;
         id<MTLCommandBuffer> command = [queue_ commandBuffer];
+        id<MTLBlitCommandEncoder> mipmaps = [command blitCommandEncoder];
+        [mipmaps generateMipmapsForTexture:source_];
+        [mipmaps endEncoding];
         id<MTLRenderCommandEncoder> encoder =
             [command renderCommandEncoderWithDescriptor:pass];
         [encoder setRenderPipelineState:pipeline_];
@@ -322,7 +347,8 @@ class MetalRenderer
     id<MTLBuffer> vertices_, indices_;
     NSUInteger indexCount_;
     id<MTLTexture> maps_[5];
-    id<MTLTexture> source_, depth_;
+    NSUInteger samples_;
+    id<MTLTexture> source_, depth_, multisampleColor_;
     id<MTLCommandQueue> queue_;
     id<MTLCommandBuffer> inFlight_;
 };
