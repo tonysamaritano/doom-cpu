@@ -9,6 +9,7 @@ set(DOOM_CPU_DOWNLOAD_DIR "${PROJECT_BINARY_DIR}/downloads")
 set(DOOM_CPU_TOOLCHAIN_DIR "${PROJECT_BINARY_DIR}/toolchain")
 
 include(cmake/Verilator.cmake)
+include(cmake/Yosys.cmake)
 
 include(CTest)
 include(cmake/PongExample.cmake)
