@@ -30,7 +30,7 @@ def read_coverage(path):
     return counts
 
 
-def main(output_dir, rtl_sources, input_files, required_kinds):
+def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=()):
     if not input_files:
         raise ValueError("Provide at least one test coverage file")
 
@@ -46,6 +46,12 @@ def main(output_dir, rtl_sources, input_files, required_kinds):
     totals = Counter()
     covered = Counter()
     misses = []
+    stable_points = {
+        (Path(source).resolve(), f"{bit}:{direction}")
+        for source, bit in stable_bits
+        for direction in ("0->1", "1->0")
+    }
+    seen_stable = set()
     for key, hits in counts.items():
         fields = dict(field.split("\x02", 1) for field in key.split("\x01")[1:])
         source = Path(fields["f"]).resolve()
@@ -54,6 +60,12 @@ def main(output_dir, rtl_sources, input_files, required_kinds):
         files_seen.add(source)
         kind = fields["t"]
         totals[kind] += 1
+        point = (source, fields.get("o", ""))
+        if kind == "toggle" and point in stable_points:
+            if hits:
+                raise ValueError(f"Expected stable bit toggled: {source.name} {point[1]}")
+            seen_stable.add(point)
+            continue
         if hits:
             covered[kind] += 1
         else:
@@ -66,6 +78,9 @@ def main(output_dir, rtl_sources, input_files, required_kinds):
     (output_dir / "merged.dat").write_text("\n".join(merged) + "\n", encoding="utf-8")
 
     summary = [f"{kind}: {covered[kind]}/{total}" for kind, total in sorted(totals.items())]
+    if seen_stable:
+        summary.append(f"Expected stable toggle points: {len(seen_stable)}")
+        summary.extend(f"  {source.name} {point}" for source, point in sorted(seen_stable))
     details = [
         f"{source}:{line}:{column} {kind} {point}"
         for source, line, column, kind, point in sorted(misses)
@@ -83,6 +98,8 @@ def main(output_dir, rtl_sources, input_files, required_kinds):
             raise ValueError(f"No {kind} coverage points")
     if misses:
         raise ValueError(f"{len(misses)} uncovered coverage points. See {output_dir / 'report.txt'}")
+    if seen_stable != stable_points:
+        raise ValueError(f"Expected stable coverage points missing: {sorted(stable_points - seen_stable)}")
 
 
 if __name__ == "__main__":
@@ -91,8 +108,10 @@ if __name__ == "__main__":
     parser.add_argument("input_files", type=Path, nargs="+")
     parser.add_argument("--rtl-sources", type=Path, nargs="+", required=True)
     parser.add_argument("--require-kinds", nargs="+", default=["line", "branch", "expr", "toggle"])
+    parser.add_argument("--stable-bit", nargs=2, action="append", default=[],
+                        metavar=("SOURCE", "BIT"), help="Require both toggle counters for this bit to be zero")
     args = parser.parse_args()
     try:
-        main(args.output_dir, args.rtl_sources, args.input_files, args.require_kinds)
+        main(args.output_dir, args.rtl_sources, args.input_files, args.require_kinds, args.stable_bit)
     except (KeyError, OSError, ValueError) as error:
         sys.exit(str(error))

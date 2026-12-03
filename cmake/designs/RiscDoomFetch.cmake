@@ -1,0 +1,12 @@
+include_guard(GLOBAL)
+
+doom_cpu_add_rtl_block(NAME risc_doom_fetch
+    SOURCES "../../rtl/cores/risc_doom/risc_doom_fetch.v"
+)
+doom_cpu_add_design(NAME risc_doom_fetch
+    ROOT risc_doom_fetch
+    TOP risc_doom_fetch
+    HDL verilog-2005
+    SIM_TESTS "../../tests/rtl/risc_doom/fetch"
+)
+doom_cpu_add_design_config(DESIGN risc_doom_fetch NAME default)
