@@ -13,6 +13,10 @@ For silicon layout, build `pong-nangate45-synth` for the mapped netlist or `pong
 
 See [AGENTS.md](AGENTS.md) for the target architecture and Docker image setup.
 
+## LLVM toolchain
+
+For assembler and compiler development, fetch the pinned LLVM fork with `git submodule update --init toolchain/llvm-project`. Its upstream baseline is `llvmorg-23.1.7`. Hardware builds can skip this checkout.
+
 ## Boot the CPU
 
 From the repository root, run the RISC-DOOM core with its reset ROM and 8N1 UART:
