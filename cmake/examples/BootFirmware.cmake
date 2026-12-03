@@ -10,11 +10,11 @@ function(doom_cpu_assemble_object name firmware output)
     )
 endfunction()
 
-function(doom_cpu_compile_ir name source output)
+function(doom_cpu_compile_ir name source output opt)
     set(llc "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llc")
     add_custom_command(
         OUTPUT "${output}/${name}.o"
-        COMMAND "${llc}" -mtriple=rd32i-unknown-none-elf -O2 -verify-machineinstrs
+        COMMAND "${llc}" -mtriple=rd32i-unknown-none-elf -${opt} -verify-machineinstrs
             -filetype=obj "${source}" -o "${output}/${name}.o"
         DEPENDS "${llc}" "${source}"
         VERBATIM
@@ -50,10 +50,21 @@ block()
     doom_cpu_assemble_object(stack "${PROJECT_SOURCE_DIR}/firmware/examples/stack/stack.S" "${output}")
     doom_cpu_assemble_object(crt0 "${PROJECT_SOURCE_DIR}/firmware/common/crt0.S" "${output}")
     doom_cpu_assemble_object(globals "${PROJECT_SOURCE_DIR}/firmware/examples/globals/main.S" "${output}")
-    doom_cpu_compile_ir(add "${PROJECT_SOURCE_DIR}/firmware/examples/llvm_add/add.ll" "${output}")
+    set(add_ir "${PROJECT_SOURCE_DIR}/firmware/examples/llvm_add/add.ll")
     doom_cpu_assemble_object(llvm_add "${PROJECT_SOURCE_DIR}/firmware/examples/llvm_add/main.S" "${output}")
+    set(call_example "${PROJECT_SOURCE_DIR}/firmware/examples/llvm_calls")
+    doom_cpu_assemble_object(call_main "${call_example}/main.S" "${output}")
+    foreach(opt IN ITEMS O0 O2)
+        doom_cpu_compile_ir(add_${opt} "${add_ir}" "${output}" ${opt})
+        doom_cpu_compile_ir(add_twice_${opt} "${call_example}/add_twice.ll" "${output}" ${opt})
+        doom_cpu_link_rom(llvm_calls_${opt} "${output}" "${output}/crt0.o" "${output}/call_main.o"
+            "${output}/add_twice_${opt}.o" "${output}/add_${opt}.o" "${output}/putc.o")
+        list(APPEND call_images "${output}/llvm_calls_${opt}.bin")
+    endforeach()
     doom_cpu_link_rom(llvm_add "${output}" "${output}/crt0.o" "${output}/llvm_add.o"
-        "${output}/add.o" "${output}/putc.o")
+        "${output}/add_O2.o" "${output}/putc.o")
+    add_custom_target(llvm-calls-rom DEPENDS ${call_images})
+    add_dependencies(llvm-calls-rom llvm-mc lld llvm-objcopy llc)
     doom_cpu_link_rom(globals "${output}" "${output}/crt0.o" "${output}/globals.o" "${output}/putc.o")
     doom_cpu_link_rom(boot "${output}" "${output}/boot.o" "${output}/putc.o")
     doom_cpu_link_rom(stack "${output}" "${output}/stack.o" "${output}/putc.o")
@@ -65,5 +76,5 @@ block()
     add_dependencies(globals-rom llvm-mc lld llvm-objcopy)
     add_custom_target(llvm-add-rom DEPENDS "${output}/llvm_add.bin")
     add_dependencies(llvm-add-rom llvm-mc lld llvm-objcopy llc)
-    add_dependencies(boot-ok-sim boot-ok-rom stack-rom globals-rom llvm-add-rom)
+    add_dependencies(boot-ok-sim boot-ok-rom stack-rom globals-rom llvm-add-rom llvm-calls-rom)
 endblock()

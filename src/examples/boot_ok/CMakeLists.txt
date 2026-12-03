@@ -6,7 +6,7 @@ if(BUILD_TESTING)
         "-DSIM=$<TARGET_FILE:boot_ok_sim>" "-DROM=${CMAKE_BINARY_DIR}/boot.bin"
         "-DEXPECTED_SHA256=4cdab38caf733ff74367d3e15be301bbe983f6df1a2c4ebf8f0529ff4f5af974"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_output.cmake")
-    foreach(image IN ITEMS stack globals llvm_add)
+    foreach(image IN ITEMS stack globals llvm_add llvm_calls_O0 llvm_calls_O2)
         add_test(NAME boot_ok.${image} COMMAND "${CMAKE_COMMAND}"
             "-DSIM=$<TARGET_FILE:boot_ok_sim>" "-DROM=${CMAKE_BINARY_DIR}/${image}.bin"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_output.cmake")
