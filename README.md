@@ -24,4 +24,4 @@ cmake --build --preset default --target boot-ok-sim
 ctest --preset default -R '^boot_ok'
 ```
 
-The ROM starts at address zero, polls the UART at `0x40000004`, sends `OK` to `0x40000000`, and loops. The simulator observes 2,048 clock cycles and decodes the TX pin to stdout. The output is exactly two bytes, without a trailing newline.
+The ROM starts at address zero, polls the UART at `0x40000004`, sends `OK` to `0x40000000`, and loops. The simulator observes 2,048 clock cycles and decodes the TX pin to stdout. Serial output is exactly three bytes: `O`, `K`, and LF. Boot and receive diagnostics go to stderr, with color on terminals unless `NO_COLOR` is set.

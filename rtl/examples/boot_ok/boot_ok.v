@@ -17,22 +17,26 @@ module boot_ok
                 4:
                     instruction <= 32'h04f00183; // addi r3,r0,'O'
                 8:
-                    instruction <= 32'h0000808f; // jal r1,putc (+16)
+                    instruction <= 32'h0000c08f; // jal r1,putc (+24)
                 12:
                     instruction <= 32'h04b00183; // addi r3,r0,'K'
                 16:
-                    instruction <= 32'h0000408f; // jal r1,putc (+8)
+                    instruction <= 32'h0000808f; // jal r1,putc (+16)
                 20:
-                    instruction <= 32'h0000000f; // idle: jal r0,idle
+                    instruction <= 32'h00a00183; // addi r3,r0,LF
                 24:
-                    instruction <= 32'h0042b209; // putc: lbu r4,4(r5)
+                    instruction <= 32'h0000408f; // jal r1,putc (+8)
                 28:
-                    instruction <= 32'h00122203; // andi r4,r4,1
+                    instruction <= 32'h0000000f; // idle: jal r0,idle
                 32:
-                    instruction <= 32'hfe020e0d; // beq r4,r0,putc (-8)
+                    instruction <= 32'h0042b209; // putc: lbu r4,4(r5)
                 36:
-                    instruction <= 32'h0032800b; // sb r3,0(r5)
+                    instruction <= 32'h00122203; // andi r4,r4,1
                 40:
+                    instruction <= 32'hfe020e0d; // beq r4,r0,putc (-8)
+                44:
+                    instruction <= 32'h0032800b; // sb r3,0(r5)
+                48:
                     instruction <= 32'h00008011; // jalr r0,r1,0
                 default:
                     instruction <= 0;
