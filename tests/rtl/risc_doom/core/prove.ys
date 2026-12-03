@@ -1,0 +1,19 @@
+design -save input
+prep -top risc_doom_commit
+async2sync
+chformal -lower
+sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 45
+
+design -load input
+hierarchy -top risc_doom_core
+proc
+flatten
+# Allow back-to-back arbitrary decode packets and arbitrary operand data.
+# The full fetch, register file and instruction semantics run in Verilator.
+cutpoint risc_doom_core/w:d_valid risc_doom_core/w:d_pc risc_doom_core/w:d_instruction risc_doom_core/w:d_lhs risc_doom_core/w:d_rhs
+async2sync
+chformal -lower
+opt
+memory_map
+opt_clean
+sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 45

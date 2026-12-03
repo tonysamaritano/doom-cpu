@@ -30,7 +30,7 @@ def read_coverage(path):
     return counts
 
 
-def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=()):
+def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(), report_only_toggle=False):
     if not input_files:
         raise ValueError("Provide at least one test coverage file")
 
@@ -96,8 +96,9 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=()):
     for kind in required_kinds:
         if not totals[kind]:
             raise ValueError(f"No {kind} coverage points")
-    if misses:
-        raise ValueError(f"{len(misses)} uncovered coverage points. See {output_dir / 'report.txt'}")
+    failures = [point for point in misses if not report_only_toggle or point[3] != "toggle"]
+    if failures:
+        raise ValueError(f"{len(failures)} uncovered coverage points. See {output_dir / 'report.txt'}")
     if seen_stable != stable_points:
         raise ValueError(f"Expected stable coverage points missing: {sorted(stable_points - seen_stable)}")
 
@@ -110,8 +111,11 @@ if __name__ == "__main__":
     parser.add_argument("--require-kinds", nargs="+", default=["line", "branch", "expr", "toggle"])
     parser.add_argument("--stable-bit", nargs=2, action="append", default=[],
                         metavar=("SOURCE", "BIT"), help="Require both toggle counters for this bit to be zero")
+    parser.add_argument("--report-only-toggle", action="store_true",
+                        help="Report toggle coverage without requiring every data bit to switch")
     args = parser.parse_args()
     try:
-        main(args.output_dir, args.rtl_sources, args.input_files, args.require_kinds, args.stable_bit)
+        main(args.output_dir, args.rtl_sources, args.input_files, args.require_kinds, args.stable_bit,
+             args.report_only_toggle)
     except (KeyError, OSError, ValueError) as error:
         sys.exit(str(error))

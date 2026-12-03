@@ -80,12 +80,21 @@ The base runs in one privileged mode. Reset clears halt and `trap_active`, start
 
 | CSR | Firmware access | Contents |
 |---|---|---|
-| `trap_vector` | Read/write | Common handler entry address. Firmware dispatches by cause. |
+| `trap_vector` | Read/write | Common handler entry address. Writes clear bits 1 and 0. Firmware dispatches by cause. |
 | `trap_pc` | Read/write | Faulting instruction address, or next instruction to execute for an interrupt. |
 | `trap_cause` | Read | Reason for trap entry. |
 | `trap_value` | Read | Cause-specific detail, including the offending address for a misaligned access. |
 
 On a synchronous fault, earlier instructions have completed and the faulting instruction has no partial effects. Hardware records the trap state, sets `trap_active`, and jumps to `trap_vector`. A synchronous fault while active **halts the CPU until reset**, preserving the original trap registers. Maskable interrupts are deferred while active. After return, a pending interrupt is eligible only if enabled.
+
+| Synchronous cause | `trap_cause` | `trap_value` |
+|---|---|---|
+| Misaligned control-transfer target | 0 | Exact target byte address |
+| Illegal instruction, including `tret` outside a trap | 2 | Offending instruction word |
+| Misaligned load | 4 | Effective byte address |
+| Misaligned store | 6 | Effective byte address |
+
+The other synchronous cause numbers are reserved. A write to `trap_pc` preserves all bits. A return to a misaligned `trap_pc` faults while the handler is active and halts the core.
 
 ## Integer calling convention
 
@@ -98,5 +107,3 @@ On a synchronous fault, earlier instructions have completed and the faulting ins
 | `r20`–`r31` | Callee-saved. `r31` may serve as frame pointer. |
 
 The stack grows downward and is 16-byte aligned at call boundaries. On callee entry, the ninth 32-bit argument is at `0(sp)`, the tenth at `4(sp)`. Register arguments require no stack slots.
-
-**Open for trap design:** numeric cause assignments and the behavior of an otherwise valid trap return outside an active trap.

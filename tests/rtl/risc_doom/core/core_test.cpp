@@ -1,0 +1,593 @@
+#include "Vrisc_doom_core.h"
+#include "verilated_cov.h"
+#include <cstdint>
+#include <cstdlib>
+#include <initializer_list>
+#include <iostream>
+#include <optional>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace
+{
+constexpr uint32_t io_word = 0x40000000u;
+constexpr unsigned trap_vector = 0;
+constexpr unsigned trap_pc = 1;
+constexpr unsigned trap_cause = 2;
+constexpr unsigned trap_value = 3;
+constexpr uint32_t tret = 0x2013;
+
+uint32_t immediate(unsigned opcode, unsigned op, unsigned rd, unsigned rs1,
+                   int value)
+{
+    return ((static_cast<uint32_t>(value) & 0xfffu) << 20) | (rs1 << 15) |
+           (op << 12) | (rd << 7) | opcode;
+}
+
+uint32_t split_immediate(unsigned opcode, unsigned op, unsigned rs1,
+                         unsigned rs2, int value)
+{
+    const unsigned bits = static_cast<uint32_t>(value) & 0xfffu;
+    return ((bits >> 5) << 25) | (rs2 << 20) | (rs1 << 15) | (op << 12) |
+           ((bits & 31u) << 7) | opcode;
+}
+
+uint32_t addi(unsigned rd, unsigned rs1, int value)
+{
+    return immediate(3, 0, rd, rs1, value);
+}
+
+uint32_t add(unsigned rd, unsigned rs1, unsigned rs2)
+{
+    return (rs2 << 20) | (rs1 << 15) | (rd << 7) | 1u;
+}
+
+uint32_t lui(unsigned rd, uint32_t value)
+{
+    return (value & 0xfffff000u) | (rd << 7) | 5u;
+}
+
+uint32_t auipc(unsigned rd, uint32_t value)
+{
+    return (value & 0xfffff000u) | (rd << 7) | 7u;
+}
+
+uint32_t load(unsigned op, unsigned rd, unsigned rs1, int offset)
+{
+    return immediate(9, op, rd, rs1, offset);
+}
+
+uint32_t store(unsigned op, unsigned rs1, unsigned rs2, int offset)
+{
+    return split_immediate(11, op, rs1, rs2, offset);
+}
+
+uint32_t branch(unsigned op, unsigned rs1, unsigned rs2, int displacement)
+{
+    return split_immediate(13, op, rs1, rs2, displacement / 2);
+}
+
+uint32_t jal(unsigned rd, int displacement)
+{
+    return (static_cast<uint32_t>(displacement / 2) << 12) | (rd << 7) | 15u;
+}
+
+uint32_t jalr(unsigned rd, unsigned rs1, int offset)
+{
+    return immediate(17, 0, rd, rs1, offset);
+}
+
+uint32_t csrr(unsigned rd, unsigned csr)
+{
+    return immediate(19, 0, rd, 0, csr);
+}
+
+uint32_t csrw(unsigned csr, unsigned rs1)
+{
+    return immediate(19, 1, 0, rs1, csr);
+}
+
+struct Retirement
+{
+    uint32_t pc;
+    unsigned rd = 0;
+    uint32_t data = 0;
+};
+
+struct DataAccess
+{
+    uint32_t pc;
+    bool write;
+    unsigned mask;
+    uint32_t data = 0;
+};
+
+struct BusRequest
+{
+    uint32_t address;
+    bool write;
+    unsigned mask;
+    uint32_t data;
+};
+
+struct Response
+{
+    unsigned cycle;
+    uint32_t data;
+};
+
+class CoreTest
+{
+  public:
+    explicit CoreTest(VerilatedContext &context) : dut(&context)
+    {
+    }
+
+    void run()
+    {
+        boot("adjacent register dependency and r0",
+             {addi(1, 0, 7), add(2, 1, 1), addi(0, 2, 1), jalr(0, 0, 16),
+              jal(0, 0)},
+             {{0, 1, 7}, {4, 2, 14}, {8}, {12}, {16}, {16}});
+        finish();
+
+        memory_accesses();
+        redirects();
+
+        constexpr uint32_t reserved = (3u << 7) | (48u << 1) | 1u;
+        trap("disabled extension encoding", reserved, 2, reserved);
+        trap("invalid length tag", 0xcafebabeu, 2, 0xcafebabeu);
+        trap("write to a read-only CSR", csrw(trap_cause, 2), 2,
+             csrw(trap_cause, 2));
+        trap("TRET outside a trap", tret, 2, tret);
+        trap("misaligned taken branch", branch(0, 0, 0, 2), 0, 22);
+        trap("misaligned JAL leaves its link intact", jal(3, 2), 0, 22);
+        trap("misaligned JALR uses the exact address", jalr(3, 3, 3), 0, 0x5d);
+        trap("misaligned word load", load(2, 3, 1, 2), 4, io_word + 2);
+        trap("misaligned halfword store", store(1, 1, 3, 1), 6, io_word + 1);
+
+        successive_traps();
+        misaligned_return();
+        double_fault();
+        resets();
+        dut.final();
+    }
+
+  private:
+    static constexpr unsigned wait_limit = 1024;
+
+    void memory_accesses()
+    {
+        io_data = 0xa0785634u;
+        boot("interlocked MMIO through independent bus stalls",
+             {lui(1, io_word), addi(2, 0, -127), store(0, 1, 2, 3),
+              load(0, 3, 1, 3), add(4, 3, 3), store(2, 1, 4, 0),
+              load(2, 5, 1, 0), add(6, 4, 5), load(3, 0, 1, 1), jal(0, 0)},
+             {{0, 1, io_word},
+              {4, 2, 0xffffff81u},
+              {8},
+              {12, 3, 0xffffff81u},
+              {16, 4, 0xffffff02u},
+              {20},
+              {24, 5, 0xffffff02u},
+              {28, 6, 0xfffffe04u},
+              {32},
+              {36},
+              {36}},
+             {{8, true, 8, 0x81000000u},
+              {12, false, 8},
+              {20, true, 15, 0xffffff02u},
+              {24, false, 15},
+              {32, false, 2}});
+        finish();
+        expect_value(io_data, 0xffffff02u, "MMIO word");
+    }
+
+    void redirects()
+    {
+        boot("taken branches and jumps discard younger instructions",
+             {lui(1, io_word), addi(2, 0, -1), branch(4, 2, 0, 2),
+              branch(2, 2, 0, 12), store(2, 1, 2, 0), 0, jal(3, 12),
+              addi(3, 0, 99), store(2, 1, 2, 0), jalr(4, 3, 16),
+              load(2, 0, 1, 0), auipc(5, 0x1000), jal(0, -4)},
+             {{0, 1, io_word},
+              {4, 2, 0xffffffffu},
+              {8},
+              {12},
+              {24, 3, 28},
+              {36, 4, 40},
+              {44, 5, 0x102cu},
+              {48},
+              {44, 5, 0x102cu}});
+        finish();
+    }
+
+    void successive_traps()
+    {
+        boot("TRET clears active trap state", {0, 0, jal(0, 0)},
+             {{0x100, 1, 0},
+              {0x104, 1, 4},
+              {0x108},
+              {0x10c},
+              {0x100, 1, 4},
+              {0x104, 1, 8},
+              {0x108},
+              {0x10c},
+              {8},
+              {8}});
+        program(0x100,
+                {csrr(1, trap_pc), addi(1, 1, 4), csrw(trap_pc, 1), tret});
+        finish();
+    }
+
+    void trap(std::string_view name, uint32_t instruction, unsigned cause,
+              uint32_t value)
+    {
+        // The first instruction after the fault touches MMIO only after TRET.
+        boot(name,
+             {lui(1, io_word), addi(2, 0, 0x183), csrw(trap_vector, 2),
+              csrr(9, trap_vector), addi(3, 0, 0x5a), instruction,
+              store(2, 1, 3, 0), jal(0, 0)},
+             {{0, 1, io_word},
+              {4, 2, 0x183},
+              {8},
+              {12, 9, 0x180},
+              {16, 3, 0x5a},
+              {0x180, 4, 20},
+              {0x184, 5, cause},
+              {0x188, 6, value},
+              {0x18c, 4, 24},
+              {0x190},
+              {0x194},
+              {24},
+              {28},
+              {28}},
+             {{24, true, 15, 0x5a}});
+        program(0x180,
+                {csrr(4, trap_pc), csrr(5, trap_cause), csrr(6, trap_value),
+                 addi(4, 4, 4), csrw(trap_pc, 4), tret});
+        finish();
+    }
+
+    void misaligned_return()
+    {
+        boot("misaligned return faults inside the handler", {0},
+             {{0x100, 1, 3}, {0x104}, {0x108, 2, 3}});
+        program(0x100, {addi(1, 0, 3), csrw(trap_pc, 1), csrr(2, trap_pc), tret,
+                        store(2, 0, 1, 0)});
+        wait_until(
+            [this]
+            {
+                return dut.halted;
+            },
+            "waiting for misaligned TRET halt");
+        expect_value(retired, retirements.size(),
+                     "retirements before misaligned return");
+    }
+
+    void double_fault()
+    {
+        boot("second fault while handling a trap halts the core",
+             {lui(1, io_word), 0, store(2, 1, 0, 0)},
+             {{0, 1, io_word}, {0x100, 2, 4}, {0x104, 3, 2}, {0x108, 4, 0}});
+        program(0x100, {csrr(2, trap_pc), csrr(3, trap_cause),
+                        csrr(4, trap_value), 0, store(2, 1, 0, 0)});
+        wait_until(
+            [this]
+            {
+                return dut.halted;
+            },
+            "waiting for double fault halt");
+        expect_value(retired, retirements.size(), "retirements before halt");
+        for (unsigned remaining = 24; remaining > 0; --remaining)
+        {
+            tick();
+            expect(dut.halted, "halt did not persist until reset");
+        }
+
+        boot("reset clears halt and trap state", {0, store(2, 0, 0, 0)},
+             {{0x100, 1, 0}, {0x104, 2, 2}, {0x108, 3, 0}, {0x10c}, {0x10c}});
+        program(0x100, {csrr(1, trap_pc), csrr(2, trap_cause),
+                        csrr(3, trap_value), jal(0, 0)});
+        finish();
+    }
+
+    void resets()
+    {
+        boot("reset cancels an accepted instruction read", {addi(1, 0, 17)},
+             {});
+        wait_until(
+            [this]
+            {
+                return instruction_response.has_value();
+            },
+            "waiting for an accepted instruction read");
+        boot("fetch uses the reset address and the new instruction word",
+             {addi(1, 0, 29), jal(0, 0)}, {{0, 1, 29}, {4}, {4}});
+        finish();
+
+        io_data = 0xa0785634u;
+        boot("reset discards a pending store acknowledgment",
+             {lui(1, io_word), addi(2, 0, 0x45), store(0, 1, 2, 2)},
+             {{0, 1, io_word}, {4, 2, 0x45}, {8}}, {{8, true, 4, 0x00450000u}});
+        wait_until(
+            [this]
+            {
+                return data_response.has_value();
+            },
+            "waiting for an accepted store");
+        expect_value(io_data, 0xa0455634u,
+                     "MMIO word with a pending store ack");
+        expect_value(retired, 2, "retirements while store ack is pending");
+        boot("reset preserves accepted store bytes",
+             {lui(1, io_word), load(3, 3, 1, 2), jal(0, 0)},
+             {{0, 1, io_word}, {4, 3, 0x45}, {8}, {8}}, {{4, false, 4}});
+        finish();
+
+        boot("reset discards a pending load response",
+             {lui(1, io_word), load(2, 3, 1, 0)},
+             {{0, 1, io_word}, {4, 3, 0xa0455634u}}, {{4, false, 15}});
+        wait_until(
+            [this]
+            {
+                return data_response.has_value();
+            },
+            "waiting for an accepted load");
+        boot("no load writeback survives reset", {addi(3, 0, -1), jal(0, 0)},
+             {{0, 3, 0xffffffffu}, {4}, {4}});
+        finish();
+    }
+
+    void boot(std::string_view name, std::initializer_list<uint32_t> words,
+              std::initializer_list<Retirement> trace,
+              std::initializer_list<DataAccess> accesses = {})
+    {
+        scenario = name;
+        instructions.clear();
+        program(0, words);
+        retirements = trace;
+        data_accesses = accesses;
+        retired = 0;
+        accepted_data = 0;
+        completed_data = 0;
+        tick(true);
+        expect(!dut.halted, "reset left the core halted");
+    }
+
+    void program(uint32_t address, std::initializer_list<uint32_t> words)
+    {
+        for (const uint32_t word : words)
+        {
+            instructions[address] = word;
+            address += 4;
+        }
+    }
+
+    void finish()
+    {
+        wait_until(
+            [this]
+            {
+                return retired == retirements.size() || dut.halted;
+            },
+            "waiting for the retirement trace");
+        expect(!dut.halted, "core halted unexpectedly");
+        expect_value(accepted_data, data_accesses.size(),
+                     "accepted data requests");
+        expect_value(completed_data, data_accesses.size(), "data responses");
+    }
+
+    template <typename Condition>
+    void wait_until(Condition condition, std::string_view reason)
+    {
+        for (unsigned remaining = wait_limit; !condition() && remaining > 0;
+             --remaining)
+            tick();
+        expect(condition(), reason);
+    }
+
+    void expect(bool condition, std::string_view message) const
+    {
+        if (!condition)
+        {
+            std::cerr << scenario << ", cycle " << cycle << ": " << message
+                      << '\n';
+            std::exit(1);
+        }
+    }
+
+    void expect_value(uint32_t got, uint32_t expected,
+                      std::string_view name) const
+    {
+        if (got != expected)
+        {
+            std::cerr << scenario << ", cycle " << cycle << ": " << name
+                      << " expected 0x" << std::hex << expected << ", got 0x"
+                      << got << '\n';
+            std::exit(1);
+        }
+    }
+
+    void check_retirement()
+    {
+        if (!dut.retire_valid)
+        {
+            expect(!dut.wb_write, "register write without retirement");
+            return;
+        }
+        expect(retired < retirements.size(), "unexpected instruction retired");
+        const auto &expected = retirements[retired];
+        expect_value(dut.retire_pc, expected.pc, "retired PC");
+        if (completed_data < data_accesses.size())
+            expect(data_accesses[completed_data].pc != expected.pc,
+                   "memory instruction retired without its response");
+
+        expect_value(dut.wb_write, expected.rd != 0, "writeback enable");
+        if (expected.rd != 0)
+        {
+            expect_value(dut.wb_rd, expected.rd, "writeback register");
+            expect_value(dut.wb_data, expected.data, "writeback value");
+        }
+        ++retired;
+    }
+
+    void check_instruction_request()
+    {
+        if (held_instruction)
+        {
+            expect(dut.imem_req_valid,
+                   "stalled instruction request lost valid");
+            expect_value(dut.imem_req_addr, *held_instruction,
+                         "stalled instruction request address");
+        }
+        if (!dut.imem_req_valid)
+            return;
+
+        const uint32_t address = dut.imem_req_addr;
+        expect((address & 3u) == 0, "misaligned instruction request");
+        expect(!instruction_response, "overlapping instruction requests");
+        if (dut.imem_req_ready)
+        {
+            const auto it = instructions.find(address);
+            instruction_response =
+                Response{cycle + 3, it != instructions.end() ? it->second : 0u};
+            held_instruction.reset();
+            instruction_stalls = 0;
+        }
+        else
+        {
+            held_instruction = address;
+            ++instruction_stalls;
+        }
+    }
+
+    void check_data_request()
+    {
+        const BusRequest request{dut.dmem_req_addr, dut.dmem_req_write != 0,
+                                 dut.dmem_req_mask, dut.dmem_req_data};
+        if (held_data)
+        {
+            expect(dut.dmem_req_valid, "stalled data request lost valid");
+            expect_value(request.address, held_data->address,
+                         "stalled address");
+            expect_value(request.write, held_data->write, "stalled write flag");
+            expect_value(request.mask, held_data->mask, "stalled byte mask");
+            expect_value(request.data, held_data->data, "stalled store data");
+        }
+        if (!dut.dmem_req_valid)
+            return;
+
+        expect(!data_response, "overlapping data requests");
+        expect(accepted_data < data_accesses.size(), "unexpected MMIO request");
+        const auto &expected = data_accesses[accepted_data];
+        expect(retired < retirements.size(),
+               "MMIO request after final retirement");
+        expect_value(retirements[retired].pc, expected.pc,
+                     "oldest unretired instruction during MMIO");
+        expect_value(request.address, io_word, "MMIO bus address");
+        expect_value(request.write, expected.write, "MMIO write flag");
+        expect_value(request.mask, expected.mask, "MMIO byte mask");
+
+        uint32_t lanes = 0;
+        for (unsigned lane = 0; lane < 4; ++lane)
+            if (request.mask & (1u << lane))
+                lanes |= 0xffu << (8 * lane);
+        if (request.write)
+            expect_value(request.data & lanes, expected.data,
+                         "MMIO store bytes");
+
+        if (dut.dmem_req_ready)
+        {
+            const uint32_t poison = 0xdeadbeefu;
+            if (request.write)
+                io_data = (io_data & ~lanes) | (request.data & lanes);
+            data_response = Response{
+                cycle + 7,
+                request.write ? poison : (io_data & lanes) | (poison & ~lanes)};
+            ++accepted_data;
+            held_data.reset();
+            data_stalls = 0;
+        }
+        else
+        {
+            held_data = request;
+            ++data_stalls;
+        }
+    }
+
+    void tick(bool reset = false)
+    {
+        dut.clk = 0;
+        dut.reset = reset;
+        // Ready is withheld until an offer has remained stable for several
+        // edges. The two ports have independent stalls and response latencies.
+        dut.imem_req_ready = reset || instruction_stalls >= 2;
+        dut.dmem_req_ready = reset || data_stalls >= 5;
+        dut.imem_rsp_valid = !reset && instruction_response &&
+                             cycle == instruction_response->cycle;
+        dut.imem_rsp_data = dut.imem_rsp_valid ? instruction_response->data : 0;
+        dut.dmem_rsp_valid =
+            !reset && data_response && cycle == data_response->cycle;
+        dut.dmem_rsp_data = dut.dmem_rsp_valid ? data_response->data : 0;
+        dut.eval();
+
+        if (reset)
+        {
+            expect(!dut.imem_req_valid && !dut.dmem_req_valid &&
+                       !dut.retire_valid && !dut.wb_write,
+                   "reset allowed a request, retirement, or writeback");
+            held_instruction.reset();
+            held_data.reset();
+            instruction_response.reset();
+            data_response.reset();
+            instruction_stalls = 0;
+            data_stalls = 0;
+        }
+        else
+        {
+            if (dut.imem_rsp_valid)
+                instruction_response.reset();
+            if (dut.dmem_rsp_valid)
+            {
+                data_response.reset();
+                ++completed_data;
+            }
+            check_retirement();
+            check_instruction_request();
+            check_data_request();
+        }
+
+        dut.clk = 1;
+        dut.eval();
+        ++cycle;
+    }
+
+    Vrisc_doom_core dut;
+    std::unordered_map<uint32_t, uint32_t> instructions;
+    std::vector<Retirement> retirements;
+    std::vector<DataAccess> data_accesses;
+    std::optional<uint32_t> held_instruction;
+    std::optional<BusRequest> held_data;
+    std::optional<Response> instruction_response;
+    std::optional<Response> data_response;
+    uint32_t io_data = 0;
+    unsigned cycle = 0;
+    unsigned instruction_stalls = 0;
+    unsigned data_stalls = 0;
+    unsigned retired = 0;
+    unsigned accepted_data = 0;
+    unsigned completed_data = 0;
+    std::string_view scenario;
+};
+} // namespace
+
+int main(int argc, char **argv)
+{
+    VerilatedContext context;
+    context.threads(1);
+    CoreTest test(context);
+    test.run();
+    if (argc > 1)
+        context.coveragep()->write(argv[1]);
+}

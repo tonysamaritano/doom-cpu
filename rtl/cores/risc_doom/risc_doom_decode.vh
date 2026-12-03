@@ -13,4 +13,18 @@
 `define RD_CLASS_SYSTEM 4'd8
 `define RD_CLASS_EXT 4'd9
 
+`define RD_OP_LUI 4'd0
+`define RD_OP_AUIPC 4'd1
+`define RD_OP_BEQ 4'd0
+`define RD_OP_BNE 4'd1
+`define RD_OP_BLT 4'd2
+`define RD_OP_BGE 4'd3
+`define RD_OP_BLTU 4'd4
+`define RD_OP_BGEU 4'd5
+`define RD_OP_JAL 4'd0
+`define RD_OP_JALR 4'd1
+`define RD_OP_CSRR 4'd0
+`define RD_OP_CSRW 4'd1
+`define RD_OP_TRET 4'd2
+
 `endif

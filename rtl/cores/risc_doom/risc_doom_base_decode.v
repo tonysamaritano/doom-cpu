@@ -68,9 +68,10 @@ module risc_doom_base_decode
                 {unit_class, operation} = {`RD_CLASS_ALUI,
                                            `RISC_DOOM_ALU_SRA}; // srai
             32'b???????_?????_?????_???_?????_0000101:
-                {unit_class, operation} = {`RD_CLASS_UPPER, 4'd0}; // lui
+                {unit_class, operation} = {`RD_CLASS_UPPER, `RD_OP_LUI}; // lui
             32'b???????_?????_?????_???_?????_0000111:
-                {unit_class, operation} = {`RD_CLASS_UPPER, 4'd1}; // auipc
+                {unit_class, operation} = {`RD_CLASS_UPPER,
+                                           `RD_OP_AUIPC}; // auipc
             32'b???????_?????_?????_000_?????_0001001:
                 {unit_class, operation} = {`RD_CLASS_LOAD,
                                            `RISC_DOOM_LSU_BYTE}; // lb
@@ -96,27 +97,32 @@ module risc_doom_base_decode
                 {unit_class, operation} = {`RD_CLASS_STORE,
                                            `RISC_DOOM_LSU_WORD}; // sw
             32'b???????_?????_?????_000_?????_0001101:
-                {unit_class, operation} = {`RD_CLASS_BRANCH, 4'd0}; // beq
+                {unit_class, operation} = {`RD_CLASS_BRANCH, `RD_OP_BEQ}; // beq
             32'b???????_?????_?????_001_?????_0001101:
-                {unit_class, operation} = {`RD_CLASS_BRANCH, 4'd1}; // bne
+                {unit_class, operation} = {`RD_CLASS_BRANCH, `RD_OP_BNE}; // bne
             32'b???????_?????_?????_010_?????_0001101:
-                {unit_class, operation} = {`RD_CLASS_BRANCH, 4'd2}; // blt
+                {unit_class, operation} = {`RD_CLASS_BRANCH, `RD_OP_BLT}; // blt
             32'b???????_?????_?????_011_?????_0001101:
-                {unit_class, operation} = {`RD_CLASS_BRANCH, 4'd3}; // bge
+                {unit_class, operation} = {`RD_CLASS_BRANCH, `RD_OP_BGE}; // bge
             32'b???????_?????_?????_100_?????_0001101:
-                {unit_class, operation} = {`RD_CLASS_BRANCH, 4'd4}; // bltu
+                {unit_class, operation} = {`RD_CLASS_BRANCH,
+                                           `RD_OP_BLTU}; // bltu
             32'b???????_?????_?????_101_?????_0001101:
-                {unit_class, operation} = {`RD_CLASS_BRANCH, 4'd5}; // bgeu
+                {unit_class, operation} = {`RD_CLASS_BRANCH,
+                                           `RD_OP_BGEU}; // bgeu
             32'b???????_?????_?????_???_?????_0001111:
-                {unit_class, operation} = {`RD_CLASS_JUMP, 4'd0}; // jal
+                {unit_class, operation} = {`RD_CLASS_JUMP, `RD_OP_JAL}; // jal
             32'b???????_?????_?????_000_?????_0010001:
-                {unit_class, operation} = {`RD_CLASS_JUMP, 4'd1}; // jalr
+                {unit_class, operation} = {`RD_CLASS_JUMP, `RD_OP_JALR}; // jalr
             32'b0000000_000??_00000_000_?????_0010011:
-                {unit_class, operation} = {`RD_CLASS_SYSTEM, 4'd0}; // csrr
+                {unit_class, operation} = {`RD_CLASS_SYSTEM,
+                                           `RD_OP_CSRR}; // csrr
             32'b0000000_0000?_?????_001_00000_0010011:
-                {unit_class, operation} = {`RD_CLASS_SYSTEM, 4'd1}; // csrw
+                {unit_class, operation} = {`RD_CLASS_SYSTEM,
+                                           `RD_OP_CSRW}; // csrw
             32'b0000000_00000_00000_010_00000_0010011:
-                {unit_class, operation} = {`RD_CLASS_SYSTEM, 4'd2}; // tret
+                {unit_class, operation} = {`RD_CLASS_SYSTEM,
+                                           `RD_OP_TRET}; // tret
             default:
                 {unit_class, operation} = {`RD_CLASS_ILLEGAL, 4'd0};
         endcase

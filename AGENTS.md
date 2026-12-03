@@ -6,6 +6,7 @@ The root [CMakeLists.txt](CMakeLists.txt) registers the supported combinations o
 
 | Public target | Inputs and result |
 |---|---|
+| `risc-doom-core-sim` | Verilator builds the integrated base CPU for directed and randomized program regressions. |
 | `pong-sim` | Verilator builds one model shared by the C++ regressions and the macOS Metal frontend. `pong` is a compatibility alias. |
 | `pong-nangate45-synth` | Yosys maps the same configured RTL to Nangate45. OpenROAD links the exported netlist against the Liberty and LEFs. |
 | `pong-nangate45` | Consumes the checked synthesis target, places and routes it, reopens the DEF, and packages it with the exact LEFs used. |
@@ -25,7 +26,9 @@ Use the default Ninja/Clang preset. Put outputs under `build/targets/<target>/`,
 - Every CPU configuration shares one base ALU. Decode an instruction into a unit selection and an operation local to that unit. Different units may reuse the same internal operation number. Keep these numbers independent of the [ISA encoding](docs/isa/risc-doom.md).
 - The optional integer execution port takes two operands and returns one result. The core owns the destination register, writeback, PC, and trap state. Future integer units can share this port through a selector. An extension requiring memory access needs a separate interface design.
 - Allow one outstanding request. On a clock edge with `ext_valid && ext_ready`, the unit captures its operands and the core retains the destination. Issue stalls until the unit signals its single completion. Shared reset cancels the request on both sides and suppresses stale writeback. A base-only configuration ties `ext_supported` low. See [execution RTL](rtl/cores/risc_doom/risc_doom_execute.v).
-- Run the same base regressions on every CPU configuration. For each extension instruction, test the same raw encoding with the feature enabled and disabled in the decoder. The disabled case must take the illegal-instruction trap without register or memory writeback. Build `risc-doom-lsu-sim`, `risc-doom-fetch-sim`, `risc-doom-regfile-sim`, `risc-doom-alu-sim`, `risc-doom-execute-sim`, `risc-doom-decode-sim`, and `risc-doom-decode-extension-port-sim`, then run `ctest --preset default -R '^risc_doom\.'` to test all CPU blocks. The decoder’s default configuration elaborates only the base path. Its extension-port configuration enables claims for reserved families 48–63; the testbench drives the claim interface. Select these features in design configurations so simulation and synthesis can use the same configuration on any platform.
+- Run the same base regressions on every CPU configuration. For each extension instruction, test the same raw encoding with the feature enabled and disabled in the decoder. The disabled case must take the illegal-instruction trap without register or memory writeback. Build `risc-doom-lsu-sim`, `risc-doom-fetch-sim`, `risc-doom-regfile-sim`, `risc-doom-alu-sim`, `risc-doom-execute-sim`, `risc-doom-decode-sim`, `risc-doom-decode-extension-port-sim`, and `risc-doom-core-sim`, then run `ctest --preset default -R '^risc_doom\.'` to test the CPU blocks and integrated core. The decoder’s default configuration elaborates only the base path. Its extension-port configuration enables claims for reserved families 48–63; the testbench drives the claim interface. Select these features in design configurations so simulation and synthesis can use the same configuration on any platform.
+
+Build `risc-doom-core-proof` to rerun the Yosys induction checks for in-order control and precise traps. The pipeline proof supplies arbitrary decode packets and operand values. The end-to-end simulation tests exercise the real fetch and register file.
 
 ## Run and verify
 

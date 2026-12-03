@@ -30,3 +30,13 @@ The controller issues a load or store only once it can commit the memory access.
 The LSU checks the operation first, then its natural alignment. A fault completes locally before any bus request. Byte accesses permit every address, halfwords require bit 0 clear, and words require bits 1 and 0 clear. For example, `sh` of `0x1234` at `0x1002` issues address `0x1000`, mask `1100`, and bytes `0x34` and `0x12` in lanes 2 and 3.
 
 One issue remains active through completion. Shared synchronous reset suppresses issue acceptance, bus requests, and output transfers, and both endpoints discard pending replies. An accepted store is irrevocable across reset. The adapter must preserve its side effect and suppress its canceled acknowledgement. The data port currently assumes successful memory responses.
+
+## Pipeline ordering
+
+The base core uses the fetch output buffer as its IF/ID register. Decode reads the register file, then EX computes arithmetic results, transfer targets and effective byte addresses. MEM holds the instruction through its LSU response. WB retires successful instructions and resolves redirects, CSRs and synchronous traps.
+
+Decode waits while a source register has a pending writer in EX, MEM or WB. A consumer reads on the cycle after the writeback edge. Older stages continue to advance while the consumer waits. Younger instructions stay behind it. Register zero creates no dependencies. A waiting memory operation holds younger instructions behind it.
+
+A redirect or fault at WB invalidates every younger stage and takes priority over LSU issue. Consequently every accepted data request is on the committed path, including MMIO reads with register zero as their destination. Fetch may finish a speculative instruction read while the core is halted. Decode and the data port stay idle until reset.
+
+At a rising edge, `retire_valid` identifies a successful instruction at `retire_pc`. `wb_write` qualifies an actual register-file write with `wb_rd` and `wb_data`. A store retires after memory acknowledges the accepted write.
