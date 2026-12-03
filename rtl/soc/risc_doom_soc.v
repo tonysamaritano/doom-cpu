@@ -1,5 +1,7 @@
-// Minimal boot system: reset ROM at 0, UART DATA/STATUS at 0x40000000/4.
-module boot_ok
+// External instruction ROM and memory-mapped peripherals.
+module risc_doom_soc
+    #(parameter integer ENABLE_UART0 = 0,
+      parameter [31 : 0] UART0_BASE = 0, UART0_MASK = 0)
     (input wire clk, reset, rx,
      output wire tx, halted,
      output wire [31 : 0] rom_address,
@@ -16,10 +18,11 @@ module boot_ok
     wire request, write, uart_ready, uart_response;
     wire [31 : 0] address, store_data, uart_data;
     wire [3 : 0] mask;
-    wire selected = address[31 : 3] == 29'h08000000;
+    wire uart_selected =
+             ENABLE_UART0 != 0 && (address & UART0_MASK) == UART0_BASE;
     reg unmapped_response;
     always @(posedge clk)
-        unmapped_response <= !reset && request && !selected;
+        unmapped_response <= !reset && request && !uart_selected;
     risc_doom_core core(.clk(clk),
                         .reset(reset),
                         .imem_req_valid(fetch),
@@ -32,7 +35,7 @@ module boot_ok
                         .dmem_req_addr(address),
                         .dmem_req_mask(mask),
                         .dmem_req_data(store_data),
-                        .dmem_req_ready(selected ? uart_ready : !reset),
+                        .dmem_req_ready(uart_selected ? uart_ready : !reset),
                         .dmem_rsp_valid(uart_response || unmapped_response),
                         .dmem_rsp_data(uart_response ? uart_data : 32'b0),
                         .retire_valid(),
@@ -41,17 +44,29 @@ module boot_ok
                         .wb_rd(),
                         .wb_data(),
                         .halted(halted));
-    uart #(.CLKS_PER_BIT(16))
-        serial(.clk(clk),
-               .reset(reset),
-               .rx(rx),
-               .tx(tx),
-               .req_valid(request && selected),
-               .req_write(write),
-               .req_word(address[2]),
-               .req_mask(mask),
-               .req_data(store_data),
-               .req_ready(uart_ready),
-               .rsp_valid(uart_response),
-               .rsp_data(uart_data));
+    generate
+        if (ENABLE_UART0 != 0)
+        begin : with_uart0
+            uart #(.CLKS_PER_BIT(16))
+                serial(.clk(clk),
+                       .reset(reset),
+                       .rx(rx),
+                       .tx(tx),
+                       .req_valid(request && uart_selected),
+                       .req_write(write),
+                       .req_word(address[2]),
+                       .req_mask(mask),
+                       .req_data(store_data),
+                       .req_ready(uart_ready),
+                       .rsp_valid(uart_response),
+                       .rsp_data(uart_data));
+        end
+        else
+        begin : without_uart0
+            assign tx = 1'b1;
+            assign uart_ready = 1'b0;
+            assign uart_response = 1'b0;
+            assign uart_data = 32'b0;
+        end
+    endgenerate
 endmodule

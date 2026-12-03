@@ -21,6 +21,8 @@ Build the RD32I assembler with `cmake --build --preset default --target llvm-mc`
 
 ## Boot the CPU
 
+The [base SoC](cmake/designs/RiscDoomSoc.cmake) pairs the RD32I core with a UART at `0x40000000`. Build `rd32i-base-sim` for the Verilator model alone or `boot-ok-sim` to run the boot firmware on that configuration.
+
 From the repository root, run the RISC-DOOM core with its reset ROM and 8N1 UART:
 
 ```sh

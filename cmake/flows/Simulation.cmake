@@ -2,11 +2,14 @@ include_guard(GLOBAL)
 include(ExternalProject)
 
 function(doom_cpu_add_simulation target)
-    cmake_parse_arguments(PARSE_ARGV 1 SIM "" "DESIGN;CONFIG" "")
+    cmake_parse_arguments(PARSE_ARGV 1 SIM "" "DESIGN;CONFIG;APP" "")
     if(DEFINED SIM_UNPARSED_ARGUMENTS OR DEFINED SIM_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid simulation target declaration for '${target}'")
     endif()
     doom_cpu_resolve_design("${SIM_DESIGN}" "${SIM_CONFIG}" design)
+    if(SIM_APP)
+        cmake_path(ABSOLUTE_PATH SIM_APP BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
+    endif()
     set(sim_build_dir "${PROJECT_BINARY_DIR}/targets/${target}")
 
     if(APPLE)
@@ -26,6 +29,7 @@ function(doom_cpu_add_simulation target)
             "-DDOOM_CPU_SIM_MANIFEST:FILEPATH=${design_MANIFEST}"
             "-DDOOM_CPU_SIM_DESIGN:STRING=${SIM_DESIGN}"
             "-DDOOM_CPU_SIM_CONFIG:STRING=${SIM_CONFIG}"
+            "-DDOOM_CPU_SIM_APP:PATH=${SIM_APP}"
             "-Dverilator_DIR:PATH=${INSTALL_DIR}"
             "-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}"
             ${native_viewer_args}

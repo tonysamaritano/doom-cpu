@@ -1,6 +1,6 @@
 add_executable(boot_ok_sim main.cpp)
 target_compile_definitions(boot_ok_sim PRIVATE BOOT_OK_ROM="${CMAKE_BINARY_DIR}/boot.bin")
-target_link_libraries(boot_ok_sim PRIVATE boot_ok_model)
+target_link_libraries(boot_ok_sim PRIVATE ${model_target})
 if(BUILD_TESTING)
     add_test(NAME boot_ok.uart COMMAND "${CMAKE_COMMAND}"
         "-DSIM=$<TARGET_FILE:boot_ok_sim>" "-DROM=${CMAKE_BINARY_DIR}/boot.bin"

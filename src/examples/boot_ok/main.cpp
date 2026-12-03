@@ -1,4 +1,4 @@
-#include "Vboot_ok.h"
+#include "Vrisc_doom_soc.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -30,7 +30,7 @@ int main(int argc, char **argv)
     }
     VerilatedContext context;
     context.threads(1);
-    Vboot_ok soc(&context);
+    Vrisc_doom_soc soc(&context);
     soc.rx = 1;
     // Sample the middle of each serial bit. Only the TX pin supplies stdout.
     constexpr unsigned bit_clocks = 16;

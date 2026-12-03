@@ -60,3 +60,11 @@ For a native OpenROAD installation, configure with `-DDOOM_CPU_OPENROAD_EXECUTAB
 The LLVM fork in `toolchain/llvm-project` owns the RD32I MC target and its lit tests in `llvm/test/MC/RD32I/`. Configure from the root and build `llvm-mc` for the assembler or `check-rd32i-mc` for the LLVM regressions. Keep LLVM outputs under `build/toolchain/llvm/`. The parent repository pins the tested fork commit.
 
 Build `boot-ok-sim` to assemble `firmware/examples/boot_ok/boot.S`, extract the ELF text section, and build the simulator. Run `ctest --preset default -R '^boot_ok\.'` to verify the image against the original ROM and check UART output from the simulated CPU. Other hardware simulations build independently of LLVM.
+
+## SoC composition
+
+The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile and a list of MMIO instances. `rd32i-base` selects the RD32I core and `uart0` at `0x40000000` (eight bytes). Board pins belong to the board wrapper. Process assets belong to the physical platform.
+
+- A core profile lists its RTL blocks and compile-time defines. Add future execution units there so the peripheral profile can stay the same.
+- Register an MMIO instance with its RTL block, base address, and size. Windows must be aligned powers of two and disjoint in each selected profile. Wire each new instance once in [the SoC top](rtl/soc/risc_doom_soc.v), using its `ENABLE_<ID>`, `<ID>_BASE`, and `<ID>_MASK` parameters. Disabled instances must elaborate without their IP sources.
+- To extend a profile, pass the existing peripheral list followed by the added instances to `doom_cpu_add_soc_config`. Simulation and synthesis resolve the same source list and parameters. Attach a firmware harness to a simulation with `APP`; the hardware design is independent of the chosen ROM.
