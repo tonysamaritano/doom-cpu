@@ -16,16 +16,17 @@ int main(int argc, char **argv)
     const char *rom_path = argc == 2 ? argv[1] : BOOT_OK_ROM;
     std::ifstream input(rom_path, std::ios::binary);
     std::vector<uint32_t> rom;
-    unsigned char bytes[4];
-    while (input.read(reinterpret_cast<char *>(bytes), sizeof(bytes)))
+    while (input)
     {
-        rom.push_back(uint32_t(bytes[0]) | uint32_t(bytes[1]) << 8 |
-                      uint32_t(bytes[2]) << 16 | uint32_t(bytes[3]) << 24);
+        unsigned char bytes[4] = {};
+        input.read(reinterpret_cast<char *>(bytes), sizeof(bytes));
+        if (input.gcount())
+            rom.push_back(uint32_t(bytes[0]) | uint32_t(bytes[1]) << 8 |
+                          uint32_t(bytes[2]) << 16 | uint32_t(bytes[3]) << 24);
     }
-    if (!input.eof() || input.bad() || input.gcount() || rom.empty())
+    if (!input.eof() || input.bad() || rom.empty())
     {
-        std::fprintf(stderr, "Cannot read whole instruction words from %s\n",
-                     rom_path);
+        std::fprintf(stderr, "Cannot read ROM image %s\n", rom_path);
         return 1;
     }
     VerilatedContext context;

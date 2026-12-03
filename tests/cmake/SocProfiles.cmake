@@ -23,7 +23,7 @@ endif()
 
 # Switching core profiles preserves the peripheral map and forwards core options.
 doom_cpu_add_soc_core(test_core BLOCKS risc_doom_core DEFINES SOC_TEST_FEATURE)
-doom_cpu_add_soc_config(other_core CORE test_core MEMORIES sram0 STACK_REGION sram0 PERIPHERALS ${base_peripherals})
+doom_cpu_add_soc_config(other_core CORE test_core ROM_REGION rom0 MEMORIES rom0 sram0 STACK_REGION sram0 PERIPHERALS ${base_peripherals})
 doom_cpu_resolve_design(risc_doom_soc other_core other_core)
 doom_cpu_resolve_design(risc_doom_soc rd32i-base base)
 if(NOT other_core_PARAMETERS STREQUAL base_PARAMETERS

@@ -2,3 +2,4 @@
 	path = toolchain/llvm-project
 	url = git@github.com:tonysamaritano/risc-doom.git
 	shallow = true
+	branch = main-risc-doom

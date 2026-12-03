@@ -46,3 +46,7 @@ At a rising edge, `retire_valid` identifies a successful instruction at `retire_
 For coherent, uncached executable RAM, the memory adapter must make a completed store visible to subsequent instruction reads by the time it acknowledges the store. Firmware can then store the new words and execute an unchanged `jal` or `jalr` into the updated region. In-order retirement puts the store acknowledgement before the jump redirect. Fetch discards any old target word and reads the target again.
 
 Fallthrough into rewritten code can consume a prefetched word. A system with noncoherent instruction storage or caches needs a platform-specific synchronization operation before the jump.
+
+## Base SoC ROM
+
+The base profile maps 16 KiB of ROM at address zero. The external port presents a byte offset and samples one aligned 32-bit word on the rising edge. A data load takes priority over a simultaneous instruction request. Fetch retains the stalled request and retries on the next available edge. Each accepted read receives its own response. A ROM store completes without modifying storage.

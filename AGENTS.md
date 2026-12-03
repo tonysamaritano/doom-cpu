@@ -57,9 +57,9 @@ For a native OpenROAD installation, configure with `-DDOOM_CPU_OPENROAD_EXECUTAB
 
 ## RD32I assembler and firmware
 
-The LLVM fork in `toolchain/llvm-project` owns the RD32I MC target and its lit tests in `llvm/test/MC/RD32I/`. Configure from the root and build `llvm-mc` for the assembler or `check-rd32i-mc` for the LLVM regressions. Keep LLVM outputs under `build/toolchain/llvm/`. The parent repository pins the tested fork commit.
+The LLVM fork in `toolchain/llvm-project` owns the RD32I MC target and its lit tests in `llvm/test/MC/RD32I/`. Configure from the root and build `llvm-mc` for the assembler or `check-rd32i-mc` for the LLVM regressions. Keep LLVM outputs under `build/toolchain/llvm/`. Use `main-risc-doom` for development on the fork. The parent repository pins the tested fork commit.
 
-Build `boot-ok-sim` to assemble `firmware/examples/boot_ok/boot.S`, link its object with the shared UART routine using `firmware/common/rom.ld`, extract the executable’s text section, and build the simulator. Build `check-rd32i-link` for the LLD relocation tests. Run `ctest --preset default -R '^boot_ok\.'` to verify the image against the original ROM and check UART output from the simulated CPU. Other hardware simulations build independently of LLVM.
+Build `boot-ok-sim` to assemble `firmware/examples/boot_ok/boot.S`, link its object with the shared UART routine using `firmware/common/rom.ld`, extract the ROM load image, and build the simulator. Build `check-rd32i-link` for the LLD relocation tests. Run `ctest --preset default -R '^boot_ok\.'` to verify the image against the original ROM and check UART output from the simulated CPU. Other hardware simulations build independently of LLVM.
 
 ## SoC composition
 
@@ -69,4 +69,4 @@ The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile with
 - Register an MMIO instance with its RTL block, base address, and size. Windows must be aligned powers of two and disjoint in each selected profile. Wire each new instance once in [the SoC top](rtl/soc/risc_doom_soc.v), using its `ENABLE_<ID>`, `<ID>_BASE`, and `<ID>_MASK` parameters. Disabled instances must elaborate without their IP sources.
 - To extend a profile, pass the existing peripheral list followed by the added instances to `doom_cpu_add_soc_config`. Simulation and synthesis resolve the same source list and parameters. Attach a firmware harness to a simulation with `APP`; the hardware design is independent of the chosen ROM.
 
-Select the stack memory with `STACK_REGION` in the SoC profile. Firmware includes generated `soc.inc` for instance bases, sizes, and the one-past-end stack pointer. Instruction fetch continues to use ROM. SRAM contents are unspecified at startup and persist across CPU reset.
+Select the stack memory with `STACK_REGION` in the SoC profile. Firmware includes generated `soc.inc` for instance bases, sizes, and the one-past-end stack pointer. Select the shared fetch/data ROM with `ROM_REGION`. Firmware builds generate `memory.ld` from the selected ROM and stack SRAM. Data loads have priority on the external ROM port, which takes byte offsets relative to the ROM base. ROM stores are acknowledged and discarded. SRAM contents are unspecified at startup and persist across CPU reset.
