@@ -1,0 +1,13 @@
+read_liberty -lib -ignore_miss_func "@liberty@"
+read_verilog -defer@verilog_arguments@
+hierarchy -check -top @design_TOP@@parameter_arguments@
+flatten -noscopeinfo @design_TOP@
+synth -top @design_TOP@ -flatten -noabc
+dfflibmap -liberty "@liberty@"
+abc -liberty "@liberty@"
+clean -purge
+script platform-map.ys
+clean -purge
+check -assert -mapped
+tee -o synthesis.stat stat -liberty "@liberty@"
+write_verilog -noattr -noexpr -nohex -nodec mapped.tmp.v

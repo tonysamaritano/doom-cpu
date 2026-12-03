@@ -1,0 +1,44 @@
+include_guard(GLOBAL)
+include(ExternalProject)
+
+function(doom_cpu_add_simulation target)
+    cmake_parse_arguments(PARSE_ARGV 1 SIM "" "DESIGN;CONFIG" "")
+    if(DEFINED SIM_UNPARSED_ARGUMENTS OR DEFINED SIM_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "Invalid simulation target declaration for '${target}'")
+    endif()
+    doom_cpu_resolve_design("${SIM_DESIGN}" "${SIM_CONFIG}" design)
+    set(sim_build_dir "${PROJECT_BINARY_DIR}/targets/${target}")
+
+    if(APPLE)
+        set(native_viewer_args
+            "-DCMAKE_OBJCXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}"
+            "-DCMAKE_OSX_SYSROOT:STRING=${CMAKE_OSX_SYSROOT}"
+        )
+    endif()
+    ExternalProject_Get_Property(verilator INSTALL_DIR)
+    # verilate() runs at configure time, after the pinned Verilator is installed.
+    ExternalProject_Add(${target}
+        DEPENDS verilator
+        SOURCE_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/simulation"
+        BINARY_DIR "${sim_build_dir}"
+        PREFIX "${PROJECT_BINARY_DIR}/sim-bootstrap/${target}"
+        CMAKE_ARGS
+            "-DDOOM_CPU_SIM_MANIFEST:FILEPATH=${design_MANIFEST}"
+            "-DDOOM_CPU_SIM_DESIGN:STRING=${SIM_DESIGN}"
+            "-DDOOM_CPU_SIM_CONFIG:STRING=${SIM_CONFIG}"
+            "-Dverilator_DIR:PATH=${INSTALL_DIR}"
+            "-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}"
+            ${native_viewer_args}
+            "-DCMAKE_BUILD_TYPE:STRING=Release"
+            "-DBUILD_TESTING:BOOL=${BUILD_TESTING}"
+        BUILD_ALWAYS TRUE
+        INSTALL_COMMAND ""
+    )
+
+    if(BUILD_TESTING)
+        file(RELATIVE_PATH test_subdir "${PROJECT_BINARY_DIR}" "${sim_build_dir}")
+        set(test_include "${PROJECT_BINARY_DIR}/sim-bootstrap/${target}/Tests.cmake")
+        file(CONFIGURE OUTPUT "${test_include}" CONTENT "subdirs(\"@test_subdir@\")\n" @ONLY)
+        set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${test_include}")
+    endif()
+endfunction()

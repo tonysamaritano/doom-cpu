@@ -21,8 +21,8 @@ endforeach()
 
 add_test(NAME pong.coverage
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_coverage.py"
-        "${pong_coverage_dir}" "${DOOM_CPU_SOURCE_DIR}/rtl/examples/pong"
-        ${pong_coverage_inputs}
+        "${pong_coverage_dir}" ${pong_coverage_inputs}
+        --rtl-sources ${design_SOURCES}
 )
 set_tests_properties(pong.coverage PROPERTIES
     FIXTURES_REQUIRED pong_coverage

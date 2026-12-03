@@ -1,0 +1,43 @@
+# Working on doom-cpu
+
+## Build architecture
+
+The root [CMakeLists.txt](CMakeLists.txt) registers the supported combinations of **design, configuration, and flow**. Pong currently uses the `default` configuration. RTL and simulator code are process-independent. A platform enters the build when synthesis maps the RTL to standard cells.
+
+| Public target | Inputs and result |
+|---|---|
+| `pong-sim` | Verilator builds one model shared by the C++ regressions and the macOS Metal frontend. `pong` is a compatibility alias. |
+| `pong-nangate45-synth` | Yosys maps the same configured RTL to Nangate45. OpenROAD links the exported netlist against the Liberty and LEFs. |
+| `pong-nangate45` | Consumes the checked synthesis target, places and routes it, reopens the DEF, and packages it with the exact LEFs used. |
+
+Use the default Ninja/Clang preset. Put outputs under `build/targets/<target>/`, shared downloads under `build/downloads/`, and installed tools under `build/toolchain/`. All build work belongs under the ignored `build/` tree. Local plans go in the ignored `.plans/` directory.
+
+## Extend the build
+
+- **Design or configuration.** Follow [Pong.cmake](cmake/designs/Pong.cmake). Declare sources, headers, include directories, and block dependencies once with `doom_cpu_add_rtl_block`. Use `doom_cpu_add_design` for the top and harness directories, and `doom_cpu_add_design_config` for defines and top-level parameters. The simulation sub-build loads the manifest independently, so include any prerequisite block declarations from that manifest.
+- **Target.** Register each supported combination explicitly at the root. Use `doom_cpu_add_simulation` for a simulator and `doom_cpu_add_synthesis` for a mapped netlist. Pass that synthesis target to `doom_cpu_add_physical`. This carries its design, config, platform, netlist, and link report into routing. Include a named variant in its target name when multiple configurations are exposed.
+- **Platform.** Use [Platform.cmake](cmake/platforms/Platform.cmake) to register a pinned asset manifest with SHA-256 hashes and ordered LEFs. Keep cell mappings and physical technology settings alongside the manifest, as in [nangate45](cmake/platforms/nangate45/). Keep the clock constraint and design floorplan with the design. Shared Yosys and OpenROAD algorithms belong in [cmake/flows/](cmake/flows/).
+- **Dependencies.** Declare the actual files each stage consumes and produces. A constraint change should reroute without resynthesizing. Repackaging the viewer bundle should reuse the route. Building a simulator should never require Docker or platform data.
+
+## Run and verify
+
+Keep synthesizable Verilog in `rtl/`, software and simulator frontends in `src/`, and RTL regressions in `tests/rtl/`. Run `tools/scripts/format check` for C-family and RTL changes; use `fix` to apply the repository style.
+
+Build `pong-sim` before running `ctest --preset default`. The suite covers video, controls, rallies, and scoring. The merged coverage report is `build/targets/pong-sim/tests/coverage/report.txt`. The Metal smoke test needs a macOS GPU.
+
+For physical changes, build `pong-nangate45`. Check `openroad-verify.log` and `drc.rpt` in its target directory. The build requires complete routing, zero detailed-router violations, valid placement, and connected supply grids. The viewer ZIP contains one DEF and two LEFs.
+
+## Offline inputs and Docker
+
+The Nangate45 targets verify cached assets on demand. To seed the cache from a local mirror, configure with `-DDOOM_CPU_NANGATE45_SOURCE_DIR=/path/to/nangate45`; use the upstream `lib/` and `lef/` layout.
+
+OpenROAD runs through the shared [runner](cmake/flows/openroad/runner.py). It checks the active Docker daemon and verifies the local tag against the pinned digest, then runs with networking disabled. For a new machine, provision the image once while online:
+
+```sh
+image=ghcr.io/librelane/librelane
+digest=sha256:f91b21d75f79871f9ccf37451020b5d2f7b3236881a997ff709c561e8280a30f
+docker pull "$image@$digest"
+docker tag "$image@$digest" "$image:3.0.14"
+```
+
+For a native OpenROAD installation, configure with `-DDOOM_CPU_OPENROAD_EXECUTABLE=/absolute/path/to/openroad`. Keep Docker checks at execution time and preserve the single-job routing pool.

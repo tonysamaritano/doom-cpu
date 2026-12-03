@@ -1,0 +1,5 @@
+set design_top {@TOP@}
+set layout_lefs [list@layout_lefs@]
+set die_area {@die_area@}
+set core_area {@core_area@}
+set placement_density @placement_density@

@@ -1,0 +1,3 @@
+ARG OPENROAD_BASE
+FROM ${OPENROAD_BASE}
+COPY group /etc/group

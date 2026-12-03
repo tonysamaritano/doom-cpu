@@ -1,5 +1,6 @@
 """Merge and check Verilator's text coverage records from the Pong tests."""
 
+import argparse
 import re
 import sys
 from collections import Counter
@@ -29,7 +30,7 @@ def read_coverage(path):
     return counts
 
 
-def main(output_dir, rtl_dir, input_files):
+def main(output_dir, rtl_sources, input_files):
     if not input_files:
         raise ValueError("Provide at least one test coverage file")
 
@@ -40,7 +41,7 @@ def main(output_dir, rtl_dir, input_files):
             raise ValueError(f"{path}: coverage points differ across test runs")
         counts.update(result)
 
-    expected_files = set(rtl_dir.glob("*.v"))
+    expected_files = {path.resolve() for path in rtl_sources}
     files_seen = set()
     totals = Counter()
     covered = Counter()
@@ -85,7 +86,12 @@ def main(output_dir, rtl_dir, input_files):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output_dir", type=Path)
+    parser.add_argument("input_files", type=Path, nargs="+")
+    parser.add_argument("--rtl-sources", type=Path, nargs="+", required=True)
+    args = parser.parse_args()
     try:
-        main(Path(sys.argv[1]), Path(sys.argv[2]).resolve(), [Path(arg) for arg in sys.argv[3:]])
-    except (IndexError, KeyError, OSError, ValueError) as error:
+        main(args.output_dir, args.rtl_sources, args.input_files)
+    except (KeyError, OSError, ValueError) as error:
         sys.exit(str(error))

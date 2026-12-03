@@ -1,0 +1,4 @@
+# OpenROAD uses explicit standard cells for constant nets and wire aliases.
+hilomap -hicell LOGIC1_X1 Z -locell LOGIC0_X1 Z
+splitnets
+insbuf -buf BUF_X1 A Z

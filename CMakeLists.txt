@@ -12,4 +12,21 @@ include(cmake/Verilator.cmake)
 include(cmake/Yosys.cmake)
 
 include(CTest)
-include(cmake/PongExample.cmake)
+include(cmake/Design.cmake)
+include(cmake/designs/Pong.cmake)
+include(cmake/flows/Simulation.cmake)
+
+doom_cpu_add_simulation(pong-sim DESIGN pong CONFIG default)
+add_custom_target(pong)
+add_dependencies(pong pong-sim)
+
+include(cmake/platforms/Nangate45.cmake)
+include(cmake/flows/OpenRoadHandoff.cmake)
+doom_cpu_nangate45()
+doom_cpu_add_synthesis(pong-nangate45-synth DESIGN pong CONFIG default PLATFORM nangate45)
+
+include(cmake/flows/Physical.cmake)
+doom_cpu_add_physical(pong-nangate45
+    SYNTHESIS pong-nangate45-synth
+    SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/pong-physical.cmake"
+)
