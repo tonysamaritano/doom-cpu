@@ -39,6 +39,8 @@ function(doom_cpu_add_simulation target)
         INSTALL_COMMAND ""
     )
 
+    set_property(TARGET ${target} PROPERTY DOOM_CPU_SIM_CONFIG "${SIM_CONFIG}")
+
     # Reconfigure before Ninja tries to regenerate a model with old RTL flags.
     set(model_inputs "${PROJECT_BINARY_DIR}/sim-bootstrap/${target}/model-inputs.txt")
     set(resolved "")

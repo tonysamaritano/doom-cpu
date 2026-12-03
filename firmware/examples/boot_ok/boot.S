@@ -1,8 +1,9 @@
 /* RISC-DOOM reset ROM. Send "OK\n" over the UART, then idle. */
+    .include "soc.inc"
     .text
     .globl _start
 _start:
-    lui   r5, 0x40000       /* UART base = 0x40000000 */
+    li    r5, UART0_BASE
     addi  r3, r0, 'O'
     jal   r1, putc
     addi  r3, r0, 'K'

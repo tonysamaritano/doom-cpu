@@ -23,12 +23,20 @@ endif()
 
 # Switching core profiles preserves the peripheral map and forwards core options.
 doom_cpu_add_soc_core(test_core BLOCKS risc_doom_core DEFINES SOC_TEST_FEATURE)
-doom_cpu_add_soc_config(other_core CORE test_core PERIPHERALS ${base_peripherals})
+doom_cpu_add_soc_config(other_core CORE test_core MEMORIES sram0 STACK_REGION sram0 PERIPHERALS ${base_peripherals})
 doom_cpu_resolve_design(risc_doom_soc other_core other_core)
 doom_cpu_resolve_design(risc_doom_soc rd32i-base base)
 if(NOT other_core_PARAMETERS STREQUAL base_PARAMETERS
     OR NOT "SOC_TEST_FEATURE" IN_LIST other_core_DEFINES OR base_DEFINES)
     message(FATAL_ERROR "Core profile and peripheral selection must be independent")
+endif()
+
+# Firmware gets only the selected windows and uses their configured sizes.
+get_property(bare_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.bare.ASM")
+get_property(base_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.rd32i-base.ASM")
+if(bare_symbols MATCHES "_BASE|STACK_TOP" OR NOT base_symbols MATCHES "SRAM0_SIZE, 16384"
+    OR NOT base_symbols MATCHES "STACK_TOP, SRAM0_BASE")
+    message(FATAL_ERROR "Firmware symbols disagree with selected memory map")
 endif()
 
 execute_process(COMMAND "${CMAKE_COMMAND}" -DCHECK_OVERLAP=ON -P "${CMAKE_CURRENT_LIST_FILE}"

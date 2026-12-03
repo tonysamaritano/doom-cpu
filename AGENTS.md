@@ -63,8 +63,10 @@ Build `boot-ok-sim` to assemble `firmware/examples/boot_ok/boot.S`, extract the 
 
 ## SoC composition
 
-The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile and a list of MMIO instances. `rd32i-base` selects the RD32I core and `uart0` at `0x40000000` (eight bytes). Board pins belong to the board wrapper. Process assets belong to the physical platform.
+The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile with memory and peripheral instances. `rd32i-base` selects the RD32I core, 16 KiB of data SRAM at `0x10000000`, and `uart0` at `0x40000000` (eight bytes). Board pins belong to the board wrapper. Process assets belong to the physical platform.
 
 - A core profile lists its RTL blocks and compile-time defines. Add future execution units there so the peripheral profile can stay the same.
 - Register an MMIO instance with its RTL block, base address, and size. Windows must be aligned powers of two and disjoint in each selected profile. Wire each new instance once in [the SoC top](rtl/soc/risc_doom_soc.v), using its `ENABLE_<ID>`, `<ID>_BASE`, and `<ID>_MASK` parameters. Disabled instances must elaborate without their IP sources.
 - To extend a profile, pass the existing peripheral list followed by the added instances to `doom_cpu_add_soc_config`. Simulation and synthesis resolve the same source list and parameters. Attach a firmware harness to a simulation with `APP`; the hardware design is independent of the chosen ROM.
+
+Select the stack memory with `STACK_REGION` in the SoC profile. Firmware includes generated `soc.inc` for instance bases, sizes, and the one-past-end stack pointer. Instruction fetch continues to use ROM. SRAM contents are unspecified at startup and persist across CPU reset.

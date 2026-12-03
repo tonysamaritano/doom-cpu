@@ -4,5 +4,9 @@ target_link_libraries(boot_ok_sim PRIVATE ${model_target})
 if(BUILD_TESTING)
     add_test(NAME boot_ok.uart COMMAND "${CMAKE_COMMAND}"
         "-DSIM=$<TARGET_FILE:boot_ok_sim>" "-DROM=${CMAKE_BINARY_DIR}/boot.bin"
+        "-DEXPECTED_SHA256=4cdab38caf733ff74367d3e15be301bbe983f6df1a2c4ebf8f0529ff4f5af974"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_output.cmake")
+    add_test(NAME boot_ok.stack COMMAND "${CMAKE_COMMAND}"
+        "-DSIM=$<TARGET_FILE:boot_ok_sim>" "-DROM=${CMAKE_BINARY_DIR}/stack.bin"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_output.cmake")
 endif()

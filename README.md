@@ -21,7 +21,7 @@ Build the RD32I assembler with `cmake --build --preset default --target llvm-mc`
 
 ## Boot the CPU
 
-The [base SoC](cmake/designs/RiscDoomSoc.cmake) pairs the RD32I core with a UART at `0x40000000`. Build `rd32i-base-sim` for the Verilator model alone or `boot-ok-sim` to run the boot firmware on that configuration.
+The [base SoC](cmake/designs/RiscDoomSoc.cmake) pairs the RD32I core with 16 KiB of writable data SRAM at `0x10000000` and a UART at `0x40000000`. Build `rd32i-base-sim` for the Verilator model alone or `boot-ok-sim` to run the boot firmware on that configuration.
 
 From the repository root, run the RISC-DOOM core with its reset ROM and 8N1 UART:
 
@@ -33,3 +33,5 @@ ctest --preset default -R '^boot_ok'
 ```
 
 The build assembles [boot.S](firmware/examples/boot_ok/boot.S) into `build/targets/boot-ok-sim/boot.bin`. The simulator boots that image at address zero and decodes the UART TX pin to stdout. Expected output is `OK` followed by LF. Pass another raw ROM as the simulator’s first argument to run it instead.
+
+Firmware includes the profile-generated `soc.inc` for addresses, sizes, and the initial `STACK_TOP` (one byte past SRAM). The `boot_ok.stack` regression runs a separate ROM with nested calls, stack frames, and byte-lane accesses.
