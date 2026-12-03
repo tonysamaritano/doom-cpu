@@ -40,3 +40,9 @@ Decode waits while a source register has a pending writer in EX, MEM or WB. A co
 A redirect or fault at WB invalidates every younger stage and takes priority over LSU issue. Consequently every accepted data request is on the committed path, including MMIO reads with register zero as their destination. Fetch may finish a speculative instruction read while the core is halted. Decode and the data port stay idle until reset.
 
 At a rising edge, `retire_valid` identifies a successful instruction at `retire_pc`. `wb_write` qualifies an actual register-file write with `wb_rd` and `wb_data`. A store retires after memory acknowledges the accepted write.
+
+## Executing code written to RAM
+
+For coherent, uncached executable RAM, the memory adapter must make a completed store visible to subsequent instruction reads by the time it acknowledges the store. Firmware can then store the new words and execute an unchanged `jal` or `jalr` into the updated region. In-order retirement puts the store acknowledgement before the jump redirect. Fetch discards any old target word and reads the target again.
+
+Fallthrough into rewritten code can consume a prefetched word. A system with noncoherent instruction storage or caches needs a platform-specific synchronization operation before the jump.

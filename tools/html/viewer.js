@@ -13,7 +13,6 @@ function openLayout(layout) {
   viewport.append(renderer.domElement);
   renderer.domElement.setAttribute("aria-hidden", "true");
 
-  const renderBloom = makeBloom(renderer);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0a1118);
   const camera = new THREE.Camera();
@@ -67,7 +66,7 @@ function openLayout(layout) {
     camera.projectionMatrixInverse.copy(projection).invert();
     renderer.getSize(renderSize);
     if (renderSize.x !== w || renderSize.y !== h) renderer.setSize(w, h, false);
-    renderBloom(scene, camera);
+    renderer.render(scene, camera);
     pinLabels.render(renderer, camera, w, h, labels, toolbar.offsetTop + toolbar.offsetHeight + 6);
   }
 

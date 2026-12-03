@@ -13,6 +13,8 @@ The root [CMakeLists.txt](CMakeLists.txt) registers the supported combinations o
 
 Use the default Ninja/Clang preset. Put outputs under `build/targets/<target>/`, shared downloads under `build/downloads/`, and installed tools under `build/toolchain/`. All build work belongs under the ignored `build/` tree. Local plans go in the ignored `.plans/` directory.
 
+The base CPU uses the same physical flow. Build `risc-doom-core-nangate45` for the routed DEF and matching LEFs, or `risc-doom-core-nangate45-synth` for the mapped netlist.
+
 ## Extend the build
 
 - **Design or configuration.** Follow [Pong.cmake](cmake/designs/Pong.cmake). Declare sources, headers, include directories, and block dependencies once with `doom_cpu_add_rtl_block`. Use `doom_cpu_add_design` for the top and harness directories, and `doom_cpu_add_design_config` for defines and top-level parameters. The simulation sub-build loads the manifest independently, so include any prerequisite block declarations from that manifest.

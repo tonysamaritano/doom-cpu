@@ -14,6 +14,7 @@ include(cmake/Yosys.cmake)
 include(CTest)
 include(cmake/Design.cmake)
 include(cmake/designs/Pong.cmake)
+include(cmake/designs/Uart.cmake)
 include(cmake/designs/RiscDoomExecute.cmake)
 include(cmake/designs/RiscDoomDecode.cmake)
 include(cmake/designs/RiscDoomRegfile.cmake)
@@ -31,6 +32,7 @@ doom_cpu_add_simulation(risc-doom-decode-extension-port-sim DESIGN risc_doom_dec
 doom_cpu_add_simulation(risc-doom-execute-sim DESIGN risc_doom_execute CONFIG default)
 doom_cpu_add_simulation(risc-doom-alu-sim DESIGN risc_doom_alu CONFIG default)
 doom_cpu_add_simulation(risc-doom-core-sim DESIGN risc_doom_core CONFIG default)
+doom_cpu_add_simulation(uart-sim DESIGN uart CONFIG default)
 doom_cpu_add_simulation(pong-sim DESIGN pong CONFIG default)
 add_custom_target(pong)
 add_dependencies(pong pong-sim)
@@ -44,4 +46,10 @@ include(cmake/flows/Physical.cmake)
 doom_cpu_add_physical(pong-nangate45
     SYNTHESIS pong-nangate45-synth
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/pong-physical.cmake"
+)
+
+doom_cpu_add_synthesis(risc-doom-core-nangate45-synth DESIGN risc_doom_core CONFIG default PLATFORM nangate45)
+doom_cpu_add_physical(risc-doom-core-nangate45
+    SYNTHESIS risc-doom-core-nangate45-synth
+    SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-physical.cmake"
 )

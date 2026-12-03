@@ -1,0 +1,207 @@
+#include "Vuart.h"
+#include "verilated_cov.h"
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+namespace
+{
+constexpr int period = 16;
+void check(bool ok, const char *msg)
+{
+    if (!ok)
+    {
+        std::cerr << msg << '\n';
+        std::exit(1);
+    }
+}
+class Bench
+{
+  public:
+    explicit Bench(VerilatedContext &ctx) : dut(&ctx)
+    {
+    }
+    Vuart dut;
+    std::vector<unsigned char> wire;
+    void tick()
+    {
+        dut.clk = 0;
+        dut.eval();
+        dut.clk = 1;
+        dut.eval();
+        wire.push_back(dut.tx);
+    }
+    void idle(int n)
+    {
+        while (n-- > 0)
+            tick();
+    }
+    void reset()
+    {
+        dut.req_valid = 0;
+        dut.rx = 1;
+        dut.reset = 1;
+        tick();
+        check(dut.tx && !dut.rsp_valid && !dut.req_ready, "reset");
+        dut.reset = 0;
+        tick();
+    }
+    uint32_t bus(bool write, bool status, unsigned value = 0, unsigned mask = 1)
+    {
+        dut.req_valid = 1;
+        dut.req_write = write;
+        dut.req_word = status;
+        dut.req_mask = mask;
+        dut.req_data = value;
+        dut.eval();
+        unsigned wait = 0;
+        while (!dut.req_ready)
+        {
+            check(++wait < 12 * period, "bus timeout");
+            tick();
+        }
+        tick();
+        check(dut.rsp_valid, "missing response");
+        const uint32_t result = dut.rsp_data;
+        dut.req_valid = 0;
+        tick();
+        check(!dut.rsp_valid, "duplicate response");
+        return result;
+    }
+    void bit(bool b, int duration = period)
+    {
+        dut.rx = b;
+        idle(duration);
+    }
+    void frame(unsigned byte, bool good = true, int duration = period)
+    {
+        bit(false, duration);
+        for (unsigned i = 0; i < 8; i++)
+            bit((byte >> i) & 1, duration);
+        bit(good, duration);
+    }
+    void check_tx(const std::vector<unsigned> &bytes)
+    {
+        size_t pos = 0;
+        for (auto value : bytes)
+        {
+            while (pos < wire.size() && wire[pos])
+                ++pos;
+            const unsigned bits = (1u << 9) | (value << 1);
+            for (unsigned b = 0; b < 10; b++)
+                for (int j = 0; j < period; j++)
+                {
+                    check(pos < wire.size() && wire[pos] == ((bits >> b) & 1),
+                          "incorrect TX bit or duration");
+                    ++pos;
+                }
+        }
+        check(std::all_of(wire.begin() + pos, wire.end(),
+                          [](auto b)
+                          {
+                              return b == 1;
+                          }),
+              "extra TX frame");
+    }
+};
+} // namespace
+
+int main(int argc, char **argv)
+{
+    if (argc != 2)
+        return 2;
+    VerilatedContext ctx;
+    ctx.threads(1);
+    Bench b(ctx);
+    b.reset();
+    check(b.bus(false, true) == 1 && b.bus(false, false) == 0,
+          "idle registers");
+    b.bus(true, false, 0x11, 2); // ignored byte lane
+    std::vector<unsigned> bytes;
+    for (unsigned v = 0; v < 256; v++)
+    {
+        bytes.push_back(v);
+        b.bus(true, false, v);
+        if (v == 1)
+            check(b.bus(false, true) == 0,
+                  "TX holding register should be full");
+    }
+    b.idle(22 * period);
+    b.check_tx(bytes);
+
+    for (unsigned v = 0; v < 256; v++)
+    {
+        b.frame(v);
+        check(b.bus(false, true) == 3, "RX valid");
+        check(b.bus(false, false, 0, 2) == 0, "inactive read lane");
+        check(b.bus(false, false) == v && b.bus(false, true) == 1, "RX byte");
+    }
+
+    b.wire.clear();
+    b.bus(true, false, 0xa7);
+    b.bus(true, false, 0x3c);
+    b.frame(0x12);
+    b.frame(0x34);
+    check(b.bus(false, true) == 7 && b.bus(false, false) == 0x12,
+          "overrun preserves oldest byte");
+    b.check_tx({0xa7, 0x3c});
+    b.bus(true, true, 4, 2);
+    check(b.bus(false, true) == 5, "masked clear");
+    b.bus(true, true, 4);
+    check(b.bus(false, true) == 1, "clear overrun");
+    b.bit(false, 2);
+    b.bit(true, period * 12);
+    check(b.bus(false, true) == 1, "false start");
+    b.frame(0x55, false);
+    b.bit(false, period * 12);
+    b.bit(true);
+    check(b.bus(false, true) == 9, "bad stop bit or break");
+    b.frame(0x81);
+    check(b.bus(false, false) == 0x81, "framing recovery");
+    b.bus(true, true, 8);
+    check(b.bus(false, true) == 1, "clear framing");
+    // Independent sender alternates 15 and 16 clocks to model baud skew.
+    for (unsigned v : {0x55u, 0x82u})
+    {
+        unsigned bits = (1u << 9) | (v << 1);
+        for (unsigned i = 0; i < 10; i++)
+            b.bit((bits >> i) & 1, period - (i & 1));
+        b.bit(true);
+        check(b.bus(false, false) == v, "baud skew");
+    }
+    // Arrange a bus handshake on the edge that samples the stop bit.
+    auto stop_sample = [&](unsigned value, bool stop)
+    {
+        b.bit(false);
+        for (unsigned i = 0; i < 8; ++i)
+            b.bit((value >> i) & 1);
+        b.bit(stop, period / 2 + 2);
+    };
+    b.frame(0x69);
+    stop_sample(0x96, true);
+    check(b.bus(false, false) == 0x69, "coincident read returns old byte");
+    check(b.bus(false, true) == 3 && b.bus(false, false) == 0x96,
+          "coincident arrival retained");
+    b.frame(0x21);
+    stop_sample(0x33, true);
+    b.bus(true, true, 4);
+    check(b.bus(false, true) == 7, "overrun wins over simultaneous clear");
+    check(b.bus(false, false) == 0x21, "overrun preserves byte");
+    stop_sample(0, false);
+    b.bus(true, true, 12);
+    b.bit(true);
+    check(b.bus(false, true) == 9, "new framing error wins over clear");
+    b.bus(true, true, 8);
+    b.bus(true, false, 0);
+    b.bus(true, false, 0xff);
+    b.bit(false, period * 2);
+    b.reset();
+    b.wire.clear();
+    b.idle(22 * period);
+    check(b.bus(false, true) == 1, "reset discarded buffered work");
+    b.check_tx({});
+    b.dut.final();
+    ctx.coveragep()->write(argv[1]);
+}
