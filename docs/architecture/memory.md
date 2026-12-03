@@ -14,4 +14,19 @@ Fetch uses 32-bit byte addresses and reads one aligned, little-endian instructio
 
 After a sequential instruction, the next PC is its byte address plus four modulo 2³². The controller checks target alignment before redirecting. With a stalled request, redirect changes the next useful fetch address while the original bus offer stays live.
 
-The interface currently represents successful instruction reads. A system that reports instruction-access faults will need response status carried alongside the PC, subject to the same stale-response rules. A future load/store port can reuse the request and response timing with its own write data and byte enables.
+The interface currently represents successful instruction reads. A system that reports instruction-access faults will need response status carried alongside the PC, subject to the same stale-response rules.
+
+## Data reads and writes
+
+The controller issues a load or store only once it can commit the memory access. This applies to reads as well as writes because an MMIO read can acknowledge a device event. Address generation adds the base register and signed byte offset modulo 2³² before issue. The controller retains the instruction PC and destination register until completion.
+
+| Signals | Contract at the rising clock edge |
+|---|---|
+| `issue_valid`, `issue_ready` | Both high transfer one operation. `issue_store` selects the store class, `issue_operation` is the decoder’s class-local operation, `issue_addr` is the effective byte address, and `issue_data` supplies the store operand. The source holds its offer until transfer or reset. |
+| `req_valid`, `req_ready` | Both high accept one memory access. The LSU holds the request stable while stalled. `req_addr` is the aligned word address, `req_write` selects a store, and `req_mask[i]` selects the byte at `req_addr + i` for either a read or a write. On stores, lane `i` comes from `req_data[8*i +: 8]`. The adapter accesses only selected bytes. |
+| `rsp_valid`, `rsp_data` | Memory pulses one response on a later edge for each accepted request. A read returns selected bytes in their original lanes. A write receives an acknowledgement after its side effect. The LSU always accepts the response. |
+| `out_valid`, `out_ready` | Both high transfer one completion. Its payload stays stable while stalled. `out_addr` is the original effective byte address. `out_data` holds the extended load result, or zero for a store or fault. `out_illegal` and `out_misaligned` identify faults for the controller to handle before writeback. |
+
+The LSU checks the operation first, then its natural alignment. A fault completes locally before any bus request. Byte accesses permit every address, halfwords require bit 0 clear, and words require bits 1 and 0 clear. For example, `sh` of `0x1234` at `0x1002` issues address `0x1000`, mask `1100`, and bytes `0x34` and `0x12` in lanes 2 and 3.
+
+One issue remains active through completion. Shared synchronous reset suppresses issue acceptance, bus requests, and output transfers, and both endpoints discard pending replies. An accepted store is irrevocable across reset. The adapter must preserve its side effect and suppress its canceled acknowledgement. The data port currently assumes successful memory responses.

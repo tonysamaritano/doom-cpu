@@ -1,5 +1,6 @@
 `include "risc_doom_decode.vh"
 `include "risc_doom_alu_ops.vh"
+`include "risc_doom_lsu_ops.vh"
 
 // Operand indices are raw register-file addresses. Consume only the operands
 // named by the decoded instruction. ILLEGAL has no architectural side effects.
@@ -71,21 +72,29 @@ module risc_doom_base_decode
             32'b???????_?????_?????_???_?????_0000111:
                 {unit_class, operation} = {`RD_CLASS_UPPER, 4'd1}; // auipc
             32'b???????_?????_?????_000_?????_0001001:
-                {unit_class, operation} = {`RD_CLASS_LOAD, 4'd0}; // lb
+                {unit_class, operation} = {`RD_CLASS_LOAD,
+                                           `RISC_DOOM_LSU_BYTE}; // lb
             32'b???????_?????_?????_001_?????_0001001:
-                {unit_class, operation} = {`RD_CLASS_LOAD, 4'd1}; // lh
+                {unit_class, operation} = {`RD_CLASS_LOAD,
+                                           `RISC_DOOM_LSU_HALF}; // lh
             32'b???????_?????_?????_010_?????_0001001:
-                {unit_class, operation} = {`RD_CLASS_LOAD, 4'd2}; // lw
+                {unit_class, operation} = {`RD_CLASS_LOAD,
+                                           `RISC_DOOM_LSU_WORD}; // lw
             32'b???????_?????_?????_011_?????_0001001:
-                {unit_class, operation} = {`RD_CLASS_LOAD, 4'd3}; // lbu
+                {unit_class, operation} = {`RD_CLASS_LOAD,
+                                           `RISC_DOOM_LSU_BYTE_UNSIGNED}; // lbu
             32'b???????_?????_?????_100_?????_0001001:
-                {unit_class, operation} = {`RD_CLASS_LOAD, 4'd4}; // lhu
+                {unit_class, operation} = {`RD_CLASS_LOAD,
+                                           `RISC_DOOM_LSU_HALF_UNSIGNED}; // lhu
             32'b???????_?????_?????_000_?????_0001011:
-                {unit_class, operation} = {`RD_CLASS_STORE, 4'd0}; // sb
+                {unit_class, operation} = {`RD_CLASS_STORE,
+                                           `RISC_DOOM_LSU_BYTE}; // sb
             32'b???????_?????_?????_001_?????_0001011:
-                {unit_class, operation} = {`RD_CLASS_STORE, 4'd1}; // sh
+                {unit_class, operation} = {`RD_CLASS_STORE,
+                                           `RISC_DOOM_LSU_HALF}; // sh
             32'b???????_?????_?????_010_?????_0001011:
-                {unit_class, operation} = {`RD_CLASS_STORE, 4'd2}; // sw
+                {unit_class, operation} = {`RD_CLASS_STORE,
+                                           `RISC_DOOM_LSU_WORD}; // sw
             32'b???????_?????_?????_000_?????_0001101:
                 {unit_class, operation} = {`RD_CLASS_BRANCH, 4'd0}; // beq
             32'b???????_?????_?????_001_?????_0001101:
