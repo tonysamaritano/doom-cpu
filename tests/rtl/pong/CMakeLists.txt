@@ -20,7 +20,7 @@ foreach(scenario IN ITEMS video controls rally scoring)
 endforeach()
 
 add_test(NAME pong.coverage
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_coverage.py"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../check_coverage.py"
         "${pong_coverage_dir}" ${pong_coverage_inputs}
         --rtl-sources ${design_SOURCES}
 )

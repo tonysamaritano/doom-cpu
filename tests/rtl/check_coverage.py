@@ -1,4 +1,4 @@
-"""Merge and check Verilator's text coverage records from the Pong tests."""
+"""Merge and check Verilator's text coverage records from RTL tests."""
 
 import argparse
 import re
@@ -30,7 +30,7 @@ def read_coverage(path):
     return counts
 
 
-def main(output_dir, rtl_sources, input_files):
+def main(output_dir, rtl_sources, input_files, required_kinds):
     if not input_files:
         raise ValueError("Provide at least one test coverage file")
 
@@ -77,8 +77,8 @@ def main(output_dir, rtl_sources, input_files):
 
     if not expected_files or files_seen != expected_files:
         missing = ", ".join(str(path) for path in sorted(expected_files - files_seen))
-        raise ValueError(f"Missing game RTL coverage: {missing}")
-    for kind in ("line", "branch", "expr", "toggle"):
+        raise ValueError(f"Missing RTL coverage: {missing}")
+    for kind in required_kinds:
         if not totals[kind]:
             raise ValueError(f"No {kind} coverage points")
     if misses:
@@ -90,8 +90,9 @@ if __name__ == "__main__":
     parser.add_argument("output_dir", type=Path)
     parser.add_argument("input_files", type=Path, nargs="+")
     parser.add_argument("--rtl-sources", type=Path, nargs="+", required=True)
+    parser.add_argument("--require-kinds", nargs="+", default=["line", "branch", "expr", "toggle"])
     args = parser.parse_args()
     try:
-        main(args.output_dir, args.rtl_sources, args.input_files)
+        main(args.output_dir, args.rtl_sources, args.input_files, args.require_kinds)
     except (KeyError, OSError, ValueError) as error:
         sys.exit(str(error))

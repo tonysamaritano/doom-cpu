@@ -35,6 +35,15 @@ function(doom_cpu_add_simulation target)
         INSTALL_COMMAND ""
     )
 
+    # Reconfigure before Ninja tries to regenerate a model with old RTL flags.
+    set(model_inputs "${PROJECT_BINARY_DIR}/sim-bootstrap/${target}/model-inputs.txt")
+    set(resolved "")
+    foreach(field IN ITEMS TOP HDL SOURCES HEADERS INCLUDE_DIRS DEFINES PARAMETERS SIM_TESTS SIM_VIEWER)
+        string(APPEND resolved "${field}=${design_${field}}\n")
+    endforeach()
+    file(CONFIGURE OUTPUT "${model_inputs}" CONTENT "@resolved@" @ONLY)
+    ExternalProject_Add_StepDependencies(${target} configure "${model_inputs}")
+
     if(BUILD_TESTING)
         file(RELATIVE_PATH test_subdir "${PROJECT_BINARY_DIR}" "${sim_build_dir}")
         set(test_include "${PROJECT_BINARY_DIR}/sim-bootstrap/${target}/Tests.cmake")

@@ -19,6 +19,13 @@ Use the default Ninja/Clang preset. Put outputs under `build/targets/<target>/`,
 - **Platform.** Use [Platform.cmake](cmake/platforms/Platform.cmake) to register a pinned asset manifest with SHA-256 hashes and ordered LEFs. Keep cell mappings and physical technology settings alongside the manifest, as in [nangate45](cmake/platforms/nangate45/). Keep the clock constraint and design floorplan with the design. Shared Yosys and OpenROAD algorithms belong in [cmake/flows/](cmake/flows/).
 - **Dependencies.** Declare the actual files each stage consumes and produces. A constraint change should reroute without resynthesizing. Repackaging the viewer bundle should reuse the route. Building a simulator should never require Docker or platform data.
 
+## RISC-DOOM execution and extensions
+
+- Every CPU configuration shares one base ALU. Decode an instruction into a unit selection and an operation local to that unit. Different units may reuse the same internal operation number. Keep these numbers independent of the [ISA encoding](docs/isa/risc-doom.md).
+- The optional integer execution port takes two operands and returns one result. The core owns the destination register, writeback, PC, and trap state. Future integer units can share this port through a selector. An extension requiring memory access needs a separate interface design.
+- Allow one outstanding request. On a clock edge with `ext_valid && ext_ready`, the unit captures its operands and the core retains the destination. Issue stalls until the unit signals its single completion. Shared reset cancels the request on both sides and suppresses stale writeback. A base-only configuration ties `ext_supported` low. See [execution RTL](rtl/cores/risc_doom/risc_doom_execute.v).
+- Run the same base regressions on every CPU configuration. For each extension instruction, test the same raw encoding with the feature enabled and disabled once decode exists. The disabled case must take the illegal-instruction trap without register or memory writeback. Today, build `risc-doom-alu-sim` and `risc-doom-execute-sim`, then run `ctest --preset default -R '^risc_doom\.'` to check the ALU and decoded execution interface.
+
 ## Run and verify
 
 Keep synthesizable Verilog in `rtl/`, software and simulator frontends in `src/`, and RTL regressions in `tests/rtl/`. Run `tools/scripts/format check` for C-family and RTL changes; use `fix` to apply the repository style.

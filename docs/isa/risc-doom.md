@@ -2,12 +2,13 @@
 
 **Version 0.1 · Design draft**
 
-RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. Multiply, divide, and Doom-specific math are candidates for optional extensions.
+RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. Integer multiply and divide are planned as the first optional extension. Doom-specific math is a candidate for a later extension.
 
 ## Architectural rules
 
 - **Registers.** Thirty-two 32-bit integer registers, `r0`–`r31`. Reads of `r0` return zero and writes to it are discarded. Arithmetic has no condition flags. Sources are read before the destination is written, including when registers overlap.
 - **Instructions.** Base instructions occupy four bytes, are four-byte aligned, and have bit 0 set. Bit 0 clear traps as illegal in the base and is reserved for a future 16-bit extension. Instructions and data are little-endian.
+- **Extensions.** The encoding map must reserve space for optional extensions. Enabling an extension preserves the behavior of every base instruction. An unassigned encoding or an instruction from a disabled extension raises a precise illegal-instruction fault before producing any instruction effects.
 - **Memory.** Addresses identify bytes. Halfword accesses require two-byte alignment and word accesses require four-byte alignment. Misaligned accesses trap before transferring data. Peripherals use memory-mapped loads and stores.
 - **Execution.** Integer results and address calculations wrap modulo 2³². `PC` denotes the current instruction’s byte address. Sequential execution advances to `PC + 4`. A taken control transfer to a misaligned address traps before writing a link register or changing the PC to the target.
 

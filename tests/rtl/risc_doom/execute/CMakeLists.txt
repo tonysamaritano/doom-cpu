@@ -1,0 +1,3 @@
+add_executable(risc_doom_execute_test execute_test.cpp)
+target_link_libraries(risc_doom_execute_test PRIVATE risc_doom_execute_model)
+add_test(NAME risc_doom.execute.dispatch COMMAND risc_doom_execute_test)
