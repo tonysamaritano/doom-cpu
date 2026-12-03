@@ -12,6 +12,22 @@ RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. In
 - **Memory.** Addresses identify bytes. Halfword accesses require two-byte alignment and word accesses require four-byte alignment. Misaligned accesses trap before transferring data. Peripherals use memory-mapped loads and stores.
 - **Execution.** Integer results and address calculations wrap modulo 2³². `PC` denotes the current instruction’s byte address. Sequential execution advances to `PC + 4`. A taken control transfer to a misaligned address traps before writing a link register or changing the PC to the target.
 
+## Instruction encoding
+
+In every base instruction, bit `[0]` is the length tag (`1`) and bits `[6:1]` select one of 64 opcode families. Together they form the seven-bit major opcode `[6:0]`. Formats with an explicit destination register encode `rd` in `[11:7]`.
+
+| Bits | Register arithmetic | Arithmetic with a signed 12-bit immediate |
+|---|---|---|
+| `[31:25]` | Upper function field | `imm[11:5]` |
+| `[24:20]` | `rs2` | `imm[4:0]` |
+| `[19:15]` | `rs1` | `rs1` |
+| `[14:12]` | Sub-operation | Sub-operation |
+| `[11:7]` | `rd` | `rd` |
+| `[6:1]` | Opcode family | Opcode family |
+| `[0]` | `1` | `1` |
+
+For instructions such as `addi`, the immediate occupies the contiguous field `[31:20]`, with the sign in bit 31.
+
 ## Base instructions
 
 `d` is the destination register. `a` and `b` are source registers. `i` is a sign-extended 12-bit immediate, `u` a 20-bit upper immediate, and `k` a 5-bit shift count. For direct branches and jumps, `target = PC + 2 × signed displacement`.
@@ -65,4 +81,4 @@ On a synchronous fault, earlier instructions have completed and the faulting ins
 
 The stack grows downward and is 16-byte aligned at call boundaries. On callee entry, the ninth 32-bit argument is at `0(sp)`, the tenth at `4(sp)`. Register arguments require no stack slots.
 
-**Open for the encoding pass:** opcode and field layouts, branch and jump ranges, numeric CSR and cause assignments, and illegal CSR access and trap-return behavior.
+**Open for the encoding pass:** numeric opcode and function assignments, reserved encodings, remaining format layouts (including immediate shifts), branch and jump ranges, numeric CSR and cause assignments, and illegal CSR access and trap-return behavior.
