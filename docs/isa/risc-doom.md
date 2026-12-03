@@ -28,6 +28,24 @@ In every base instruction, bit `[0]` is the length tag (`1`) and bits `[6:1]` se
 
 For instructions such as `addi`, the immediate occupies the contiguous field `[31:20]`, with the sign in bit 31.
 
+### Base encoding map
+
+Family numbers below are decimal values of `[6:1]`. The seven-bit major opcode is `2 × family + 1`. For example, `add r3,r1,r2` is word `0x00208181`, stored as bytes `81 81 20 00` in ascending address order.
+
+| Family | Operations and fixed fields | Operand payload |
+|---|---|---|
+| 0 | Index `8 × [31:25] + [14:12]` selects, from 0 through 9, `add sub and or xor sll srl sra slt sltu`. | Register format above. |
+| 1 | `[14:12]` values 0, 2, 3, 4 select `addi andi ori xori`; 5, 6, 7 select `slli srli srai`. | Signed immediate format above. For shifts, `[31:25]=0` and `k=[24:20]`. |
+| 2, 3 | `lui`, `auipc`, respectively. | `u=[31:12]`. |
+| 4 | `[14:12]` values 0–4 select `lb lh lw lbu lhu` in order. | Same fields as `addi`. |
+| 5 | `[14:12]` values 0–2 select `sb sh sw`. | `rs1=[19:15]`, `rs2=[24:20]`. Concatenate `[31:25]` and `[11:7]` for the signed 12-bit byte offset. |
+| 6 | `[14:12]` values 0–5 select `beq bne blt bge bltu bgeu`. | Same fields as stores. The signed offset is in halfwords (−4096 to +4094 bytes). |
+| 7 | `jal` | Signed halfword displacement in `[31:12]` (−1048576 to +1048574 bytes). |
+| 8 | `jalr` requires `[14:12]=0`. | Same fields as `addi`. |
+| 9 | `[14:12]` values 0, 1, 2 select `csrr csrw tret`. | CSR address in `[31:20]`. For `csrr`, `rs1=0`; for `csrw`, `rd=0`; for `tret`, CSR, `rs1`, and `rd` all equal zero. |
+
+CSR addresses 0–3 select `trap_vector`, `trap_pc`, `trap_cause`, and `trap_value`, respectively. Unknown CSR addresses, writes to read-only CSRs, and unspecified function encodings are illegal. Families 10–47 are reserved; 48–63 are reserved for optional 32-bit extensions. All are illegal on a base-only CPU.
+
 ## Base instructions
 
 `d` is the destination register. `a` and `b` are source registers. `i` is a sign-extended 12-bit immediate, `u` a 20-bit upper immediate, and `k` a 5-bit shift count. For direct branches and jumps, `target = PC + 2 × signed displacement`.
@@ -81,4 +99,4 @@ On a synchronous fault, earlier instructions have completed and the faulting ins
 
 The stack grows downward and is 16-byte aligned at call boundaries. On callee entry, the ninth 32-bit argument is at `0(sp)`, the tenth at `4(sp)`. Register arguments require no stack slots.
 
-**Open for the encoding pass:** numeric opcode and function assignments, reserved encodings, remaining format layouts (including immediate shifts), branch and jump ranges, numeric CSR and cause assignments, and illegal CSR access and trap-return behavior.
+**Open for trap design:** numeric cause assignments and the behavior of an otherwise valid trap return outside an active trap.
