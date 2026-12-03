@@ -10,6 +10,17 @@ function(doom_cpu_assemble_object name firmware output)
     )
 endfunction()
 
+function(doom_cpu_compile_ir name source output)
+    set(llc "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llc")
+    add_custom_command(
+        OUTPUT "${output}/${name}.o"
+        COMMAND "${llc}" -mtriple=rd32i-unknown-none-elf -O2 -verify-machineinstrs
+            -filetype=obj "${source}" -o "${output}/${name}.o"
+        DEPENDS "${llc}" "${source}"
+        VERBATIM
+    )
+endfunction()
+
 function(doom_cpu_link_rom name output)
     set(tools "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin")
     set(script "${PROJECT_SOURCE_DIR}/firmware/common/rom.ld")
@@ -39,6 +50,10 @@ block()
     doom_cpu_assemble_object(stack "${PROJECT_SOURCE_DIR}/firmware/examples/stack/stack.S" "${output}")
     doom_cpu_assemble_object(crt0 "${PROJECT_SOURCE_DIR}/firmware/common/crt0.S" "${output}")
     doom_cpu_assemble_object(globals "${PROJECT_SOURCE_DIR}/firmware/examples/globals/main.S" "${output}")
+    doom_cpu_compile_ir(add "${PROJECT_SOURCE_DIR}/firmware/examples/llvm_add/add.ll" "${output}")
+    doom_cpu_assemble_object(llvm_add "${PROJECT_SOURCE_DIR}/firmware/examples/llvm_add/main.S" "${output}")
+    doom_cpu_link_rom(llvm_add "${output}" "${output}/crt0.o" "${output}/llvm_add.o"
+        "${output}/add.o" "${output}/putc.o")
     doom_cpu_link_rom(globals "${output}" "${output}/crt0.o" "${output}/globals.o" "${output}/putc.o")
     doom_cpu_link_rom(boot "${output}" "${output}/boot.o" "${output}/putc.o")
     doom_cpu_link_rom(stack "${output}" "${output}/stack.o" "${output}/putc.o")
@@ -48,5 +63,7 @@ block()
     add_dependencies(stack-rom llvm-mc lld llvm-objcopy)
     add_custom_target(globals-rom DEPENDS "${output}/globals.bin")
     add_dependencies(globals-rom llvm-mc lld llvm-objcopy)
-    add_dependencies(boot-ok-sim boot-ok-rom stack-rom globals-rom)
+    add_custom_target(llvm-add-rom DEPENDS "${output}/llvm_add.bin")
+    add_dependencies(llvm-add-rom llvm-mc lld llvm-objcopy llc)
+    add_dependencies(boot-ok-sim boot-ok-rom stack-rom globals-rom llvm-add-rom)
 endblock()

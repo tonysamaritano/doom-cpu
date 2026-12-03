@@ -22,7 +22,7 @@ block()
         DEPENDS "${CMAKE_CURRENT_LIST_FILE}" "${PROJECT_BINARY_DIR}/CMakeCache.txt"
         VERBATIM
     )
-    foreach(tool IN ITEMS llvm-mc llvm-objcopy lld)
+    foreach(tool IN ITEMS llvm-mc llvm-objcopy lld llc)
         add_custom_target(${tool}
             COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --target ${tool} --parallel 4
             DEPENDS "${binary_dir}/CMakeCache.txt"
@@ -33,10 +33,15 @@ block()
     endforeach()
     set(mc_tests "${source_dir}/test/MC/RD32I")
     set(link_tests "${source_dir}/../lld/test/ELF/rd32i")
-    foreach(suite IN ITEMS mc link)
+    set(codegen_tests "${source_dir}/test/CodeGen/RD32I")
+    foreach(suite IN ITEMS mc link codegen)
+        set(test_tools FileCheck llvm-config llvm-readobj count not)
+        if(suite STREQUAL "codegen")
+            list(APPEND test_tools split-file)
+        endif()
         add_custom_target(check-rd32i-${suite}
             COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --parallel 4
-                --target FileCheck llvm-config llvm-readobj count not
+                --target ${test_tools}
             COMMAND "${binary_dir}/bin/llvm-lit" -sv "${${suite}_tests}"
             USES_TERMINAL
             VERBATIM
@@ -44,4 +49,5 @@ block()
         add_dependencies(check-rd32i-${suite} llvm-mc)
     endforeach()
     add_dependencies(check-rd32i-link lld)
+    add_dependencies(check-rd32i-codegen llc)
 endblock()

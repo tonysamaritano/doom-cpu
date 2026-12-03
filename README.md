@@ -37,3 +37,5 @@ The build assembles [boot.S](firmware/examples/boot_ok/boot.S) and [putc.S](firm
 Firmware includes the profile-generated `soc.inc` for addresses, sizes, and the initial `STACK_TOP` (one byte past SRAM). The `boot_ok.stack` regression runs a separate ROM with nested calls, stack frames, and byte-lane accesses.
 
 The base profile gives instruction fetch and data loads a shared 16 KiB ROM window at zero. The linker places code and constants in ROM, initialized globals in SRAM with their initial bytes in ROM, and zero-initialized globals in SRAM. [crt0.S](firmware/common/crt0.S) sets up the stack, copies `.data`, clears `.bss`, and calls `main`. Run the startup example with `./build/targets/boot-ok-sim/app/boot_ok_sim build/targets/boot-ok-sim/globals.bin`.
+
+The first compiler example uses LLVM IR. Build `check-rd32i-codegen` to run its `llc` tests. After building `boot-ok-sim`, run `./build/targets/boot-ok-sim/app/boot_ok_sim build/targets/boot-ok-sim/llvm_add.bin` to call the compiled integer-add function from assembly.

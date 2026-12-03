@@ -70,3 +70,5 @@ The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile with
 - To extend a profile, pass the existing peripheral list followed by the added instances to `doom_cpu_add_soc_config`. Simulation and synthesis resolve the same source list and parameters. Attach a firmware harness to a simulation with `APP`; the hardware design is independent of the chosen ROM.
 
 Select the stack memory with `STACK_REGION` in the SoC profile. Firmware includes generated `soc.inc` for instance bases, sizes, and the one-past-end stack pointer. Select the shared fetch/data ROM with `ROM_REGION`. Firmware builds generate `memory.ld` from the selected ROM and stack SRAM. Data loads have priority on the external ROM port, which takes byte offsets relative to the ROM base. ROM stores are acknowledged and discarded. SRAM contents are unspecified at startup and persist across CPU reset.
+
+The first RD32I SelectionDAG milestone covers register-only integer leaf functions. Build `llc` and `check-rd32i-codegen` for IR code generation. The `boot_ok.llvm_add` CTest links an assembly caller with an object emitted directly by `llc` and checks the simulated UART output.
