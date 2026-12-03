@@ -38,7 +38,7 @@ function(doom_cpu_add_simulation target)
     # Reconfigure before Ninja tries to regenerate a model with old RTL flags.
     set(model_inputs "${PROJECT_BINARY_DIR}/sim-bootstrap/${target}/model-inputs.txt")
     set(resolved "")
-    foreach(field IN ITEMS TOP HDL SOURCES HEADERS INCLUDE_DIRS DEFINES PARAMETERS SIM_TESTS SIM_VIEWER)
+    foreach(field IN ITEMS TOP HDL SOURCES HEADERS INCLUDE_DIRS DEFINES PARAMETERS SIM_TESTS SIM_VIEWER SIM_APP)
         string(APPEND resolved "${field}=${design_${field}}\n")
     endforeach()
     file(CONFIGURE OUTPUT "${model_inputs}" CONTENT "@resolved@" @ONLY)

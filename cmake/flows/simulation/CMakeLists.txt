@@ -37,3 +37,7 @@ endif()
 if(APPLE AND design_SIM_VIEWER)
     add_subdirectory("${design_SIM_VIEWER}" viewer)
 endif()
+
+if(design_SIM_APP)
+    add_subdirectory("${design_SIM_APP}" app)
+endif()
