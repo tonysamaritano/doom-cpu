@@ -54,3 +54,9 @@ docker tag "$image@$digest" "$image:3.0.14"
 ```
 
 For a native OpenROAD installation, configure with `-DDOOM_CPU_OPENROAD_EXECUTABLE=/absolute/path/to/openroad`. Keep Docker checks at execution time and preserve the single-job routing pool.
+
+## RD32I assembler and firmware
+
+The LLVM fork in `toolchain/llvm-project` owns the RD32I MC target and its lit tests in `llvm/test/MC/RD32I/`. Configure from the root and build `llvm-mc` for the assembler or `check-rd32i-mc` for the LLVM regressions. Keep LLVM outputs under `build/toolchain/llvm/`. The parent repository pins the tested fork commit.
+
+Build `boot-ok-sim` to assemble `firmware/examples/boot_ok/boot.S`, extract the ELF text section, and build the simulator. Run `ctest --preset default -R '^boot_ok\.'` to verify the image against the original ROM and check UART output from the simulated CPU. Other hardware simulations build independently of LLVM.

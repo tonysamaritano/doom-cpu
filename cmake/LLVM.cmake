@@ -1,0 +1,41 @@
+include_guard(GLOBAL)
+
+block()
+    set(source_dir "${PROJECT_SOURCE_DIR}/toolchain/llvm-project/llvm")
+    set(binary_dir "${DOOM_CPU_TOOLCHAIN_DIR}/llvm")
+    if(CMAKE_OSX_SYSROOT)
+        set(sdk_arg "-DCMAKE_OSX_SYSROOT:PATH=${CMAKE_OSX_SYSROOT}")
+    endif()
+
+    add_custom_command(
+        OUTPUT "${binary_dir}/CMakeCache.txt"
+        COMMAND "${CMAKE_COMMAND}" -S "${source_dir}" -B "${binary_dir}" -G Ninja
+            "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
+            "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            ${sdk_arg}
+            -DCMAKE_BUILD_TYPE=Release
+            -DLLVM_TARGETS_TO_BUILD=
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=RD32I
+            -DLLVM_DEFAULT_TARGET_TRIPLE=rd32i-unknown-none-elf
+            -DLLVM_TOOL_LLVM_DRIVER_BUILD=OFF
+        DEPENDS "${CMAKE_CURRENT_LIST_FILE}" "${PROJECT_BINARY_DIR}/CMakeCache.txt"
+        VERBATIM
+    )
+    foreach(tool IN ITEMS llvm-mc llvm-objcopy)
+        add_custom_target(${tool}
+            COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --target ${tool} --parallel 4
+            DEPENDS "${binary_dir}/CMakeCache.txt"
+            BYPRODUCTS "${binary_dir}/bin/${tool}"
+            USES_TERMINAL
+            VERBATIM
+        )
+    endforeach()
+    add_custom_target(check-rd32i-mc
+        COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --parallel 4
+            --target FileCheck llvm-config llvm-readobj count not
+        COMMAND "${binary_dir}/bin/llvm-lit" -sv "${source_dir}/test/MC/RD32I"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_dependencies(check-rd32i-mc llvm-mc)
+endblock()

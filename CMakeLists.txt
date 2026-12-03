@@ -10,6 +10,7 @@ set(DOOM_CPU_TOOLCHAIN_DIR "${PROJECT_BINARY_DIR}/toolchain")
 
 include(cmake/Verilator.cmake)
 include(cmake/Yosys.cmake)
+include(cmake/LLVM.cmake)
 
 include(CTest)
 include(cmake/Design.cmake)
@@ -34,6 +35,7 @@ doom_cpu_add_simulation(risc-doom-execute-sim DESIGN risc_doom_execute CONFIG de
 doom_cpu_add_simulation(risc-doom-alu-sim DESIGN risc_doom_alu CONFIG default)
 doom_cpu_add_simulation(risc-doom-core-sim DESIGN risc_doom_core CONFIG default)
 doom_cpu_add_simulation(boot-ok-sim DESIGN boot_ok CONFIG default)
+include(cmake/examples/BootFirmware.cmake)
 doom_cpu_add_simulation(uart-sim DESIGN uart CONFIG default)
 doom_cpu_add_simulation(pong-sim DESIGN pong CONFIG default)
 add_custom_target(pong)

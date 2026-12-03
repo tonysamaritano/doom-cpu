@@ -17,6 +17,8 @@ See [AGENTS.md](AGENTS.md) for the target architecture and Docker image setup.
 
 For assembler and compiler development, fetch the pinned LLVM fork with `git submodule update --init toolchain/llvm-project`. Its upstream baseline is `llvmorg-23.1.7`. Hardware builds can skip this checkout.
 
+Build the RD32I assembler with `cmake --build --preset default --target llvm-mc`. Run it from `build/toolchain/llvm/bin/llvm-mc`, or build `check-rd32i-mc` to run its LLVM tests.
+
 ## Boot the CPU
 
 From the repository root, run the RISC-DOOM core with its reset ROM and 8N1 UART:
@@ -28,4 +30,4 @@ cmake --build --preset default --target boot-ok-sim
 ctest --preset default -R '^boot_ok'
 ```
 
-The ROM starts at address zero, polls the UART at `0x40000004`, sends `OK` to `0x40000000`, and loops. The simulator observes 2,048 clock cycles and decodes the TX pin to stdout. Serial output is exactly three bytes: `O`, `K`, and LF. Boot and receive diagnostics go to stderr, with color on terminals unless `NO_COLOR` is set.
+The build assembles [boot.S](firmware/examples/boot_ok/boot.S) into `build/targets/boot-ok-sim/boot.bin`. The simulator boots that image at address zero and decodes the UART TX pin to stdout. Expected output is `OK` followed by LF. Pass another raw ROM as the simulator’s first argument to run it instead.

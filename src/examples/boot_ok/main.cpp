@@ -1,10 +1,33 @@
 #include "Vboot_ok.h"
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <unistd.h>
+#include <vector>
 
-int main()
+int main(int argc, char **argv)
 {
+    if (argc > 2)
+    {
+        std::fputs("Usage: boot_ok_sim [boot.bin]\n", stderr);
+        return 1;
+    }
+    const char *rom_path = argc == 2 ? argv[1] : BOOT_OK_ROM;
+    std::ifstream input(rom_path, std::ios::binary);
+    std::vector<uint32_t> rom;
+    unsigned char bytes[4];
+    while (input.read(reinterpret_cast<char *>(bytes), sizeof(bytes)))
+    {
+        rom.push_back(uint32_t(bytes[0]) | uint32_t(bytes[1]) << 8 |
+                      uint32_t(bytes[2]) << 16 | uint32_t(bytes[3]) << 24);
+    }
+    if (!input.eof() || input.bad() || input.gcount() || rom.empty())
+    {
+        std::fprintf(stderr, "Cannot read whole instruction words from %s\n",
+                     rom_path);
+        return 1;
+    }
     VerilatedContext context;
     context.threads(1);
     Vboot_ok soc(&context);
@@ -23,6 +46,8 @@ int main()
         soc.reset = cycle < 2;
         soc.clk = 0;
         soc.eval();
+        const auto index = soc.rom_address / 4;
+        soc.rom_data = index < rom.size() ? rom[index] : 0;
         soc.clk = 1;
         soc.eval();
         if (soc.reset)

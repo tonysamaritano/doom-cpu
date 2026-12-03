@@ -2,7 +2,7 @@
 
 **Version 0.1 · Design draft**
 
-RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. Integer multiply and divide are planned as the first optional extension. Doom-specific math is a candidate for a later extension.
+RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. The base integer ISA is **RISC-DOOM-32I**, abbreviated **RD32I**. Its LLVM target name is `rd32i`. Integer multiply and divide are planned as the first optional extension. Doom-specific math is a candidate for a later extension.
 
 ## Architectural rules
 
@@ -107,3 +107,14 @@ The other synchronous cause numbers are reserved. A write to `trap_pc` preserves
 | `r20`–`r31` | Callee-saved. `r31` may serve as frame pointer. |
 
 The stack grows downward and is 16-byte aligned at call boundaries. On callee entry, the ninth 32-bit argument is at `0(sp)`, the tenth at `4(sp)`. Register arguments require no stack slots.
+
+## Assembler object format
+
+The assembler emits little-endian ELF32 relocatable objects. The fork uses the project-private machine ID `0xD032`. Same-section local branches and jumps are resolved during assembly. Unresolved references use ELF RELA entries with explicit byte addends.
+
+| Relocation | Value | Field |
+|---|---:|---|
+| `R_RD32I_32` | 1 | Absolute 32-bit data word |
+| `R_RD32I_BRANCH` | 2 | Signed PC-relative byte displacement divided by two, split across the branch immediate fields |
+| `R_RD32I_JAL` | 3 | Signed PC-relative byte displacement divided by two, stored in the jump immediate field |
+| `R_RD32I_32_PCREL` | 4 | PC-relative 32-bit data word |
