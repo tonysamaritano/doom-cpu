@@ -14,6 +14,7 @@ block()
             "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
             ${sdk_arg}
             -DCMAKE_BUILD_TYPE=Release
+            -DLLVM_ENABLE_PROJECTS=lld
             -DLLVM_TARGETS_TO_BUILD=
             -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=RD32I
             -DLLVM_DEFAULT_TARGET_TRIPLE=rd32i-unknown-none-elf
@@ -21,7 +22,7 @@ block()
         DEPENDS "${CMAKE_CURRENT_LIST_FILE}" "${PROJECT_BINARY_DIR}/CMakeCache.txt"
         VERBATIM
     )
-    foreach(tool IN ITEMS llvm-mc llvm-objcopy)
+    foreach(tool IN ITEMS llvm-mc llvm-objcopy lld)
         add_custom_target(${tool}
             COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --target ${tool} --parallel 4
             DEPENDS "${binary_dir}/CMakeCache.txt"
@@ -30,12 +31,17 @@ block()
             VERBATIM
         )
     endforeach()
-    add_custom_target(check-rd32i-mc
-        COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --parallel 4
-            --target FileCheck llvm-config llvm-readobj count not
-        COMMAND "${binary_dir}/bin/llvm-lit" -sv "${source_dir}/test/MC/RD32I"
-        USES_TERMINAL
-        VERBATIM
-    )
-    add_dependencies(check-rd32i-mc llvm-mc)
+    set(mc_tests "${source_dir}/test/MC/RD32I")
+    set(link_tests "${source_dir}/../lld/test/ELF/rd32i")
+    foreach(suite IN ITEMS mc link)
+        add_custom_target(check-rd32i-${suite}
+            COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --parallel 4
+                --target FileCheck llvm-config llvm-readobj count not
+            COMMAND "${binary_dir}/bin/llvm-lit" -sv "${${suite}_tests}"
+            USES_TERMINAL
+            VERBATIM
+        )
+        add_dependencies(check-rd32i-${suite} llvm-mc)
+    endforeach()
+    add_dependencies(check-rd32i-link lld)
 endblock()

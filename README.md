@@ -17,7 +17,7 @@ See [AGENTS.md](AGENTS.md) for the target architecture and Docker image setup.
 
 For assembler and compiler development, fetch the pinned LLVM fork with `git submodule update --init toolchain/llvm-project`. Its upstream baseline is `llvmorg-23.1.7`. Hardware builds can skip this checkout.
 
-Build the RD32I assembler with `cmake --build --preset default --target llvm-mc`. Run it from `build/toolchain/llvm/bin/llvm-mc`, or build `check-rd32i-mc` to run its LLVM tests.
+Build the RD32I assembler with `cmake --build --preset default --target llvm-mc`. Build `lld` for the linker. Run the toolchain regressions with `check-rd32i-mc` and `check-rd32i-link`.
 
 ## Boot the CPU
 
@@ -32,6 +32,6 @@ cmake --build --preset default --target boot-ok-sim
 ctest --preset default -R '^boot_ok'
 ```
 
-The build assembles [boot.S](firmware/examples/boot_ok/boot.S) into `build/targets/boot-ok-sim/boot.bin`. The simulator boots that image at address zero and decodes the UART TX pin to stdout. Expected output is `OK` followed by LF. Pass another raw ROM as the simulator’s first argument to run it instead.
+The build assembles [boot.S](firmware/examples/boot_ok/boot.S) and [putc.S](firmware/common/putc.S) separately. LLD resolves the UART calls and places `_start` at zero in `boot.elf`. The build extracts its text into `build/targets/boot-ok-sim/boot.bin`. The simulator boots that image at address zero and decodes the UART TX pin to stdout. Expected output is `OK` followed by LF. Pass another raw ROM as the simulator’s first argument to run it instead.
 
 Firmware includes the profile-generated `soc.inc` for addresses, sizes, and the initial `STACK_TOP` (one byte past SRAM). The `boot_ok.stack` regression runs a separate ROM with nested calls, stack frames, and byte-lane accesses.

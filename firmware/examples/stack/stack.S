@@ -1,6 +1,6 @@
 /* Emit OK only after nested returns, sp restoration, and byte-lane checks. */
     .include "soc.inc"
-    .text
+    .section .text.start,"ax",@progbits
     .globl _start
 _start:
     li    sp, STACK_TOP
@@ -45,11 +45,4 @@ lanes:
     li    r4, 0x12344f00
     bne   r7, r4, failed
     lbu   r3, 1(r6)
-    ret
-
-putc:
-    lbu   r4, 4(r5)
-    andi  r4, r4, 1
-    beq   r4, r0, putc
-    sb    r3, 0(r5)
     ret
