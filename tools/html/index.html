@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Physical layout viewer</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/three.min.js"></script>
+  <script defer src="layout.js"></script>
+  <script defer src="effects.js"></script>
+  <script defer src="io-labels.js"></script>
+  <script defer src="viewer.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Physical layout viewer</h1>
+    <dl class="stats" id="stats"></dl>
+  </header>
+  <form id="loader">
+    <label>Routed DEF <input id="defFile" type="file" accept=".def" required></label>
+    <div>
+      <label>Add technology and cell LEFs <input id="lefFiles" type="file" accept=".lef,.tlef" multiple></label>
+      <ul id="libraries" aria-label="Selected LEFs"></ul>
+    </div>
+    <button type="submit">Open layout</button>
+    <output id="message" role="status"></output>
+  </form>
+  <main hidden>
+    <section class="stage" aria-label="Chip layout">
+      <div class="scene-frame">
+      <div id="viewport" tabindex="0" aria-label="3D viewport. Arrow keys orbit, plus and minus zoom."></div>
+      <div class="view-toolbar">
+        <div class="camera">
+          <button id="top" type="button" aria-pressed="true">Wafer</button>
+          <button id="perspective" type="button" aria-pressed="false">Layered</button>
+          <button id="reset" type="button">Reset view</button>
+        </div>
+        <label class="label-filter" for="ioLabelMode">
+          I/O labels
+          <select id="ioLabelMode">
+            <option value="overview" selected>Overview</option>
+            <option value="outputs">Outputs</option>
+            <option value="inputs">Inputs</option>
+            <option value="all">All pins</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+      </div>
+      <div class="stage-footer">
+        <p id="failure" role="alert" hidden></p>
+        <p id="selection" aria-live="polite">Click a cell or pin label to inspect it</p>
+        <p class="help">Drag to pan · Scroll or pinch to zoom</p>
+      </div>
+      </div>
+    </section>
+    <aside>
+      <label for="signalPicker">Highlight net</label>
+      <select id="signalPicker"></select>
+      <details class="stack-controls" open>
+        <summary>Layer controls</summary>
+        <div class="aside-heading">
+        <label class="spacing" for="spacing">
+          Layer spacing <output id="spacingValue" for="spacing">2.5 µm</output>
+        </label>
+        <input id="spacing" type="range" min="0.18" max="5" step="any" value="2.5">
+      </div>
+      <div id="layers" class="layers"></div>
+      <p class="aside-note">The viewer exaggerates layer spacing. The layout uses the original die coordinates.</p>
+      </details>
+    </aside>
+  </main>
+</body>
+</html>
