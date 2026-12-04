@@ -8,7 +8,7 @@ block()
     endif()
 
     add_custom_command(
-        OUTPUT "${binary_dir}/CMakeCache.txt"
+        OUTPUT "${binary_dir}/CMakeCache.txt" "${binary_dir}/build.ninja"
         COMMAND "${CMAKE_COMMAND}" -S "${source_dir}" -B "${binary_dir}" -G Ninja
             "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
             "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
@@ -19,7 +19,7 @@ block()
             -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=RD32I
             -DLLVM_DEFAULT_TARGET_TRIPLE=rd32i-unknown-none-elf
             -DLLVM_TOOL_LLVM_DRIVER_BUILD=OFF
-        DEPENDS "${CMAKE_CURRENT_LIST_FILE}" "${PROJECT_BINARY_DIR}/CMakeCache.txt"
+        DEPENDS "${CMAKE_CURRENT_LIST_FILE}"
         VERBATIM
     )
     foreach(tool IN ITEMS llvm-mc llvm-objcopy llvm-readobj llvm-objdump lld llc clang)
@@ -36,7 +36,7 @@ block()
     set(codegen_tests "${source_dir}/test/CodeGen/RD32I")
     foreach(suite IN ITEMS mc link codegen)
         set(test_tools FileCheck llvm-config llvm-readobj count not)
-        if(suite STREQUAL "codegen")
+        if(suite STREQUAL "codegen" OR suite STREQUAL "link")
             list(APPEND test_tools split-file)
         endif()
         add_custom_target(check-rd32i-${suite}

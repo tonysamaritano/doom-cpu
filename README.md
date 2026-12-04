@@ -34,6 +34,8 @@ cmake --preset default
 cmake --build --preset default --target check-doom-e1m1
 ```
 
+Run `cmake --build --preset default --target view-doom-demo` on macOS to watch the shareware DEMO1 recording play on the SPI LCD. Playback advances one game tic per frame at simulator speed and needs no input. Close the window to stop early. For a headless eight-frame playback regression, build `check-doom-demo`.
+
 The firmware renders the first frame of E1M1 using the pinned compact engine and its shareware WHX. The simulated SoC provides 4 MiB of flash and 512 KiB of SRAM. DMA streams the 320×200 RGB565 frame to a simulated SPI LCD. CTest compares the LCD pixels with both the SRAM image and the recorded E1M1 digest. The capture is `build/targets/doom-e1m1/e1m1.ppm`.
 
 On macOS, run `cmake --build --preset default --target view-doom-e1m1` to watch the simulated LCD. Its pixels come from MOSI, sampled on rising SCLK edges while CS is active.
@@ -47,6 +49,10 @@ build/targets/rd32im-doom-sim/app/rd32i_sim --cycles 40000000 \
 For headless capture, use `--framebuffer-out frame.ppm` in place of `--framebuffer-window`. The `check-doom-rd32im` target tests the standalone engine archive and its M instructions.
 
 The Doom SoC also supports SRAM-to-SPI and SRAM-to-UART transmit DMA, including high-byte-first RGB565 output. [Register map and firmware sequence](docs/architecture/spi-dma.md)
+
+## Verify the project
+
+With both submodules initialized and the default preset configured, run `cmake --build --preset verify`. This builds the test inputs, runs the four LLVM target suites and both core proofs, then runs CTest across RTL, firmware, Doom, and host tools. The DEF/LEF viewer regression requires Node.js. The physical recovery tests use local fixtures. Build `pong-nangate45` separately for a live route.
 
 ## Check firmware
 

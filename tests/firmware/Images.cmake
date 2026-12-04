@@ -97,4 +97,4 @@ add_test(NAME firmware.dma-uart COMMAND "${dma_sim}" --cycles 16000000
     --stop-on-line DMA --expect "DMA\n" "${dma_rom}")
 add_test(NAME firmware.dma-spi COMMAND "${dma_sim_dir}/spi_dma_pins" "${dma_rom}")
 set_tests_properties(firmware.dma-uart firmware.dma-spi PROPERTIES LABELS firmware TIMEOUT 90)
-add_dependencies(check-firmware rd32im-doom-sim spi-dma-rom)
+add_dependencies(firmware-test-inputs rd32im-doom-sim spi-dma-rom)

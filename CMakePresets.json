@@ -15,6 +15,12 @@
     {
       "name": "default",
       "configurePreset": "default"
+    },
+    {
+      "name": "verify",
+      "inherits": "default",
+      "targets": ["check-project"],
+      "environment": { "CMAKE_BUILD_PARALLEL_LEVEL": "2" }
     }
   ],
   "testPresets": [

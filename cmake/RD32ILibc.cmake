@@ -32,7 +32,7 @@ block()
         VERBATIM
     )
     add_custom_command(
-        OUTPUT "${rd32i_libc_build}/CMakeCache.txt"
+        OUTPUT "${rd32i_libc_build}/CMakeCache.txt" "${rd32i_libc_build}/build.ninja"
         COMMAND "${CMAKE_COMMAND}" -S "${source}/runtimes" -B "${rd32i_libc_build}" -G Ninja
             -DRUNTIMES_TARGET_TRIPLE=rd32i-unknown-none-elf -C "${cache}"
             -DCMAKE_BUILD_TYPE=Release
@@ -45,7 +45,7 @@ block()
         DEPENDS "${cache}" "${source}/libc/cmake/caches/baremetal_common.cmake"
             "${config}/config.json" "${config}/entrypoints.txt" "${config}/headers.txt"
             "${fork_config}/rd32i/entrypoints.txt" "${fork_config}/rd32i/headers.txt"
-            "${source}/cmake/Modules/LLVMVersion.cmake" "${CMAKE_CURRENT_LIST_FILE}" "${PROJECT_BINARY_DIR}/CMakeCache.txt"
+            "${source}/cmake/Modules/LLVMVersion.cmake" "${CMAKE_CURRENT_LIST_FILE}"
             "${llvm}/bin/clang" "${llvm}/bin/llvm-ar" "${llvm}/bin/llvm-ranlib"
         VERBATIM
     )

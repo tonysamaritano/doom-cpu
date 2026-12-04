@@ -1,12 +1,14 @@
 include_guard(GLOBAL)
 
+add_custom_target(firmware-test-inputs)
 add_custom_target(check-firmware
     COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}"
         --label-regex "^firmware$" --no-tests=error --output-on-failure
     USES_TERMINAL
     VERBATIM
 )
-add_dependencies(check-firmware rd32i-sim llvm-mc llvm-objcopy)
+add_dependencies(check-firmware firmware-test-inputs)
+add_dependencies(firmware-test-inputs rd32i-sim llvm-mc llvm-objcopy)
 
 get_property(sram_bytes GLOBAL PROPERTY "DOOM_CPU_SOC.${rd32i_sim_profile}.STACK_SIZE")
 add_test(NAME firmware.stack-reservation COMMAND "${CMAKE_COMMAND}"
@@ -32,5 +34,5 @@ function(doom_cpu_add_firmware_case target rom profile test expected_line expect
         -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_output.cmake"
     )
     set_tests_properties("${test}" PROPERTIES LABELS firmware)
-    add_dependencies(check-firmware ${target} ${runner})
+    add_dependencies(firmware-test-inputs ${target} ${runner})
 endfunction()

@@ -34,6 +34,8 @@ Build `risc-doom-core-proof` to rerun the Yosys induction checks for in-order co
 
 ## Run and verify
 
+Use `check-project` for the integration gate after initializing both submodules. It builds simulator test providers from their design manifests before CTest discovery. For new firmware or Doom regression inputs, attach the build prerequisites to `firmware-test-inputs` or `doom-test-inputs` so focused and project-wide checks use the same products.
+
 Keep synthesizable Verilog in `rtl/`, portable C libraries in `src/`, firmware entry points and board support in `firmware/`, host frontends in `sim/`, and RTL regressions in `tests/rtl/`. Run `tools/scripts/format check` for C-family and RTL changes; use `fix` to apply the repository style.
 
 Build `pong-sim` before running `ctest --preset default -R pong`. The suite covers video, controls, rallies, and scoring. The merged coverage report is `build/targets/pong-sim/tests/coverage/report.txt`. The Metal smoke test needs a macOS GPU.
