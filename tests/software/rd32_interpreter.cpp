@@ -460,20 +460,33 @@ void poll_equivalence(const rd::Profile &p, unsigned count, unsigned budget,
 
 int main(int argc, char **argv)
 {
-    const auto *p = argc == 2 ? rd::find_profile(argv[1]) : nullptr;
-    check(p != nullptr, "missing profile");
-    check(p->multiply == (p->name != "rd32i-base"), "profile M gate");
-    arithmetic(*p);
-    memory(*p);
-    control(*p);
-    if (p->dma.size)
+    check(argc == 3, "expected a profile name and M setting");
+    const auto *p = rd::find_profile(argv[1]);
+    check(p != nullptr, "unknown profile");
+    const std::string_view expected_m = argv[2];
+    check(expected_m == "on" || expected_m == "off", "invalid M setting");
+    check(p->multiply == (expected_m == "on"), "profile M gate");
+    if (p->rom.size >= 8)
     {
-        devices(*p);
-        serial_arbitration(*p);
-        register_aliases(*p);
-        for (unsigned batch : {1u, 2u, 17u, 64u, 257u, 4096u})
-            for (unsigned count : {1u, 2u, 3u, 25u})
+        arithmetic(*p);
+        if (p->ram.size >= 4)
+            memory(*p);
+        control(*p);
+    }
+    if (p->ram.size < 4 || p->uart.size < 8 || p->spi.size < 16 ||
+        p->dma.size < 16)
+        return 0;
+
+    devices(*p);
+    serial_arbitration(*p);
+    register_aliases(*p);
+    if (p->rom.size >= 12)
+        for (unsigned count : {1u, 2u, 3u, 25u})
+        {
+            if (count > p->ram.size)
+                continue;
+            for (unsigned batch : {1u, 2u, 17u, 64u, 257u, 4096u})
                 for (bool uart_pending : {false, true})
                     poll_equivalence(*p, count, batch, uart_pending);
-    }
+        }
 }

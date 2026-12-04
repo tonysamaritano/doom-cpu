@@ -1,8 +1,21 @@
+set(stack_profile rd32i-base)
 doom_cpu_add_firmware_image(stack-rom
-    PROFILE rd32i-base IMAGE stack STARTUP OWN CONSOLE UART_TX
+    PROFILE ${stack_profile} IMAGE stack STARTUP OWN CONSOLE UART_TX
     SOURCES stack/stack.S
     BOOT_COMPAT TEST_CASE boot_ok.stack
 )
+get_property(sram_bytes GLOBAL PROPERTY "DOOM_CPU_SOC.${stack_profile}.STACK_SIZE")
+add_test(NAME firmware.stack-reservation COMMAND "${CMAKE_COMMAND}"
+    "-DMC=${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-mc"
+    "-DLLD=${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/lld"
+    "-DSCRIPT=${PROJECT_SOURCE_DIR}/firmware/runtime/rom.ld"
+    "-DMAP_DIR=${PROJECT_BINARY_DIR}/targets/stack-rom"
+    "-DWORK=${PROJECT_BINARY_DIR}/targets/stack-rom/boundary"
+    "-DSRAM_BYTES=${sram_bytes}"
+    -P "${CMAKE_CURRENT_LIST_DIR}/check_stack.cmake"
+)
+set_tests_properties(firmware.stack-reservation PROPERTIES LABELS firmware-link)
+add_dependencies(firmware-test-inputs stack-rom llvm-mc lld)
 
 doom_cpu_add_firmware_image(globals-rom
     PROFILE rd32i-base IMAGE globals STARTUP CRT0 CONSOLE UART_TX

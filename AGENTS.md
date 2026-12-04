@@ -38,6 +38,8 @@ Use `check-project` for the integration gate after initializing both submodules.
 
 Keep synthesizable Verilog in `rtl/`, portable C libraries in `src/`, firmware entry points and board support in `firmware/`, host frontends in `sim/`, and RTL regressions in `tests/rtl/`. Run `tools/scripts/format check` for C-family and RTL changes; use `fix` to apply the repository style.
 
+The functional interpreter lives in `sim/interpreter/` and the Verilator SoC harness in `sim/rd32i/`. Their shared ROM loader, UART line observer, SPI LCD and display code live in `sim/common/`. Keep instruction execution independent of peripheral registers. The CPU can recognize a stable polling loop, but the bus owns whether a read has side effects and how far devices can advance. Verify new shortcuts against single stepping and keep the pin-level RTL runner as the independent reference.
+
 Build `pong-sim` before running `ctest --preset default -R pong`. The suite covers video, controls, rallies, and scoring. The merged coverage report is `build/targets/pong-sim/tests/coverage/report.txt`. The Metal smoke test needs a macOS GPU.
 
 For physical changes, build `pong-nangate45`. Check `openroad-verify.log` and `drc.rpt` in its target directory. The build requires complete routing, zero detailed-router violations, valid placement, and connected supply grids. The viewer ZIP contains one DEF and two LEFs.

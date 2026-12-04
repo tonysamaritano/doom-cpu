@@ -9,12 +9,30 @@ add_test(NAME display.spi-lcd COMMAND spi-lcd-test)
 
 add_executable(rd32-interpreter-test "${CMAKE_CURRENT_LIST_DIR}/software/rd32_interpreter.cpp")
 target_link_libraries(rd32-interpreter-test PRIVATE rd32-machine)
+add_test(NAME interpreter.runner-errors COMMAND "${CMAKE_COMMAND}"
+    "-DSIM=$<TARGET_FILE:rd32-interpreter>"
+    "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/runner-errors"
+    -P "${CMAKE_CURRENT_LIST_DIR}/software/interpreter_errors.cmake")
+set_tests_properties(interpreter.runner-errors PROPERTIES LABELS interpreter)
 set_target_properties(rd32-interpreter-test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/rd32-interpreter")
-foreach(profile IN ITEMS rd32i-base rd32im-base rd32im-doom)
-    add_test(NAME interpreter.isa.${profile} COMMAND rd32-interpreter-test ${profile})
+get_target_property(interpreter_profiles rd32-interpreter DOOM_CPU_PROFILES)
+foreach(profile IN LISTS interpreter_profiles)
+    get_property(core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
+    get_property(features GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.MATTR")
+    set(expected_m off)
+    if(features STREQUAL "+m")
+        set(expected_m on)
+    endif()
+    add_test(NAME interpreter.isa.${profile} COMMAND rd32-interpreter-test ${profile} ${expected_m})
     set_tests_properties(interpreter.isa.${profile} PROPERTIES LABELS interpreter)
 endforeach()
+add_test(NAME interpreter.profile-configuration COMMAND "${CMAKE_COMMAND}"
+    "-DREPO=${PROJECT_SOURCE_DIR}"
+    "-DCXX=${CMAKE_CXX_COMPILER}"
+    "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/profiles"
+    -P "${CMAKE_CURRENT_LIST_DIR}/cmake/InterpreterProfiles.cmake")
+set_tests_properties(interpreter.profile-configuration PROPERTIES LABELS interpreter)
 add_dependencies(interpreter-test-inputs rd32-interpreter-test doom-demo)
 add_custom_target(check-rd32-interpreter
     COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" -L "^interpreter$"
