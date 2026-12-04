@@ -2,8 +2,8 @@ set(fork "${CMAKE_CURRENT_LIST_DIR}/../../toolchain/llvm-project")
 include("${fork}/libc/cmake/caches/baremetal_common.cmake")
 include("${fork}/cmake/Modules/LLVMVersion.cmake")
 
-# The runtime is built with this fork's Clang. CMake's compiler ID program
-# takes global addresses, which RD32I cannot yet lower.
+# The freestanding target uses the pinned Clang version and ABI. Configure
+# the runtime without linking CMake's hosted compiler probes.
 foreach(lang IN ITEMS C CXX)
     set(CMAKE_${lang}_COMPILER_FORCED TRUE CACHE BOOL "")
     set(CMAKE_${lang}_COMPILER_ID_RUN TRUE CACHE BOOL "")

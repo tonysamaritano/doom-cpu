@@ -14,6 +14,6 @@ The default architecture is RD32I. Its software arithmetic helpers are listed be
 
 The builtins archive uses the pinned compiler-rt sources. Its RD32I assembly provides the 32-bit multiplication primitive. C's rules for signed overflow, division by zero and shift counts still apply.
 
-The selected LLVM libc entry points include `errno`, `printf`, `stdout`, `memcpy`, `memset` and `strlen`. Overlapping moves that require `memmove`, floating-point helpers and general hosted C facilities are outside this runtime surface.
+The fork supplies the baseline LLVM libc entry points. The [firmware configuration](../../cmake/toolchains/rd32i-libc/entrypoints.txt) also enables the string, formatting and allocation routines used by Doom. With the default ROM script, LLVM libc allocates between the aligned end of BSS and the reserved stack. An image with a custom layout supplies the same two linker symbols, `_end` and `__llvm_libc_heap_limit`. Overlapping moves that require `memmove`, floating-point helpers and general hosted C facilities are outside this runtime surface.
 
 Run `cmake --build --preset default --target check-firmware` to compile, link and run the arithmetic cases along with the rest of the firmware suite. The arithmetic images use variable operands and check unsigned wraparound, signed division and remainder, 64-bit operands and shifts at the word boundary on the simulated SoC.

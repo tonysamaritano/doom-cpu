@@ -1,8 +1,11 @@
-    .include "soc.inc"
     .section .text.start,"ax",@progbits
     .globl _start
 _start:
-    li    sp, STACK_TOP
+    /* The linker script selects the image's stack placement. */
+    jal   r3, .Lboot
+    .long __stack_top
+.Lboot:
+    lw    sp, 0(r3)
     jal   r1, init_memory
     jal   r1, main
 .Lidle:

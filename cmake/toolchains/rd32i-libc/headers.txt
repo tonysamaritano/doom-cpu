@@ -1,0 +1,3 @@
+include("${LIBC_SOURCE_DIR}/config/baremetal/rd32i/headers.txt")
+
+list(APPEND TARGET_PUBLIC_HEADERS libc.include.ctype libc.include.stdlib)

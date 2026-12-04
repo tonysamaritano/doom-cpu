@@ -19,3 +19,27 @@ foreach(extra IN ITEMS 0 1)
         message(FATAL_ERROR "Unexpected stack boundary result for ${used} static bytes: ${status} ${diagnostic}")
     endif()
 endforeach()
+
+# A referenced libc heap requires 24 aligned bytes. A byte of added static
+# storage moves its start to the next 8-byte boundary, leaving only 16 bytes.
+foreach(extra IN ITEMS 0 1)
+    math(EXPR used "${SRAM_BYTES} - ${stack_bytes} - 24 + ${extra}")
+    file(WRITE "${WORK}/heap.s" "
+    .section .text.start,\"ax\",@progbits
+    .globl _start
+_start:
+    ret
+    .long _end, __llvm_libc_heap_limit
+    .bss
+    .space ${used}
+")
+    execute_process(COMMAND "${MC}" --triple=rd32i --filetype=obj
+        "${WORK}/heap.s" -o "${WORK}/heap.o" COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(COMMAND "${LLD}" -flavor gnu
+        -L "${MAP_DIR}" -T "${SCRIPT}" "${WORK}/heap.o" -o "${WORK}/heap.elf"
+        RESULT_VARIABLE status ERROR_VARIABLE diagnostic)
+    if((extra EQUAL 0 AND NOT status EQUAL 0) OR
+       (extra EQUAL 1 AND (status EQUAL 0 OR NOT diagnostic MATCHES "insufficient space for the libc heap")))
+        message(FATAL_ERROR "Unexpected libc heap boundary result for ${used} static bytes: ${status} ${diagnostic}")
+    endif()
+endforeach()

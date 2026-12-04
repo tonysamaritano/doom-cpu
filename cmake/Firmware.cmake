@@ -84,20 +84,23 @@ function(doom_cpu_add_firmware_library library arch)
     set_property(TARGET ${arch}-${library} PROPERTY DOOM_CPU_C_OPTIONS "${options}")
 endfunction()
 
-function(doom_cpu_link_rom name output)
+function(doom_cpu_link_rom name output script)
+    cmake_parse_arguments(PARSE_ARGV 3 LINK "" "" "INPUTS;OPTIONS;SECTIONS")
     set(tools "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin")
-    set(script "${PROJECT_SOURCE_DIR}/firmware/runtime/rom.ld")
+    set(sections "")
+    foreach(section IN ITEMS .text .rodata .data ${LINK_SECTIONS})
+        list(APPEND sections "--only-section=${section}")
+    endforeach()
     add_custom_command(
         OUTPUT "${output}/${name}.elf"
         COMMAND "${tools}/lld" -flavor gnu -L "${output}" -T "${script}" --print-memory-usage
-            ${ARGN} -o "${output}/${name}.elf"
-        DEPENDS "${tools}/lld" "${script}" "${output}/memory.ld" ${ARGN}
+            ${LINK_OPTIONS} ${LINK_INPUTS} -o "${output}/${name}.elf"
+        DEPENDS "${tools}/lld" "${script}" "${output}/memory.ld" ${LINK_INPUTS}
         VERBATIM
     )
     add_custom_command(
         OUTPUT "${output}/${name}.bin"
-        COMMAND "${tools}/llvm-objcopy" --only-section=.text --only-section=.rodata
-            --only-section=.data -O binary "${output}/${name}.elf" "${output}/${name}.bin"
+        COMMAND "${tools}/llvm-objcopy" ${sections} -O binary "${output}/${name}.elf" "${output}/${name}.bin"
         DEPENDS "${output}/${name}.elf" "${tools}/llvm-objcopy"
         VERBATIM
     )
@@ -105,8 +108,8 @@ endfunction()
 
 function(doom_cpu_add_firmware_image target)
     cmake_parse_arguments(PARSE_ARGV 1 IMAGE "BOOT_COMPAT"
-        "PROFILE;IMAGE;STARTUP;CONSOLE;OPTIMIZATION;TEST_CASE;EXPECTED_LINE;EXPECTED_SHA256"
-        "SOURCES;LIBRARIES;ASM_INCLUDES;C_OPTIONS;C_HEADERS")
+        "PROFILE;IMAGE;STARTUP;CONSOLE;OPTIMIZATION;TEST_CASE;EXPECTED_LINE;EXPECTED_SHA256;LINKER_SCRIPT"
+        "SOURCES;LIBRARIES;ASM_INCLUDES;C_OPTIONS;C_HEADERS;LINK_OPTIONS;ROM_SECTIONS")
     if(DEFINED IMAGE_UNPARSED_ARGUMENTS OR DEFINED IMAGE_KEYWORDS_MISSING_VALUES
             OR NOT IMAGE_PROFILE OR NOT IMAGE_SOURCES OR NOT IMAGE_STARTUP MATCHES "^(OWN|CRT0)$")
         message(FATAL_ERROR "Invalid firmware image declaration for '${target}'")
@@ -209,7 +212,11 @@ function(doom_cpu_add_firmware_image target)
     endforeach()
 
     set(rom "${output}/${IMAGE_IMAGE}.bin")
-    doom_cpu_link_rom("${IMAGE_IMAGE}" "${output}" ${objects} ${libraries})
+    if(NOT IMAGE_LINKER_SCRIPT)
+        set(IMAGE_LINKER_SCRIPT "${PROJECT_SOURCE_DIR}/firmware/runtime/rom.ld")
+    endif()
+    doom_cpu_link_rom("${IMAGE_IMAGE}" "${output}" "${IMAGE_LINKER_SCRIPT}" INPUTS ${objects} ${libraries}
+        OPTIONS ${IMAGE_LINK_OPTIONS} SECTIONS ${IMAGE_ROM_SECTIONS})
     add_custom_target(${target} DEPENDS "${rom}")
     list(REMOVE_DUPLICATES tool_targets)
     add_dependencies(${target} ${tool_targets})

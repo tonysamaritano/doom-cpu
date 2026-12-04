@@ -24,6 +24,14 @@ doom_cpu_add_firmware_image(printf-formats-rom
     BOOT_COMPAT TEST_CASE boot_ok.printf-formats EXPECTED_LINE "-7 RD32I 123456789abcdef0 A 4294967297 %"
 )
 
+doom_cpu_add_firmware_image(libc-alloc-rom
+    PROFILE rd32i-base STARTUP CRT0 CONSOLE UART_STDIO
+    SOURCES libc_alloc.c
+    LIBRARIES libc builtins C_HEADERS stdio.h stdlib.h
+    C_OPTIONS -fno-builtin-malloc -fno-builtin-realloc -fno-builtin-free
+    TEST_CASE firmware.libc-alloc EXPECTED_LINE "Allocator OK"
+)
+
 doom_cpu_add_firmware_image(llvm-add-rom
     PROFILE rd32i-base IMAGE llvm_add STARTUP CRT0 CONSOLE UART_TX
     SOURCES llvm_add/main.S llvm_add/add.ll ASM_INCLUDES report_ok.inc
