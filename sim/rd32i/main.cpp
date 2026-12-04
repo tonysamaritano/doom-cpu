@@ -1,4 +1,5 @@
 #include "Vrisc_doom_soc.h"
+#include "display.h"
 #include "framebuffer.h"
 #include "rom_image.h"
 #include "spi_lcd.h"
@@ -19,7 +20,7 @@ struct Options
     std::optional<std::string_view> expected;
     std::optional<std::string_view> stop_line;
     std::optional<uint32_t> begin_pc, end_pc;
-    std::optional<Framebuffer> framebuffer;
+    std::optional<SramFramebuffer> framebuffer;
     const char *framebuffer_path = nullptr;
     bool spi_lcd = false;
     bool framebuffer_window = false;
@@ -43,11 +44,9 @@ static bool parse_options(int argc, char **argv, Options &options)
             break;
         if (flag == "--spi-lcd")
         {
-            if (options.framebuffer)
+            if (options.framebuffer || options.spi_lcd)
                 return false;
             options.spi_lcd = true;
-            options.framebuffer =
-                Framebuffer{0, SpiLcd::width, SpiLcd::height, 0};
             continue;
         }
         if (flag == "--framebuffer-window")
@@ -92,16 +91,16 @@ static bool parse_options(int argc, char **argv, Options &options)
         }
         else if (flag == "--framebuffer")
         {
-            if (argc - next < 4 || options.framebuffer)
+            if (argc - next < 4 || options.framebuffer || options.spi_lcd)
                 return false;
             auto address = argument;
             const bool hex = address.substr(0, 2) == "0x";
             if (hex)
                 address.remove_prefix(2);
-            Framebuffer framebuffer;
+            SramFramebuffer framebuffer;
             if (!parse_unsigned(address, framebuffer.address, hex ? 16 : 10) ||
-                !parse_unsigned(argv[next++], framebuffer.width) ||
-                !parse_unsigned(argv[next++], framebuffer.height) ||
+                !parse_unsigned(argv[next++], framebuffer.size.width) ||
+                !parse_unsigned(argv[next++], framebuffer.size.height) ||
                 !parse_unsigned(argv[next++], framebuffer.stride) ||
                 std::string_view(argv[next++]) != "rgb565")
                 return false;
@@ -113,7 +112,7 @@ static bool parse_options(int argc, char **argv, Options &options)
             return false;
     }
     if (next != argc - 1 ||
-        options.framebuffer.has_value() !=
+        (options.framebuffer.has_value() || options.spi_lcd) !=
             (options.framebuffer_path || options.framebuffer_window))
         return false;
     options.rom_path = argv[next];
@@ -135,8 +134,7 @@ int main(int argc, char **argv)
             stderr);
         return 1;
     }
-    if (options.framebuffer && !options.spi_lcd &&
-        !options.framebuffer->in_sram())
+    if (options.framebuffer && !options.framebuffer->in_sram())
     {
         std::fputs("Framebuffer dimensions, byte stride, or address exceed "
                    "the SRAM region\n",
@@ -153,14 +151,18 @@ int main(int argc, char **argv)
     const auto rom = load_rom(options.rom_path, RD32I_ROM_SIZE);
     if (rom.empty())
         return 1;
+    ImageSize image_size{};
+    if (options.spi_lcd)
+        image_size = SpiLcd::size;
+    else if (options.framebuffer)
+        image_size = options.framebuffer->size;
 
 #ifdef RD32I_FRAMEBUFFER_WINDOW
     std::unique_ptr<FramebufferWindow> window;
     if (options.framebuffer_window)
     {
-        window = std::make_unique<FramebufferWindow>(
-            options.framebuffer->width, options.framebuffer->height,
-            options.spi_lcd);
+        window =
+            std::make_unique<FramebufferWindow>(image_size, options.spi_lcd);
         if (!window->is_open())
         {
             std::fputs("Cannot open framebuffer window\n", stderr);
@@ -224,11 +226,17 @@ int main(int argc, char **argv)
         soc.eval();
         if (soc.reset)
             continue;
-        if (lcd &&
-            !lcd->sample(soc.spi_cs_n, soc.spi_sclk, soc.spi_dc, soc.spi_mosi))
+        if (lcd)
         {
-            std::fputs("Invalid SPI LCD transaction\n", stderr);
-            return 1;
+            if (const char *error = lcd->sample(soc.spi_cs_n, soc.spi_sclk,
+                                                soc.spi_dc, soc.spi_mosi))
+            {
+                std::fprintf(stderr,
+                             "Invalid SPI LCD transaction at cycle %" PRIu64
+                             ": %s\n",
+                             cycle, error);
+                return 1;
+            }
         }
         if (soc.halted)
         {
@@ -240,8 +248,13 @@ int main(int argc, char **argv)
         {
             if (window->wants_frame())
             {
-                if (!window->show(lcd ? lcd->pixels
-                                      : options.framebuffer->snapshot(soc)))
+                if (lcd)
+                {
+                    if (const auto *frame = lcd->frame();
+                        frame && !window->show(*frame))
+                        return 1;
+                }
+                else if (!window->show(options.framebuffer->snapshot(soc)))
                     return 1;
             }
             else if (!window->is_open())
@@ -365,17 +378,26 @@ int main(int argc, char **argv)
         std::fprintf(stderr, " | final stop bit sampled at cycle %" PRIu64,
                      last_stop_cycle);
     std::fputc('\n', stderr);
-    if (options.framebuffer)
+    if (lcd && lcd->receiving_frame())
     {
-        if (lcd && !lcd->complete)
-        {
-            std::fputs("SPI LCD frame incomplete\n", stderr);
-            return 1;
-        }
-        const auto pixels =
-            lcd ? lcd->pixels : options.framebuffer->snapshot(soc);
+        std::fputs("SPI LCD frame incomplete at end of simulation: chip select "
+                   "is still active\n",
+                   stderr);
+        return 1;
+    }
+    if (lcd && !lcd->frame())
+    {
+        std::fputs("SPI LCD frame incomplete: no frame received\n", stderr);
+        return 1;
+    }
+    if (lcd || options.framebuffer)
+    {
+        std::vector<uint8_t> sram_pixels;
+        if (options.framebuffer)
+            sram_pixels = options.framebuffer->snapshot(soc);
+        const auto &pixels = lcd ? *lcd->frame() : sram_pixels;
         if (options.framebuffer_path &&
-            !options.framebuffer->write_ppm(options.framebuffer_path, pixels))
+            !write_ppm(options.framebuffer_path, image_size, pixels))
             return 1;
 #ifdef RD32I_FRAMEBUFFER_WINDOW
         if (window)

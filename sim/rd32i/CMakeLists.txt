@@ -12,7 +12,7 @@ if(NOT sram_size)
     message(FATAL_ERROR "The RD32I simulator requires an SRAM0 memory region")
 endif()
 
-add_executable(rd32i_sim main.cpp framebuffer.cpp)
+add_executable(rd32i_sim main.cpp display.cpp framebuffer.cpp)
 target_compile_definitions(rd32i_sim PRIVATE
     "RD32I_ROM_BASE=${rom_base}" "RD32I_ROM_SIZE=${rom_size}" "RD32I_UART_CLKS_PER_BIT=${uart_clks_per_bit}"
     "RD32I_SRAM_BASE=${sram_base}" "RD32I_SRAM_SIZE=${sram_size}")

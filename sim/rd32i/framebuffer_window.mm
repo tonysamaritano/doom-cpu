@@ -1,4 +1,4 @@
-#include "framebuffer.h"
+#include "display.h"
 #import <AppKit/AppKit.h>
 #include <algorithm>
 #include <chrono>
@@ -41,8 +41,8 @@ struct FramebufferWindow::App
     Clock::time_point next_refresh = Clock::now();
 };
 
-FramebufferWindow::FramebufferWindow(uint32_t width, uint32_t height, bool lcd)
-    : app(std::make_unique<App>())
+FramebufferWindow::FramebufferWindow(ImageSize size, bool lcd)
+    : size(size), app(std::make_unique<App>())
 {
     @autoreleasepool
     {
@@ -50,10 +50,10 @@ FramebufferWindow::FramebufferWindow(uint32_t width, uint32_t height, bool lcd)
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         [NSApp finishLaunching];
 
-        app->raster = NSMakeSize(width, height);
-        const CGFloat scale = 720.0 / std::max(width, height);
-        const NSRect frame = NSMakeRect(0, 0, std::max(1.0, width * scale),
-                                        std::max(1.0, height * scale));
+        app->raster = NSMakeSize(size.width, size.height);
+        const CGFloat scale = 720.0 / std::max(size.width, size.height);
+        const NSRect frame = NSMakeRect(0, 0, std::max(1.0, size.width * scale),
+                                        std::max(1.0, size.height * scale));
         app->window =
             [[NSWindow alloc] initWithContentRect:frame
                                         styleMask:NSWindowStyleMaskTitled |
@@ -108,6 +108,12 @@ bool FramebufferWindow::show(const std::vector<uint8_t> &pixels)
 {
     if (!app->window.visible)
         return true;
+    if (!size.matches(pixels))
+    {
+        std::fputs("Cannot display framebuffer with incorrect pixel count\n",
+                   stderr);
+        return false;
+    }
     @autoreleasepool
     {
         NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc]
