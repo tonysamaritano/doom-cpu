@@ -1,4 +1,5 @@
 #include "Vrisc_doom_soc.h"
+#include "framebuffer.h"
 #include <charconv>
 #include <cinttypes>
 #include <cstdint>
@@ -15,8 +16,20 @@ struct Options
     const char *rom_path = nullptr;
     uint64_t cycles = 1000000;
     std::optional<std::string_view> expected;
+    std::optional<std::string_view> stop_line;
     std::optional<uint32_t> begin_pc, end_pc;
+    std::optional<Framebuffer> framebuffer;
+    const char *framebuffer_path = nullptr;
+    bool framebuffer_window = false;
 };
+
+template <typename T>
+static bool parse_unsigned(std::string_view value, T &number, int base = 10)
+{
+    const char *end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, number, base);
+    return parsed.ec == std::errc{} && parsed.ptr == end;
+}
 
 static bool parse_options(int argc, char **argv, Options &options)
 {
@@ -26,15 +39,17 @@ static bool parse_options(int argc, char **argv, Options &options)
         const std::string_view flag = argv[next++];
         if (flag == "--")
             break;
+        if (flag == "--framebuffer-window")
+        {
+            options.framebuffer_window = true;
+            continue;
+        }
         if (next == argc)
             return false;
         const std::string_view argument = argv[next++];
         if (flag == "--cycles")
         {
-            const char *end = argument.data() + argument.size();
-            const auto parsed =
-                std::from_chars(argument.data(), end, options.cycles);
-            if (parsed.ec != std::errc{} || parsed.ptr != end ||
+            if (!parse_unsigned(argument, options.cycles) ||
                 options.cycles == 0)
                 return false;
         }
@@ -46,10 +61,7 @@ static bool parse_options(int argc, char **argv, Options &options)
             {
                 if (value.substr(0, 2) == "0x")
                     value.remove_prefix(2);
-                auto end = value.data() + value.size();
-                auto result = std::from_chars(value.data(), end, pc, 16);
-                return result.ec == std::errc{} && result.ptr == end &&
-                       pc % 4 == 0;
+                return parse_unsigned(value, pc, 16) && pc % 4 == 0;
             };
             uint32_t first, last;
             if (!parse_pc(argument, first) || !parse_pc(argv[next++], last) ||
@@ -60,10 +72,38 @@ static bool parse_options(int argc, char **argv, Options &options)
         }
         else if (flag == "--expect")
             options.expected = argument;
+        else if (flag == "--stop-on-line")
+        {
+            if (argument.empty() ||
+                argument.find_first_of("\r\n") != std::string_view::npos)
+                return false;
+            options.stop_line = argument;
+        }
+        else if (flag == "--framebuffer")
+        {
+            if (argc - next < 4 || options.framebuffer)
+                return false;
+            auto address = argument;
+            const bool hex = address.substr(0, 2) == "0x";
+            if (hex)
+                address.remove_prefix(2);
+            Framebuffer framebuffer;
+            if (!parse_unsigned(address, framebuffer.address, hex ? 16 : 10) ||
+                !parse_unsigned(argv[next++], framebuffer.width) ||
+                !parse_unsigned(argv[next++], framebuffer.height) ||
+                !parse_unsigned(argv[next++], framebuffer.stride) ||
+                std::string_view(argv[next++]) != "rgb565")
+                return false;
+            options.framebuffer = framebuffer;
+        }
+        else if (flag == "--framebuffer-out")
+            options.framebuffer_path = argument.data();
         else
             return false;
     }
-    if (next != argc - 1)
+    if (next != argc - 1 ||
+        options.framebuffer.has_value() !=
+            (options.framebuffer_path || options.framebuffer_window))
         return false;
     options.rom_path = argv[next];
     return true;
@@ -116,14 +156,45 @@ int main(int argc, char **argv)
     if (!parse_options(argc, argv, options))
     {
         std::fputs("Usage: rd32i_sim [--cycles N] [--expect TEXT] [--measure "
-                   "BEGIN_PC END_PC] ROM\n",
+                   "BEGIN_PC END_PC] [--stop-on-line TEXT]\n"
+                   "                 [--framebuffer ADDRESS WIDTH HEIGHT "
+                   "STRIDE rgb565\n"
+                   "                  [--framebuffer-out IMAGE.ppm] "
+                   "[--framebuffer-window]] ROM\n",
                    stderr);
         return 1;
     }
+    if (options.framebuffer && !options.framebuffer->in_sram())
+    {
+        std::fputs("Framebuffer dimensions, byte stride, or address exceed "
+                   "the SRAM region\n",
+                   stderr);
+        return 1;
+    }
+#ifndef RD32I_FRAMEBUFFER_WINDOW
+    if (options.framebuffer_window)
+    {
+        std::fputs("Framebuffer window requires macOS\n", stderr);
+        return 1;
+    }
+#endif
     const auto rom = load_rom(options.rom_path);
     if (rom.empty())
         return 1;
 
+#ifdef RD32I_FRAMEBUFFER_WINDOW
+    std::unique_ptr<FramebufferWindow> window;
+    if (options.framebuffer_window)
+    {
+        window = std::make_unique<FramebufferWindow>(
+            options.framebuffer->width, options.framebuffer->height);
+        if (!window->is_open())
+        {
+            std::fputs("Cannot open framebuffer window\n", stderr);
+            return 1;
+        }
+    }
+#endif
     VerilatedContext context;
     context.threads(1);
     Vrisc_doom_soc soc(&context);
@@ -141,8 +212,13 @@ int main(int argc, char **argv)
     std::optional<uint64_t> begin_cycle;
     uint64_t instructions = 0;
     bool measured = false;
+    bool stopped = false;
+    bool cancelled = false;
+    bool line_matches = true;
+    size_t line_length = 0;
     unsigned remaining = 0, bit = 0, byte = 0;
-    for (uint64_t cycle = 0; cycle < options.cycles; ++cycle)
+    uint64_t cycle = 0;
+    for (; cycle < options.cycles; ++cycle)
     {
         soc.reset = cycle < 2;
         soc.clk = 0;
@@ -176,6 +252,27 @@ int main(int argc, char **argv)
             std::fputs("CPU halted during simulation\n", stderr);
             return 1;
         }
+#ifdef RD32I_FRAMEBUFFER_WINDOW
+        if (window && cycle % 4096 == 0)
+        {
+            if (window->wants_frame())
+            {
+                if (!window->show(options.framebuffer->snapshot(soc)))
+                    return 1;
+            }
+            else if (!window->is_open())
+            {
+                // A window-only run can end before its UART stop line.
+                if (!options.framebuffer_path && !options.expected &&
+                    !options.begin_pc)
+                {
+                    cancelled = true;
+                    break;
+                }
+                window.reset();
+            }
+        }
+#endif
         if (remaining == 0)
         {
             if (!soc.tx)
@@ -217,6 +314,27 @@ int main(int argc, char **argv)
                 }
                 ++received;
                 last_stop_cycle = cycle;
+                if (options.stop_line)
+                {
+                    const auto marker = *options.stop_line;
+                    if (byte == '\n')
+                    {
+                        if (line_matches && line_length == marker.size())
+                        {
+                            stopped = true;
+                            break;
+                        }
+                        line_matches = true;
+                        line_length = 0;
+                    }
+                    else if (line_matches)
+                    {
+                        line_matches = line_length < marker.size() &&
+                                       byte == static_cast<unsigned char>(
+                                                   marker[line_length]);
+                        ++line_length;
+                    }
+                }
                 continue;
             }
             if (bit != 0)
@@ -236,6 +354,8 @@ int main(int argc, char **argv)
         std::perror("Cannot write UART output");
         return 1;
     }
+    if (cancelled)
+        return 0;
     if (options.expected &&
         (received != options.expected->size() || remaining != 0))
     {
@@ -245,13 +365,36 @@ int main(int argc, char **argv)
                      options.cycles, received, options.expected->size());
         return 2;
     }
+    if (options.stop_line && !stopped)
+    {
+        std::fprintf(stderr,
+                     "UART stop line not received after %" PRIu64 " clocks\n",
+                     options.cycles);
+        return 2;
+    }
+    const uint64_t clocks = cycle + (stopped ? 1 : 0);
     std::fprintf(stderr,
                  "%s[sim]%s %" PRIu64 " clocks | %" PRIu64
                  " UART bytes received",
-                 color ? "\033[32m" : "", normal, options.cycles, received);
+                 color ? "\033[32m" : "", normal, clocks, received);
     if (received)
         std::fprintf(stderr, " | final stop bit sampled at cycle %" PRIu64,
                      last_stop_cycle);
     std::fputc('\n', stderr);
+    if (options.framebuffer)
+    {
+        const auto pixels = options.framebuffer->snapshot(soc);
+        if (options.framebuffer_path &&
+            !options.framebuffer->write_ppm(options.framebuffer_path, pixels))
+            return 1;
+#ifdef RD32I_FRAMEBUFFER_WINDOW
+        if (window)
+        {
+            if (!window->show(pixels))
+                return 1;
+            window->wait_until_closed();
+        }
+#endif
+    }
     return 0;
 }

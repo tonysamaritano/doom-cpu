@@ -18,3 +18,8 @@ foreach(core IN ITEMS rd32i rd32im)
     doom_cpu_add_soc_config(${core}-base CORE ${core} BSP rd32i-base
         ROM_REGION rom0 MEMORIES rom0 sram0 STACK_REGION sram0 PERIPHERALS ${base_peripherals})
 endforeach()
+
+doom_cpu_add_mmio_instance(doom_rom external_rom 0 4194304 RTL_INSTANCE rom0)
+doom_cpu_add_mmio_instance(doom_sram sram 0x10000000 524288 RTL_INSTANCE sram0)
+doom_cpu_add_soc_config(rd32im-doom CORE rd32im BSP rd32i-base
+    ROM_REGION doom_rom MEMORIES doom_rom doom_sram STACK_REGION doom_sram PERIPHERALS ${base_peripherals})

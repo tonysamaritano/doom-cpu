@@ -6,6 +6,7 @@ function(doom_cpu_add_firmware_runner target profile)
 endfunction()
 doom_cpu_add_firmware_runner(rd32i-sim rd32i-base)
 doom_cpu_add_firmware_runner(rd32im-base-sim rd32im-base)
+doom_cpu_add_firmware_runner(rd32im-doom-sim rd32im-doom)
 get_property(rd32i_sim_profile TARGET rd32i-sim PROPERTY DOOM_CPU_SIM_CONFIG)
 get_target_property(RD32I_SIM_EXECUTABLE rd32i-sim DOOM_CPU_RUNNER_EXECUTABLE)
 
@@ -22,9 +23,11 @@ add_dependencies(boot-ok-sim rd32i-sim)
 
 if(BUILD_TESTING)
     get_property(rom_size GLOBAL PROPERTY "DOOM_CPU_SOC.${rd32i_sim_profile}.ROM_SIZE")
-    foreach(test IN ITEMS missing empty at_limit over_limit observation timeout measure measure_incomplete)
+    foreach(test IN ITEMS missing empty at_limit over_limit observation timeout measure measure_incomplete
+            framebuffer framebuffer_bounds framebuffer_unwritable stop_line_timeout)
         add_test(NAME rd32i_sim.${test} COMMAND "${CMAKE_COMMAND}"
             "-DSIM=${RD32I_SIM_EXECUTABLE}" "-DCASE=${test}" "-DROM_SIZE=${rom_size}"
+            "-DLLVM_BIN_DIR=${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin"
             "-DTEST_DIR=${PROJECT_BINARY_DIR}/targets/rd32i-sim/tests/${test}"
             -P "${CMAKE_CURRENT_LIST_DIR}/check_runner.cmake")
         set_tests_properties(rd32i_sim.${test} PROPERTIES LABELS firmware)

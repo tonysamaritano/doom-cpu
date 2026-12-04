@@ -6,7 +6,7 @@ add_custom_target(check-firmware
     USES_TERMINAL
     VERBATIM
 )
-add_dependencies(check-firmware rd32i-sim)
+add_dependencies(check-firmware rd32i-sim llvm-mc llvm-objcopy)
 
 get_property(sram_bytes GLOBAL PROPERTY "DOOM_CPU_SOC.${rd32i_sim_profile}.STACK_SIZE")
 add_test(NAME firmware.stack-reservation COMMAND "${CMAKE_COMMAND}"

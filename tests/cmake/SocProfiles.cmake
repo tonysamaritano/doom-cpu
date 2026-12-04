@@ -9,6 +9,11 @@ if(CHECK_OVERLAP)
     doom_cpu_add_soc_config(overlap CORE rd32i PERIPHERALS ${base_peripherals} alias0)
     return()
 endif()
+if(CHECK_DUPLICATE_RTL_INSTANCE)
+    doom_cpu_add_mmio_instance(alternate_uart0 uart 0x40000010 8 RTL_INSTANCE uart0)
+    doom_cpu_add_soc_config(duplicate CORE rd32i PERIPHERALS ${base_peripherals} alternate_uart0)
+    return()
+endif()
 
 doom_cpu_add_soc_config(bare CORE rd32i)
 doom_cpu_resolve_design(risc_doom_soc bare bare)
@@ -61,8 +66,27 @@ if(NOT base_symbols MATCHES "ROM0_SIZE, ${rom_size}\n"
     message(FATAL_ERROR "Simulator ROM size or UART timing disagrees with the SoC profile")
 endif()
 
+# Larger memory windows retain the existing RTL instance and firmware symbol names.
+doom_cpu_resolve_design(risc_doom_soc rd32im-doom doom)
+get_property(doom_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.rd32im-doom.ASM")
+get_property(doom_rom_bytes GLOBAL PROPERTY "DOOM_CPU_SOC.rd32im-doom.ROM_SIZE")
+get_property(doom_sram_bytes GLOBAL PROPERTY "DOOM_CPU_SOC.rd32im-doom.STACK_SIZE")
+if(NOT doom_SOURCES STREQUAL im_soc_SOURCES OR NOT doom_DEFINES STREQUAL im_soc_DEFINES
+    OR NOT "ROM0_MASK=4290772992" IN_LIST doom_PARAMETERS
+    OR NOT "SRAM0_MASK=4294443008" IN_LIST doom_PARAMETERS
+    OR NOT doom_rom_bytes EQUAL 4194304 OR NOT doom_sram_bytes EQUAL 524288
+    OR NOT doom_symbols MATCHES "ROM0_SIZE, 4194304\n"
+    OR NOT doom_symbols MATCHES "SRAM0_SIZE, 524288\n")
+    message(FATAL_ERROR "Doom profile must select the larger ROM0 and SRAM0 windows with the RD32IM core")
+endif()
+
 execute_process(COMMAND "${CMAKE_COMMAND}" -DCHECK_OVERLAP=ON -P "${CMAKE_CURRENT_LIST_FILE}"
     RESULT_VARIABLE status ERROR_VARIABLE reason)
 if(status EQUAL 0 OR NOT reason MATCHES "Overlapping MMIO windows")
     message(FATAL_ERROR "Overlapping profile should fail during configuration: ${reason}")
+endif()
+execute_process(COMMAND "${CMAKE_COMMAND}" -DCHECK_DUPLICATE_RTL_INSTANCE=ON -P "${CMAKE_CURRENT_LIST_FILE}"
+    RESULT_VARIABLE status ERROR_VARIABLE reason)
+if(status EQUAL 0 OR NOT reason MATCHES "Multiple windows select RTL instance 'uart0'")
+    message(FATAL_ERROR "Duplicate RTL instance selection should fail during configuration: ${reason}")
 endif()
