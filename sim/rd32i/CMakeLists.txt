@@ -18,15 +18,8 @@ target_compile_definitions(rd32i_sim PRIVATE
     "RD32I_SRAM_BASE=${sram_base}" "RD32I_SRAM_SIZE=${sram_size}")
 target_link_libraries(rd32i_sim PRIVATE ${model_target})
 
-if(APPLE)
-    enable_language(OBJCXX)
-    find_library(RD32I_APPKIT_FRAMEWORK AppKit REQUIRED)
-    target_sources(rd32i_sim PRIVATE framebuffer_window.mm)
-    target_compile_definitions(rd32i_sim PRIVATE RD32I_FRAMEBUFFER_WINDOW)
-    set_target_properties(rd32i_sim PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
-    target_compile_options(rd32i_sim PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
-    target_link_libraries(rd32i_sim PRIVATE "${RD32I_APPKIT_FRAMEWORK}")
-endif()
+include(Window.cmake)
+doom_cpu_add_lcd_window(rd32i_sim)
 
 if(BUILD_TESTING AND DOOM_CPU_SIM_CONFIG STREQUAL "rd32im-doom")
     add_executable(spi_dma_pins "../../tests/rtl/soc/spi_dma_pins.cpp")

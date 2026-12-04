@@ -24,6 +24,7 @@ class FramebufferWindow
     FramebufferWindow(ImageSize size, bool lcd);
     ~FramebufferWindow();
     bool is_open() const;
+    bool poll_events();
     bool wants_frame();
     bool show(const std::vector<uint8_t> &pixels);
     void wait_until_closed();

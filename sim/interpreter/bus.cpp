@@ -1,4 +1,5 @@
 #include "machine.h"
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 
@@ -7,12 +8,9 @@ namespace rd
 Bus::Bus(Profile config, std::vector<uint32_t> image, SpiLcd *panel)
     : profile(config), rom(std::move(image)), ram(config.ram.size), lcd(panel)
 {
-}
-
-uint32_t Bus::fetch(uint32_t pc) const
-{
-    const uint32_t index = (pc - profile.rom.base) / 4;
-    return profile.rom.contains(pc) && index < rom.size() ? rom[index] : 0;
+    code.reserve(rom.size());
+    for (uint32_t word : rom)
+        code.push_back(decode(word, config.multiply));
 }
 
 static uint32_t slice(uint32_t word, uint32_t address, unsigned width)
@@ -21,18 +19,8 @@ static uint32_t slice(uint32_t word, uint32_t address, unsigned width)
     return width == 4 ? word : word & ((1u << (8 * width)) - 1);
 }
 
-uint32_t Bus::load(uint32_t address, unsigned width) const
+uint32_t Bus::load_device(uint32_t address, unsigned width) const
 {
-    if (profile.ram.contains(address))
-    {
-        const auto offset = address - profile.ram.base;
-        uint32_t result = 0;
-        for (unsigned i = 0; i < width; ++i)
-            result |= uint32_t{ram[offset + i]} << (8 * i);
-        return result;
-    }
-    if (profile.rom.contains(address))
-        return slice(fetch(address), address, width);
     if (profile.dma.contains(address))
     {
         const uint32_t registers[] = {source, dest, count, status};
@@ -51,25 +39,17 @@ uint32_t Bus::load(uint32_t address, unsigned width) const
     return 0;
 }
 
-void Bus::sample(bool clock, bool bit)
-{
-    if (const char *error =
-            lcd->sample(!(spi_control & 1), clock, spi_control & 2, bit))
-        throw std::runtime_error(error);
-}
-
 void Bus::advance(uint64_t time)
 {
     now = time;
     if (spi_end && spi_end <= now)
     {
-        // Complete the eight mode-0 clocks together at the byte deadline.
         if (lcd && (spi_control & 1))
-            for (int i = 7; i >= 0; --i)
-            {
-                sample(true, (spi_byte >> i) & 1);
-                sample(false, false);
-            }
+        {
+            if (const char *error =
+                    lcd->transfer_byte(spi_control & 2, spi_byte))
+                throw std::runtime_error(error);
+        }
         spi_end = 0;
     }
     while (uart_end && uart_end <= now)
@@ -104,7 +84,7 @@ void Bus::send_spi(uint8_t byte)
     spi_end = now + uint64_t{16} * profile.half_period;
 }
 
-void Bus::tick()
+void Bus::tick_devices()
 {
     advance(now + 1);
     if (status != Busy)
@@ -112,6 +92,32 @@ void Bus::tick()
     const bool spi = dest == profile.spi.base && profile.spi.size;
     if (spi ? spi_end != 0 : queued_uart >= 0)
         return;
+    transmit_dma_byte(spi);
+}
+
+uint64_t Bus::skip_dma_poll(uint32_t address, uint64_t budget)
+{
+    // A stable, side-effect-free BUSY read followed by a taken back edge costs
+    // two ticks. Stop before the last byte, so the CPU observes DONE normally.
+    if (!profile.dma.size || address != profile.dma.base + 12 ||
+        !streaming_spi() || uart_end || count <= 1)
+        return 0;
+    const uint64_t first = spi_end ? spi_end - now : 1;
+    const uint64_t period = uint64_t{16} * profile.half_period;
+    const uint64_t ticks =
+        std::min(budget, first + (count - 2) * period) & ~uint64_t{1};
+    const uint64_t end = now + ticks;
+    for (uint64_t event = now + first; event <= end; event += period)
+    {
+        advance(event);
+        transmit_dma_byte(true);
+    }
+    advance(end);
+    return ticks;
+}
+
+void Bus::transmit_dma_byte(bool spi)
+{
     if (!dma_buffered)
     {
         dma_word = load(source & ~3u, 4);
@@ -150,15 +156,9 @@ void Bus::start_dma(uint8_t command)
     }
 }
 
-void Bus::store(uint32_t address, unsigned width, uint32_t value)
+void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
 {
-    if (profile.ram.contains(address))
-    {
-        const auto offset = address - profile.ram.base;
-        for (unsigned i = 0; i < width; ++i)
-            ram[offset + i] = value >> (8 * i);
-    }
-    else if (profile.uart.contains(address) && address == profile.uart.base)
+    if (profile.uart.contains(address) && address == profile.uart.base)
     {
         if (queued_uart >= 0)
             advance(uart_end);
@@ -177,7 +177,14 @@ void Bus::store(uint32_t address, unsigned width, uint32_t value)
         {
             spi_control = value & 3;
             if (lcd)
-                sample(false, false);
+            {
+                const bool releasing =
+                    !(spi_control & 1) && lcd->receiving_frame();
+                if (const char *error = lcd->sample(!(spi_control & 1), false,
+                                                    spi_control & 2, false))
+                    throw std::runtime_error(error);
+                yield_requested |= releasing;
+            }
         }
     }
     else if (profile.dma.contains(address) && status != Busy)

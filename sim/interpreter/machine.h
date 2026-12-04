@@ -1,4 +1,5 @@
 #pragma once
+#include "instruction.h"
 #include "spi_lcd.h"
 #include <array>
 #include <cstdint>
@@ -29,21 +30,73 @@ class Bus
 {
   public:
     Bus(Profile profile, std::vector<uint32_t> image, SpiLcd *lcd = nullptr);
-    uint32_t fetch(uint32_t pc) const;
-    uint32_t load(uint32_t address, unsigned size) const;
-    void store(uint32_t address, unsigned size, uint32_t value);
-    void tick();
+    const Instruction &instruction(uint32_t pc) const
+    {
+        const uint32_t i = (pc - profile.rom.base) / 4;
+        static constexpr Instruction unmapped{Op::Illegal, 0, 0, 0, 0};
+        return i < code.size() ? code[i] : unmapped;
+    }
+    bool streaming_spi() const
+    {
+        return status == Busy && profile.spi.size && dest == profile.spi.base;
+    }
+    uint32_t fetch(uint32_t pc) const
+    {
+        const uint32_t i = (pc - profile.rom.base) / 4;
+        return profile.rom.contains(pc) && i < rom.size() ? rom[i] : 0;
+    }
+    // The CPU supplies naturally aligned accesses of one, two or four bytes.
+    [[gnu::always_inline]] uint32_t load(uint32_t address, unsigned width) const
+    {
+        if (profile.ram.contains(address))
+        {
+            const auto offset = address - profile.ram.base;
+            uint32_t result = 0;
+            for (unsigned i = 0; i < width; ++i)
+                result |= uint32_t{ram[offset + i]} << (8 * i);
+            return result;
+        }
+        if (profile.rom.contains(address))
+        {
+            const uint32_t word = fetch(address) >> (8 * (address & 3));
+            return width == 4 ? word : word & ((1u << (8 * width)) - 1);
+        }
+        return load_device(address, width);
+    }
+    [[gnu::always_inline]] void store(uint32_t address, unsigned width,
+                                      uint32_t value)
+    {
+        if (profile.ram.contains(address))
+        {
+            const auto offset = address - profile.ram.base;
+            for (unsigned i = 0; i < width; ++i)
+                ram[offset + i] = value >> (8 * i);
+        }
+        else
+            store_device(address, width, value);
+    }
+    void tick()
+    {
+        if (spi_end || uart_end || status == Busy)
+            tick_devices();
+    }
+    uint64_t skip_dma_poll(uint32_t address, uint64_t budget);
+    bool yield_requested = false;
     const Profile profile;
     // TX bytes become visible after the character has finished shifting.
     std::function<void(uint8_t)> uart_output;
 
   private:
+    void tick_devices();
+    uint32_t load_device(uint32_t address, unsigned width) const;
+    void store_device(uint32_t address, unsigned width, uint32_t value);
     void advance(uint64_t time);
+    void transmit_dma_byte(bool spi);
     void start_dma(uint8_t command);
     void send_spi(uint8_t byte);
     void send_uart(uint8_t byte);
-    void sample(bool clock, bool bit);
     std::vector<uint32_t> rom;
+    std::vector<Instruction> code;
     std::vector<uint8_t> ram;
     SpiLcd *lcd;
     uint64_t now = 0, spi_end = 0, uart_end = 0;
@@ -75,12 +128,14 @@ struct Cpu
     {
     }
     void step(Bus &bus);
+    uint64_t run(Bus &bus, uint64_t budget);
     std::array<uint32_t, 32> regs{};
     uint32_t pc;
     std::array<uint32_t, 4> csr{0x100, 0, 0, 0};
     bool active = false, halted = false;
 
   private:
+    void execute(Bus &bus, const Instruction &ins);
     void trap(uint32_t cause, uint32_t value);
 };
 } // namespace rd

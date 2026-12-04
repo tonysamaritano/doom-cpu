@@ -90,6 +90,11 @@ bool FramebufferWindow::wants_frame()
     if (now < app->next_refresh || !app->window.visible)
         return false;
     app->next_refresh = now + std::chrono::milliseconds(33);
+    return poll_events();
+}
+
+bool FramebufferWindow::poll_events()
+{
     @autoreleasepool
     {
         while (NSEvent *event =
@@ -138,6 +143,7 @@ bool FramebufferWindow::show(const std::vector<uint8_t> &pixels)
         [image addRepresentation:bitmap];
         app->view.image = image;
         app->view.needsDisplay = YES;
+        [app->view displayIfNeeded];
         [NSApp updateWindows];
     }
     return true;

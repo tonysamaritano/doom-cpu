@@ -51,21 +51,44 @@ class SpiLcd
         }
         if (!rising)
             return nullptr;
-        if (bytes == transaction_bytes)
-            return "extra clock after the full frame";
-        if (data_mode != (bytes != 0))
-            return "unexpected data/command pin level";
+        if (const char *error = validate_phase(data_mode))
+            return error;
         shift = (shift << 1) | mosi;
         if (++bits != 8)
             return nullptr;
         bits = 0;
-        if (bytes == 0 && shift != 0x2c)
+        return accept_byte(shift);
+    }
+
+    // The functional SPI master already knows the eight bits it clocked out.
+    const char *transfer_byte(bool data_mode, uint8_t value)
+    {
+        if (!selected || bits || previous_clock)
+            return "byte transfer outside an aligned, selected transaction";
+        if (const char *error = validate_phase(data_mode))
+            return error;
+        return accept_byte(value);
+    }
+
+  private:
+    const char *validate_phase(bool data_mode) const
+    {
+        if (bytes == transaction_bytes)
+            return "extra clock after the full frame";
+        if (data_mode != (bytes != 0))
+            return "unexpected data/command pin level";
+        return nullptr;
+    }
+
+    const char *accept_byte(uint8_t value)
+    {
+        if (bytes == 0 && value != 0x2c)
             return "expected RAM-write command 0x2c";
         if (bytes % 2)
-            high = shift;
+            high = value;
         else if (bytes)
         {
-            const unsigned pixel = (high << 8) | shift;
+            const unsigned pixel = (high << 8) | value;
             const unsigned r = pixel >> 11, g = (pixel >> 5) & 63,
                            b = pixel & 31;
             const unsigned offset = (bytes / 2 - 1) * 3;
@@ -77,7 +100,6 @@ class SpiLcd
         return nullptr;
     }
 
-  private:
     static constexpr unsigned pixel_count = size.width * size.height;
     static constexpr unsigned transaction_bytes = 1 + pixel_count * 2;
     std::vector<uint8_t> incoming = std::vector<uint8_t>(pixel_count * 3);

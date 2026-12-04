@@ -1,6 +1,8 @@
 #include "../rtl/peripheral_test.h"
 #include "profiles.h"
+#include <algorithm>
 #include <cstdio>
+#include <string>
 
 namespace
 {
@@ -256,6 +258,65 @@ void devices(const rd::Profile &p)
         bus.tick();
     check(bus.load(p.spi.base + 4, 4) == 1, "SPI failed to drain");
 }
+
+// Run the same polling program with and without skipping. Compare at arbitrary
+// instruction boundaries, including while the last SPI byte is shifting.
+void poll_equivalence(const rd::Profile &p, unsigned count, unsigned budget,
+                      bool uart_pending)
+{
+    const std::vector<uint32_t> image = {
+        imm(9, 2, 12, 1, 4), // lw r1, 12(r4)
+        split(13, 0, -2),    // beq r1, r2, -4
+        0x0f                 // jal r0, 0
+    };
+    rd::Bus fast(p, image), reference(p, image);
+    rd::Cpu a(p.rom.base), b(p.rom.base);
+    a.regs[2] = b.regs[2] = 1;
+    a.regs[4] = b.regs[4] = p.dma.base;
+    std::string fast_uart, reference_uart;
+    fast.uart_output = [&](uint8_t byte)
+    {
+        fast_uart += static_cast<char>(byte);
+        fast.yield_requested = true;
+    };
+    reference.uart_output = [&](uint8_t byte)
+    {
+        reference_uart += static_cast<char>(byte);
+        reference.yield_requested = true;
+    };
+    for (auto *bus : {&fast, &reference})
+    {
+        if (uart_pending)
+            bus->store(p.uart.base, 1, 0x52);
+        bus->store(p.dma.base, 4, p.ram.base);
+        bus->store(p.dma.base + 4, 4, p.spi.base);
+        bus->store(p.dma.base + 8, 4, count);
+        bus->store(p.dma.base + 12, 1, 1);
+    }
+    const unsigned end = 16 * p.half_period * count + 32;
+    for (unsigned elapsed = 0; elapsed < end;)
+    {
+        const unsigned batch = std::min(budget, end - elapsed);
+        const auto steps = a.run(fast, batch);
+        unsigned expected = 0;
+        reference.yield_requested = false;
+        do
+        {
+            b.step(reference);
+            ++expected;
+        } while (expected < batch && !reference.yield_requested);
+        check(steps == expected && a.pc == b.pc && a.regs == b.regs &&
+                  a.csr == b.csr && a.active == b.active &&
+                  a.halted == b.halted && fast_uart == reference_uart,
+              "poll batching changed CPU state or UART yield boundary");
+        for (uint32_t address :
+             {p.dma.base, p.dma.base + 8, p.dma.base + 12, p.spi.base + 4})
+            check(fast.load(address, 4) == reference.load(address, 4),
+                  "poll batching changed DMA/SPI progress");
+        elapsed += steps;
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -267,5 +328,11 @@ int main(int argc, char **argv)
     memory(*p);
     control(*p);
     if (p->dma.size)
+    {
         devices(*p);
+        for (unsigned batch : {1u, 2u, 17u, 64u, 257u, 4096u})
+            for (unsigned count : {1u, 2u, 3u, 25u})
+                for (bool uart_pending : {false, true})
+                    poll_equivalence(*p, count, batch, uart_pending);
+    }
 }

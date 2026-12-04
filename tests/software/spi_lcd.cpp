@@ -120,10 +120,36 @@ void transfer_length()
               !extra.frame(),
           "LCD displayed a malformed frame");
 }
+
+void byte_transfers()
+{
+    SpiLcd pins, bytes;
+    rejected(bytes.transfer_byte(false, 0x2c), "selected");
+    select(pins);
+    select(bytes);
+    rejected(bytes.transfer_byte(true, 0x2c), "data/command");
+    accepted(bytes.transfer_byte(false, 0x2c));
+    accepted(send(pins, 0x2c, false));
+    for (unsigned i = 0; i < pixel_count * 2; ++i)
+    {
+        const auto byte = static_cast<uint8_t>(i * 37);
+        accepted(bytes.transfer_byte(true, byte));
+        accepted(send(pins, byte, true));
+    }
+    rejected(bytes.transfer_byte(true, 0), "extra clock");
+    accepted(bytes.sample(true, false, true, false));
+    accepted(pins.sample(true, false, true, false));
+    check(bytes.frame_count() == 1 && *bytes.frame() == *pins.frame(),
+          "SPI byte and pin captures differ");
+    select(bytes);
+    accepted(bytes.sample(false, true, false, false));
+    rejected(bytes.transfer_byte(false, 0x2c), "aligned");
+}
 } // namespace
 
 int main()
 {
+    byte_transfers();
     frame_publication();
     control_phases();
     transfer_length();

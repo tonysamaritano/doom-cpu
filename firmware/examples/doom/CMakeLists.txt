@@ -95,9 +95,10 @@ set(game_display_args --cycles 40000000 --stop-on-line "DOOM E1M1 FRAME READY"
 set(game_image "${game_dir}/doom-e1m1.bin")
 if(APPLE)
     add_custom_target(view-doom-demo
-        COMMAND "${game_sim}" --cycles 100000000000 --spi-lcd --framebuffer-window
-            --stop-on-line "DEMO1 COMPLETE" "${PROJECT_BINARY_DIR}/targets/doom-demo/doom-demo.bin"
-        DEPENDS doom-demo ${game_runner} USES_TERMINAL VERBATIM)
+        COMMAND rd32-interpreter --profile rd32im-doom --lcd-window --frame-rate 35
+            --max-steps 60000000000 --stop-on-line "DEMO1 COMPLETE"
+            "${PROJECT_BINARY_DIR}/targets/doom-demo/doom-demo.bin"
+        DEPENDS doom-demo rd32-interpreter USES_TERMINAL VERBATIM)
     add_custom_target(view-doom-e1m1
         COMMAND "${game_sim}" ${game_display_args} --framebuffer-window "${game_image}"
         DEPENDS doom-e1m1 ${game_runner} USES_TERMINAL VERBATIM)

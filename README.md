@@ -35,7 +35,7 @@ cmake --preset default
 cmake --build --preset default --target check-doom-e1m1
 ```
 
-Run `cmake --build --preset default --target view-doom-demo` on macOS to watch the shareware DEMO1 recording play on the SPI LCD. Playback advances one game tic per frame at simulator speed and needs no input. Close the window to stop early. For a headless eight-frame playback regression, build `check-doom-demo`.
+Run `cmake --build --preset default --target view-doom-demo` on macOS to watch the shareware DEMO1 recording play on the SPI LCD. The functional emulator runs the recorded inputs from the unchanged RD32IM firmware image and presents each completed LCD transaction at Doom’s 35 tics per second. Close the window to stop early. For a headless eight-frame playback regression, build `check-doom-demo`.
 
 The firmware renders the first frame of E1M1 using the pinned compact engine and its shareware WHX. The simulated SoC provides 4 MiB of flash and 512 KiB of SRAM. DMA streams the 320×200 RGB565 frame to a simulated SPI LCD. CTest compares the LCD pixels with both the SRAM image and the recorded E1M1 digest. The capture is `build/targets/doom-e1m1/e1m1.ppm`.
 
@@ -53,7 +53,7 @@ The Doom SoC also supports SRAM-to-SPI and SRAM-to-UART transmit DMA, including 
 
 ## Iterate on firmware with the interpreter
 
-The headless interpreter runs the same raw ROM as Verilator. Select `rd32i-base`, `rd32im-base`, or `rd32im-doom` to use that SoC's memory map, devices, and M feature setting.
+The interpreter runs the same raw ROM as Verilator. Select `rd32i-base`, `rd32im-base`, or `rd32im-doom` to use that SoC's memory map, devices, and M feature setting.
 
 ```sh
 cmake --build --preset default --target rd32-interpreter doom-demo
@@ -62,9 +62,9 @@ build/targets/rd32-interpreter/rd32-interpreter --profile rd32im-doom \
   build/targets/doom-demo/doom-demo.bin
 ```
 
-UART TX goes to stdout. The capture comes from SPI clock and data events after DMA reads SRAM. UART RX stays idle and SPI MISO is tied low, as in the headless RTL runner. Device time advances by one tick per instruction attempt and fast-forwards through blocking serial writes. Use Verilator for pipeline timing, arbitration, and cycle benchmarks. Build `check-rd32-interpreter` for the ISA, firmware, DMA, and LCD regressions. The current SoC has synchronous traps only. A preemptive RTOS would need a timer and interrupt delivery.
+UART TX goes to stdout. The LCD consumes the SPI master’s transmitted bytes after DMA reads SRAM. The Verilator LCD reconstructs those bytes from pin transitions. UART RX stays idle and SPI MISO is tied low, as in the headless RTL runner. The interpreter caches decoded ROM instructions. During a stable DMA-status polling loop it advances through SPI byte completions, accounting for the guest instructions skipped. Use Verilator for pipeline timing, arbitration, and cycle benchmarks. Build `check-rd32-interpreter` for the ISA, firmware, DMA, and LCD regressions. The current SoC has synchronous traps only. A preemptive RTOS would need a timer and interrupt delivery.
 
-To time recorded playback without dumping frames, run the same command with `--spi-lcd --max-steps 60000000000 --stop-on-line 'DEMO1 COMPLETE'` in place of the frame-8 options. The runner reports complete LCD frames. The recording advances one game tic per frame at 35 tics per game second. Interactive play would require a live display, input, and pacing.
+To time recorded playback without dumping frames, run the same command with `--spi-lcd --max-steps 60000000000 --stop-on-line 'DEMO1 COMPLETE'` in place of the frame-8 options. The runner reports complete LCD frames. The recording advances one game tic per frame at 35 tics per game second. For a live macOS window, use `--lcd-window --frame-rate 35` in place of `--spi-lcd`. The demo supplies the player input.
 
 ## Verify the project
 
