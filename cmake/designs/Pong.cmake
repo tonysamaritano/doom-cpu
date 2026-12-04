@@ -17,7 +17,7 @@ block()
         TOP pong
         HDL verilog-2005
         SIM_TESTS "../../tests/rtl/pong"
-        SIM_VIEWER "../../src/examples/pong"
+        SIM_VIEWER "../../sim/pong"
     )
     doom_cpu_add_design_config(DESIGN pong NAME default)
 endblock()

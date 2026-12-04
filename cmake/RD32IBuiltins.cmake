@@ -1,6 +1,6 @@
 include_guard(GLOBAL)
 
-# Compiler-emitted arithmetic calls use the same two-register i64 ABI as C.
+# Match the integer libcalls in the pinned fork's RD32ISystemLibrary.
 set(rd32i_builtins_dir "${DOOM_CPU_TOOLCHAIN_DIR}/rd32i-builtins")
 set(rd32i_builtins_archive "${rd32i_builtins_dir}/libclang_rt.builtins.a")
 block()
@@ -15,7 +15,12 @@ block()
         DEPENDS "${tools}/llvm-mc" "${source}/rd32i/mulsi3.S"
         VERBATIM
     )
-    foreach(builtin IN ITEMS udivdi3 umoddi3)
+    # The signed 64-bit division and remainder implementations use udivmoddi4.
+    foreach(builtin IN ITEMS
+        divsi3 udivsi3 modsi3 umodsi3
+        muldi3 divdi3 udivdi3 moddi3 umoddi3 udivmoddi4
+        ashldi3 lshrdi3 ashrdi3
+    )
         doom_cpu_compile_c(${builtin} "${source}/${builtin}.c" "${rd32i_builtins_dir}" O2)
         list(APPEND objects "${rd32i_builtins_dir}/${builtin}.o")
     endforeach()

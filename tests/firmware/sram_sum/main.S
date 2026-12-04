@@ -1,4 +1,5 @@
     .include "soc.inc"
+    .include "report_ok.inc"
 
     .data
     .p2align 2
@@ -46,13 +47,7 @@ main:
     jal   r0, .Lcheck
 
 .Lsuccess:
-    li    r5, UART0_BASE
-    addi  r3, r0, 'O'
-    jal   r1, uart_tx_byte
-    addi  r3, r0, 'K'
-    jal   r1, uart_tx_byte
-    addi  r3, r0, 10
-    jal   r1, uart_tx_byte
+    report_ok
     lw    r20, 4(sp)
     lw    r21, 8(sp)
     lw    r1, 12(sp)

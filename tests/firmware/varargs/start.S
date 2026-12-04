@@ -1,4 +1,5 @@
     .include "soc.inc"
+    .include "report_ok.inc"
 
     .text
     .globl main
@@ -39,13 +40,7 @@ main:
     li    r5, 121
     bne   r4, r5, .Lfail
 
-    li    r5, UART0_BASE
-    li    r3, 'O'
-    jal   r1, uart_tx_byte
-    li    r3, 'K'
-    jal   r1, uart_tx_byte
-    li    r3, 10
-    jal   r1, uart_tx_byte
+    report_ok
     lw    r20, 24(sp)
     lw    r1, 28(sp)
     addi  sp, sp, 32

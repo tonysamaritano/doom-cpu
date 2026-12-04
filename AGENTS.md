@@ -34,9 +34,9 @@ Build `risc-doom-core-proof` to rerun the Yosys induction checks for in-order co
 
 ## Run and verify
 
-Keep synthesizable Verilog in `rtl/`, software and simulator frontends in `src/`, and RTL regressions in `tests/rtl/`. Run `tools/scripts/format check` for C-family and RTL changes; use `fix` to apply the repository style.
+Keep synthesizable Verilog in `rtl/`, target software in `firmware/`, host frontends in `sim/`, and RTL regressions in `tests/rtl/`. Run `tools/scripts/format check` for C-family and RTL changes; use `fix` to apply the repository style.
 
-Build `pong-sim` before running `ctest --preset default`. The suite covers video, controls, rallies, and scoring. The merged coverage report is `build/targets/pong-sim/tests/coverage/report.txt`. The Metal smoke test needs a macOS GPU.
+Build `pong-sim` before running `ctest --preset default -R pong`. The suite covers video, controls, rallies, and scoring. The merged coverage report is `build/targets/pong-sim/tests/coverage/report.txt`. The Metal smoke test needs a macOS GPU.
 
 For physical changes, build `pong-nangate45`. Check `openroad-verify.log` and `drc.rpt` in its target directory. The build requires complete routing, zero detailed-router violations, valid placement, and connected supply grids. The viewer ZIP contains one DEF and two LEFs.
 
@@ -59,9 +59,9 @@ For a native OpenROAD installation, configure with `-DDOOM_CPU_OPENROAD_EXECUTAB
 
 The LLVM fork in `toolchain/llvm-project` owns the RD32I MC target and its lit tests in `llvm/test/MC/RD32I/`. Configure from the root and build `llvm-mc` for the assembler or `check-rd32i-mc` for the LLVM regressions. Keep LLVM outputs under `build/toolchain/llvm/`. Use `main-risc-doom` for development on the fork. The parent repository pins the tested fork commit.
 
-Build `boot-ok-sim` to assemble `firmware/examples/boot_ok/boot.S`, link its object with the shared UART routine using `firmware/common/rom.ld`, extract the ROM load image, and build the simulator. Build `check-rd32i-link` for the LLD relocation tests. Run `ctest --preset default -R '^boot_ok\.'` to verify the image against the original ROM and check UART output from the simulated CPU. Other hardware simulations build independently of LLVM.
+Target programs live in `firmware/examples/`, and test-only programs and UART expectations in `tests/firmware/`. The base runtime in `firmware/runtime/` sets up the stack, initializes SRAM and calls `main`. Its ROM linker script reserves at least 2 KiB of SRAM for the stack. This is a static link budget. Actual stack depth depends on the call chain. The platform directory owns UART console selection and libc hooks.
 
-C firmware uses `firmware/common/crt0.S` to enter `main`. The `rd32i-libc` target builds the selected upstream bare-metal entry points and headers. Keep device-specific libc hooks in `firmware/platforms/<profile>/`. The RD32I base write hook sends formatted bytes to UART0. Link `rd32i-builtins` after libc for compiler-emitted arithmetic helpers. Build `boot-ok-sim` and run the `boot_ok.hello-world-c` and `boot_ok.printf-formats` regressions to check the full path.
+Build `rd32i-sim` for the host runner, and build a firmware target such as `hello-world-c` for its ELF and raw ROM. Run `check-firmware` to build and exercise the declared firmware cases. Declare public images in [firmware/Images.cmake](firmware/Images.cmake) and test images in [tests/firmware/Images.cmake](tests/firmware/Images.cmake) with `doom_cpu_add_firmware_image`. Each declaration owns the profile, startup, sources, link libraries and optional UART expectation. Keep application images independent of the simulator and of regression images. Keep public libc calls in integration tests compiled with the relevant builtin disabled when checking the linked implementation.
 
 ## SoC composition
 
@@ -73,8 +73,4 @@ The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile with
 
 Select the stack memory with `STACK_REGION` in the SoC profile. Firmware includes generated `soc.inc` for instance bases, sizes, and the one-past-end stack pointer. Select the shared fetch/data ROM with `ROM_REGION`. Firmware builds generate `memory.ld` from the selected ROM and stack SRAM. Data loads have priority on the external ROM port, which takes byte offsets relative to the ROM base. ROM stores are acknowledged and discarded. SRAM contents are unspecified at startup and persist across CPU reset.
 
-Build `llc` and `check-rd32i-codegen` for IR code generation. The RD32I backend supports direct fixed and variadic calls with i32 or pointer arguments in registers and on the stack, fixed stack frames up to 2032 bytes, and register spills. Use the [integer calling convention](docs/isa/risc-doom.md#integer-calling-convention) for assembly that calls generated code. Build `varargs-rom` for the two stdarg images. The `boot_ok.varargs_O0` and `boot_ok.varargs_O2` regressions use independent C and assembly callers to check the register-to-stack boundary. The `boot_ok.llvm_add` CTest covers assembly calling a compiled leaf. The `boot_ok.llvm_calls_O0` and `boot_ok.llvm_calls_O2` CTests link separately compiled LLVM callers and callees and verify their behavior through the simulated UART.
-
-Compile freestanding C objects with the fork's `clang --target=rd32i-unknown-none-elf -ffreestanding`. RD32I selects aligned 32-bit loads and stores, pointer increments, and signed or unsigned integer branches. Build `check-rd32i-clang` for the frontend regression. Build `boot-ok-sim` and run `ctest --preset default -R '^boot_ok\.sram_sum'` for the C and IR loop regressions. Both use the same startup, SRAM data, and assembly verifier.
-
-The fork’s `libc/config/baremetal/rd32i/` selects supported LLVM libc entry points and public headers. The parent builds the archive with the fork’s RD32I Clang under `build/toolchain/rd32i-libc/`. Keep startup and device access in firmware. Test new entry points through the public header with a separately compiled caller, disable the corresponding compiler builtin, and link the actual archive into a Verilator firmware regression.
+Build `check-rd32i-codegen`, `check-rd32i-clang`, `check-rd32i-link` and `check-rd32i-mc` for fork-specific LLVM tests. Use the [integer calling convention](docs/isa/risc-doom.md#integer-calling-convention) for assembly that calls generated code. For execution regressions, exercise the published ABI and the linked archives on the simulated hardware.

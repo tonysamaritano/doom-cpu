@@ -34,9 +34,15 @@ endif()
 # Firmware gets only the selected windows and uses their configured sizes.
 get_property(bare_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.bare.ASM")
 get_property(base_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.rd32i-base.ASM")
+get_property(rom_size GLOBAL PROPERTY "DOOM_CPU_SOC.rd32i-base.ROM_SIZE")
+get_property(uart_clks_per_bit GLOBAL PROPERTY "DOOM_CPU_SOC.rd32i-base.UART0_CLKS_PER_BIT")
 if(bare_symbols MATCHES "_BASE|STACK_TOP" OR NOT base_symbols MATCHES "SRAM0_SIZE, 16384"
     OR NOT base_symbols MATCHES "STACK_TOP, SRAM0_BASE")
     message(FATAL_ERROR "Firmware symbols disagree with selected memory map")
+endif()
+if(NOT base_symbols MATCHES "ROM0_SIZE, ${rom_size}\n"
+    OR NOT "UART0_CLKS_PER_BIT=${uart_clks_per_bit}" IN_LIST base_PARAMETERS)
+    message(FATAL_ERROR "Simulator ROM size or UART timing disagrees with the SoC profile")
 endif()
 
 execute_process(COMMAND "${CMAKE_COMMAND}" -DCHECK_OVERLAP=ON -P "${CMAKE_CURRENT_LIST_FILE}"

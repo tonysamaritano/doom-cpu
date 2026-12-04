@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.28)
+if(NOT EXISTS "${MC}" OR NOT EXISTS "${LLD}")
+    message(FATAL_ERROR "Build the check-firmware target to provision the RD32I tools.")
+endif()
+file(MAKE_DIRECTORY "${WORK}")
+# Exercise the same default reserve as the normal application link.
+set(stack_bytes 2048)
+foreach(extra IN ITEMS 0 1)
+    math(EXPR used "${SRAM_BYTES} - ${stack_bytes} + ${extra}")
+    file(WRITE "${WORK}/boundary.s"
+        ".section .text.start,\"ax\",@progbits\n.globl _start\n_start:\n ret\n.bss\n.space ${used}\n")
+    execute_process(COMMAND "${MC}" --triple=rd32i --filetype=obj
+        "${WORK}/boundary.s" -o "${WORK}/boundary.o" COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(COMMAND "${LLD}" -flavor gnu
+        -L "${MAP_DIR}" -T "${SCRIPT}" "${WORK}/boundary.o" -o "${WORK}/boundary.elf"
+        RESULT_VARIABLE status ERROR_VARIABLE diagnostic)
+    if((extra EQUAL 0 AND NOT status EQUAL 0) OR
+       (extra EQUAL 1 AND (status EQUAL 0 OR NOT diagnostic MATCHES "static SRAM overlaps")))
+        message(FATAL_ERROR "Unexpected stack boundary result for ${used} static bytes: ${status} ${diagnostic}")
+    endif()
+endforeach()

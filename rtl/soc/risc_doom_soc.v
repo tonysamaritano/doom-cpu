@@ -3,7 +3,8 @@ module risc_doom_soc
     #(parameter integer ENABLE_UART0 = 0, ENABLE_SRAM0 = 0, ENABLE_ROM0 = 0,
       parameter [31 : 0] ROM0_BASE = 0, ROM0_MASK = 0,
       parameter [31 : 0] UART0_BASE = 0, UART0_MASK = 0,
-      parameter [31 : 0] SRAM0_BASE = 0, SRAM0_MASK = 0)
+      parameter [31 : 0] SRAM0_BASE = 0, SRAM0_MASK = 0,
+      parameter integer UART0_CLKS_PER_BIT = 16)
     (input wire clk, reset, rx,
      output wire tx, halted,
      output wire [31 : 0] rom_address,
@@ -74,7 +75,7 @@ module risc_doom_soc
     generate
         if (ENABLE_UART0 != 0)
         begin : with_uart0
-            uart #(.CLKS_PER_BIT(16))
+            uart #(.CLKS_PER_BIT(UART0_CLKS_PER_BIT))
                 serial(.clk(clk),
                        .reset(reset),
                        .rx(rx),

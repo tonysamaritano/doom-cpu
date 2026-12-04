@@ -1,4 +1,5 @@
     .include "soc.inc"
+    .include "report_ok.inc"
     .section .rodata,"a",@progbits
 doom:
     .asciz "DOOM"
@@ -28,13 +29,7 @@ main:
     addi  r20, r20, 8
     jal   r0, .Lcase
 .Lpassed:
-    li    r5, UART0_BASE
-    li    r3, 'O'
-    jal   r1, uart_tx_byte
-    li    r3, 'K'
-    jal   r1, uart_tx_byte
-    li    r3, 10
-    jal   r1, uart_tx_byte
+    report_ok
     lw    r20, 8(sp)
     lw    r1, 12(sp)
     addi  sp, sp, 16
