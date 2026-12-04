@@ -39,6 +39,8 @@ The base core uses the registered memory response and the fetch stall buffer as 
 
 Decode takes each operand from its youngest pending writer in EX, MEM or WB, or from the register file if there is no pending writer. ALU and upper-immediate results are available in EX. A load can forward the extended value when the LSU completes successfully in MEM. Until then its consumer stalls, even if an older value is available for the same register. Jump links and CSR reads become available at WB. Store addresses and store data use the same forwarding paths. Register zero creates no dependencies, and store issue remains subject to the retirement and flush rules below.
 
+With RD32IM selected, MEM holds the destination and issues one multiply/divide request using the forwarded operands. Dependent instructions can consume the result on the completion cycle. The iterative unit uses one shared adder for 32 arithmetic steps and registers the result on the 33rd clock after acceptance. Both memory and arithmetic requests obey the same in-order issue boundary.
+
 A redirect or fault at WB invalidates every younger stage and takes priority over LSU issue. Consequently every accepted data request is on the committed path, including MMIO reads with register zero as their destination. Fetch may finish a speculative instruction read while the core is halted. Decode and the data port stay idle until reset.
 
 At a rising edge, `retire_valid` identifies a successful instruction at `retire_pc`. `wb_write` qualifies an actual register-file write with `wb_rd` and `wb_data`. A store retires after memory acknowledges the accepted write.

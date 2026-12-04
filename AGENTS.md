@@ -69,6 +69,7 @@ Build `rd32i-sim` for the host runner, and build a firmware target such as `hell
 
 The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile with memory and peripheral instances. `rd32i-base` selects the RD32I core, 16 KiB of data SRAM at `0x10000000`, and `uart0` at `0x40000000` (eight bytes). Board pins belong to the board wrapper. Process assets belong to the physical platform.
 
+- The `rd32im` core configuration selects the M decoder and iterative multiply/divide unit together. Build `risc-doom-core-rd32im-sim` to run the base and M program regressions, `risc-doom-muldiv-sim` for arithmetic and handshake tests, and `risc-doom-core-rd32im-proof` for decoder and controller proofs. The `rd32im-base-sim` SoC uses the base memory and peripheral map.
 - A core profile lists its RTL blocks and compile-time defines. Add future execution units there so the peripheral profile can stay the same.
 - Register an MMIO instance with its RTL block, base address, and size. Windows must be aligned powers of two and disjoint in each selected profile. Wire each new instance once in [the SoC top](rtl/soc/risc_doom_soc.v), using its `ENABLE_<ID>`, `<ID>_BASE`, and `<ID>_MASK` parameters. Disabled instances must elaborate without their IP sources.
 - To extend a profile, pass the existing peripheral list followed by the added instances to `doom_cpu_add_soc_config`. Simulation and synthesis resolve the same source list and parameters. Attach a firmware harness to a simulation with `APP`; the hardware design is independent of the chosen ROM.

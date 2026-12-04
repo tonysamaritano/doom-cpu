@@ -31,6 +31,22 @@ if(NOT other_core_PARAMETERS STREQUAL base_PARAMETERS
     message(FATAL_ERROR "Core profile and peripheral selection must be independent")
 endif()
 
+doom_cpu_resolve_design(risc_doom_core default i_core)
+doom_cpu_resolve_design(risc_doom_core rd32im im_core)
+doom_cpu_resolve_design(risc_doom_soc rd32im-base im_soc)
+if(NOT im_soc_PARAMETERS STREQUAL base_PARAMETERS OR
+    NOT im_soc_DEFINES STREQUAL im_core_DEFINES OR
+    NOT "RISC_DOOM_ENABLE_MULDIV" IN_LIST im_core_DEFINES OR i_core_DEFINES)
+    message(FATAL_ERROR "Selecting M must consistently enable the same feature without changing the SoC map")
+endif()
+foreach(source IN ITEMS risc_doom_muldiv.v risc_doom_muldiv_decode.v)
+    file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../rtl/cores/risc_doom/${source}" path)
+    if(path IN_LIST i_core_SOURCES OR path IN_LIST base_SOURCES OR
+        NOT path IN_LIST im_core_SOURCES OR NOT path IN_LIST im_soc_SOURCES)
+        message(FATAL_ERROR "M RTL source selection disagrees with the core feature: ${source}")
+    endif()
+endforeach()
+
 # Firmware gets only the selected windows and uses their configured sizes.
 get_property(bare_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.bare.ASM")
 get_property(base_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.rd32i-base.ASM")

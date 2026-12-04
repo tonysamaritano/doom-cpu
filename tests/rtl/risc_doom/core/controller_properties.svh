@@ -41,7 +41,7 @@ begin
         assert ((entries >> count) == 0);
         if (reset || halted || flush)
         begin
-            assert (!push && !issue_valid && !dmem_req_valid);
+            assert (!push && !issue_valid && !ext_valid && !dmem_req_valid);
         end
         if (reset || halted)
             assert (!wb_write && !retire_valid);
@@ -49,8 +49,12 @@ begin
             assert (w_valid && wb_rd != 0 && retire_valid);
         if (dmem_req_valid || lsu_done)
             assert (m_valid && m_memory && m_issued && !w_valid);
+        if (ext_done)
+            assert (m_valid && m_extension && m_issued && !w_valid);
+        if (ENABLE_MULDIV && !reset)
+            assert (ext_ready == (!(m_extension && m_issued) || ext_done));
         if (!reset)
-            assert (m_issued == !issue_ready);
+            assert (issue_ready == !(m_memory && m_issued));
         if (x_valid && x_class == `RD_CLASS_LOAD)
             assert (x_op < 5);
         if (x_valid && x_class == `RD_CLASS_STORE)
@@ -59,12 +63,31 @@ begin
             assert (m_op < 5);
         if (m_valid && m_class == `RD_CLASS_STORE)
             assert (m_op < 3);
+        if (x_valid && x_class == `RD_CLASS_EXT)
+            assert (x_op < 8);
+        if (m_valid && m_extension)
+            assert (m_op < 8);
         if (m_issued)
-            assert (m_valid && m_memory && !w_valid);
+            assert (m_valid && (m_memory || m_extension) && !w_valid);
         if (issue_valid)
         begin
             assert (m_store ? m_op < 3 : m_op < 5);
             assert (!m_issued && !flush && !halted);
+        end
+        if (ext_valid)
+            assert (!m_issued && !issue_valid && !flush && !halted);
+        if ($past(ext_valid && ext_ready) && !reset)
+            assert (m_valid && m_extension && m_issued);
+        if ($past(live && m_valid && m_extension && !ext_done) && !reset)
+        begin
+            assert (m_valid && m_extension);
+            assert ({m_pc, m_rd, m_op, m_value, m_store_data} ==
+                    $past({m_pc, m_rd, m_op, m_value, m_store_data}));
+        end
+        if ($past(live && m_valid && m_extension && ext_done))
+        begin
+            assert (w_valid && w_class == `RD_CLASS_EXT);
+            assert ({w_pc, w_rd, w_value} == $past({m_pc, m_rd, ext_result}));
         end
         if (push)
         begin
@@ -76,9 +99,12 @@ begin
             end
             else if (watched_src != 0 && m_valid && watched_src == m_rd)
             begin
-                assert (early_result(m_class) || m_load_ready);
-                assert (watched_value ==
-                        (m_class == `RD_CLASS_LOAD ? load_result : m_value));
+                assert (early_result(m_class) || m_load_ready ||
+                        (m_extension && ext_done));
+                assert (watched_value == (m_class == `RD_CLASS_LOAD
+                                              ? load_result
+                                          : m_extension ? ext_result
+                                                        : m_value));
             end
             else if (wb_write && watched_src == wb_rd)
                 assert (watched_value == wb_data);

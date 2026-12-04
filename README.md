@@ -34,6 +34,17 @@ cmake --build --preset default --target check-firmware
 
 The gate builds its inputs and runs the firmware regressions on the simulated SoC. The LLVM suites have separate targets: `check-rd32i-mc`, `check-rd32i-link`, `check-rd32i-codegen` and `check-rd32i-clang`.
 
+## Select RD32IM
+
+The `rd32im` configuration adds the [eight M instructions](docs/isa/risc-doom.md#m-extension-rd32im) to the RD32I core. Build both variants to test the same instruction encodings with the extension enabled and disabled.
+
+```sh
+cmake --build --preset default --target risc-doom-core-sim risc-doom-core-rd32im-sim risc-doom-muldiv-sim
+ctest --preset default -R '^risc_doom\.(core|muldiv)\.'
+```
+
+Build `rd32im-base-sim` for the M-enabled SoC runner. The current LLVM target emits RD32I. RTL tests exercise M with raw instruction encodings.
+
 ## Explore the hardware
 
 Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45` or `risc-doom-core-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle’s extracted files in the [layout viewer](tools/html/index.html).

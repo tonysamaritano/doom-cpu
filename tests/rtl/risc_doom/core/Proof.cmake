@@ -1,20 +1,33 @@
-# Use the same base-core source list as simulation. The proof runs on demand.
-block()
-    doom_cpu_resolve_design(risc_doom_core default core)
+# Use the same core configuration as simulation. The proofs run on demand.
+function(doom_cpu_add_core_proof target config)
+    doom_cpu_resolve_design(risc_doom_core "${config}" core)
     ExternalProject_Get_Property(yosys INSTALL_DIR)
-    set(proof_dir "${PROJECT_BINARY_DIR}/targets/risc-doom-core-proof")
+    set(proof_dir "${PROJECT_BINARY_DIR}/targets/${target}")
     set(sources "")
     foreach(source IN LISTS core_SOURCES)
         string(APPEND sources " \"${source}\"")
     endforeach()
+    set(options "")
+    foreach(define IN LISTS core_DEFINES)
+        string(APPEND options " -D${define}")
+    endforeach()
+    foreach(dir IN LISTS core_INCLUDE_DIRS)
+        string(APPEND options " -I\"${dir}\"")
+    endforeach()
+    if(config STREQUAL "rd32im")
+        set(prove_decode "script tests/rtl/risc_doom/core/prove_m_decode.ys\n")
+    endif()
     file(CONFIGURE OUTPUT "${proof_dir}/run.ys" CONTENT
-        "read_verilog -formal -sv -DRISC_DOOM_CORE_FORMAL -Itests/rtl/risc_doom/core @sources@
-script tests/rtl/risc_doom/core/prove.ys
+        "read_verilog -formal -sv -DRISC_DOOM_CORE_FORMAL -Itests/rtl/risc_doom/core @options@ @sources@
+@prove_decode@script tests/rtl/risc_doom/core/prove.ys
 " @ONLY)
-    add_custom_target(risc-doom-core-proof
+    add_custom_target("${target}"
         COMMAND "${INSTALL_DIR}/bin/yosys" -Q -T -q -l "${proof_dir}/proof.log" "${proof_dir}/run.ys"
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         DEPENDS yosys
         COMMENT "Proving in-order pipeline control and trap invariants"
         VERBATIM)
-endblock()
+endfunction()
+
+doom_cpu_add_core_proof(risc-doom-core-proof default)
+doom_cpu_add_core_proof(risc-doom-core-rd32im-proof rd32im)

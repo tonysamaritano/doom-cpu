@@ -34,7 +34,9 @@ doom_cpu_add_simulation(risc-doom-decode-sim DESIGN risc_doom_decode CONFIG defa
 doom_cpu_add_simulation(risc-doom-decode-extension-port-sim DESIGN risc_doom_decode CONFIG extension-port)
 doom_cpu_add_simulation(risc-doom-execute-sim DESIGN risc_doom_execute CONFIG default)
 doom_cpu_add_simulation(risc-doom-alu-sim DESIGN risc_doom_alu CONFIG default)
+doom_cpu_add_simulation(risc-doom-muldiv-sim DESIGN risc_doom_muldiv CONFIG default)
 doom_cpu_add_simulation(risc-doom-core-sim DESIGN risc_doom_core CONFIG default)
+doom_cpu_add_simulation(risc-doom-core-rd32im-sim DESIGN risc_doom_core CONFIG rd32im)
 doom_cpu_add_simulation(rd32i-base-sim DESIGN risc_doom_soc CONFIG rd32i-base)
 include(sim/rd32i/Runner.cmake)
 include(cmake/Firmware.cmake)
@@ -73,6 +75,7 @@ doom_cpu_add_physical(pong-nangate45
 )
 
 doom_cpu_add_synthesis(risc-doom-core-nangate45-synth DESIGN risc_doom_core CONFIG default PLATFORM nangate45)
+doom_cpu_add_synthesis(risc-doom-core-rd32im-nangate45-synth DESIGN risc_doom_core CONFIG rd32im PLATFORM nangate45)
 doom_cpu_add_physical(risc-doom-core-nangate45
     SYNTHESIS risc-doom-core-nangate45-synth
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-physical.cmake"

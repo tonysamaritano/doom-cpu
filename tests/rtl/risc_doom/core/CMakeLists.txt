@@ -4,21 +4,28 @@ target_link_libraries(risc_doom_core_test PRIVATE risc_doom_core_model)
 add_executable(risc_doom_core_random_test random_test.cpp)
 target_link_libraries(risc_doom_core_random_test PRIVATE risc_doom_core_model)
 
+set(test_prefix risc_doom.core)
+if(DOOM_CPU_SIM_CONFIG STREQUAL "rd32im")
+    set(test_prefix risc_doom.core.rd32im)
+    target_compile_definitions(risc_doom_core_test PRIVATE TEST_RD32IM=1)
+else()
+    target_compile_definitions(risc_doom_core_test PRIVATE TEST_RD32IM=0)
+endif()
 set(coverage_dir "${CMAKE_CURRENT_BINARY_DIR}/coverage")
 file(MAKE_DIRECTORY "${coverage_dir}")
-add_test(NAME risc_doom.core.programs
+add_test(NAME ${test_prefix}.programs
     COMMAND risc_doom_core_test "${coverage_dir}/programs.dat")
-add_test(NAME risc_doom.core.random
+add_test(NAME ${test_prefix}.random
     COMMAND risc_doom_core_random_test "${coverage_dir}/random.dat")
 
 # The end-to-end programs check control flow. Report raw datapath toggles as
 # well, including bits constrained by instruction alignment and the test ROM.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_property(core_sources GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_core.SOURCES)
-set_tests_properties(risc_doom.core.programs risc_doom.core.random
-    PROPERTIES FIXTURES_SETUP core_coverage)
-add_test(NAME risc_doom.core.coverage
+set_tests_properties(${test_prefix}.programs ${test_prefix}.random
+    PROPERTIES FIXTURES_SETUP ${test_prefix}.data)
+add_test(NAME ${test_prefix}.coverage
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../check_coverage.py"
         "${coverage_dir}" "${coverage_dir}/programs.dat" "${coverage_dir}/random.dat"
         --rtl-sources ${core_sources} --report-only-toggle)
-set_tests_properties(risc_doom.core.coverage PROPERTIES FIXTURES_REQUIRED core_coverage)
+set_tests_properties(${test_prefix}.coverage PROPERTIES FIXTURES_REQUIRED ${test_prefix}.data)

@@ -43,6 +43,11 @@ uint32_t add(unsigned rd, unsigned rs1, unsigned rs2)
     return (rs2 << 20) | (rs1 << 15) | (rd << 7) | 1u;
 }
 
+uint32_t muldiv(unsigned op, unsigned rd, unsigned lhs, unsigned rhs)
+{
+    return (rhs << 20) | (lhs << 15) | (op << 12) | (rd << 7) | 0x61u;
+}
+
 uint32_t lui(unsigned rd, uint32_t value)
 {
     return (value & 0xfffff000u) | (rd << 7) | 5u;
@@ -186,8 +191,7 @@ class CoreTest
         memory_accesses();
         redirects();
 
-        constexpr uint32_t reserved = (3u << 7) | (48u << 1) | 1u;
-        trap("disabled extension encoding", reserved, 2, reserved);
+        m_extension();
         trap("invalid length tag", 0xcafebabeu, 2, 0xcafebabeu);
         trap("write to a read-only CSR", csrw(trap_cause, 2), 2,
              csrw(trap_cause, 2));
@@ -207,6 +211,99 @@ class CoreTest
 
   private:
     static constexpr unsigned wait_limit = 1024;
+
+    void m_extension()
+    {
+        // Use the same raw words on both builds; catch accidental field
+        // aliases.
+        constexpr uint32_t results[] = {21, 0, 0xfffffff9u, 0xfffffff6u,
+                                        2,  0, 0xffffffffu, 0xfffffff9u};
+        fast_fetch = true;
+        for (unsigned op = 0; op < 8; ++op)
+        {
+            const uint32_t word = muldiv(op, 3, 3, 4);
+            if (TEST_RD32IM)
+            {
+                boot("M instruction with an overlapping destination",
+                     {addi(3, 0, -7), addi(4, 0, -3), word, add(5, 3, 3),
+                      jal(0, 0)},
+                     {{0, 3, 0xfffffff9u},
+                      {4, 4, 0xfffffffdu},
+                      {8, 3, results[op]},
+                      {12, 5, results[op] * 2u},
+                      {16},
+                      {16}});
+                finish();
+            }
+            else
+                trap("disabled M operation", word, 2, word);
+
+            // Each fixed upper bit, length tag, and unclaimed family bit must
+            // participate in the decode. Families below 48 include base ops.
+            for (unsigned bit = 25; bit < 32; ++bit)
+                trap("reserved M upper function", word | (1u << bit), 2,
+                     word | (1u << bit));
+            trap("invalid M length", word - 1, 2, word - 1);
+            for (unsigned family = 49; family <= 63; ++family)
+            {
+                const uint32_t other = (word & ~0x7fu) | (family << 1) | 1u;
+                trap("unclaimed extension family", other, 2, other);
+            }
+        }
+
+        if (TEST_RD32IM)
+        {
+            io_data = 35;
+            boot("load to divide to multiply to store, flush wrong-path divide",
+                 {lui(1, io_word), addi(2, 0, 5), load(2, 3, 1, 0),
+                  muldiv(5, 3, 3, 2), muldiv(0, 4, 3, 3), store(2, 1, 4, 0),
+                  muldiv(7, 0, 4, 2), branch(0, 0, 0, 12), muldiv(4, 3, 1, 2),
+                  store(2, 1, 2, 0), muldiv(6, 5, 4, 2), jal(0, 0)},
+                 {{0, 1, io_word},
+                  {4, 2, 5},
+                  {8, 3, 35},
+                  {12, 3, 7},
+                  {16, 4, 49},
+                  {20},
+                  {24},
+                  {28},
+                  {40, 5, 4},
+                  {44},
+                  {44}},
+                 {{8, false, 15}, {20, true, 15, 49}});
+            finish();
+
+            boot("older load fault squashes multiply and dependent store",
+                 {addi(5, 0, 99), load(2, 4, 0, 2), muldiv(0, 5, 5, 5),
+                  store(2, 0, 5, 0)},
+                 {{0, 5, 99},
+                  {0x100, 6, 4},
+                  {0x104, 7, 4},
+                  {0x108, 8, 99},
+                  {0x10c},
+                  {0x10c}});
+            program(0x100, {csrr(6, trap_pc), csrr(7, trap_cause),
+                            addi(8, 5, 0), jal(0, 0)});
+            finish();
+
+            boot("reset while a divide is busy",
+                 {addi(3, 0, 97), addi(4, 0, 3), muldiv(4, 5, 3, 4), jal(0, 0)},
+                 {{0, 3, 97}, {4, 4, 3}, {8, 5, 32}, {12}});
+            wait_until(
+                [&]
+                {
+                    return retired == 2;
+                },
+                "divide operands retired");
+            for (unsigned i = 0; i < 4; ++i)
+                tick();
+            boot("first multiply after reset",
+                 {addi(3, 0, 11), muldiv(0, 5, 3, 3), jal(0, 0)},
+                 {{0, 3, 11}, {4, 5, 121}, {8}, {8}});
+            finish();
+        }
+        fast_fetch = false;
+    }
 
     void memory_accesses()
     {

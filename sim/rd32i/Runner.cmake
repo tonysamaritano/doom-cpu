@@ -1,4 +1,5 @@
 doom_cpu_add_simulation(rd32i-sim DESIGN risc_doom_soc CONFIG rd32i-base APP "${CMAKE_CURRENT_LIST_DIR}")
+doom_cpu_add_simulation(rd32im-base-sim DESIGN risc_doom_soc CONFIG rd32im-base APP "${CMAKE_CURRENT_LIST_DIR}")
 get_property(rd32i_sim_profile TARGET rd32i-sim PROPERTY DOOM_CPU_SIM_CONFIG)
 set(RD32I_SIM_EXECUTABLE "${PROJECT_BINARY_DIR}/targets/rd32i-sim/app/rd32i_sim")
 

@@ -2,7 +2,7 @@
 
 **Version 0.1 · Design draft**
 
-RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. The base integer ISA is **RISC-DOOM-32I**, abbreviated **RD32I**. Its LLVM target name is `rd32i`. The first planned optional extension, M (RD32IM), covers integer multiplication, division, and remainder, including signed and unsigned division and remainder. Doom-specific math is a candidate for a later extension.
+RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. The base integer ISA is **RISC-DOOM-32I**, abbreviated **RD32I**. Its LLVM target name is `rd32i`. The optional M extension (RD32IM) adds integer multiplication, division, and remainder. Doom-specific math is a candidate for a later extension.
 
 ## Architectural rules
 
@@ -73,6 +73,23 @@ CSR addresses 0–3 select `trap_vector`, `trap_pc`, `trap_cause`, and `trap_val
 | | `tret` (provisional name) | — | On successful trap return, resume at `trap_pc` and clear `trap_active`. |
 
 Assembler shorthands include `li` (one or two instructions), `la d, symbol` (`lui` and `addi` with an absolute symbol address), `not d, a` (`xori d, a, -1`), and `ret` (`jalr r0, r1, 0`). `la` accepts a byte addend on the symbol.
+
+## M extension (RD32IM)
+
+All eight instructions use the register format `op rd, rs1, rs2`, family 48 (major opcode `0x61`), and upper function field `[31:25]=0`. Both source values are read before writeback, including when `rd` aliases a source. Writing `r0` discards the result. Base-only cores trap on all eight words. For example, `mul r3,r1,r2` encodes as `0x002081e1`.
+
+| Bits `[14:12]` | Instruction | 32-bit result |
+|---|---|---|
+| 0 | `mul` | Low word of the product |
+| 1 | `mulh` | High word, signed × signed |
+| 2 | `mulhsu` | High word, signed first operand × unsigned second operand |
+| 3 | `mulhu` | High word, unsigned × unsigned |
+| 4 | `div` | Signed quotient, truncated toward zero |
+| 5 | `divu` | Unsigned quotient |
+| 6 | `rem` | Signed remainder, with the sign of the dividend when nonzero |
+| 7 | `remu` | Unsigned remainder |
+
+Division by zero returns `0xffffffff` for a quotient and the dividend for a remainder. Signed division of `0x80000000` by `0xffffffff` returns `0x80000000` for the quotient and zero for the remainder. Both cases retire normally.
 
 ## Reset and precise traps
 
