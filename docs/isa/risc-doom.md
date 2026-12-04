@@ -2,7 +2,7 @@
 
 **Version 0.1 · Design draft**
 
-RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. The base integer ISA is **RISC-DOOM-32I**, abbreviated **RD32I**. Its LLVM target name is `rd32i`. Integer multiply and divide are planned as the first optional extension. Doom-specific math is a candidate for a later extension.
+RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. The base integer ISA is **RISC-DOOM-32I**, abbreviated **RD32I**. Its LLVM target name is `rd32i`. The first planned optional extension, M (RD32IM), covers integer multiplication, division, and remainder, including signed and unsigned division and remainder. Doom-specific math is a candidate for a later extension.
 
 ## Architectural rules
 
