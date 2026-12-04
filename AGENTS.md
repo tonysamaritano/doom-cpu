@@ -34,7 +34,7 @@ Build `risc-doom-core-proof` to rerun the Yosys induction checks for in-order co
 
 ## Run and verify
 
-Keep synthesizable Verilog in `rtl/`, target software in `firmware/`, host frontends in `sim/`, and RTL regressions in `tests/rtl/`. Run `tools/scripts/format check` for C-family and RTL changes; use `fix` to apply the repository style.
+Keep synthesizable Verilog in `rtl/`, portable C libraries in `src/`, firmware entry points and board support in `firmware/`, host frontends in `sim/`, and RTL regressions in `tests/rtl/`. Run `tools/scripts/format check` for C-family and RTL changes; use `fix` to apply the repository style.
 
 Build `pong-sim` before running `ctest --preset default -R pong`. The suite covers video, controls, rallies, and scoring. The merged coverage report is `build/targets/pong-sim/tests/coverage/report.txt`. The Metal smoke test needs a macOS GPU.
 
@@ -58,6 +58,8 @@ For a native OpenROAD installation, configure with `-DDOOM_CPU_OPENROAD_EXECUTAB
 ## RD32I assembler and firmware
 
 The LLVM fork in `toolchain/llvm-project` owns the RD32I MC target and its lit tests in `llvm/test/MC/RD32I/`. Configure from the root and build `llvm-mc` for the assembler or `check-rd32i-mc` for the LLVM regressions. Keep LLVM outputs under `build/toolchain/llvm/`. Use `main-risc-doom` for development on the fork. The parent repository pins the tested fork commit.
+
+Build portable C libraries as native static targets and register them with `doom_cpu_add_firmware_library` to compile the same sources for RD32I. Firmware images select the target archive through `LIBRARIES`. Native tests live in `tests/software/`.
 
 Target programs live in `firmware/examples/`, and test-only programs and UART expectations in `tests/firmware/`. The base runtime in `firmware/runtime/` sets up the stack, initializes SRAM and calls `main`. Its ROM linker script reserves at least 2 KiB of SRAM for the stack. This is a static link budget. Actual stack depth depends on the call chain. The platform directory owns UART console selection and libc hooks.
 
