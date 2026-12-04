@@ -3,6 +3,7 @@
 #include "framebuffer.h"
 #include "rom_image.h"
 #include "spi_lcd.h"
+#include "uart_stop_line.h"
 #include <charconv>
 #include <cinttypes>
 #include <cstdint>
@@ -193,8 +194,7 @@ int main(int argc, char **argv)
     bool measured = false;
     bool stopped = false;
     bool cancelled = false;
-    bool line_matches = true;
-    size_t line_length = 0;
+    UartStopLine stop_line(options.stop_line);
     unsigned remaining = 0, bit = 0, byte = 0;
     uint64_t cycle = 0;
     for (; cycle < options.cycles; ++cycle)
@@ -311,26 +311,10 @@ int main(int argc, char **argv)
                 }
                 ++received;
                 last_stop_cycle = cycle;
-                if (options.stop_line)
+                if (stop_line.consume(byte))
                 {
-                    const auto marker = *options.stop_line;
-                    if (byte == '\n')
-                    {
-                        if (line_matches && line_length == marker.size())
-                        {
-                            stopped = true;
-                            break;
-                        }
-                        line_matches = true;
-                        line_length = 0;
-                    }
-                    else if (line_matches)
-                    {
-                        line_matches = line_length < marker.size() &&
-                                       byte == static_cast<unsigned char>(
-                                                   marker[line_length]);
-                        ++line_length;
-                    }
+                    stopped = true;
+                    break;
                 }
                 continue;
             }

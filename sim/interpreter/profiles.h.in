@@ -1,0 +1,18 @@
+#pragma once
+
+#include "machine.h"
+
+namespace rd
+{
+// Generated from the same resolved profiles that configure the firmware and RTL.
+inline constexpr Profile profiles[] = {
+@entries@};
+
+inline const Profile *find_profile(std::string_view name)
+{
+    for (const auto &profile : profiles)
+        if (profile.name == name)
+            return &profile;
+    return nullptr;
+}
+} // namespace rd

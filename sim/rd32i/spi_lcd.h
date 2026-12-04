@@ -10,7 +10,12 @@ class SpiLcd
 
     const std::vector<uint8_t> *frame() const
     {
-        return has_frame ? &displayed : nullptr;
+        return completed_frames ? &displayed : nullptr;
+    }
+
+    uint64_t frame_count() const
+    {
+        return completed_frames;
     }
 
     bool receiving_frame() const
@@ -32,7 +37,7 @@ class SpiLcd
                 if (bits != 0 || bytes != transaction_bytes)
                     return "chip select released before the full frame";
                 displayed.swap(incoming);
-                has_frame = true;
+                ++completed_frames;
                 selected = false;
             }
             return nullptr;
@@ -77,7 +82,8 @@ class SpiLcd
     static constexpr unsigned transaction_bytes = 1 + pixel_count * 2;
     std::vector<uint8_t> incoming = std::vector<uint8_t>(pixel_count * 3);
     std::vector<uint8_t> displayed = std::vector<uint8_t>(pixel_count * 3);
-    bool previous_clock = false, selected = false, has_frame = false;
+    uint64_t completed_frames = 0;
+    bool previous_clock = false, selected = false;
     unsigned bits = 0, bytes = 0;
     uint8_t shift = 0, high = 0;
 };
