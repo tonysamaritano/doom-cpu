@@ -26,6 +26,16 @@ ctest --preset default -R '^(doom_poc\.wall_column|firmware\.wall-poc)$'
 
 Run `cmake --build --preset default --target benchmark-wall-poc` to measure simulated cycles and retired instructions for the background fill, wall projection, and textured column draws. The simulator times the interval between two linked instruction addresses. Texture initialization and checksum reporting run outside it.
 
+## Compile Doom for RD32IM
+
+```sh
+git submodule update --init toolchain/llvm-project third_party/doomgeneric
+cmake --preset default
+cmake --build --preset default --target check-doom-rd32im
+```
+
+`doom-rd32im-compile` builds DoomGeneric's engine at `-O2` into `build/targets/doom-rd32im-compile/`. The check verifies the RD32I ELF objects and hardware M instructions. A bootable game image still needs runtime and platform bindings.
+
 ## Check firmware
 
 ```sh

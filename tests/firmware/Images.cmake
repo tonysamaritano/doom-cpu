@@ -55,6 +55,12 @@ foreach(opt IN ITEMS O0 O2)
     )
     add_dependencies(varargs-rom varargs-${opt}-rom)
 
+    doom_cpu_add_firmware_image(soft-float-abi-${opt}-rom
+        PROFILE rd32i-base STARTUP CRT0 CONSOLE UART_TX OPTIMIZATION ${opt}
+        SOURCES soft_float/main.S soft_float/calls.c ASM_INCLUDES report_ok.inc
+        TEST_CASE firmware.soft-float-abi-${opt}
+    )
+
     doom_cpu_add_firmware_image(llvm-calls-${opt}-rom
         PROFILE rd32i-base IMAGE llvm_calls_${opt} STARTUP CRT0 CONSOLE UART_TX OPTIMIZATION ${opt}
         SOURCES llvm_calls/main.S llvm_calls/add_twice.ll llvm_add/add.ll ASM_INCLUDES report_ok.inc

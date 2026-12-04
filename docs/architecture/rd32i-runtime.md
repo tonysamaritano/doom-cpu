@@ -17,21 +17,3 @@ The builtins archive uses the pinned compiler-rt sources. Its RD32I assembly pro
 The selected LLVM libc entry points include `errno`, `printf`, `stdout`, `memcpy`, `memset` and `strlen`. Overlapping moves that require `memmove`, floating-point helpers and general hosted C facilities are outside this runtime surface.
 
 Run `cmake --build --preset default --target check-firmware` to compile, link and run the arithmetic cases along with the rest of the firmware suite. The arithmetic images use variable operands and check unsigned wraparound, signed division and remainder, 64-bit operands and shifts at the word boundary on the simulated SoC.
-
-## Known compiler limitation
-
-The pinned RD32I backend fails to select a stack load for this `_Bool` return at `-O0`. The same source compiles at `-O2`. The arithmetic fixture uses `int` for its check results.
-
-```c
-/* bool.c */
-_Bool is_nonzero(int value)
-{
-    if (value)
-        return 1;
-    return 0;
-}
-```
-
-```sh
-build/toolchain/llvm/bin/clang --target=rd32i-unknown-none-elf -ffreestanding -O0 -c bool.c
-```

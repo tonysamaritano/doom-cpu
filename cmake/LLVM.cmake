@@ -22,7 +22,7 @@ block()
         DEPENDS "${CMAKE_CURRENT_LIST_FILE}" "${PROJECT_BINARY_DIR}/CMakeCache.txt"
         VERBATIM
     )
-    foreach(tool IN ITEMS llvm-mc llvm-objcopy llvm-readobj lld llc clang)
+    foreach(tool IN ITEMS llvm-mc llvm-objcopy llvm-readobj llvm-objdump lld llc clang)
         add_custom_target(${tool}
             COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --target ${tool} --parallel 4
             DEPENDS "${binary_dir}/CMakeCache.txt"

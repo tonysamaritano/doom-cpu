@@ -125,7 +125,9 @@ The other synchronous cause numbers are reserved. A write to `trap_pc` preserves
 
 The stack grows downward and is 16-byte aligned at call boundaries. On callee entry, the ninth argument word is at `0(sp)`, the tenth at `4(sp)`. Register arguments require no stack slots. Pointers and integers up to 32 bits consume one word. A 64-bit integer consumes two consecutive words in low-to-high order, including when its low word is in `r10` and its high word is on the stack. LLVM `byval` parameters use one word for a pointer to a private copy in the caller’s frame. LLVM `sret` uses one word for the caller’s result buffer.
 
-Variadic calls use the same argument locations for 32-bit integers, 64-bit integers, and pointers after C’s default argument promotions. A callee that uses `va_start` saves the remaining argument registers in order immediately below its entry `sp`. The slot for `r10` ends just before the caller’s first stack argument. If the named parameters already fill the registers, the cursor starts at the first unnamed stack argument. `va_arg` advances four bytes for a single word or eight bytes for a 64-bit integer. `va_copy` copies the cursor.
+Software floating-point calls pass and return IEEE 754 binary32 and binary64 bit patterns in the same locations as 32-bit and 64-bit integers. Binary64 uses two consecutive words in low-to-high order. Clang emits runtime calls for floating-point operations that require software arithmetic.
+
+Variadic calls use these same argument locations after C’s default argument promotions, including promotion of `float` to `double`. A callee that uses `va_start` saves the remaining argument registers in order immediately below its entry `sp`. The slot for `r10` ends just before the caller’s first stack argument. If the named parameters already fill the registers, the cursor starts at the first unnamed stack argument. `va_arg` advances four bytes for a single word or eight bytes for a 64-bit value. The variadic cursor stays four-byte aligned. `va_copy` copies the cursor.
 
 ## Assembler object format
 
