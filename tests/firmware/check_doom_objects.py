@@ -1,21 +1,10 @@
-"""Verify DoomGeneric was compiled to RD32IM relocatable objects."""
+"""Verify doom_tiny was compiled to RD32IM relocatable objects."""
 
 import argparse
 import json
 from pathlib import Path
 import re
 import subprocess
-
-
-def expected_objects(source_dir):
-    makefile = (source_dir / "Makefile").read_text(encoding="utf-8")
-    manifest = re.search(r"^SRC_DOOM[ \t]*=[ \t]*(.+)$", makefile.replace("\\\n", " "), re.M)
-    if manifest is None:
-        raise ValueError("DoomGeneric's Makefile is missing its SRC_DOOM list")
-    names = manifest[1].split()
-    if len(names) != len(set(names)) or "doomgeneric_xlib.o" not in names:
-        raise ValueError("DoomGeneric's SRC_DOOM list has unexpected contents")
-    return set(names) - {"doomgeneric_xlib.o"}
 
 
 def llvm_output(tool, options, objects):
@@ -56,28 +45,52 @@ def check_elf_headers(tool, objects):
                 raise ValueError(f"{path.name}: executable section has a partial instruction")
 
 
+def check_engine_link(tool, combined):
+    report = json.loads(llvm_output(tool, ["--symbols", "--elf-output-style=JSON"], [combined]))
+    symbols = [record["Symbol"] for record in report[0]["Symbols"]]
+    defined = {s["Name"]["Name"] for s in symbols if s["Section"]["Value"] and s["Binding"]["Name"] == "Global"}
+    exports = {"D_DoomMain", "R_RenderPlayerView", "W_AddFile", "pd_end_frame",
+               "doom_platform_bind", "doom_video_begin", "doom_video_row", "doom_video_end"}
+    if exports - defined:
+        raise ValueError(f"Engine archive lacks {sorted(exports - defined)}")
+    # Only the bare-metal runtime and the linker-supplied RAM window may remain external.
+    runtime = set("""
+        __doom_shortptr_base __doom_shortptr_end __divdi3 __udivdi3 __printf_modular __snprintf_modular
+        abort abs free malloc memcmp memcpy memset printf puts realloc snprintf sscanf
+        strcasecmp strcmp strdup strlen strncasecmp strncmp strncpy strstr tolower toupper vsnprintf
+    """.split())
+    missing = {s["Name"]["Name"] for s in symbols if not s["Section"]["Value"] and s["Name"]["Name"]}
+    if missing - runtime:
+        raise ValueError(f"Unresolved engine dependencies: {sorted(missing - runtime)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-dir", type=Path, required=True)
+    parser.add_argument("--combined", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--objects-dir", type=Path, required=True)
     parser.add_argument("--llvm-bin", type=Path, required=True)
     args = parser.parse_args()
 
     try:
-        expected = expected_objects(args.source_dir)
+        expected = {Path(line).name for line in args.manifest.read_text().splitlines()}
+        required = {"pd_render.o", "r_bsp.o", "p_tick.o", "w_file_memory.o", "image_decoder.o", "tiny_huff.o"}
+        if not required <= expected:
+            raise ValueError(f"Missing expected doom_tiny modules: {sorted(required - expected)}")
         actual = {path.name for path in args.objects_dir.iterdir() if path.suffix == ".o"}
         if expected != actual:
             missing = ", ".join(sorted(expected - actual)) or "none"
             unexpected = ", ".join(sorted(actual - expected)) or "none"
-            raise ValueError(f"DoomGeneric object set mismatch (missing: {missing}; unexpected: {unexpected})")
+            raise ValueError(f"doom_tiny object set mismatch (missing: {missing}; unexpected: {unexpected})")
         objects = [args.objects_dir / name for name in sorted(expected)]
+        check_engine_link(args.llvm_bin / "llvm-readobj", args.combined)
         check_elf_headers(args.llvm_bin / "llvm-readobj", objects)
         disassembly = llvm_output(args.llvm_bin / "llvm-objdump",
                                   ["-d", "--mattr=+m", "--no-show-raw-insn"], objects)
         instructions = re.findall(r"^[ \t]*[0-9a-f]+:[ \t]+(?:mul|mulh|mulhsu|mulhu|div|divu|rem|remu)[ \t]",
                                   disassembly, re.M)
         if not instructions:
-            raise ValueError("No RD32IM instruction found in a DoomGeneric executable section")
+            raise ValueError("No RD32IM instruction found in a doom_tiny executable section")
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

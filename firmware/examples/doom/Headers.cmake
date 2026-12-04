@@ -6,15 +6,15 @@ file(GLOB doom_header_generator_modules "${doom_header_generator}/hdrgen/*.py")
 # Generate declarations from LLVM libc's public specifications. The bare-metal
 # runtime generates only declarations for the entry points it implements.
 set(doom_header_dependencies "")
-foreach(header IN ITEMS assert ctype errno fcntl inttypes math stdio stdlib string strings sys/stat unistd)
+foreach(header IN ITEMS assert ctype errno fcntl inttypes math stdio stdlib string strings sys/param sys/stat unistd)
     set(specification "${doom_libc_include}/${header}.yaml")
     set(generated "${doom_generated_include}/${header}.h")
     file(RELATIVE_PATH specification_arg "${CMAKE_CURRENT_BINARY_DIR}" "${specification}")
     file(RELATIVE_PATH generated_arg "${CMAKE_CURRENT_BINARY_DIR}" "${generated}")
     set(entry_points "")
     if(header STREQUAL "math")
-        # DoomGeneric only calls fabs. The full header declares a function
-        # using _Float16, which the RD32I target cannot parse.
+        # The full math header also declares a function using _Float16, which
+        # the RD32I target cannot parse.
         set(entry_points --entry-point=fabs)
     endif()
     add_custom_command(

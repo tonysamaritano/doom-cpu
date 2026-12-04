@@ -21,7 +21,7 @@ block()
         muldi3 divdi3 udivdi3 moddi3 umoddi3 udivmoddi4
         ashldi3 lshrdi3 ashrdi3
     )
-        doom_cpu_compile_c(${builtin} "${source}/${builtin}.c" "${rd32i_builtins_dir}" O2)
+        doom_cpu_compile_source(${builtin} "${source}/${builtin}.c" "${rd32i_builtins_dir}" O2)
         list(APPEND objects "${rd32i_builtins_dir}/${builtin}.o")
     endforeach()
     add_custom_command(

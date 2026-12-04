@@ -29,12 +29,12 @@ Run `cmake --build --preset default --target benchmark-wall-poc` to measure simu
 ## Compile Doom for RD32IM
 
 ```sh
-git submodule update --init toolchain/llvm-project third_party/doomgeneric
+git submodule update --init toolchain/llvm-project third_party/doom_tiny
 cmake --preset default
 cmake --build --preset default --target check-doom-rd32im
 ```
 
-`doom-rd32im-compile` builds DoomGeneric's engine at `-O2` into `build/targets/doom-rd32im-compile/`. The check verifies the RD32I ELF objects and hardware M instructions. A bootable game image still needs runtime and platform bindings.
+`doom-rd32im-compile` builds the pinned `rp2040-doom` compact engine at `-Oz` as `build/targets/doom-rd32im-compile/libdoom_tiny.a`. The check verifies RD32I ELF objects, hardware M instructions, and a whole-archive relocatable link. The engine reads memory-mapped WHX assets and emits 320-pixel RGB565 rows. Booting it requires a firmware entry point, runtime and linker bindings, a WHX image, and frame storage.
 
 ## Check firmware
 

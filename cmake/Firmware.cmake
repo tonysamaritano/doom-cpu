@@ -26,16 +26,33 @@ function(doom_cpu_compile_ir name source output opt mc_option)
     )
 endfunction()
 
-function(doom_cpu_compile_c name source output opt)
+function(doom_cpu_compile_source name source output opt)
     cmake_parse_arguments(PARSE_ARGV 4 C "" "" "OPTIONS;DEPENDS")
+    if(source MATCHES "[.]cpp$")
+        set(language_options -std=gnu++17 -fno-exceptions -fno-rtti -nostdinc++)
+    else()
+        set(language_options -std=c17)
+    endif()
     set(clang "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/clang")
     add_custom_command(
         OUTPUT "${output}/${name}.o"
-        COMMAND "${clang}" --target=rd32i-unknown-none-elf -ffreestanding -std=c17
+        COMMAND "${clang}" --target=rd32i-unknown-none-elf -ffreestanding ${language_options}
             -${opt} -Wall -Wextra -Werror -MD -MF "${output}/${name}.d"
             ${C_OPTIONS} -c "${source}" -o "${output}/${name}.o"
         DEPENDS "${clang}" "${source}" ${C_DEPENDS}
         DEPFILE "${output}/${name}.d"
+        VERBATIM
+    )
+endfunction()
+
+function(doom_cpu_archive_objects archive manifest)
+    set(ar "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-ar")
+    add_custom_command(
+        OUTPUT "${archive}"
+        COMMAND "${CMAKE_COMMAND}" -E rm -f "${archive}.tmp"
+        COMMAND "${ar}" rcs "${archive}.tmp" ${ARGN}
+        COMMAND "${CMAKE_COMMAND}" -E rename "${archive}.tmp" "${archive}"
+        DEPENDS ${ARGN} "${ar}" "${manifest}"
         VERBATIM
     )
 endfunction()
@@ -56,19 +73,11 @@ function(doom_cpu_add_firmware_library library arch)
         cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${directory}" NORMALIZE)
         cmake_path(GET source FILENAME filename)
         list(LENGTH objects index)
-        doom_cpu_compile_c("${index}-${filename}" "${source}" "${output}" O2 OPTIONS "-march=${arch}" ${options})
+        doom_cpu_compile_source("${index}-${filename}" "${source}" "${output}" O2 OPTIONS "-march=${arch}" ${options})
         list(APPEND objects "${output}/${index}-${filename}.o")
     endforeach()
     set(archive "${output}/lib${library}.a")
-    set(ar "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-ar")
-    add_custom_command(
-        OUTPUT "${archive}"
-        COMMAND "${CMAKE_COMMAND}" -E rm -f "${archive}.tmp"
-        COMMAND "${ar}" rcs "${archive}.tmp" ${objects}
-        COMMAND "${CMAKE_COMMAND}" -E rename "${archive}.tmp" "${archive}"
-        DEPENDS ${objects} "${ar}" "${directory}/CMakeLists.txt"
-        VERBATIM
-    )
+    doom_cpu_archive_objects("${archive}" "${directory}/CMakeLists.txt" ${objects})
     add_custom_target(${arch}-${library} DEPENDS "${archive}")
     add_dependencies(${arch}-${library} clang llvm-archive-tools)
     set_property(TARGET ${arch}-${library} PROPERTY DOOM_CPU_ARCHIVE "${archive}")
@@ -187,7 +196,7 @@ function(doom_cpu_add_firmware_image target)
             doom_cpu_assemble_object("${object}" "${source}" "${output}" "${mc_option}" ${asm_includes})
             list(APPEND tool_targets llvm-mc)
         elseif(extension STREQUAL ".c")
-            doom_cpu_compile_c("${object}" "${source}" "${output}" "${IMAGE_OPTIMIZATION}"
+            doom_cpu_compile_source("${object}" "${source}" "${output}" "${IMAGE_OPTIMIZATION}"
                 OPTIONS ${IMAGE_C_OPTIONS} DEPENDS ${c_headers})
             list(APPEND tool_targets clang)
         elseif(extension STREQUAL ".ll")
