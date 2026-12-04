@@ -35,6 +35,7 @@ int main(int argc, char **argv)
     soc.rx = 1;
     // Sample the middle of each serial bit. Only the TX pin supplies stdout.
     constexpr unsigned bit_clocks = 16;
+    constexpr unsigned cycle_budget = 4096;
     const bool color = isatty(STDERR_FILENO) && !std::getenv("NO_COLOR");
     const char *normal = color ? "\033[0m" : "";
     std::fprintf(stderr,
@@ -42,7 +43,7 @@ int main(int argc, char **argv)
                  color ? "\033[36m" : "", normal, bit_clocks);
     unsigned received = 0, last_stop_cycle = 0;
     unsigned remaining = 0, bit = 0, byte = 0;
-    for (unsigned cycle = 0; cycle < 2048; ++cycle)
+    for (unsigned cycle = 0; cycle < cycle_budget; ++cycle)
     {
         soc.reset = cycle < 2;
         soc.clk = 0;
@@ -93,8 +94,8 @@ int main(int argc, char **argv)
     soc.final();
     if (remaining != 0 || std::fflush(stdout) != 0)
         return 1;
-    std::fprintf(stderr, "%s[sim]%s 2048 clocks | %u UART bytes received",
-                 color ? "\033[32m" : "", normal, received);
+    std::fprintf(stderr, "%s[sim]%s %u clocks | %u UART bytes received",
+                 color ? "\033[32m" : "", normal, cycle_budget, received);
     if (received)
         std::fprintf(stderr, " | final stop bit sampled at cycle %u",
                      last_stop_cycle);

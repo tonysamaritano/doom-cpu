@@ -14,7 +14,7 @@ block()
             "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
             ${sdk_arg}
             -DCMAKE_BUILD_TYPE=Release
-            -DLLVM_ENABLE_PROJECTS=lld
+            "-DLLVM_ENABLE_PROJECTS=clang;lld"
             -DLLVM_TARGETS_TO_BUILD=
             -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=RD32I
             -DLLVM_DEFAULT_TARGET_TRIPLE=rd32i-unknown-none-elf
@@ -22,7 +22,7 @@ block()
         DEPENDS "${CMAKE_CURRENT_LIST_FILE}" "${PROJECT_BINARY_DIR}/CMakeCache.txt"
         VERBATIM
     )
-    foreach(tool IN ITEMS llvm-mc llvm-objcopy lld llc)
+    foreach(tool IN ITEMS llvm-mc llvm-objcopy lld llc clang)
         add_custom_target(${tool}
             COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --target ${tool} --parallel 4
             DEPENDS "${binary_dir}/CMakeCache.txt"
@@ -50,4 +50,12 @@ block()
     endforeach()
     add_dependencies(check-rd32i-link lld)
     add_dependencies(check-rd32i-codegen llc)
+    add_custom_target(check-rd32i-clang
+        COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --parallel 4
+            --target FileCheck llvm-config llvm-readobj count not
+        COMMAND "${binary_dir}/bin/llvm-lit" -sv "${source_dir}/../clang/test/CodeGen/rd32i-freestanding.c"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_dependencies(check-rd32i-clang clang)
 endblock()

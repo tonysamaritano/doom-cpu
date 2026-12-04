@@ -21,6 +21,19 @@ function(doom_cpu_compile_ir name source output opt)
     )
 endfunction()
 
+function(doom_cpu_compile_c name source output opt)
+    set(clang "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/clang")
+    add_custom_command(
+        OUTPUT "${output}/${name}.o"
+        COMMAND "${clang}" --target=rd32i-unknown-none-elf -ffreestanding -std=c17
+            -${opt} -Wall -Wextra -Werror -MD -MF "${output}/${name}.d"
+            -c "${source}" -o "${output}/${name}.o"
+        DEPENDS "${clang}" "${source}"
+        DEPFILE "${output}/${name}.d"
+        VERBATIM
+    )
+endfunction()
+
 function(doom_cpu_link_rom name output)
     set(tools "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin")
     set(script "${PROJECT_SOURCE_DIR}/firmware/common/rom.ld")
@@ -54,17 +67,29 @@ block()
     doom_cpu_assemble_object(llvm_add "${PROJECT_SOURCE_DIR}/firmware/examples/llvm_add/main.S" "${output}")
     set(call_example "${PROJECT_SOURCE_DIR}/firmware/examples/llvm_calls")
     doom_cpu_assemble_object(call_main "${call_example}/main.S" "${output}")
+    set(sum_example "${PROJECT_SOURCE_DIR}/firmware/examples/sram_sum")
+    doom_cpu_assemble_object(sum_main "${sum_example}/main.S" "${output}")
     foreach(opt IN ITEMS O0 O2)
         doom_cpu_compile_ir(add_${opt} "${add_ir}" "${output}" ${opt})
         doom_cpu_compile_ir(add_twice_${opt} "${call_example}/add_twice.ll" "${output}" ${opt})
         doom_cpu_link_rom(llvm_calls_${opt} "${output}" "${output}/crt0.o" "${output}/call_main.o"
             "${output}/add_twice_${opt}.o" "${output}/add_${opt}.o" "${output}/putc.o")
         list(APPEND call_images "${output}/llvm_calls_${opt}.bin")
+        doom_cpu_compile_ir(sum_ir_${opt} "${sum_example}/sum.ll" "${output}" ${opt})
+        doom_cpu_compile_c(sum_c_${opt} "${sum_example}/sum.c" "${output}" ${opt})
+        foreach(lang IN ITEMS ir c)
+            set(image sram_sum_${lang}_${opt})
+            doom_cpu_link_rom(${image} "${output}" "${output}/crt0.o" "${output}/sum_main.o"
+                "${output}/sum_${lang}_${opt}.o" "${output}/putc.o")
+            list(APPEND sum_images "${output}/${image}.bin")
+        endforeach()
     endforeach()
     doom_cpu_link_rom(llvm_add "${output}" "${output}/crt0.o" "${output}/llvm_add.o"
         "${output}/add_O2.o" "${output}/putc.o")
     add_custom_target(llvm-calls-rom DEPENDS ${call_images})
     add_dependencies(llvm-calls-rom llvm-mc lld llvm-objcopy llc)
+    add_custom_target(sram-sum-rom DEPENDS ${sum_images})
+    add_dependencies(sram-sum-rom llvm-mc lld llvm-objcopy llc clang)
     doom_cpu_link_rom(globals "${output}" "${output}/crt0.o" "${output}/globals.o" "${output}/putc.o")
     doom_cpu_link_rom(boot "${output}" "${output}/boot.o" "${output}/putc.o")
     doom_cpu_link_rom(stack "${output}" "${output}/stack.o" "${output}/putc.o")
@@ -76,5 +101,5 @@ block()
     add_dependencies(globals-rom llvm-mc lld llvm-objcopy)
     add_custom_target(llvm-add-rom DEPENDS "${output}/llvm_add.bin")
     add_dependencies(llvm-add-rom llvm-mc lld llvm-objcopy llc)
-    add_dependencies(boot-ok-sim boot-ok-rom stack-rom globals-rom llvm-add-rom llvm-calls-rom)
+    add_dependencies(boot-ok-sim boot-ok-rom stack-rom globals-rom llvm-add-rom llvm-calls-rom sram-sum-rom)
 endblock()
