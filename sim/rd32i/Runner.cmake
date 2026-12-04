@@ -31,6 +31,6 @@ if(BUILD_TESTING)
             "-DLLVM_BIN_DIR=${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin"
             "-DTEST_DIR=${PROJECT_BINARY_DIR}/targets/rd32i-sim/tests/${test}"
             -P "${CMAKE_CURRENT_LIST_DIR}/check_runner.cmake")
-        set_tests_properties(rd32i_sim.${test} PROPERTIES LABELS firmware)
+        set_tests_properties(rd32i_sim.${test} PROPERTIES LABELS rtl-firmware)
     endforeach()
 endif()

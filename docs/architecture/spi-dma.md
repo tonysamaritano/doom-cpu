@@ -47,4 +47,4 @@ A future receive channel can use the same SOURCE, DEST and COUNT descriptor layo
 
 ## Verification
 
-Build `spi-sim`, `tx-dma-sim`, and `tx-mmio-arbiter-sim`, then run `ctest --preset default -R '^(spi|dma)[.]'` for block and coverage regressions. The `check-firmware` gate runs a 128,000-byte LCD pin check and a UART pin check against the same firmware. The fixture transmits a deterministic RGB565-sized pattern and checks CPU access to another SRAM word throughout the transfer.
+Build `spi-sim`, `tx-dma-sim`, and `tx-mmio-arbiter-sim`, then run `ctest --preset default -R '^(spi|dma)[.]'` for block and coverage regressions. The `check-firmware` interpreter gate checks the complete 128,000-byte transfer at the LCD and the DMA completion message at UART TX. The `check-rtl-firmware` gate checks the SPI and UART pins against the same firmware. The fixture transmits a deterministic RGB565-sized pattern and checks CPU access to another SRAM word throughout the transfer.

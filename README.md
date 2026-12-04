@@ -9,8 +9,9 @@ From the repository root, initialize the pinned LLVM fork once. The LLVM libc he
 ```sh
 git submodule update --init toolchain/llvm-project
 cmake --preset default
-cmake --build --preset default --target hello-world-c rd32i-sim
-build/targets/rd32i-sim/app/rd32i_sim build/targets/hello-world-c/hello-world-c.bin
+cmake --build --preset default --target hello-world-c rd32-interpreter
+build/targets/rd32-interpreter/rd32-interpreter --profile rd32i-base \
+  --stop-on-line 'Hello, world!' build/targets/hello-world-c/hello-world-c.bin
 ```
 
 The [C application](firmware/examples/hello-world-c/main.c) prints `Hello, world!` through UART0. Build `hello-world-c` for the ROM alone, or `boot-ok-sim` for the original assembly demo and its no-argument launcher.
@@ -20,7 +21,7 @@ The [C application](firmware/examples/hello-world-c/main.c) prints `Hello, world
 The portable [column renderer](src/doom-poc/) builds as a host library and an RD32I archive. The [wall-poc firmware](firmware/examples/wall-poc/main.c) draws a 64×64 frame into SRAM and prints its Adler-32 checksum over UART.
 
 ```sh
-cmake --build --preset default --target doom-poc-test wall-poc rd32i-sim
+cmake --build --preset default --target doom-poc-test wall-poc rd32-interpreter
 ctest --preset default -R '^(doom_poc\.wall_column|firmware\.wall-poc)$'
 ```
 
@@ -50,6 +51,21 @@ For headless capture, use `--framebuffer-out frame.ppm` in place of `--framebuff
 
 The Doom SoC also supports SRAM-to-SPI and SRAM-to-UART transmit DMA, including high-byte-first RGB565 output. [Register map and firmware sequence](docs/architecture/spi-dma.md)
 
+## Iterate on firmware with the interpreter
+
+The headless interpreter runs the same raw ROM as Verilator. Select `rd32i-base`, `rd32im-base`, or `rd32im-doom` to use that SoC's memory map, devices, and M feature setting.
+
+```sh
+cmake --build --preset default --target rd32-interpreter doom-demo
+build/targets/rd32-interpreter/rd32-interpreter --profile rd32im-doom \
+  --stop-on-line 'DEMO1 FRAME 8' --frame-out build/targets/rd32-interpreter/frame8.ppm \
+  build/targets/doom-demo/doom-demo.bin
+```
+
+UART TX goes to stdout. The capture comes from SPI clock and data events after DMA reads SRAM. UART RX stays idle and SPI MISO is tied low, as in the headless RTL runner. Device time advances by one tick per instruction attempt and fast-forwards through blocking serial writes. Use Verilator for pipeline timing, arbitration, and cycle benchmarks. Build `check-rd32-interpreter` for the ISA, firmware, DMA, and LCD regressions. The current SoC has synchronous traps only. A preemptive RTOS would need a timer and interrupt delivery.
+
+To time recorded playback without dumping frames, run the same command with `--spi-lcd --max-steps 60000000000 --stop-on-line 'DEMO1 COMPLETE'` in place of the frame-8 options. The runner reports complete LCD frames. The recording advances one game tic per frame at 35 tics per game second. Interactive play would require a live display, input, and pacing.
+
 ## Verify the project
 
 With both submodules initialized and the default preset configured, run `cmake --build --preset verify`. This builds the test inputs, runs the four LLVM target suites and both core proofs, then runs CTest across RTL, firmware, Doom, and host tools. The DEF/LEF viewer regression requires Node.js. The physical recovery tests use local fixtures. Build `pong-nangate45` separately for a live route.
@@ -60,7 +76,9 @@ With both submodules initialized and the default preset configured, run `cmake -
 cmake --build --preset default --target check-firmware
 ```
 
-The gate builds its inputs and runs the firmware regressions on the simulated SoC. The LLVM suites have separate targets: `check-rd32i-mc`, `check-rd32i-link`, `check-rd32i-codegen` and `check-rd32i-clang`.
+This is the default headless firmware gate. Building it uses the RD32 LLVM tools to produce the guest ROMs and the host C++ compiler to build the interpreter. Once those artifacts exist, rerun the suite with `ctest --preset default -L '^firmware$'`. Execution needs only the interpreter, the ROMs, and CMake/CTest.
+
+For a single driver regression, run `ctest --preset default -R '^firmware[.]dma-lcd$'`. It checks a patterned 128,000-byte DMA transfer through the SPI LCD and the driver's completion message through UART DMA. Build `check-rtl-firmware` for the Verilator firmware, cycle, and pin tests. Build `check-doom-demo` to compare both runners' frame-8 captures against the same reference.
 
 ## Select RD32IM
 

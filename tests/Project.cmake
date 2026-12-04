@@ -8,11 +8,25 @@ set_target_properties(spi-lcd-test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/spi-lcd-test")
 add_test(NAME display.spi-lcd COMMAND spi-lcd-test)
 
+add_executable(rd32-interpreter-test "${CMAKE_CURRENT_LIST_DIR}/software/rd32_interpreter.cpp")
+target_link_libraries(rd32-interpreter-test PRIVATE rd32-machine)
+set_target_properties(rd32-interpreter-test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/rd32-interpreter")
+foreach(profile IN ITEMS rd32i-base rd32im-base rd32im-doom)
+    add_test(NAME interpreter.isa.${profile} COMMAND rd32-interpreter-test ${profile})
+    set_tests_properties(interpreter.isa.${profile} PROPERTIES LABELS interpreter)
+endforeach()
+add_dependencies(interpreter-test-inputs rd32-interpreter-test doom-demo)
+add_custom_target(check-rd32-interpreter
+    COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" -L "^interpreter$"
+        --no-tests=error --output-on-failure
+    DEPENDS interpreter-test-inputs USES_TERMINAL VERBATIM)
+
 add_custom_target(check-project
     COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}"
         --output-on-failure --no-tests=error
     USES_TERMINAL VERBATIM)
-add_dependencies(check-project ${simulations} firmware-test-inputs doom-test-inputs doom-poc-test spi-lcd-test
+add_dependencies(check-project interpreter-test-inputs ${simulations} rtl-firmware-test-inputs doom-test-inputs doom-poc-test spi-lcd-test
     check-rd32i-mc check-rd32i-link check-rd32i-codegen check-rd32i-clang
     risc-doom-core-proof risc-doom-core-rd32im-proof)
 

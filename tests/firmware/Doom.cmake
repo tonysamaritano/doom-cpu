@@ -37,14 +37,23 @@ add_custom_target(check-doom-e1m1
     DEPENDS ${doom_e1m1_test_inputs} USES_TERMINAL VERBATIM)
 
 set(demo_dir "${PROJECT_BINARY_DIR}/targets/doom-demo")
+set(demo_expectation "-DROM=${demo_dir}/doom-demo.bin" "-DSTOP_LINE=DEMO1 FRAME 8"
+    "-DSHA256=3b5113406d1cd0248fa58cc5250fd53c32f8f7355e650ffa0ad80441a3ca9577")
 add_test(NAME doom.demo.playback COMMAND "${CMAKE_COMMAND}"
-    "-DSIM=${game_sim}" "-DDIR=${demo_dir}" -P "${CMAKE_CURRENT_LIST_DIR}/check_demo.cmake")
+    "-DSIM=${game_sim}" ${demo_expectation} "-DFRAME=${demo_dir}/frame8.ppm"
+    "-DARGS=--cycles;200000000;--spi-lcd;--framebuffer-out" -P "${CMAKE_CURRENT_LIST_DIR}/check_lcd_frame.cmake")
 set_tests_properties(doom.demo.playback PROPERTIES LABELS doom TIMEOUT 240)
-set(doom_demo_test_inputs doom-demo ${game_runner})
+set(doom_demo_test_inputs doom-demo ${game_runner} rd32-interpreter)
 add_custom_target(check-doom-demo
     COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-        --no-tests=error -R "^doom[.]demo[.]"
+        --no-tests=error -R "^(interpreter[.])?doom[.]demo[.]"
     DEPENDS ${doom_demo_test_inputs} USES_TERMINAL VERBATIM)
 
 add_custom_target(doom-test-inputs
     DEPENDS ${doom_engine_test_inputs} ${doom_e1m1_test_inputs} ${doom_demo_test_inputs})
+
+add_test(NAME interpreter.doom.demo.playback COMMAND "${CMAKE_COMMAND}"
+    "-DSIM=$<TARGET_FILE:rd32-interpreter>" ${demo_expectation}
+    "-DFRAME=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/frame8.ppm"
+    "-DARGS=--profile;rd32im-doom;--frame-out" -P "${CMAKE_CURRENT_LIST_DIR}/check_lcd_frame.cmake")
+set_tests_properties(interpreter.doom.demo.playback PROPERTIES LABELS interpreter TIMEOUT 240)

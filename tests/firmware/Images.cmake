@@ -96,5 +96,16 @@ set(dma_rom "${PROJECT_BINARY_DIR}/targets/spi-dma-rom/spi-dma-rom.bin")
 add_test(NAME firmware.dma-uart COMMAND "${dma_sim}" --cycles 16000000
     --stop-on-line DMA --expect "DMA\n" "${dma_rom}")
 add_test(NAME firmware.dma-spi COMMAND "${dma_sim_dir}/spi_dma_pins" "${dma_rom}")
-set_tests_properties(firmware.dma-uart firmware.dma-spi PROPERTIES LABELS firmware TIMEOUT 90)
-add_dependencies(firmware-test-inputs rd32im-doom-sim spi-dma-rom)
+set_tests_properties(firmware.dma-uart firmware.dma-spi PROPERTIES LABELS rtl-firmware TIMEOUT 90)
+add_dependencies(rtl-firmware-test-inputs rd32im-doom-sim spi-dma-rom)
+
+# transfer.S fills RAM with (0x53 + 37*i) mod 256, sends RGB565 via SPI DMA,
+# then sends the line "DMA" through UART DMA after the LCD releases CS.
+add_test(NAME firmware.dma-lcd COMMAND "${CMAKE_COMMAND}"
+    "-DSIM=$<TARGET_FILE:rd32-interpreter>" "-DROM=${dma_rom}" "-DSTOP_LINE=DMA"
+    "-DARGS=--profile;rd32im-doom;--frame-out"
+    "-DFRAME=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/dma.ppm"
+    "-DSHA256=e05c4ace1b152fdc370284d62efa3c7526ec1b4bd135a21acabb56deb8e3bf97"
+    -P "${CMAKE_CURRENT_LIST_DIR}/check_lcd_frame.cmake")
+set_tests_properties(firmware.dma-lcd PROPERTIES LABELS "firmware;interpreter" TIMEOUT 30)
+add_dependencies(firmware-test-inputs spi-dma-rom)

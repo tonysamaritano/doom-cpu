@@ -34,7 +34,7 @@ Build `risc-doom-core-proof` to rerun the Yosys induction checks for in-order co
 
 ## Run and verify
 
-Use `check-project` for the integration gate after initializing both submodules. It builds simulator test providers from their design manifests before CTest discovery. For new firmware or Doom regression inputs, attach the build prerequisites to `firmware-test-inputs` or `doom-test-inputs` so focused and project-wide checks use the same products.
+Use `check-project` for the integration gate after initializing both submodules. It builds simulator test providers from their design manifests before CTest discovery. For new firmware or Doom regression inputs, attach the build prerequisites to `firmware-test-inputs` (interpreter), `rtl-firmware-test-inputs` (RTL), or `doom-test-inputs` so focused and project-wide checks use the same products.
 
 Keep synthesizable Verilog in `rtl/`, portable C libraries in `src/`, firmware entry points and board support in `firmware/`, host frontends in `sim/`, and RTL regressions in `tests/rtl/`. Run `tools/scripts/format check` for C-family and RTL changes; use `fix` to apply the repository style.
 
@@ -65,7 +65,7 @@ Build portable C libraries as native static targets and register them with `doom
 
 Target programs live in `firmware/examples/`, and test-only programs and UART expectations in `tests/firmware/`. The base runtime in `firmware/runtime/` sets up the stack, initializes SRAM and calls `main`. Its ROM linker script reserves at least 2 KiB of SRAM for the stack. This is a static link budget. Actual stack depth depends on the call chain. The platform directory owns UART console selection and libc hooks.
 
-Build `rd32i-sim` for the host runner, and build a firmware target such as `hello-world-c` for its ELF and raw ROM. Run `check-firmware` to build and exercise the declared firmware cases. Declare public images in [firmware/Images.cmake](firmware/Images.cmake) and test images in [tests/firmware/Images.cmake](tests/firmware/Images.cmake) with `doom_cpu_add_firmware_image`. Each declaration owns the profile, startup, sources, link libraries and optional UART expectation. Keep application images independent of the simulator and of regression images. Keep public libc calls in integration tests compiled with the relevant builtin disabled when checking the linked implementation.
+Build `rd32-interpreter` for the functional runner and a firmware target such as `hello-world-c` for its ELF and raw ROM. The interpreter derives its board map and M gate from the resolved SoC profiles. `check-firmware` builds and runs the fast suite. `ctest --preset default -L '^firmware$'` replays its prebuilt ROMs. `check-rtl-firmware` exercises the Verilator runners and hardware timing. Declare public images in [firmware/Images.cmake](firmware/Images.cmake) and test images in [tests/firmware/Images.cmake](tests/firmware/Images.cmake) with `doom_cpu_add_firmware_image`. Each declaration owns the profile, startup, sources, link libraries and optional UART expectation. Keep application images independent of the simulator and of regression images. Keep public libc calls in integration tests compiled with the relevant builtin disabled when checking the linked implementation.
 
 ## SoC composition
 

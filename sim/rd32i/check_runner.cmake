@@ -18,7 +18,7 @@ elseif(CASE STREQUAL "framebuffer" OR CASE STREQUAL "framebuffer_unwritable")
     set(assembler "${LLVM_BIN_DIR}/llvm-mc")
     set(objcopy "${LLVM_BIN_DIR}/llvm-objcopy")
     if(NOT EXISTS "${assembler}" OR NOT EXISTS "${objcopy}")
-        message(FATAL_ERROR "Build the check-firmware target to provision the RD32I tools.")
+        message(FATAL_ERROR "Build the check-rtl-firmware target to provision the RD32I tools.")
     endif()
     set(object "${TEST_DIR}/framebuffer.o")
     execute_process(COMMAND "${assembler}" --triple=rd32i --filetype=obj
