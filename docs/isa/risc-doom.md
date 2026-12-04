@@ -72,7 +72,7 @@ CSR addresses 0–3 select `trap_vector`, `trap_pc`, `trap_cause`, and `trap_val
 | Control | `csrr`, `csrw` | `d, csr` / `csr, a` | Read a control/status register into `d`, or write `a` to a writable CSR. |
 | | `tret` (provisional name) | — | On successful trap return, resume at `trap_pc` and clear `trap_active`. |
 
-Assembler shorthands include `li` (one or two instructions), `not d, a` (`xori d, a, -1`), and `ret` (`jalr r0, r1, 0`).
+Assembler shorthands include `li` (one or two instructions), `la d, symbol` (`lui` and `addi` with an absolute symbol address), `not d, a` (`xori d, a, -1`), and `ret` (`jalr r0, r1, 0`). `la` accepts a byte addend on the symbol.
 
 ## Reset and precise traps
 
@@ -102,13 +102,13 @@ The other synchronous cause numbers are reserved. A write to `trap_pc` preserves
 |---|---|
 | `r1` | Return address. A nested call overwrites it. |
 | `r2` (`sp`) | Stack pointer, restored by the callee. |
-| `r3`–`r10` | First eight 32-bit integer or pointer arguments, caller-saved. `r3` also holds the scalar return value. |
+| `r3`–`r10` | First eight argument words, caller-saved. Scalar results use `r3`, with the high word of a 64-bit result in `r4`. |
 | `r11`–`r19` | Caller-saved temporaries. |
 | `r20`–`r31` | Callee-saved. `r31` may serve as frame pointer. |
 
-The stack grows downward and is 16-byte aligned at call boundaries. On callee entry, the ninth 32-bit argument is at `0(sp)`, the tenth at `4(sp)`. Register arguments require no stack slots.
+The stack grows downward and is 16-byte aligned at call boundaries. On callee entry, the ninth argument word is at `0(sp)`, the tenth at `4(sp)`. Register arguments require no stack slots. Pointers and integers up to 32 bits consume one word. A 64-bit integer consumes two consecutive words in low-to-high order, including when its low word is in `r10` and its high word is on the stack. LLVM `byval` parameters use one word for a pointer to a private copy in the caller’s frame. LLVM `sret` uses one word for the caller’s result buffer.
 
-Variadic calls use the same argument locations. For 32-bit integers and pointers, `va_list` is a cursor over consecutive four-byte slots. A callee that uses `va_start` saves the remaining argument registers in order immediately below its entry `sp`. Thus the slot for `r10` ends just before the caller’s first stack argument. If the named parameters already fill the registers, the cursor starts at the first unnamed stack argument. Each `va_arg` reads one word and advances four bytes; `va_copy` copies the cursor. The current ABI covers single-word integers and pointers after C’s default argument promotions.
+Variadic calls use the same argument locations for 32-bit integers, 64-bit integers, and pointers after C’s default argument promotions. A callee that uses `va_start` saves the remaining argument registers in order immediately below its entry `sp`. The slot for `r10` ends just before the caller’s first stack argument. If the named parameters already fill the registers, the cursor starts at the first unnamed stack argument. `va_arg` advances four bytes for a single word or eight bytes for a 64-bit integer. `va_copy` copies the cursor.
 
 ## Assembler object format
 
@@ -120,3 +120,5 @@ The assembler emits little-endian ELF32 relocatable objects. The fork uses the p
 | `R_RD32I_BRANCH` | 2 | Signed PC-relative byte displacement divided by two, split across the branch immediate fields |
 | `R_RD32I_JAL` | 3 | Signed PC-relative byte displacement divided by two, stored in the jump immediate field |
 | `R_RD32I_32_PCREL` | 4 | PC-relative 32-bit data word |
+| `R_RD32I_HI20` | 5 | Upper 20 bits of the absolute address plus `0x800`, written to `lui` |
+| `R_RD32I_LO12` | 6 | Low 12 bits of the absolute address, written to `addi` as a signed immediate |

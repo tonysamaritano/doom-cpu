@@ -32,7 +32,7 @@ cmake --build --preset default --target boot-ok-sim
 ctest --preset default -R '^boot_ok'
 ```
 
-The build assembles [boot.S](firmware/examples/boot_ok/boot.S) and [putc.S](firmware/common/putc.S) separately. LLD resolves the UART calls and places `_start` at zero in `boot.elf`. The build extracts its text into `build/targets/boot-ok-sim/boot.bin`. The simulator boots that image at address zero and decodes the UART TX pin to stdout. Expected output is `OK` followed by LF. Pass another raw ROM as the simulator’s first argument to run it instead.
+The build assembles [boot.S](firmware/examples/boot_ok/boot.S) and [uart_tx_byte.S](firmware/common/uart_tx_byte.S) separately. LLD resolves the UART calls and places `_start` at zero in `boot.elf`. The build extracts its text into `build/targets/boot-ok-sim/boot.bin`. The simulator boots that image at address zero and decodes the UART TX pin to stdout. Expected output is `OK` followed by LF. Pass another raw ROM as the simulator’s first argument to run it instead.
 
 Firmware includes the profile-generated `soc.inc` for addresses, sizes, and the initial `STACK_TOP` (one byte past SRAM). The `boot_ok.stack` regression runs a separate ROM with nested calls, stack frames, and byte-lane accesses.
 
@@ -42,4 +42,10 @@ The [LLVM calls example](firmware/examples/llvm_calls/add_twice.ll) calls a sepa
 
 The [first C firmware](firmware/examples/sram_sum/sum.c) walks an SRAM array up to a zero sentinel and stores the sum back to SRAM. Run `ctest --preset default -R '^boot_ok\.sram_sum'` to boot the freestanding Clang and hand-written LLVM IR versions at `-O0` and `-O2`. To see the UART output directly, run `./build/targets/boot-ok-sim/app/boot_ok_sim build/targets/boot-ok-sim/sram_sum_c_O2.bin`.
 
-The `rd32i-libc` target builds LLVM libc’s bare-metal archive and public string header. Its first entry point is `strlen`. The header generator needs Python 3 with PyYAML. Select an interpreter with `-DDOOM_CPU_LIBC_PYTHON=/path/to/python3` if needed. After building `boot-ok-sim`, run `ctest --preset default -R '^boot_ok\.libc_strlen$'` to verify the linked library on the simulated SoC.
+[Hello World](firmware/examples/hello-world-c/main.c) uses LLVM libc’s `printf`. The RD32I base platform writes its formatted bytes to UART0. After building `boot-ok-sim`, run:
+
+```sh
+./build/targets/boot-ok-sim/app/boot_ok_sim build/targets/boot-ok-sim/hello-world-c.bin
+```
+
+Build `hello-world-c` for the ROM alone. The libc header generator requires Python 3 with PyYAML. Select an interpreter with `-DDOOM_CPU_LIBC_PYTHON=/path/to/python3` if needed.

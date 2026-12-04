@@ -48,11 +48,11 @@ main:
 .Lsuccess:
     li    r5, UART0_BASE
     addi  r3, r0, 'O'
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     addi  r3, r0, 'K'
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     addi  r3, r0, 10
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     lw    r20, 4(sp)
     lw    r21, 8(sp)
     lw    r1, 12(sp)

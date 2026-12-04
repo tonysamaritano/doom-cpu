@@ -10,11 +10,11 @@ _start:
     addi  r4, r0, 'O'
     bne   r3, r4, failed
     li    r5, UART0_BASE
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     addi  r3, r0, 'K'
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     addi  r3, r0, 10
-    jal   r1, putc
+    jal   r1, uart_tx_byte
 failed:
     jal   r0, failed
 

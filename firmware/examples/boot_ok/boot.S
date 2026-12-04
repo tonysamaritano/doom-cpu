@@ -5,11 +5,11 @@
 _start:
     li    r5, UART0_BASE
     addi  r3, r0, 'O'
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     addi  r3, r0, 'K'
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     addi  r3, r0, 10        /* LF */
-    jal   r1, putc
+    jal   r1, uart_tx_byte
 
 idle:
     jal   r0, idle

@@ -41,11 +41,11 @@ main:
 
     li    r5, UART0_BASE
     li    r3, 'O'
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     li    r3, 'K'
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     li    r3, 10
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     lw    r20, 24(sp)
     lw    r1, 28(sp)
     addi  sp, sp, 32

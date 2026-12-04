@@ -1,7 +1,7 @@
     .text
-    .globl putc
+    .globl uart_tx_byte
 /* Send the byte in r3. r5 holds the UART base, r4 is scratch. */
-putc:
+uart_tx_byte:
 .Lwait:
     lbu   r4, 4(r5)         /* STATUS */
     andi  r4, r4, 1         /* TX_READY */

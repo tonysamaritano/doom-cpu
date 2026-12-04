@@ -46,7 +46,7 @@ main:
 .Lprint:
     lbu   r3, 0(r8)
     beq   r3, r0, .Lreturn
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     addi  r8, r8, 1
     jal   r0, .Lprint
 .Lreturn:

@@ -35,7 +35,7 @@ block()
     add_custom_target(rd32i-libc
         COMMAND "${CMAKE_COMMAND}" --build "${rd32i_libc_build}" --parallel 4 --target libc
         DEPENDS "${rd32i_libc_build}/CMakeCache.txt"
-        BYPRODUCTS "${rd32i_libc_archive}" "${rd32i_libc_include}/string.h"
+        BYPRODUCTS "${rd32i_libc_archive}" "${rd32i_libc_include}/string.h" "${rd32i_libc_include}/stdio.h"
         USES_TERMINAL
         VERBATIM
     )

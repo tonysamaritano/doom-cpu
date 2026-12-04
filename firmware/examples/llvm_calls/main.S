@@ -23,11 +23,11 @@ main:
 
     li    r5, UART0_BASE
     addi  r3, r0, 'O'
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     addi  r3, r0, 'K'
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     addi  r3, r0, 10
-    jal   r1, putc
+    jal   r1, uart_tx_byte
     .irp reg,20,21,22,23,24,25,26,27,28,29,30,31
     lw    r\reg, (\reg - 20) * 4(sp)
     .endr

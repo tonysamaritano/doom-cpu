@@ -35,7 +35,7 @@ int main(int argc, char **argv)
     soc.rx = 1;
     // Sample the middle of each serial bit. Only the TX pin supplies stdout.
     constexpr unsigned bit_clocks = 16;
-    constexpr unsigned cycle_budget = 4096;
+    constexpr unsigned cycle_budget = 1000000;
     const bool color = isatty(STDERR_FILENO) && !std::getenv("NO_COLOR");
     const char *normal = color ? "\033[0m" : "";
     std::fprintf(stderr,

@@ -61,6 +61,8 @@ The LLVM fork in `toolchain/llvm-project` owns the RD32I MC target and its lit t
 
 Build `boot-ok-sim` to assemble `firmware/examples/boot_ok/boot.S`, link its object with the shared UART routine using `firmware/common/rom.ld`, extract the ROM load image, and build the simulator. Build `check-rd32i-link` for the LLD relocation tests. Run `ctest --preset default -R '^boot_ok\.'` to verify the image against the original ROM and check UART output from the simulated CPU. Other hardware simulations build independently of LLVM.
 
+C firmware uses `firmware/common/crt0.S` to enter `main`. The `rd32i-libc` target builds the selected upstream bare-metal entry points and headers. Keep device-specific libc hooks in `firmware/platforms/<profile>/`. The RD32I base write hook sends formatted bytes to UART0. Link `rd32i-builtins` after libc for compiler-emitted arithmetic helpers. Build `boot-ok-sim` and run the `boot_ok.hello-world-c` and `boot_ok.printf-formats` regressions to check the full path.
+
 ## SoC composition
 
 The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile with memory and peripheral instances. `rd32i-base` selects the RD32I core, 16 KiB of data SRAM at `0x10000000`, and `uart0` at `0x40000000` (eight bytes). Board pins belong to the board wrapper. Process assets belong to the physical platform.
