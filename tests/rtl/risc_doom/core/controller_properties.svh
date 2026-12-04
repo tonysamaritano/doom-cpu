@@ -7,6 +7,9 @@ wire pop = w_valid;
 wire push = d_ready && d_valid;
 wire [1 : 0] after_pop = count - pop;
 wire [2 : 0] shifted = pop ? (entries >> 1) : entries;
+(* anyconst *) reg watch_rhs;
+wire [4 : 0] watched_src = watch_rhs ? source_b : source_a;
+wire [31 : 0] watched_value = watch_rhs ? rhs[31 : 0] : lhs[31 : 0];
 reg past_valid = 0;
 always @(posedge clk)
 begin
@@ -66,14 +69,21 @@ begin
         if (push)
         begin
             assert (count < 3 || pop);
-            if (d_uses_a && d_rs1 != 0)
-                assert (!(x_valid && x_rd == d_rs1 ||
-                          m_valid && m_rd == d_rs1 ||
-                          w_valid && w_rd == d_rs1));
-            if (d_uses_b && d_rs2 != 0)
-                assert (!(x_valid && x_rd == d_rs2 ||
-                          m_valid && m_rd == d_rs2 ||
-                          w_valid && w_rd == d_rs2));
+            if (watched_src != 0 && x_valid && watched_src == x_rd)
+            begin
+                assert (early_result(x_class));
+                assert (watched_value == x_value);
+            end
+            else if (watched_src != 0 && m_valid && watched_src == m_rd)
+            begin
+                assert (early_result(m_class) || m_load_ready);
+                assert (watched_value ==
+                        (m_class == `RD_CLASS_LOAD ? load_result : m_value));
+            end
+            else if (wb_write && watched_src == wb_rd)
+                assert (watched_value == wb_data);
+            else
+                assert (watched_value == (watch_rhs ? d_rhs : d_lhs));
         end
     end
 end

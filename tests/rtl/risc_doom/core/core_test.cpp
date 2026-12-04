@@ -132,6 +132,39 @@ class CoreTest
              {{0, 1, 7}, {4, 2, 14}, {8}, {12}, {16}, {16}});
         finish();
 
+        // A one-cycle instruction ROM puts competing writers in EX/MEM/WB.
+        fast_fetch = true;
+        io_data = 0x80;
+        boot("youngest producer wins, signed load feeds store",
+             {lui(1, io_word), addi(2, 0, 1), addi(2, 2, 1), addi(2, 2, 1),
+              add(3, 2, 2), load(0, 2, 1, 0), store(2, 1, 2, 0),
+              load(2, 4, 1, 0), addi(4, 0, 9), add(5, 4, 3), jal(0, 0)},
+             {{0, 1, io_word},
+              {4, 2, 1},
+              {8, 2, 2},
+              {12, 2, 3},
+              {16, 3, 6},
+              {20, 2, 0xffffff80u},
+              {24},
+              {28, 4, 0xffffff80u},
+              {32, 4, 9},
+              {36, 5, 15},
+              {40},
+              {40}},
+             {{20, false, 1}, {24, true, 15, 0xffffff80u}, {28, false, 15}});
+        wait_until(
+            [&]
+            {
+                return retired == 1;
+            },
+            "first forwarding retirement");
+        for (unsigned count = 2; count <= 5; ++count)
+        {
+            tick();
+            expect_value(retired, count, "ALU dependency inserted a bubble");
+        }
+        finish();
+        fast_fetch = false;
         memory_accesses();
         redirects();
 
@@ -451,7 +484,8 @@ class CoreTest
         {
             const auto it = instructions.find(address);
             instruction_response =
-                Response{cycle + 3, it != instructions.end() ? it->second : 0u};
+                Response{cycle + (fast_fetch ? 1 : 3),
+                         it != instructions.end() ? it->second : 0u};
             held_instruction.reset();
             instruction_stalls = 0;
         }
@@ -522,7 +556,7 @@ class CoreTest
         dut.reset = reset;
         // Ready is withheld until an offer has remained stable for several
         // edges. The two ports have independent stalls and response latencies.
-        dut.imem_req_ready = reset || instruction_stalls >= 2;
+        dut.imem_req_ready = reset || fast_fetch || instruction_stalls >= 2;
         dut.dmem_req_ready = reset || data_stalls >= 5;
         dut.imem_rsp_valid = !reset && instruction_response &&
                              cycle == instruction_response->cycle;
@@ -573,6 +607,7 @@ class CoreTest
     std::optional<Response> data_response;
     uint32_t io_data = 0;
     unsigned cycle = 0;
+    bool fast_fetch = false;
     unsigned instruction_stalls = 0;
     unsigned data_stalls = 0;
     unsigned retired = 0;

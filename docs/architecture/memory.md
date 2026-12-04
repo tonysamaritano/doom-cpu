@@ -37,7 +37,7 @@ One issue remains active through completion. Shared synchronous reset suppresses
 
 The base core uses the registered memory response and the fetch stall buffer as its IF/ID boundary. Decode reads the register file, then EX computes arithmetic results, transfer targets and effective byte addresses. MEM holds the instruction through its LSU response. WB retires successful instructions and resolves redirects, CSRs and synchronous traps.
 
-Decode waits while a source register has a pending writer in EX, MEM or WB. A consumer reads on the cycle after the writeback edge. Older stages continue to advance while the consumer waits. Younger instructions stay behind it. Register zero creates no dependencies. A waiting memory operation holds younger instructions behind it.
+Decode takes each operand from its youngest pending writer in EX, MEM or WB, or from the register file if there is no pending writer. ALU and upper-immediate results are available in EX. A load can forward the extended value when the LSU completes successfully in MEM. Until then its consumer stalls, even if an older value is available for the same register. Jump links and CSR reads become available at WB. Store addresses and store data use the same forwarding paths. Register zero creates no dependencies, and store issue remains subject to the retirement and flush rules below.
 
 A redirect or fault at WB invalidates every younger stage and takes priority over LSU issue. Consequently every accepted data request is on the committed path, including MMIO reads with register zero as their destination. Fetch may finish a speculative instruction read while the core is halted. Decode and the data port stay idle until reset.
 
