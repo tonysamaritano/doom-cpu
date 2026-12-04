@@ -41,7 +41,7 @@ struct FramebufferWindow::App
     Clock::time_point next_refresh = Clock::now();
 };
 
-FramebufferWindow::FramebufferWindow(uint32_t width, uint32_t height)
+FramebufferWindow::FramebufferWindow(uint32_t width, uint32_t height, bool lcd)
     : app(std::make_unique<App>())
 {
     @autoreleasepool
@@ -61,7 +61,8 @@ FramebufferWindow::FramebufferWindow(uint32_t width, uint32_t height)
                                                   NSWindowStyleMaskResizable
                                           backing:NSBackingStoreBuffered
                                             defer:NO];
-        app->window.title = @"RISC-DOOM Framebuffer";
+        app->window.title =
+            lcd ? @"RISC-DOOM SPI LCD" : @"RISC-DOOM Framebuffer";
         app->window.releasedWhenClosed = NO;
         app->view = [[FramebufferView alloc] initWithFrame:frame];
         if (!app->window || !app->view)

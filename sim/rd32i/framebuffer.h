@@ -22,7 +22,7 @@ struct Framebuffer
 class FramebufferWindow
 {
   public:
-    FramebufferWindow(uint32_t width, uint32_t height);
+    FramebufferWindow(uint32_t width, uint32_t height, bool lcd);
     ~FramebufferWindow();
     bool is_open() const;
     bool wants_frame();

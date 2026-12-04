@@ -12,6 +12,8 @@ static uint8_t indexed_planes[DOOM_INDEXED_PLANE_COUNT]
 uint16_t doom_framebuffer[DOOM_VIDEO_HEIGHT][DOOM_VIDEO_WIDTH]
     __attribute__((section(".doom_framebuffer"), aligned(4)));
 
+extern unsigned lcd_present(const void *pixels, unsigned bytes);
+
 static uint64_t time_us(void *context)
 {
     (void)context;
@@ -70,5 +72,10 @@ void main(void)
         }
     }
     doom_video_end();
+    if (lcd_present(doom_framebuffer, sizeof(doom_framebuffer)) != 2)
+    {
+        puts("DOOM ERROR: LCD DMA transfer failed");
+        return;
+    }
     puts("DOOM E1M1 FRAME READY");
 }

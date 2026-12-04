@@ -21,7 +21,7 @@ add_test(NAME doom.e1m1.layout COMMAND "${CMAKE_COMMAND}"
     "-DFRAMEBUFFER=${game_framebuffer}" -P "${CMAKE_CURRENT_LIST_DIR}/check_doom_layout.cmake")
 add_test(NAME doom.e1m1.frame COMMAND "${CMAKE_COMMAND}"
     "-DSIM=${game_sim}" "-DROM=${game_image}" "-DFRAME=${game_dir}/e1m1.ppm"
-    "-DDISPLAY_ARGS=${game_display_args}" -P "${CMAKE_CURRENT_LIST_DIR}/check_e1m1.cmake")
+    "-DFRAMEBUFFER=${game_framebuffer}" "-DDISPLAY_ARGS=${game_display_args}" -P "${CMAKE_CURRENT_LIST_DIR}/check_e1m1.cmake")
 set_tests_properties(doom.e1m1.bind PROPERTIES LABELS doom TIMEOUT 10)
 set_tests_properties(doom.e1m1.layout PROPERTIES LABELS doom)
 set_tests_properties(doom.e1m1.frame PROPERTIES LABELS doom TIMEOUT 240)

@@ -72,7 +72,7 @@ set(game_link_args LINKER_SCRIPT "${game_linker}"
     ROM_SECTIONS .doom_whx)
 doom_cpu_add_firmware_image(doom-e1m1
     PROFILE rd32im-doom STARTUP CRT0 CONSOLE UART_STDIO OPTIMIZATION Oz
-    SOURCES main.c whx.S
+    SOURCES main.c lcd.S whx.S
     LIBRARIES doom-tiny libc builtins ASM_INCLUDES "${whx}"
     C_HEADERS stdio.h
     C_OPTIONS -DNDEBUG -ffunction-sections -fdata-sections
@@ -81,7 +81,7 @@ doom_cpu_add_firmware_image(doom-e1m1
 get_property(game_runner GLOBAL PROPERTY DOOM_CPU_SOC.rd32im-doom.RUNNER)
 get_target_property(game_sim ${game_runner} DOOM_CPU_RUNNER_EXECUTABLE)
 set(game_display_args --cycles 40000000 --stop-on-line "DOOM E1M1 FRAME READY"
-    --framebuffer "${game_framebuffer}" 320 200 640 rgb565)
+    --spi-lcd)
 set(game_image "${game_dir}/doom-e1m1.bin")
 if(APPLE)
     add_custom_target(view-doom-e1m1

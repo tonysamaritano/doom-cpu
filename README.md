@@ -34,13 +34,13 @@ cmake --preset default
 cmake --build --preset default --target check-doom-e1m1
 ```
 
-The firmware renders the first frame of E1M1 using the pinned compact engine and its shareware WHX. The simulated SoC provides 4 MiB of flash and 512 KiB of SRAM. CTest captures the 320×200 RGB565 framebuffer and checks the image digest. The capture is `build/targets/doom-e1m1/e1m1.ppm`.
+The firmware renders the first frame of E1M1 using the pinned compact engine and its shareware WHX. The simulated SoC provides 4 MiB of flash and 512 KiB of SRAM. DMA streams the 320×200 RGB565 frame to a simulated SPI LCD. CTest compares the LCD pixels with both the SRAM image and the recorded E1M1 digest. The capture is `build/targets/doom-e1m1/e1m1.ppm`.
 
-On macOS, run `cmake --build --preset default --target view-doom-e1m1` to watch the framebuffer. Other firmware can use the same simulator options. Supply the SRAM byte address, width and height in pixels, row stride in bytes, and pixel format. For example:
+On macOS, run `cmake --build --preset default --target view-doom-e1m1` to watch the simulated LCD. Its pixels come from MOSI, sampled on rising SCLK edges while CS is active.
 
 ```sh
 build/targets/rd32im-doom-sim/app/rd32i_sim --cycles 40000000 \
-  --framebuffer 0x10060000 320 200 640 rgb565 --framebuffer-window \
+  --spi-lcd --framebuffer-window \
   --stop-on-line 'DOOM E1M1 FRAME READY' build/targets/doom-e1m1/doom-e1m1.bin
 ```
 
