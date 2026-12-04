@@ -38,4 +38,4 @@ The gate builds its inputs and runs the firmware regressions on the simulated So
 
 Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45` or `risc-doom-core-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle’s extracted files in the [layout viewer](tools/html/index.html).
 
-See the [ISA](docs/isa/risc-doom.md), [memory interface](docs/architecture/memory.md), [freestanding runtime](docs/architecture/rd32i-runtime.md), and [build architecture](AGENTS.md).
+See the [project lessons](docs/learning.md), [ISA](docs/isa/risc-doom.md), [memory interface](docs/architecture/memory.md), [freestanding runtime](docs/architecture/rd32i-runtime.md), and [build architecture](AGENTS.md).

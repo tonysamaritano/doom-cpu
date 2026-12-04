@@ -30,7 +30,7 @@ else()
         execute_process(COMMAND printf "\\003\\000\\000\\000\\003\\000\\000\\000\\017\\000\\000\\000"
             OUTPUT_FILE "${rom}" COMMAND_ERROR_IS_FATAL ANY)
         list(APPEND options --measure 0 8)
-        set(expected_diagnostic "8 cycles, 2 retired instructions")
+        set(expected_diagnostic "2 cycles, 2 retired instructions")
     elseif(CASE STREQUAL "measure_incomplete")
         list(APPEND options --measure 0 8)
         set(expected_status 2)

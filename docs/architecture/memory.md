@@ -12,6 +12,8 @@ Fetch uses 32-bit byte addresses and reads one aligned, little-endian instructio
 | `redirect_valid`, `redirect_pc` | The controller supplies a four-byte-aligned target. A redirect suppresses output transfer on that edge. Fetch drops any buffered instruction and drains any stale memory transaction. The latest target wins, even if an older read is still stalled. |
 | `reset` | Shared, synchronous, active high. Request and output valid are suppressed during reset. At the reset edge both endpoints cancel pending work. Memory must suppress subsequent replies for canceled reads. Fetch restarts at the aligned SoC parameter `RESET_PC` (default zero). |
 
+Fetch may accept a replacement request on the edge that returns the previous response. A memory adapter retires the old transaction and records the new one on that edge. With a one-cycle response and decode ready, fetch delivers one instruction per clock after startup. The response goes directly to decode or, if decode stalls, into a one-word buffer.
+
 After a sequential instruction, the next PC is its byte address plus four modulo 2³². The controller checks target alignment before redirecting. With a stalled request, redirect changes the next useful fetch address while the original bus offer stays live.
 
 The interface currently represents successful instruction reads. A system that reports instruction-access faults will need response status carried alongside the PC, subject to the same stale-response rules.
@@ -33,7 +35,7 @@ One issue remains active through completion. Shared synchronous reset suppresses
 
 ## Pipeline ordering
 
-The base core uses the fetch output buffer as its IF/ID register. Decode reads the register file, then EX computes arithmetic results, transfer targets and effective byte addresses. MEM holds the instruction through its LSU response. WB retires successful instructions and resolves redirects, CSRs and synchronous traps.
+The base core uses the registered memory response and the fetch stall buffer as its IF/ID boundary. Decode reads the register file, then EX computes arithmetic results, transfer targets and effective byte addresses. MEM holds the instruction through its LSU response. WB retires successful instructions and resolves redirects, CSRs and synchronous traps.
 
 Decode waits while a source register has a pending writer in EX, MEM or WB. A consumer reads on the cycle after the writeback edge. Older stages continue to advance while the consumer waits. Younger instructions stay behind it. Register zero creates no dependencies. A waiting memory operation holds younger instructions behind it.
 

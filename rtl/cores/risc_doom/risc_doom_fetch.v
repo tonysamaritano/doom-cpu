@@ -15,74 +15,60 @@ module risc_doom_fetch
      input wire out_ready,
      output wire [31 : 0] out_pc, out_instruction);
 
-    localparam [1 : 0] IDLE = 2'd0, OFFER = 2'd1, WAIT_RESPONSE = 2'd2,
-                       HOLD_OUTPUT = 2'd3;
+    reg [31 : 0] next_pc, held_pc, packet_pc, buffered_instruction;
+    reg held_offer, stale_offer, pending, stale_response, buffered;
 
-    reg [1 : 0] state;
-    reg [31 : 0] fetch_pc, next_pc;
-    reg [31 : 0] instruction;
-    reg discard_response;
+    wire arrived = pending && rsp_valid && !stale_response;
+    wire available = buffered || arrived;
+    assign out_valid = !reset && !redirect_valid && available;
+    assign out_pc = packet_pc;
+    assign out_instruction = buffered ? buffered_instruction : rsp_data;
 
-    assign req_valid = !reset && state == OFFER;
-    assign req_addr = fetch_pc;
-    wire request_accepted = req_valid && req_ready;
-
-    assign out_valid = !reset && !redirect_valid && state == HOLD_OUTPUT;
-    assign out_pc = fetch_pc;
-    assign out_instruction = instruction;
+    // Reuse the outstanding slot on the response edge. Only reserve it
+    // when decode can consume the previous word or the slot is empty.
+    assign req_valid = !reset && (held_offer || ((!pending || rsp_valid) &&
+                                                 (!available || out_ready)));
+    assign req_addr = held_offer ? held_pc : next_pc;
+    wire accepted = req_valid && req_ready;
 
     always @(posedge clk)
     begin
         if (reset)
         begin
-            state <= OFFER;
-            fetch_pc <= RESET_PC;
             next_pc <= RESET_PC;
-            instruction <= 32'b0;
-            discard_response <= 1'b0;
+            held_offer <= 0;
+            stale_offer <= 0;
+            pending <= 0;
+            stale_response <= 0;
+            buffered <= 0;
         end
         else
         begin
             if (redirect_valid)
                 next_pc <= redirect_pc;
-            else if (request_accepted && !discard_response)
-                next_pc <= fetch_pc + 32'd4;
+            else if (accepted && !stale_offer)
+                next_pc <= req_addr + 4;
 
-            case (state)
-                IDLE: begin
-                    fetch_pc <= redirect_valid ? redirect_pc : next_pc;
-                    state <= OFFER;
-                end
+            held_offer <= req_valid && !req_ready;
+            if (req_valid && !req_ready)
+                held_pc <= req_addr;
+            stale_offer <=
+                req_valid && !req_ready && (stale_offer || redirect_valid);
 
-                OFFER: begin
-                    // Keep an offered request stable through a redirect.
-                    if (redirect_valid)
-                        discard_response <= 1'b1;
-                    if (request_accepted)
-                        state <= WAIT_RESPONSE;
-                end
+            if (accepted)
+            begin
+                packet_pc <= req_addr;
+                pending <= 1;
+                stale_response <= stale_offer || redirect_valid;
+            end
+            else if (rsp_valid)
+                pending <= 0;
+            else if (redirect_valid)
+                stale_response <= 1;
 
-                WAIT_RESPONSE: begin
-                    if (rsp_valid)
-                    begin
-                        discard_response <= 1'b0;
-                        if (discard_response || redirect_valid)
-                            state <= IDLE;
-                        else
-                        begin
-                            instruction <= rsp_data;
-                            state <= HOLD_OUTPUT;
-                        end
-                    end
-                    else if (redirect_valid)
-                        discard_response <= 1'b1;
-                end
-
-                HOLD_OUTPUT: begin
-                    if (redirect_valid || out_ready)
-                        state <= IDLE;
-                end
-            endcase
+            buffered <= available && !out_ready && !redirect_valid;
+            if (arrived && !out_ready)
+                buffered_instruction <= rsp_data;
         end
     end
 endmodule

@@ -490,6 +490,8 @@ class DifferentialTest
 
     void service_instruction()
     {
+        if (dut.imem_rsp_valid)
+            instruction_response.reset();
         if (dut.imem_req_valid && dut.imem_req_ready)
         {
             expect(!instruction_response, "overlapping instruction requests");
@@ -499,8 +501,6 @@ class DifferentialTest
                 address / 4 < words.size() ? words[address / 4] : 0;
             instruction_response = delayed(word);
         }
-        if (dut.imem_rsp_valid)
-            instruction_response.reset();
     }
 
     void service_data()

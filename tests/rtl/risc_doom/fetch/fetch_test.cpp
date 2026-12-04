@@ -40,6 +40,17 @@ class FetchTest
 
     void run()
     {
+        scenario = "one instruction per clock";
+        reset({});
+        take_request(0);
+        for (uint32_t pc = 0; pc < 256; pc += 4)
+        {
+            Inputs inputs{true, true, {}, pc ^ 0x12345678u};
+            drive(inputs);
+            expect_output(pc, *inputs.response);
+            expect(tick(inputs), "next fetch missed the response edge");
+        }
+
         scenario = "sequential fetch and output backpressure";
         reset({true, true, 0x80000000u});
         take_request(0);
@@ -79,10 +90,15 @@ class FetchTest
         tick({false, true, 0x600u, 0xc001c0deu});
 
         scenario = "redirect discards buffered output and PC wraps";
+        // Sequential replacement was offered on the redirect/response edge.
+        take_request(0x504u);
+        tick({false, false, {}, 0xfeed0001u});
         take_request(0x600u);
         tick({false, false, {}, 0x11223344u});
         wait_for_output(0x600u, 0x11223344u);
         tick({false, true, 0xfffffffcu});
+        take_request(0x604u);
+        tick({false, false, {}, 0xfeed0002u});
         take_request(0xfffffffcu);
         tick({false, false, {}, 0x55667788u});
         wait_for_output(0xfffffffcu, 0x55667788u);
