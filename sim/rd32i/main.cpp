@@ -1,11 +1,11 @@
 #include "Vrisc_doom_soc.h"
 #include "framebuffer.h"
+#include "rom_image.h"
 #include <charconv>
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <optional>
 #include <string_view>
 #include <unistd.h>
@@ -109,47 +109,6 @@ static bool parse_options(int argc, char **argv, Options &options)
     return true;
 }
 
-static std::vector<uint32_t> load_rom(const char *path)
-{
-    std::ifstream input(path, std::ios::binary | std::ios::ate);
-    const std::streamoff size = input.tellg();
-    if (size < 0)
-    {
-        std::fprintf(stderr, "Cannot read ROM image %s\n", path);
-        return {};
-    }
-    if (size == 0)
-    {
-        std::fprintf(stderr, "ROM image is empty: %s\n", path);
-        return {};
-    }
-    if (size > RD32I_ROM_SIZE)
-    {
-        std::fprintf(stderr,
-                     "ROM image exceeds the %ju-byte profile limit: %s\n",
-                     static_cast<uintmax_t>(RD32I_ROM_SIZE), path);
-        return {};
-    }
-
-    input.seekg(0);
-    std::vector<uint32_t> rom;
-    rom.reserve((static_cast<size_t>(size) + 3) / 4);
-    for (std::streamoff remaining = size; remaining > 0; remaining -= 4)
-    {
-        unsigned char bytes[4] = {};
-        input.read(reinterpret_cast<char *>(bytes),
-                   remaining < 4 ? remaining : 4);
-        rom.push_back(uint32_t(bytes[0]) | uint32_t(bytes[1]) << 8 |
-                      uint32_t(bytes[2]) << 16 | uint32_t(bytes[3]) << 24);
-    }
-    if (!input || input.peek() != EOF || input.bad())
-    {
-        std::fprintf(stderr, "Cannot read ROM image %s\n", path);
-        return {};
-    }
-    return rom;
-}
-
 int main(int argc, char **argv)
 {
     Options options;
@@ -178,7 +137,7 @@ int main(int argc, char **argv)
         return 1;
     }
 #endif
-    const auto rom = load_rom(options.rom_path);
+    const auto rom = load_rom(options.rom_path, RD32I_ROM_SIZE);
     if (rom.empty())
         return 1;
 
@@ -199,6 +158,7 @@ int main(int argc, char **argv)
     context.threads(1);
     Vrisc_doom_soc soc(&context);
     soc.rx = 1;
+    soc.spi_miso = 0;
     // Sample the middle of each serial bit. Only the TX pin supplies stdout.
     constexpr unsigned bit_clocks = RD32I_UART_CLKS_PER_BIT;
     const bool color = isatty(STDERR_FILENO) && !std::getenv("NO_COLOR");

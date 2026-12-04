@@ -87,3 +87,14 @@ foreach(opt IN ITEMS O0 O2)
         add_dependencies(sram-sum-rom sram-sum-${lang}-${opt}-rom)
     endforeach()
 endforeach()
+
+doom_cpu_add_firmware_image(spi-dma-rom
+    PROFILE rd32im-doom STARTUP OWN SOURCES spi_dma/transfer.S)
+get_target_property(dma_sim rd32im-doom-sim DOOM_CPU_RUNNER_EXECUTABLE)
+cmake_path(GET dma_sim PARENT_PATH dma_sim_dir)
+set(dma_rom "${PROJECT_BINARY_DIR}/targets/spi-dma-rom/spi-dma-rom.bin")
+add_test(NAME firmware.dma-uart COMMAND "${dma_sim}" --cycles 16000000
+    --stop-on-line DMA --expect "DMA\n" "${dma_rom}")
+add_test(NAME firmware.dma-spi COMMAND "${dma_sim_dir}/spi_dma_pins" "${dma_rom}")
+set_tests_properties(firmware.dma-uart firmware.dma-spi PROPERTIES LABELS firmware TIMEOUT 90)
+add_dependencies(check-firmware rd32im-doom-sim spi-dma-rom)

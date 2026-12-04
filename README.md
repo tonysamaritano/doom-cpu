@@ -46,6 +46,8 @@ build/targets/rd32im-doom-sim/app/rd32i_sim --cycles 40000000 \
 
 For headless capture, use `--framebuffer-out frame.ppm` in place of `--framebuffer-window`. The `check-doom-rd32im` target tests the standalone engine archive and its M instructions.
 
+The Doom SoC also supports SRAM-to-SPI and SRAM-to-UART transmit DMA, including high-byte-first RGB565 output. [Register map and firmware sequence](docs/architecture/spi-dma.md)
+
 ## Check firmware
 
 ```sh

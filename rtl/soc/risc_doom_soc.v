@@ -1,11 +1,15 @@
 // External instruction ROM and memory-mapped peripherals.
 module risc_doom_soc
     #(parameter integer ENABLE_UART0 = 0, ENABLE_SRAM0 = 0, ENABLE_ROM0 = 0,
+      parameter integer ENABLE_SPI0 = 0, ENABLE_DMA0 = 0, SPI0_HALF_PERIOD = 2,
+      parameter [31 : 0] SPI0_BASE = 0, SPI0_MASK = 0, DMA0_BASE = 0,
+                         DMA0_MASK = 0,
       parameter [31 : 0] ROM0_BASE = 0, ROM0_MASK = 0,
       parameter [31 : 0] UART0_BASE = 0, UART0_MASK = 0,
       parameter [31 : 0] SRAM0_BASE = 0, SRAM0_MASK = 0,
       parameter integer UART0_CLKS_PER_BIT = 16)
-    (input wire clk, reset, rx,
+    (input wire clk, reset, rx, spi_miso,
+     output wire spi_sclk, spi_mosi, spi_cs_n, spi_dc,
 `ifdef VERILATOR
      output wire retire_valid,
      output wire [31 : 0] retire_pc,
@@ -27,6 +31,29 @@ module risc_doom_soc
              ENABLE_UART0 != 0 && (address & UART0_MASK) == UART0_BASE;
     wire sram_selected =
              ENABLE_SRAM0 != 0 && (address & SRAM0_MASK) == SRAM0_BASE;
+    wire spi_selected = ENABLE_SPI0 != 0 && (address & SPI0_MASK) == SPI0_BASE;
+    wire dma_selected = ENABLE_DMA0 != 0 && (address & DMA0_MASK) == DMA0_BASE;
+    wire cpu_io = uart_selected || spi_selected;
+    wire spi_ready, spi_response, dma_response;
+    wire [31 : 0] spi_data, dma_data;
+    wire io_valid, io_cpu_ready, io_cpu_response, io_dma;
+    wire [31 : 0] dma_destination, dma_read_address;
+    wire [7 : 0] dma_byte;
+    wire dma_read, dma_read_grant, dma_read_response, dma_tx, dma_tx_ready;
+    wire dma_uart = ENABLE_UART0 != 0 && dma_destination == UART0_BASE;
+    wire dma_spi = ENABLE_SPI0 != 0 && dma_destination == SPI0_BASE;
+    wire io_uart = io_dma ? dma_uart : uart_selected;
+    wire io_spi = io_dma ? dma_spi : spi_selected;
+    wire io_ready = io_uart ? uart_ready : spi_ready;
+    wire io_write = io_dma || write;
+    wire [1 : 0] io_word = io_dma ? 2'b00 : address[3 : 2];
+    wire [3 : 0] io_mask = io_dma ? 4'b0001 : mask;
+    wire [31 : 0] io_data = io_dma ? {24'b0, dma_byte} : store_data;
+    wire cpu_sram_request = request && sram_selected;
+    wire dma_read_ready = !reset && !cpu_sram_request;
+    assign dma_read_grant = dma_read && dma_read_ready;
+    wire [31 : 0] ram_address = dma_read_grant ? dma_read_address : address;
+    wire ram_response;
     wire sram_response;
     wire [31 : 0] sram_data;
     wire [31 : 0] fetch_address;
@@ -52,8 +79,8 @@ module risc_doom_soc
     end
     reg unmapped_response;
     always @(posedge clk)
-        unmapped_response <=
-            !reset && request && !uart_selected && !sram_selected && !read_rom;
+        unmapped_response <= !reset && request && !cpu_io && !dma_selected &&
+                             !sram_selected && !read_rom;
     risc_doom_core #(.RESET_PC(ROM0_BASE))
         core(.clk(clk),
              .reset(reset),
@@ -67,10 +94,12 @@ module risc_doom_soc
              .dmem_req_addr(address),
              .dmem_req_mask(mask),
              .dmem_req_data(store_data),
-             .dmem_req_ready(uart_selected ? uart_ready : !reset),
-             .dmem_rsp_valid(uart_response || sram_response || rom_response ||
-                             unmapped_response),
-             .dmem_rsp_data(uart_response   ? uart_data
+             .dmem_req_ready(cpu_io ? io_cpu_ready : !reset),
+             .dmem_rsp_valid(io_cpu_response || dma_response || sram_response ||
+                             rom_response || unmapped_response),
+             .dmem_rsp_data(io_cpu_response
+                                ? (uart_response ? uart_data : spi_data)
+                            : dma_response  ? dma_data
                             : rom_response  ? rom_read_data
                             : sram_response ? sram_data
                                             : 32'b0),
@@ -81,6 +110,93 @@ module risc_doom_soc
              .wb_data(),
              .halted(halted));
     generate
+        if (ENABLE_DMA0 != 0)
+        begin : with_dma0
+            // The CPU LSU leaves the port free while waiting for its reply.
+            // Only an accepted DMA read takes ownership of that SRAM response.
+            reg ram_owner_dma;
+            always @(posedge clk)
+                ram_owner_dma <= !reset && dma_read_grant;
+            assign sram_response = ram_response && !ram_owner_dma;
+            assign dma_read_response = ram_response && ram_owner_dma;
+            tx_dma #(.MEMORY_BASE(SRAM0_BASE),
+                     .MEMORY_MASK(SRAM0_MASK))
+                dma(.clk(clk),
+                    .reset(reset),
+                    .req_valid(request && dma_selected),
+                    .req_write(write),
+                    .req_word(address[3 : 2]),
+                    .req_mask(mask),
+                    .req_data(store_data),
+                    .rsp_valid(dma_response),
+                    .rsp_data(dma_data),
+                    .read_valid(dma_read),
+                    .read_ready(dma_read_ready),
+                    .read_address(dma_read_address),
+                    .read_rsp_valid(dma_read_response),
+                    .read_rsp_data(sram_data),
+                    .destination(dma_destination),
+                    .destination_valid(ENABLE_SRAM0 != 0 &&
+                                       (dma_uart || dma_spi)),
+                    .tx_valid(dma_tx),
+                    .tx_ready(dma_tx_ready),
+                    .tx_data(dma_byte));
+            tx_mmio_arbiter io_arbiter(.clk(clk),
+                                       .reset(reset),
+                                       .cpu_valid(request && cpu_io),
+                                       .dma_valid(dma_tx),
+                                       .bus_ready(io_ready),
+                                       .bus_rsp_valid(uart_response ||
+                                                      spi_response),
+                                       .cpu_ready(io_cpu_ready),
+                                       .dma_ready(dma_tx_ready),
+                                       .bus_valid(io_valid),
+                                       .select_dma(io_dma),
+                                       .cpu_rsp_valid(io_cpu_response));
+        end
+        else
+        begin : without_dma0
+            assign io_valid = request && cpu_io;
+            assign io_dma = 0;
+            assign io_cpu_ready = io_ready;
+            assign io_cpu_response = uart_response || spi_response;
+            assign dma_response = 0;
+            assign dma_data = 0;
+            assign dma_read = 0;
+            assign dma_read_address = 0;
+            assign dma_destination = 0;
+            assign dma_byte = 0;
+            assign sram_response = ram_response;
+        end
+        if (ENABLE_SPI0 != 0)
+        begin : with_spi0
+            spi #(.HALF_PERIOD(SPI0_HALF_PERIOD))
+                serial(.clk(clk),
+                       .reset(reset),
+                       .miso(spi_miso),
+                       .mosi(spi_mosi),
+                       .sclk(spi_sclk),
+                       .cs_n(spi_cs_n),
+                       .dc(spi_dc),
+                       .req_valid(io_valid && io_spi),
+                       .req_write(io_write),
+                       .req_word(io_word),
+                       .req_mask(io_mask),
+                       .req_data(io_data),
+                       .req_ready(spi_ready),
+                       .rsp_valid(spi_response),
+                       .rsp_data(spi_data));
+        end
+        else
+        begin : without_spi0
+            assign spi_sclk = 0;
+            assign spi_mosi = 0;
+            assign spi_cs_n = 1;
+            assign spi_dc = 0;
+            assign spi_ready = 0;
+            assign spi_response = 0;
+            assign spi_data = 0;
+        end
         if (ENABLE_UART0 != 0)
         begin : with_uart0
             uart #(.CLKS_PER_BIT(UART0_CLKS_PER_BIT))
@@ -88,11 +204,11 @@ module risc_doom_soc
                        .reset(reset),
                        .rx(rx),
                        .tx(tx),
-                       .req_valid(request && uart_selected),
-                       .req_write(write),
-                       .req_word(address[2]),
-                       .req_mask(mask),
-                       .req_data(store_data),
+                       .req_valid(io_valid && io_uart),
+                       .req_write(io_write),
+                       .req_word(io_word[0]),
+                       .req_mask(io_mask),
+                       .req_data(io_data),
                        .req_ready(uart_ready),
                        .rsp_valid(uart_response),
                        .rsp_data(uart_data));
@@ -110,17 +226,17 @@ module risc_doom_soc
             sram #(.WORDS(WORDS))
                 ram(.clk(clk),
                     .reset(reset),
-                    .req_valid(request && sram_selected),
-                    .req_write(write),
-                    .word_address(address[$clog2(WORDS) + 1 : 2]),
-                    .req_mask(mask),
+                    .req_valid(cpu_sram_request || dma_read_grant),
+                    .req_write(!dma_read_grant && write),
+                    .word_address(ram_address[$clog2(WORDS) + 1 : 2]),
+                    .req_mask(dma_read_grant ? 4'hf : mask),
                     .req_data(store_data),
-                    .rsp_valid(sram_response),
+                    .rsp_valid(ram_response),
                     .rsp_data(sram_data));
         end
         else
         begin : without_sram0
-            assign sram_response = 1'b0;
+            assign ram_response = 1'b0;
             assign sram_data = 32'b0;
         end
     endgenerate

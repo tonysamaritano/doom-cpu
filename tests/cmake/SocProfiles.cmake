@@ -71,7 +71,27 @@ doom_cpu_resolve_design(risc_doom_soc rd32im-doom doom)
 get_property(doom_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.rd32im-doom.ASM")
 get_property(doom_rom_bytes GLOBAL PROPERTY "DOOM_CPU_SOC.rd32im-doom.ROM_SIZE")
 get_property(doom_sram_bytes GLOBAL PROPERTY "DOOM_CPU_SOC.rd32im-doom.STACK_SIZE")
-if(NOT doom_SOURCES STREQUAL im_soc_SOURCES OR NOT doom_DEFINES STREQUAL im_soc_DEFINES
+foreach(ip IN ITEMS peripherals/spi/spi peripherals/dma/tx_dma peripherals/dma/tx_mmio_arbiter)
+    file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../rtl/${ip}.v" path)
+    if(NOT path IN_LIST doom_SOURCES OR path IN_LIST im_soc_SOURCES OR path IN_LIST base_SOURCES)
+        message(FATAL_ERROR "Incorrect optional peripheral elaboration: ${ip}")
+    endif()
+endforeach()
+# A UART-only transmitter can select DMA without elaborating SPI, and a
+# software-driven SPI profile needs no DMA source.
+foreach(peripheral IN ITEMS dma0 spi0)
+    doom_cpu_add_soc_config(test-${peripheral} CORE rd32i ROM_REGION rom0 STACK_REGION sram0
+        MEMORIES rom0 sram0 PERIPHERALS uart0 ${peripheral})
+    doom_cpu_resolve_design(risc_doom_soc test-${peripheral} partial)
+    file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../rtl/peripherals/spi/spi.v" spi_path)
+    file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../rtl/peripherals/dma/tx_dma.v" dma_path)
+    if((peripheral STREQUAL "dma0" AND (spi_path IN_LIST partial_SOURCES OR NOT dma_path IN_LIST partial_SOURCES))
+        OR (peripheral STREQUAL "spi0" AND (dma_path IN_LIST partial_SOURCES OR NOT spi_path IN_LIST partial_SOURCES)))
+        message(FATAL_ERROR "SPI and DMA must be independently selectable in ${peripheral}")
+    endif()
+endforeach()
+if(NOT "SPI0_BASE=1073741840" IN_LIST doom_PARAMETERS OR NOT "DMA0_BASE=1073741856" IN_LIST doom_PARAMETERS
+    OR NOT doom_DEFINES STREQUAL im_soc_DEFINES
     OR NOT "ROM0_MASK=4290772992" IN_LIST doom_PARAMETERS
     OR NOT "SRAM0_MASK=4294443008" IN_LIST doom_PARAMETERS
     OR NOT doom_rom_bytes EQUAL 4194304 OR NOT doom_sram_bytes EQUAL 524288
