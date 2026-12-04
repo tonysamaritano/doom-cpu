@@ -1,16 +1,12 @@
 include_guard(GLOBAL)
 include(ExternalProject)
+include("${CMAKE_CURRENT_LIST_DIR}/Autoconf.cmake")
 
 block()
     find_program(GNU_MAKE_EXECUTABLE NAMES gmake make REQUIRED)
 
     set(flex_version 2.6.4)
     set(flex_prefix "${DOOM_CPU_TOOLCHAIN_DIR}/flex")
-    set(flex_cflags "-O2 ${CMAKE_C_FLAGS}")
-    if(CMAKE_OSX_SYSROOT)
-        string(APPEND flex_cflags " -isysroot ${CMAKE_OSX_SYSROOT}")
-    endif()
-
     ExternalProject_Add(flex
         PREFIX "${flex_prefix}"
         DOWNLOAD_DIR "${DOOM_CPU_DOWNLOAD_DIR}"
@@ -19,7 +15,7 @@ block()
         INSTALL_DIR "${flex_prefix}/install"
         CONFIGURE_COMMAND
             <SOURCE_DIR>/configure "--prefix=<INSTALL_DIR>" --disable-nls
-            "CC=${CMAKE_C_COMPILER}" "CFLAGS=${flex_cflags}"
+            ${autoconf_compiler}
         BUILD_COMMAND "${GNU_MAKE_EXECUTABLE}" -C src
         INSTALL_COMMAND "${GNU_MAKE_EXECUTABLE}" -C src install
         INSTALL_BYPRODUCTS
