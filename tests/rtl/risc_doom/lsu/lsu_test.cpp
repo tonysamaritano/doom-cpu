@@ -367,6 +367,8 @@ class LsuTest
         {
             expect(pending && pending->phase == Phase::Response,
                    "test supplied an unsolicited response");
+            expect(dut.out_valid,
+                   "response was not offered on its arrival edge");
             pending->phase = Phase::Completion;
         }
 
@@ -423,11 +425,12 @@ class LsuTest
                "timed out waiting for request acceptance");
     }
 
-    void respond(unsigned delay, std::optional<Operation> next = {})
+    void respond(unsigned delay, std::optional<Operation> next = {},
+                 bool ready = false)
     {
         for (unsigned cycle = 0; cycle < delay; ++cycle)
             tick({next, true});
-        tick({next, true, true});
+        tick({next, true, true, ready});
     }
 
     void wait_for_completion(std::optional<Operation> next = {})
@@ -454,7 +457,7 @@ class LsuTest
         if (pending->phase == Phase::Request)
         {
             accept_request(delays.request);
-            respond(delays.response);
+            respond(delays.response, {}, delays.completion == 0);
         }
         finish(delays.completion);
     }

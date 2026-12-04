@@ -163,6 +163,24 @@ class CoreTest
             tick();
             expect_value(retired, count, "ALU dependency inserted a bubble");
         }
+        wait_until(
+            [&]
+            {
+                return data_response.has_value();
+            },
+            "signed byte read accepted");
+        const unsigned response_cycle = data_response->cycle;
+        wait_until(
+            [&]
+            {
+                return held_data.has_value();
+            },
+            "dependent store offered");
+        // tick() advances past the sampled edge. On the reply edge decode
+        // takes the forwarded byte; EX, LSU issue and the bus offer follow.
+        expect_value(cycle - 1, response_cycle + 3,
+                     "load response to store offer");
+        expect_value(held_data->data, 0xffffff80u, "forwarded signed byte");
         finish();
         fast_fetch = false;
         memory_accesses();

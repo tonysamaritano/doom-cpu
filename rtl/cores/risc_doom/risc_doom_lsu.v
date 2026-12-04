@@ -23,7 +23,8 @@ module risc_doom_lsu
      input wire [31 : 0] rsp_data,
 
      output wire out_valid,
-     output reg [31 : 0] out_data, out_addr,
+     output wire [31 : 0] out_data,
+     output reg [31 : 0] out_addr,
      output reg out_illegal, out_misaligned,
      input wire out_ready);
 
@@ -61,9 +62,29 @@ module risc_doom_lsu
     assign issue_ready = !reset && state == IDLE;
     assign req_valid = !reset && state == OFFER;
     assign req_addr = {out_addr[31 : 2], 2'b00};
-    assign out_valid = !reset && state == HOLD_OUTPUT;
+    wire response_arrived = state == WAIT_RESPONSE && rsp_valid;
+    assign out_valid = !reset && (response_arrived || state == HOLD_OUTPUT);
 
     wire [31 : 0] load_data = rsp_data >> {out_addr[1 : 0], 3'b000};
+
+    reg [31 : 0] extended_load, held_data;
+    always @*
+    begin
+        case (operation)
+            `RISC_DOOM_LSU_BYTE:
+                extended_load = {{24{load_data[7]}}, load_data[7 : 0]};
+            `RISC_DOOM_LSU_HALF:
+                extended_load = {{16{load_data[15]}}, load_data[15 : 0]};
+            `RISC_DOOM_LSU_BYTE_UNSIGNED:
+                extended_load = {24'b0, load_data[7 : 0]};
+            `RISC_DOOM_LSU_HALF_UNSIGNED:
+                extended_load = {16'b0, load_data[15 : 0]};
+            default:
+                extended_load = load_data;
+        endcase
+    end
+    wire [31 : 0] response_data = req_write ? 32'b0 : extended_load;
+    assign out_data = response_arrived ? response_data : held_data;
 
     always @(posedge clk)
     begin
@@ -75,7 +96,7 @@ module risc_doom_lsu
             req_mask <= 4'b0;
             req_data <= 32'b0;
             out_addr <= 32'b0;
-            out_data <= 32'b0;
+            held_data <= 32'b0;
             out_illegal <= 1'b0;
             out_misaligned <= 1'b0;
         end
@@ -90,7 +111,7 @@ module risc_doom_lsu
                         req_mask <= access_mask << issue_addr[1 : 0];
                         req_data <= issue_data << {issue_addr[1 : 0], 3'b000};
                         out_addr <= issue_addr;
-                        out_data <= 32'b0;
+                        held_data <= 32'b0;
                         out_illegal <= illegal;
                         out_misaligned <= !illegal && misaligned;
                         state <= (illegal || misaligned) ? HOLD_OUTPUT : OFFER;
@@ -105,24 +126,9 @@ module risc_doom_lsu
                 WAIT_RESPONSE: begin
                     if (rsp_valid)
                     begin
-                        if (!req_write)
-                        begin
-                            case (operation)
-                                `RISC_DOOM_LSU_BYTE:
-                                    out_data <=
-                                        {{24{load_data[7]}}, load_data[7 : 0]};
-                                `RISC_DOOM_LSU_HALF:
-                                    out_data <= {{16{load_data[15]}},
-                                                 load_data[15 : 0]};
-                                `RISC_DOOM_LSU_BYTE_UNSIGNED:
-                                    out_data <= {24'b0, load_data[7 : 0]};
-                                `RISC_DOOM_LSU_HALF_UNSIGNED:
-                                    out_data <= {16'b0, load_data[15 : 0]};
-                                default:
-                                    out_data <= load_data;
-                            endcase
-                        end
-                        state <= HOLD_OUTPUT;
+                        if (!out_ready)
+                            held_data <= response_data;
+                        state <= out_ready ? IDLE : HOLD_OUTPUT;
                     end
                 end
 
