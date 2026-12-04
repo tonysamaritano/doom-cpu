@@ -26,6 +26,17 @@ static int check_unsigned32(void)
     return 1;
 }
 
+static int check_high_products(void)
+{
+    static const volatile uint32_t input_a = 0x81234567U, input_b = 0xfedcba98U;
+    uint32_t a = input_a, b = input_b;
+    uint64_t uu = (uint64_t)a * b;
+    int64_t ss = (int64_t)(int32_t)a * (int32_t)b;
+    int64_t su = (int64_t)(int32_t)a * b;
+    return (uu >> 32) == 0x8090574cU && ((uint64_t)ss >> 32) == 0x90574dU &&
+           ((uint64_t)su >> 32) == 0x81b39cb4U;
+}
+
 static int check_signed32(void)
 {
     static const struct
@@ -141,6 +152,8 @@ void main(void)
     const char *message;
     if (!check_unsigned32())
         message = "Unsigned 32-bit arithmetic failed\n";
+    else if (!check_high_products())
+        message = "High product failed\n";
     else if (!check_signed32())
         message = "Signed 32-bit arithmetic failed\n";
     else if (!check_unsigned64())

@@ -1,7 +1,13 @@
-doom_cpu_add_simulation(rd32i-sim DESIGN risc_doom_soc CONFIG rd32i-base APP "${CMAKE_CURRENT_LIST_DIR}")
-doom_cpu_add_simulation(rd32im-base-sim DESIGN risc_doom_soc CONFIG rd32im-base APP "${CMAKE_CURRENT_LIST_DIR}")
+function(doom_cpu_add_firmware_runner target profile)
+    doom_cpu_add_simulation(${target} DESIGN risc_doom_soc CONFIG ${profile} APP "${CMAKE_CURRENT_LIST_DIR}")
+    set_property(GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.RUNNER" "${target}")
+    set_property(TARGET ${target} PROPERTY DOOM_CPU_RUNNER_EXECUTABLE
+        "${PROJECT_BINARY_DIR}/targets/${target}/app/rd32i_sim")
+endfunction()
+doom_cpu_add_firmware_runner(rd32i-sim rd32i-base)
+doom_cpu_add_firmware_runner(rd32im-base-sim rd32im-base)
 get_property(rd32i_sim_profile TARGET rd32i-sim PROPERTY DOOM_CPU_SIM_CONFIG)
-set(RD32I_SIM_EXECUTABLE "${PROJECT_BINARY_DIR}/targets/rd32i-sim/app/rd32i_sim")
+get_target_property(RD32I_SIM_EXECUTABLE rd32i-sim DOOM_CPU_RUNNER_EXECUTABLE)
 
 # Preserve the documented executable and its no-argument boot path.
 set(boot_app_dir "${PROJECT_BINARY_DIR}/targets/boot-ok-sim/app")

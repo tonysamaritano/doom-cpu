@@ -34,13 +34,19 @@ add_custom_target(varargs-rom)
 add_custom_target(llvm-calls-rom)
 add_custom_target(sram-sum-rom)
 foreach(opt IN ITEMS O0 O2)
-    doom_cpu_add_firmware_image(integer-arithmetic-${opt}-rom
-        PROFILE rd32i-base IMAGE integer-arithmetic-${opt} STARTUP CRT0
-        SOURCES integer_arithmetic.c
-        LIBRARIES libc builtins CONSOLE UART_STDIO
-        OPTIMIZATION ${opt} C_OPTIONS -fno-builtin-strlen C_HEADERS string.h
-        TEST_CASE firmware.integer-arithmetic-${opt} EXPECTED_LINE "Integer arithmetic OK"
-    )
+    foreach(core IN ITEMS rd32i rd32im)
+        set(image integer-arithmetic-${opt})
+        if(core STREQUAL "rd32im")
+            string(APPEND image "-${core}")
+        endif()
+        doom_cpu_add_firmware_image(${image}-rom
+            PROFILE ${core}-base IMAGE ${image} STARTUP CRT0
+            SOURCES integer_arithmetic.c
+            LIBRARIES libc builtins CONSOLE UART_STDIO
+            OPTIMIZATION ${opt} C_OPTIONS -fno-builtin-strlen C_HEADERS string.h
+            TEST_CASE firmware.${image} EXPECTED_LINE "Integer arithmetic OK"
+        )
+    endforeach()
 
     doom_cpu_add_firmware_image(varargs-${opt}-rom
         PROFILE rd32i-base IMAGE varargs_${opt} STARTUP CRT0 CONSOLE UART_TX OPTIMIZATION ${opt}

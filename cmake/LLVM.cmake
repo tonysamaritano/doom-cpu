@@ -53,7 +53,10 @@ block()
     add_custom_target(check-rd32i-clang
         COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --parallel 4
             --target FileCheck llvm-config llvm-readobj count not
-        COMMAND "${binary_dir}/bin/llvm-lit" -sv "${source_dir}/../clang/test/CodeGen/rd32i-freestanding.c"
+        COMMAND "${binary_dir}/bin/llvm-lit" -sv
+            "${source_dir}/../clang/test/CodeGen/rd32i-freestanding.c"
+            "${source_dir}/../clang/test/CodeGen/rd32i-m.c"
+            "${source_dir}/../clang/test/Driver/rd32i-march.s"
         USES_TERMINAL
         VERBATIM
     )

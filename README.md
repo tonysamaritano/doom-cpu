@@ -43,7 +43,7 @@ cmake --build --preset default --target risc-doom-core-sim risc-doom-core-rd32im
 ctest --preset default -R '^risc_doom\.(core|muldiv)\.'
 ```
 
-Build `rd32im-base-sim` for the M-enabled SoC runner. The current LLVM target emits RD32I. RTL tests exercise M with raw instruction encodings.
+Select `PROFILE rd32im-base` in a firmware image to compile for M and run its tests on the matching SoC. Clang accepts `--target=rd32i-unknown-none-elf -march=rd32im`. To compare wall rendering on both cores, build `benchmark-wall-poc` and `benchmark-wall-poc-rd32im`.
 
 ## Explore the hardware
 

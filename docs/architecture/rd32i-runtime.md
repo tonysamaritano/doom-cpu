@@ -2,7 +2,9 @@
 
 Compile with the pinned fork's Clang using `--target=rd32i-unknown-none-elf -ffreestanding`. For a C firmware image, link the startup and application objects, then `libc.a` and `libclang_rt.builtins.a` in that order. The firmware image manifest selects this link order with `LIBRARIES libc builtins`.
 
-| Integer operation | Runtime support |
+The default architecture is RD32I. Its software arithmetic helpers are listed below. Select `-march=rd32im` in Clang or `-mattr=+m` in llc and llvm-mc to enable the M instructions. Both profiles use the same triple and calling convention. An M image can link the base libc and builtins archives.
+
+| Integer operation | RD32I runtime support |
 |---|---|
 | 32-bit multiplication, signed and unsigned | `__mulsi3` |
 | 32-bit signed and unsigned division and remainder | `__divsi3`, `__udivsi3`, `__modsi3`, `__umodsi3` |
