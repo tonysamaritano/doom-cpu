@@ -47,6 +47,6 @@ Select `PROFILE rd32im-base` in a firmware image to compile for M and run its te
 
 ## Explore the hardware
 
-Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45` or `risc-doom-core-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle’s extracted files in the [layout viewer](tools/html/index.html).
+Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45`, `risc-doom-core-nangate45` (RD32I), or `risc-doom-core-rd32im-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle’s extracted files in the [layout viewer](tools/html/index.html).
 
 See the [project lessons](docs/learning.md), [ISA](docs/isa/risc-doom.md), [memory interface](docs/architecture/memory.md), [freestanding runtime](docs/architecture/rd32i-runtime.md), and [build architecture](AGENTS.md).

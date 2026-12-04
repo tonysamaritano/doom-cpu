@@ -83,3 +83,7 @@ doom_cpu_add_physical(risc-doom-core-nangate45
     SYNTHESIS risc-doom-core-nangate45-synth
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-physical.cmake"
 )
+doom_cpu_add_physical(risc-doom-core-rd32im-nangate45
+    SYNTHESIS risc-doom-core-rd32im-nangate45-synth
+    SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-physical.cmake"
+)
