@@ -19,6 +19,41 @@ def prepare(root: Path) -> None:
     )
     replace(src / "i_swap.h", "#if !PICO_ON_DEVICE", "#if !PICO_ON_DEVICE && !DOOM_RD32I")
     replace(src / "doom/m_menu.c", '#else\n    // "Game" for Network', '#elif NET_MENU\n    // "Game" for Network')
+    main = src / "doom/d_main.c"
+    replace(main, '#include "doomstat.h"', '#include "doomstat.h"\n#include "doom_platform.h"')
+    replace(main, "void D_DoomLoop (void)\n{", "static void doom_init_loop(void)\n{")
+    replace(
+        main,
+        "    while (1)\n    {\n        D_RunFrame();",
+        "}\n\nvoid D_DoomLoop(void)\n{\n    doom_init_loop();\n    while (1)\n    {\n        D_RunFrame();",
+    )
+    replace(main, "void D_DoomMain (void)\n{", "static void doom_main(bool start_e1m1)\n{")
+    replace(main, "    autostart = false;", "    autostart = start_e1m1;")
+    replace(
+        main,
+        "    D_DoomLoop ();  // never returns\n}",
+        """    if (start_e1m1)
+    {
+        singletics = true;
+        doom_init_loop();
+        wipegamestate = gamestate;
+        D_RunFrame();
+        return;
+    }
+
+    D_DoomLoop();
+}
+
+void D_DoomMain(void)
+{
+    doom_main(false);
+}
+
+void doom_start_e1m1(void)
+{
+    doom_main(true);
+}""",
+    )
     replace(
         src / "doom/g_game.c",
         "player_t        players[MAXPLAYERS];",

@@ -1,21 +1,23 @@
-"""Verify doom_tiny was compiled to RD32IM relocatable objects."""
+"""Verify the doom_tiny archive contains the configured RD32IM objects."""
 
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import re
 import subprocess
+from tempfile import TemporaryDirectory
 
 
-def llvm_output(tool, options, objects):
-    result = subprocess.run([tool, *options, *objects], text=True, capture_output=True)
+def llvm_output(tool, arguments, *, cwd=None):
+    result = subprocess.run([tool, *arguments], cwd=cwd, text=True, capture_output=True)
     if result.returncode or result.stderr:
         raise ValueError(result.stderr.strip() or f"{tool.name} exited with status {result.returncode}")
     return result.stdout
 
 
 def check_elf_headers(tool, objects):
-    report = json.loads(llvm_output(tool, ["--file-header", "--sections", "--elf-output-style=JSON"], objects))
+    report = json.loads(llvm_output(tool, ["--file-header", "--sections", "--elf-output-style=JSON", *objects]))
     if len(report) != len(objects):
         raise ValueError(f"Expected ELF records for {len(objects)} objects, got {len(report)}")
 
@@ -46,16 +48,16 @@ def check_elf_headers(tool, objects):
 
 
 def check_engine_link(tool, combined):
-    report = json.loads(llvm_output(tool, ["--symbols", "--elf-output-style=JSON"], [combined]))
+    report = json.loads(llvm_output(tool, ["--symbols", "--elf-output-style=JSON", combined]))
     symbols = [record["Symbol"] for record in report[0]["Symbols"]]
     defined = {s["Name"]["Name"] for s in symbols if s["Section"]["Value"] and s["Binding"]["Name"] == "Global"}
-    exports = {"D_DoomMain", "R_RenderPlayerView", "W_AddFile", "pd_end_frame",
+    exports = {"D_DoomMain", "R_RenderPlayerView", "W_AddFile", "pd_end_frame", "doom_start_e1m1",
                "doom_platform_bind", "doom_video_begin", "doom_video_row", "doom_video_end"}
     if exports - defined:
         raise ValueError(f"Engine archive lacks {sorted(exports - defined)}")
     # Only the bare-metal runtime and the linker-supplied RAM window may remain external.
     runtime = set("""
-        __doom_shortptr_base __doom_shortptr_end __divdi3 __udivdi3 __printf_modular __snprintf_modular
+        __doom_shortptr_base __doom_shortptr_end __divdi3 __udivdi3
         abort abs free malloc memcmp memcpy memset printf puts realloc snprintf sscanf
         strcasecmp strcmp strdup strlen strncasecmp strncmp strncpy strstr tolower toupper vsnprintf
     """.split())
@@ -66,27 +68,39 @@ def check_engine_link(tool, combined):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--combined", type=Path, required=True)
-    parser.add_argument("--manifest", type=Path, required=True)
-    parser.add_argument("--objects-dir", type=Path, required=True)
+    parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--llvm-bin", type=Path, required=True)
+    parser.add_argument("--members", nargs="+", required=True)
     args = parser.parse_args()
 
     try:
-        expected = {Path(line).name for line in args.manifest.read_text().splitlines()}
+        expected = Counter(args.members)
+        if any(count != 1 or Path(name).name != name or not name.endswith(".o")
+               for name, count in expected.items()):
+            raise ValueError("Doom build manifest must list unique object file names")
         required = {"pd_render.o", "r_bsp.o", "p_tick.o", "w_file_memory.o", "image_decoder.o", "tiny_huff.o"}
-        if not required <= expected:
-            raise ValueError(f"Missing expected doom_tiny modules: {sorted(required - expected)}")
-        actual = {path.name for path in args.objects_dir.iterdir() if path.suffix == ".o"}
+        missing_modules = required - expected.keys()
+        if missing_modules:
+            raise ValueError(f"Missing expected doom_tiny modules: {sorted(missing_modules)}")
+        archive = args.archive.resolve()
+        tools = args.llvm_bin.resolve()
+        ar = tools / "llvm-ar"
+        actual = Counter(llvm_output(ar, ["t", archive]).splitlines())
         if expected != actual:
-            missing = ", ".join(sorted(expected - actual)) or "none"
-            unexpected = ", ".join(sorted(actual - expected)) or "none"
-            raise ValueError(f"doom_tiny object set mismatch (missing: {missing}; unexpected: {unexpected})")
-        objects = [args.objects_dir / name for name in sorted(expected)]
-        check_engine_link(args.llvm_bin / "llvm-readobj", args.combined)
-        check_elf_headers(args.llvm_bin / "llvm-readobj", objects)
-        disassembly = llvm_output(args.llvm_bin / "llvm-objdump",
-                                  ["-d", "--mattr=+m", "--no-show-raw-insn"], objects)
+            missing = ", ".join(sorted((expected - actual).elements())) or "none"
+            unexpected = ", ".join(sorted((actual - expected).elements())) or "none"
+            raise ValueError(f"doom_tiny archive member mismatch (missing: {missing}, unexpected: {unexpected})")
+        with TemporaryDirectory(dir=archive.parent) as temporary:
+            work = Path(temporary)
+            llvm_output(ar, ["x", archive], cwd=work)
+            objects = [work / name for name in sorted(expected)]
+            readobj = tools / "llvm-readobj"
+            check_elf_headers(readobj, objects)
+            combined = work / "doom_tiny.rel"
+            llvm_output(tools / "lld", ["-flavor", "gnu", "-r", "--whole-archive", archive, "-o", combined])
+            check_engine_link(readobj, combined)
+            disassembly = llvm_output(tools / "llvm-objdump",
+                                      ["-d", "--mattr=+m", "--no-show-raw-insn", *objects])
         instructions = re.findall(r"^[ \t]*[0-9a-f]+:[ \t]+(?:mul|mulh|mulhsu|mulhu|div|divu|rem|remu)[ \t]",
                                   disassembly, re.M)
         if not instructions:

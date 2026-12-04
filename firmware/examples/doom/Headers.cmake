@@ -1,7 +1,7 @@
 set(doom_libc_include "${PROJECT_SOURCE_DIR}/toolchain/llvm-project/libc/include")
 set(doom_header_generator "${doom_libc_include}/../utils/hdrgen")
 set(doom_generated_include "${output}/include")
-file(GLOB doom_header_generator_modules "${doom_header_generator}/hdrgen/*.py")
+file(GLOB doom_header_generator_modules CONFIGURE_DEPENDS "${doom_header_generator}/hdrgen/*.py")
 
 # Generate declarations from LLVM libc's public specifications. The bare-metal
 # runtime generates only declarations for the entry points it implements.
@@ -21,7 +21,7 @@ foreach(header IN ITEMS assert ctype errno fcntl inttypes math stdio stdlib stri
         OUTPUT "${generated}"
         COMMAND "${DOOM_CPU_LIBC_PYTHON}" -B "${doom_header_generator}/main.py"
             "${specification_arg}" --output "${generated_arg}" --depfile "${generated_arg}.d"
-            ${entry_points}
+            --write-if-changed ${entry_points}
         DEPENDS "${specification}" "${doom_header_generator}/main.py" ${doom_header_generator_modules}
         DEPFILE "${generated}.d"
         VERBATIM

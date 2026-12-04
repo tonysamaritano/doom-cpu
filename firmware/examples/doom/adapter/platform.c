@@ -23,6 +23,14 @@ static doom_platform_t host;
 static exit_handler_t *exit_handlers;
 uint8_t (*frame_buffer)[DOOM_INDEXED_PLANE_BYTES];
 
+static bool spans_overlap(uintptr_t first, size_t first_bytes, uintptr_t second,
+                          size_t second_bytes)
+{
+    if (first <= second)
+        return second - first < first_bytes;
+    return first - second < second_bytes;
+}
+
 bool doom_platform_bind(const doom_platform_t *platform)
 {
     if (frame_buffer || !platform || !platform->zone || !platform->planes ||
@@ -35,16 +43,24 @@ bool doom_platform_bind(const doom_platform_t *platform)
     uintptr_t zone = (uintptr_t)platform->zone;
     uintptr_t base = (uintptr_t)__doom_shortptr_base;
     uintptr_t end = (uintptr_t)__doom_shortptr_end;
-    if ((zone | (uintptr_t)platform->planes | (uintptr_t)platform->whx) & 3u ||
-        zone <= base || zone >= end || platform->zone_bytes > end - zone ||
+    uintptr_t planes = (uintptr_t)platform->planes;
+    uintptr_t whx = (uintptr_t)platform->whx;
+    size_t plane_bytes = sizeof(*platform->planes) * DOOM_INDEXED_PLANE_COUNT;
+    /* The compact zone allocator rounds block sizes up to four-byte units. */
+    if ((zone | platform->zone_bytes | planes | whx) & 3u || zone <= base ||
+        zone >= end || platform->zone_bytes > end - zone ||
         (zone - base + platform->zone_bytes - 1u) / 4u > UINT16_MAX ||
+        plane_bytes - 1u > UINTPTR_MAX - planes ||
+        platform->whx_bytes - 1u > UINTPTR_MAX - whx ||
+        spans_overlap(zone, platform->zone_bytes, planes, plane_bytes) ||
+        spans_overlap(zone, platform->zone_bytes, whx, platform->whx_bytes) ||
+        spans_overlap(planes, plane_bytes, whx, platform->whx_bytes) ||
         memcmp(platform->whx, "IWHX", 4) != 0)
         return false;
 
     host = *platform;
     frame_buffer = host.planes;
-    memset(frame_buffer, 0,
-           DOOM_INDEXED_PLANE_COUNT * DOOM_INDEXED_PLANE_BYTES);
+    memset(frame_buffer, 0, plane_bytes);
     return true;
 }
 

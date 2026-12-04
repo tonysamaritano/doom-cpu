@@ -2,6 +2,8 @@
 #define DOOM_RD32I_PORT_H
 
 #include <assert.h>
+/* Match LLVM libc's generated headers for this bare-metal configuration. */
+#include <llvm-libc-macros/_LIBC_MODULAR_FORMAT_PRINTF-disable.h>
 
 typedef unsigned int uint;
 

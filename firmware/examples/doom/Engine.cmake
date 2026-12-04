@@ -21,14 +21,15 @@ set(doom_engine_c_sources
     src/doom/r_segs.c src/doom/r_sky.c src/doom/r_things.c src/doom/sounds.c
     src/doom/statdump.c src/doom/st_lib.c src/doom/st_stuff.c src/doom/wi_stuff.c
 )
+set(doom_engine_adapter_include "${CMAKE_CURRENT_LIST_DIR}/adapter")
 set(doom_engine_adapter_sources
-    "${CMAKE_CURRENT_LIST_DIR}/adapter/platform.c"
-    "${CMAKE_CURRENT_LIST_DIR}/adapter/sound_off.c"
+    "${doom_engine_adapter_include}/platform.c"
+    "${doom_engine_adapter_include}/sound_off.c"
 )
 
 set(doom_engine_options
     "-I${engine}/src" "-I${engine}/src/doom" "-I${engine}/src/pico"
-    "-I${CMAKE_CURRENT_LIST_DIR}/adapter"
+    "-I${doom_engine_adapter_include}"
     -include "${CMAKE_CURRENT_LIST_DIR}/include/doom_port.h"
     -fno-builtin-printf -fno-builtin-snprintf
 

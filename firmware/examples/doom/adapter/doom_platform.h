@@ -45,11 +45,16 @@ extern "C"
     } doom_platform_t;
 
     /* Bind once before entering the engine. Supply two adjacent indexed planes,
-     * an exclusive zone in the short-pointer window, and an immutable, trusted
-     * WHX mapping. Keep the buffers alive. Input and service callbacks are
-     * optional. The stop callback must terminate or transfer control out of the
-     * engine. */
+     * a zone in the short-pointer window, and an immutable, trusted WHX
+     * mapping. Keep all three buffers word-aligned, disjoint and alive, and
+     * supply a zone size that is a multiple of four bytes. Input and service
+     * callbacks are optional. The stop callback must terminate or transfer
+     * control out of the engine. */
     bool doom_platform_bind(const doom_platform_t *platform);
+
+    /* After binding, initialize the shareware game and render the first E1M1
+     * view. Call once per engine instance. */
+    void doom_start_e1m1(void);
 
     /* Read rows of the submitted frame in order, from 0 through 199. End the
      * presentation before advancing the engine again. Pixels are RGB565. */

@@ -26,15 +26,25 @@ ctest --preset default -R '^(doom_poc\.wall_column|firmware\.wall-poc)$'
 
 Run `cmake --build --preset default --target benchmark-wall-poc` to measure simulated cycles and retired instructions for the background fill, wall projection, and textured column draws. The simulator times the interval between two linked instruction addresses. Texture initialization and checksum reporting run outside it.
 
-## Compile Doom for RD32IM
+## Boot Doom on RD32IM
 
 ```sh
 git submodule update --init toolchain/llvm-project third_party/doom_tiny
 cmake --preset default
-cmake --build --preset default --target check-doom-rd32im
+cmake --build --preset default --target check-doom-e1m1
 ```
 
-`doom-rd32im-compile` builds the pinned `rp2040-doom` compact engine at `-Oz` as `build/targets/doom-rd32im-compile/libdoom_tiny.a`. The check verifies RD32I ELF objects, hardware M instructions, and a whole-archive relocatable link. The engine reads memory-mapped WHX assets and emits 320-pixel RGB565 rows. Booting it requires a firmware entry point, runtime and linker bindings, a WHX image, and frame storage.
+The firmware renders the first frame of E1M1 using the pinned compact engine and its shareware WHX. The simulated SoC provides 4 MiB of flash and 512 KiB of SRAM. CTest captures the 320×200 RGB565 framebuffer and checks the image digest. The capture is `build/targets/doom-e1m1/e1m1.ppm`.
+
+On macOS, run `cmake --build --preset default --target view-doom-e1m1` to watch the framebuffer. Other firmware can use the same simulator options. Supply the SRAM byte address, width and height in pixels, row stride in bytes, and pixel format. For example:
+
+```sh
+build/targets/rd32im-doom-sim/app/rd32i_sim --cycles 40000000 \
+  --framebuffer 0x10060000 320 200 640 rgb565 --framebuffer-window \
+  --stop-on-line 'DOOM E1M1 FRAME READY' build/targets/doom-e1m1/doom-e1m1.bin
+```
+
+For headless capture, use `--framebuffer-out frame.ppm` in place of `--framebuffer-window`. The `check-doom-rd32im` target tests the standalone engine archive and its M instructions.
 
 ## Check firmware
 
