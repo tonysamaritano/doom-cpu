@@ -3,9 +3,12 @@
 from pathlib import Path
 
 
-def replace(source: str, old: str, new: str) -> str:
-    if source.count(old) != 1:
-        raise ValueError(f"Expected one Tiny Doom platform anchor: {old[:80]}")
+def replace(source: str, old: str, new: str, count: int = 1) -> str:
+    matches = source.count(old)
+    if matches != count:
+        raise ValueError(
+            f"Expected {count} Tiny Doom platform anchor(s) for {old[:80]!r}, found {matches}"
+        )
     return source.replace(old, new)
 
 
@@ -40,7 +43,10 @@ def prepare_video(path: Path) -> None:
 }
 
 static uint16_t palette[256];""")
-    source = source.replace("palette[i] = PICO_SCANVIDEO_PIXEL_FROM_RGB8(r, g, b);", "palette[i] = rgb565(r, g, b);")
+    source = replace(
+        source, "palette[i] = PICO_SCANVIDEO_PIXEL_FROM_RGB8(r, g, b);",
+        "palette[i] = rgb565(r, g, b);", count=2,
+    )
     source = replace(source, "val |= (palette[*src++]) << 16;", "val |= (uint32_t)palette[*src++] << 16;")
 
     source = replace(source, "void __no_inline_not_in_flash_func(new_frame_stuff)()",

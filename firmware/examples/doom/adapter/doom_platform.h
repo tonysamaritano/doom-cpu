@@ -55,6 +55,8 @@ extern "C"
     /* After binding, initialize the shareware game and render the first E1M1
      * view. Call once per engine instance. */
     void doom_start_e1m1(void);
+    void doom_start_demo(void);
+    bool doom_step_demo(void);
 
     /* Read rows of the submitted frame in order, from 0 through 199. End the
      * presentation before advancing the engine again. Pixels are RGB565. */

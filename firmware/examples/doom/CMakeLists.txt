@@ -8,11 +8,15 @@ if(NOT "src/pd_render.cpp" IN_LIST upstream_files)
         COMMAND "${CMAKE_COMMAND}" -E echo "Run git submodule update --init third_party/doom_tiny"
         COMMAND "${CMAKE_COMMAND}" -E false VERBATIM)
     add_custom_target(doom-e1m1 DEPENDS doom-rd32im-compile)
+    add_custom_target(doom-demo DEPENDS doom-rd32im-compile)
     if(BUILD_TESTING)
+        add_custom_target(doom-test-inputs DEPENDS doom-rd32im-compile)
         add_custom_target(check-doom-rd32im DEPENDS doom-rd32im-compile)
+        add_custom_target(check-doom-demo DEPENDS doom-demo)
         add_custom_target(check-doom-e1m1 DEPENDS doom-e1m1)
     endif()
     if(APPLE)
+        add_custom_target(view-doom-demo DEPENDS doom-demo)
         add_custom_target(view-doom-e1m1 DEPENDS doom-e1m1)
     endif()
     return()
@@ -70,13 +74,19 @@ set(game_linker "${CMAKE_CURRENT_SOURCE_DIR}/rom.ld")
 set(game_link_args LINKER_SCRIPT "${game_linker}"
     LINK_OPTIONS --gc-sections "--defsym=__doom_framebuffer_base=${game_framebuffer}"
     ROM_SECTIONS .doom_whx)
-doom_cpu_add_firmware_image(doom-e1m1
-    PROFILE rd32im-doom STARTUP CRT0 CONSOLE UART_STDIO OPTIMIZATION Oz
-    SOURCES main.c lcd.S whx.S
-    LIBRARIES doom-tiny libc builtins ASM_INCLUDES "${whx}"
-    C_HEADERS stdio.h
-    C_OPTIONS -DNDEBUG -ffunction-sections -fdata-sections
-    ${game_link_args})
+foreach(image IN ITEMS doom-e1m1 doom-demo)
+    set(mode_options "")
+    if(image STREQUAL "doom-demo")
+        set(mode_options -DDOOM_PLAY_DEMO)
+    endif()
+    doom_cpu_add_firmware_image(${image}
+        PROFILE rd32im-doom STARTUP CRT0 CONSOLE UART_STDIO OPTIMIZATION Oz
+        SOURCES main.c lcd.S whx.S
+        LIBRARIES doom-tiny libc builtins ASM_INCLUDES "${whx}"
+        C_HEADERS stdio.h
+        C_OPTIONS ${mode_options} -DNDEBUG -ffunction-sections -fdata-sections
+        ${game_link_args})
+endforeach()
 
 get_property(game_runner GLOBAL PROPERTY DOOM_CPU_SOC.rd32im-doom.RUNNER)
 get_target_property(game_sim ${game_runner} DOOM_CPU_RUNNER_EXECUTABLE)
@@ -84,6 +94,10 @@ set(game_display_args --cycles 40000000 --stop-on-line "DOOM E1M1 FRAME READY"
     --spi-lcd)
 set(game_image "${game_dir}/doom-e1m1.bin")
 if(APPLE)
+    add_custom_target(view-doom-demo
+        COMMAND "${game_sim}" --cycles 100000000000 --spi-lcd --framebuffer-window
+            --stop-on-line "DEMO1 COMPLETE" "${PROJECT_BINARY_DIR}/targets/doom-demo/doom-demo.bin"
+        DEPENDS doom-demo ${game_runner} USES_TERMINAL VERBATIM)
     add_custom_target(view-doom-e1m1
         COMMAND "${game_sim}" ${game_display_args} --framebuffer-window "${game_image}"
         DEPENDS doom-e1m1 ${game_runner} USES_TERMINAL VERBATIM)

@@ -27,12 +27,13 @@ def prepare(root: Path) -> None:
         "    while (1)\n    {\n        D_RunFrame();",
         "}\n\nvoid D_DoomLoop(void)\n{\n    doom_init_loop();\n    while (1)\n    {\n        D_RunFrame();",
     )
-    replace(main, "void D_DoomMain (void)\n{", "static void doom_main(bool start_e1m1)\n{")
-    replace(main, "    autostart = false;", "    autostart = start_e1m1;")
+    replace(main, "void D_DoomMain (void)\n{", "enum doom_boot { TITLE, E1M1, DEMO1 };\nstatic void doom_main(enum doom_boot boot)\n{")
+    replace(main, "    autostart = false;", "    autostart = boot == E1M1;")
+    replace(main, "    if (gameaction != ga_loadgame )", '    if (boot == DEMO1) G_DeferedPlayDemo("demo1");\n    else if (gameaction != ga_loadgame )')
     replace(
         main,
         "    D_DoomLoop ();  // never returns\n}",
-        """    if (start_e1m1)
+        """    if (boot != TITLE)
     {
         singletics = true;
         doom_init_loop();
@@ -46,12 +47,23 @@ def prepare(root: Path) -> None:
 
 void D_DoomMain(void)
 {
-    doom_main(false);
+    doom_main(TITLE);
 }
 
 void doom_start_e1m1(void)
 {
-    doom_main(true);
+    doom_main(E1M1);
+}
+
+void doom_start_demo(void)
+{
+    doom_main(DEMO1);
+}
+
+bool doom_step_demo(void)
+{
+    D_RunFrame();
+    return demoplayback;
 }""",
     )
     replace(

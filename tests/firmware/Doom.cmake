@@ -2,10 +2,15 @@ list(TRANSFORM objects REPLACE ".*/" "" OUTPUT_VARIABLE archive_members)
 add_test(NAME doom.engine.rd32im-objects
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/check_doom_objects.py"
         --archive "${archive}" --llvm-bin "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin" --members ${archive_members})
+add_test(NAME doom.engine.source-recovery
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_doom_prepare.py"
+        "${CMAKE_CURRENT_SOURCE_DIR}/prepare.py" "${upstream}" "${output}")
+set_tests_properties(doom.engine.rd32im-objects doom.engine.source-recovery PROPERTIES LABELS doom)
+set(doom_engine_test_inputs doom-rd32im-compile lld llvm-readobj llvm-objdump)
 add_custom_target(check-doom-rd32im
     COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-        --no-tests=error -R "^doom[.]engine[.]rd32im-objects$"
-    DEPENDS doom-rd32im-compile lld llvm-readobj llvm-objdump VERBATIM)
+        --no-tests=error -R "^doom[.]engine[.]"
+    DEPENDS ${doom_engine_test_inputs} VERBATIM)
 
 doom_cpu_add_firmware_image(doom-bind-rom
     PROFILE rd32im-doom STARTUP CRT0 CONSOLE UART_STDIO OPTIMIZATION Oz
@@ -25,7 +30,21 @@ add_test(NAME doom.e1m1.frame COMMAND "${CMAKE_COMMAND}"
 set_tests_properties(doom.e1m1.bind PROPERTIES LABELS doom TIMEOUT 10)
 set_tests_properties(doom.e1m1.layout PROPERTIES LABELS doom)
 set_tests_properties(doom.e1m1.frame PROPERTIES LABELS doom TIMEOUT 240)
+set(doom_e1m1_test_inputs doom-e1m1 doom-bind-rom ${game_runner} llvm-mc lld)
 add_custom_target(check-doom-e1m1
     COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
         --no-tests=error -R "^doom[.]e1m1[.]"
-    DEPENDS doom-e1m1 doom-bind-rom ${game_runner} USES_TERMINAL VERBATIM)
+    DEPENDS ${doom_e1m1_test_inputs} USES_TERMINAL VERBATIM)
+
+set(demo_dir "${PROJECT_BINARY_DIR}/targets/doom-demo")
+add_test(NAME doom.demo.playback COMMAND "${CMAKE_COMMAND}"
+    "-DSIM=${game_sim}" "-DDIR=${demo_dir}" -P "${CMAKE_CURRENT_LIST_DIR}/check_demo.cmake")
+set_tests_properties(doom.demo.playback PROPERTIES LABELS doom TIMEOUT 240)
+set(doom_demo_test_inputs doom-demo ${game_runner})
+add_custom_target(check-doom-demo
+    COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R "^doom[.]demo[.]"
+    DEPENDS ${doom_demo_test_inputs} USES_TERMINAL VERBATIM)
+
+add_custom_target(doom-test-inputs
+    DEPENDS ${doom_engine_test_inputs} ${doom_e1m1_test_inputs} ${doom_demo_test_inputs})

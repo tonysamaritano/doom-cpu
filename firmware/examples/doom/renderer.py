@@ -4,11 +4,17 @@ from pathlib import Path
 import re
 
 
-def select_branch(source: str, condition: str, take_true: bool) -> str:
+def select_branch(source: str, condition: str, take_true: bool, count: int) -> str:
     """Resolve one upstream #if while preserving any nested directives."""
     directive = re.compile(r"^#\s*(if|ifdef|ifndef|elif|else|endif)\b.*$", re.M)
     start = f"#if {condition}"
-    while (opening := re.search(rf"^{re.escape(start)}$", source, re.M)) is not None:
+    openings = re.compile(rf"^{re.escape(start)}$", re.M)
+    matches = len(openings.findall(source))
+    if matches != count:
+        raise ValueError(
+            f"pd_render.cpp: expected {count} occurrence(s) of {start!r}, found {matches}"
+        )
+    while (opening := openings.search(source)) is not None:
         depth = 0
         alternative = None
         for line in directive.finditer(source, opening.end()):
@@ -91,7 +97,7 @@ static uint32_t reciprocal_scale(fixed_t scale) {
     vpatchlists = &patch_lists;
 """,
     )
-    source = select_branch(source, "USE_CORE1_FOR_REGULAR", False)
+    source = select_branch(source, "USE_CORE1_FOR_REGULAR", False, 3)
     replace_section(
         "#if USE_CORE1_FOR_FLATS\n    sem_init", "    memset(patch_hash_offsets",
     )
@@ -182,21 +188,21 @@ static uint32_t reciprocal_scale(fixed_t scale) {
     replace("        // note we do this before core0_done so core1 is still playing music\n")
     replace("    sem_release(&core0_done);\n    sem_acquire_blocking(&core1_done);\n")
     replace("                    uint32_t base;\n")
-    for condition, take_true in (
-        ("!PICO_ON_DEVICE", False),
-        ("PICO_ON_DEVICE", False),
-        ("0 && PICO_ON_DEVICE", False),
-        ("0 && !PICO_ON_DEVICE", False),
-        ("!USE_CORE1_FOR_FLATS", True),
-        ("SHOW_COLUMN_STATS", False),
-        ("DUMP_SORTING", False),
-        ("USE_INTERP", False),
-        ("!USE_INTERP", True),
-        ("USE_XIPCPY", False),
-        ("!PICO_RP2350", True),
-        ("USE_PICO_NET", False),
+    for condition, take_true, count in (
+        ("!PICO_ON_DEVICE", False, 6),
+        ("PICO_ON_DEVICE", False, 7),
+        ("0 && PICO_ON_DEVICE", False, 1),
+        ("0 && !PICO_ON_DEVICE", False, 3),
+        ("!USE_CORE1_FOR_FLATS", True, 1),
+        ("SHOW_COLUMN_STATS", False, 2),
+        ("DUMP_SORTING", False, 4),
+        ("USE_INTERP", False, 5),
+        ("!USE_INTERP", True, 1),
+        ("USE_XIPCPY", False, 2),
+        ("!PICO_RP2350", True, 1),
+        ("USE_PICO_NET", False, 1),
     ):
-        source = select_branch(source, condition, take_true)
+        source = select_branch(source, condition, take_true, count)
     replace("                    base = 0;\n")
     replace("base + screen_front", "screen_front")
     replace("base + (screen_front", "(screen_front")

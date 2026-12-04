@@ -17,7 +17,7 @@ extern unsigned lcd_present(const void *pixels, unsigned bytes);
 static uint64_t time_us(void *context)
 {
     (void)context;
-    /* The one-frame image advances game time in single-tic mode. */
+    /* The engine advances one game tic per frame. */
     return 0;
 }
 
@@ -39,6 +39,30 @@ static _Noreturn void stop(void *context, int status, const char *format,
     }
 }
 
+static bool present(void)
+{
+    if (!doom_video_begin())
+    {
+        puts("DOOM ERROR: no frame submitted");
+        return false;
+    }
+    for (unsigned y = 0; y < DOOM_VIDEO_HEIGHT; ++y)
+    {
+        if (!doom_video_row(y, doom_framebuffer[y]))
+        {
+            puts("DOOM ERROR: incomplete video frame");
+            return false;
+        }
+    }
+    doom_video_end();
+    if (lcd_present(doom_framebuffer, sizeof(doom_framebuffer)) != 2)
+    {
+        puts("DOOM ERROR: LCD DMA transfer failed");
+        return false;
+    }
+    return true;
+}
+
 void main(void)
 {
     const doom_platform_t platform = {
@@ -57,25 +81,20 @@ void main(void)
         return;
     }
 
-    doom_start_e1m1();
-    if (!doom_video_begin())
+#ifdef DOOM_PLAY_DEMO
+    doom_start_demo();
+    unsigned frame = 0;
+    do
     {
-        puts("DOOM ERROR: no frame submitted");
-        return;
-    }
-    for (unsigned y = 0; y < DOOM_VIDEO_HEIGHT; ++y)
-    {
-        if (!doom_video_row(y, doom_framebuffer[y]))
-        {
-            puts("DOOM ERROR: incomplete video frame");
+        if (!present())
             return;
-        }
-    }
-    doom_video_end();
-    if (lcd_present(doom_framebuffer, sizeof(doom_framebuffer)) != 2)
-    {
-        puts("DOOM ERROR: LCD DMA transfer failed");
-        return;
-    }
-    puts("DOOM E1M1 FRAME READY");
+        if (++frame == 8)
+            puts("DEMO1 FRAME 8");
+    } while (doom_step_demo());
+    puts("DEMO1 COMPLETE");
+#else
+    doom_start_e1m1();
+    if (present())
+        puts("DOOM E1M1 FRAME READY");
+#endif
 }
