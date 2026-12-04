@@ -24,6 +24,8 @@ cmake --build --preset default --target doom-poc-test wall-poc rd32i-sim
 ctest --preset default -R '^(doom_poc\.wall_column|firmware\.wall-poc)$'
 ```
 
+Run `cmake --build --preset default --target benchmark-wall-poc` to measure simulated cycles and retired instructions for the background fill, wall projection, and textured column draws. The simulator times the interval between two linked instruction addresses. Texture initialization and checksum reporting run outside it.
+
 ## Check firmware
 
 ```sh

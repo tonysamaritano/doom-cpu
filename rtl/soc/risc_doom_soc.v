@@ -6,9 +6,17 @@ module risc_doom_soc
       parameter [31 : 0] SRAM0_BASE = 0, SRAM0_MASK = 0,
       parameter integer UART0_CLKS_PER_BIT = 16)
     (input wire clk, reset, rx,
+`ifdef VERILATOR
+     output wire retire_valid,
+     output wire [31 : 0] retire_pc,
+`endif
      output wire tx, halted,
      output wire [31 : 0] rom_address,
      input wire [31 : 0] rom_data);
+`ifndef VERILATOR
+    wire retire_valid;
+    wire [31 : 0] retire_pc;
+`endif
     wire fetch;
     reg fetched;
     reg [31 : 0] instruction;
@@ -66,8 +74,8 @@ module risc_doom_soc
                             : rom_response  ? rom_read_data
                             : sram_response ? sram_data
                                             : 32'b0),
-             .retire_valid(),
-             .retire_pc(),
+             .retire_valid(retire_valid),
+             .retire_pc(retire_pc),
              .wb_write(),
              .wb_rd(),
              .wb_data(),

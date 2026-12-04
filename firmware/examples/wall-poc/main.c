@@ -85,6 +85,8 @@ static uint32_t frame_checksum(void)
 void main(void)
 {
     init_texture();
+    __asm__ volatile(".globl wall_draw_begin\nwall_draw_begin:" ::: "memory");
     render_wall();
+    __asm__ volatile(".globl wall_draw_end\nwall_draw_end:" ::: "memory");
     printf("Wall POC checksum: %08x\n", frame_checksum());
 }

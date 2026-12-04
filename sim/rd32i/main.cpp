@@ -15,6 +15,7 @@ struct Options
     const char *rom_path = nullptr;
     uint64_t cycles = 1000000;
     std::optional<std::string_view> expected;
+    std::optional<uint32_t> begin_pc, end_pc;
 };
 
 static bool parse_options(int argc, char **argv, Options &options)
@@ -36,6 +37,26 @@ static bool parse_options(int argc, char **argv, Options &options)
             if (parsed.ec != std::errc{} || parsed.ptr != end ||
                 options.cycles == 0)
                 return false;
+        }
+        else if (flag == "--measure")
+        {
+            if (next == argc || options.begin_pc)
+                return false;
+            auto parse_pc = [](std::string_view value, uint32_t &pc)
+            {
+                if (value.substr(0, 2) == "0x")
+                    value.remove_prefix(2);
+                auto end = value.data() + value.size();
+                auto result = std::from_chars(value.data(), end, pc, 16);
+                return result.ec == std::errc{} && result.ptr == end &&
+                       pc % 4 == 0;
+            };
+            uint32_t first, last;
+            if (!parse_pc(argument, first) || !parse_pc(argv[next++], last) ||
+                first == last)
+                return false;
+            options.begin_pc = first;
+            options.end_pc = last;
         }
         else if (flag == "--expect")
             options.expected = argument;
@@ -94,7 +115,8 @@ int main(int argc, char **argv)
     Options options;
     if (!parse_options(argc, argv, options))
     {
-        std::fputs("Usage: rd32i_sim [--cycles N] [--expect TEXT] ROM\n",
+        std::fputs("Usage: rd32i_sim [--cycles N] [--expect TEXT] [--measure "
+                   "BEGIN_PC END_PC] ROM\n",
                    stderr);
         return 1;
     }
@@ -116,6 +138,9 @@ int main(int argc, char **argv)
         color ? "\033[36m" : "", normal, uint32_t{RD32I_ROM_BASE}, bit_clocks);
 
     uint64_t received = 0, last_stop_cycle = 0;
+    std::optional<uint64_t> begin_cycle;
+    uint64_t instructions = 0;
+    bool measured = false;
     unsigned remaining = 0, bit = 0, byte = 0;
     for (uint64_t cycle = 0; cycle < options.cycles; ++cycle)
     {
@@ -124,6 +149,24 @@ int main(int argc, char **argv)
         soc.eval();
         const auto index = soc.rom_address / 4;
         soc.rom_data = index < rom.size() ? rom[index] : 0;
+        if (options.begin_pc && !measured && !soc.reset && soc.retire_valid)
+        {
+            if (!begin_cycle && soc.retire_pc == *options.begin_pc)
+                begin_cycle = cycle;
+            if (begin_cycle)
+            {
+                if (soc.retire_pc == *options.end_pc)
+                {
+                    std::fprintf(stderr,
+                                 "[measure] %" PRIu64 " cycles, %" PRIu64
+                                 " retired instructions\n",
+                                 cycle - *begin_cycle, instructions);
+                    measured = true;
+                }
+                else
+                    ++instructions;
+            }
+        }
         soc.clk = 1;
         soc.eval();
         if (soc.reset)
@@ -183,6 +226,11 @@ int main(int argc, char **argv)
         }
     }
     soc.final();
+    if (options.begin_pc && !measured)
+    {
+        std::fputs("Measurement interval did not complete\n", stderr);
+        return 2;
+    }
     if (std::fflush(stdout) != 0)
     {
         std::perror("Cannot write UART output");
