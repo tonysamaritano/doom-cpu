@@ -1,0 +1,43 @@
+include_guard(GLOBAL)
+
+set(rd32i_libc_build "${DOOM_CPU_TOOLCHAIN_DIR}/rd32i-libc")
+set(rd32i_libc_include "${rd32i_libc_build}/libc/include")
+set(rd32i_libc_archive "${rd32i_libc_build}/libc/lib/libc.a")
+
+block()
+    set(source "${PROJECT_SOURCE_DIR}/toolchain/llvm-project")
+    set(llvm "${DOOM_CPU_TOOLCHAIN_DIR}/llvm")
+    set(cache "${CMAKE_CURRENT_LIST_DIR}/toolchains/RD32ILibcCache.cmake")
+    # LLVM libc generates its public headers with Python and PyYAML.
+    find_program(DOOM_CPU_LIBC_PYTHON NAMES python3)
+    add_custom_target(llvm-archive-tools
+        COMMAND "${CMAKE_COMMAND}" --build "${llvm}" --parallel 4 --target llvm-ar llvm-ranlib
+        DEPENDS "${llvm}/CMakeCache.txt"
+        BYPRODUCTS "${llvm}/bin/llvm-ar" "${llvm}/bin/llvm-ranlib"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_custom_command(
+        OUTPUT "${rd32i_libc_build}/CMakeCache.txt"
+        COMMAND "${CMAKE_COMMAND}" -S "${source}/runtimes" -B "${rd32i_libc_build}" -G Ninja
+            -DRUNTIMES_TARGET_TRIPLE=rd32i-unknown-none-elf -C "${cache}"
+            -DCMAKE_BUILD_TYPE=Release
+            "-DCMAKE_C_COMPILER=${llvm}/bin/clang"
+            "-DCMAKE_CXX_COMPILER=${llvm}/bin/clang++"
+            "-DCMAKE_AR=${llvm}/bin/llvm-ar"
+            "-DCMAKE_RANLIB=${llvm}/bin/llvm-ranlib"
+            "-DPython3_EXECUTABLE=${DOOM_CPU_LIBC_PYTHON}"
+        DEPENDS "${cache}" "${source}/libc/cmake/caches/baremetal_common.cmake"
+            "${source}/cmake/Modules/LLVMVersion.cmake" "${CMAKE_CURRENT_LIST_FILE}" "${PROJECT_BINARY_DIR}/CMakeCache.txt"
+            "${llvm}/bin/clang" "${llvm}/bin/llvm-ar" "${llvm}/bin/llvm-ranlib"
+        VERBATIM
+    )
+    add_custom_target(rd32i-libc
+        COMMAND "${CMAKE_COMMAND}" --build "${rd32i_libc_build}" --parallel 4 --target libc
+        DEPENDS "${rd32i_libc_build}/CMakeCache.txt"
+        BYPRODUCTS "${rd32i_libc_archive}" "${rd32i_libc_include}/string.h"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_dependencies(rd32i-libc clang llvm-archive-tools)
+endblock()

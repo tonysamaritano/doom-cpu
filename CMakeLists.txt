@@ -11,6 +11,7 @@ set(DOOM_CPU_TOOLCHAIN_DIR "${PROJECT_BINARY_DIR}/toolchain")
 include(cmake/Verilator.cmake)
 include(cmake/Yosys.cmake)
 include(cmake/LLVM.cmake)
+include(cmake/RD32ILibc.cmake)
 
 include(CTest)
 include(cmake/Design.cmake)

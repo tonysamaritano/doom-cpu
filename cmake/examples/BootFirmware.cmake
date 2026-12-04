@@ -22,13 +22,14 @@ function(doom_cpu_compile_ir name source output opt)
 endfunction()
 
 function(doom_cpu_compile_c name source output opt)
+    cmake_parse_arguments(PARSE_ARGV 4 C "" "" "OPTIONS;DEPENDS")
     set(clang "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/clang")
     add_custom_command(
         OUTPUT "${output}/${name}.o"
         COMMAND "${clang}" --target=rd32i-unknown-none-elf -ffreestanding -std=c17
             -${opt} -Wall -Wextra -Werror -MD -MF "${output}/${name}.d"
-            -c "${source}" -o "${output}/${name}.o"
-        DEPENDS "${clang}" "${source}"
+            ${C_OPTIONS} -c "${source}" -o "${output}/${name}.o"
+        DEPENDS "${clang}" "${source}" ${C_DEPENDS}
         DEPFILE "${output}/${name}.d"
         VERBATIM
     )
@@ -90,6 +91,15 @@ block()
     add_dependencies(llvm-calls-rom llvm-mc lld llvm-objcopy llc)
     add_custom_target(sram-sum-rom DEPENDS ${sum_images})
     add_dependencies(sram-sum-rom llvm-mc lld llvm-objcopy llc clang)
+    set(strlen_example "${PROJECT_SOURCE_DIR}/firmware/examples/libc_strlen")
+    doom_cpu_assemble_object(strlen_main "${strlen_example}/main.S" "${output}")
+    doom_cpu_compile_c(measure "${strlen_example}/measure.c" "${output}" O2
+        OPTIONS -fno-builtin-strlen -isystem "${rd32i_libc_include}"
+        DEPENDS "${rd32i_libc_include}/string.h")
+    doom_cpu_link_rom(libc_strlen "${output}" "${output}/crt0.o" "${output}/strlen_main.o"
+        "${output}/measure.o" "${output}/putc.o" "${rd32i_libc_archive}")
+    add_custom_target(libc-strlen-rom DEPENDS "${output}/libc_strlen.bin")
+    add_dependencies(libc-strlen-rom rd32i-libc llvm-mc lld llvm-objcopy)
     doom_cpu_link_rom(globals "${output}" "${output}/crt0.o" "${output}/globals.o" "${output}/putc.o")
     doom_cpu_link_rom(boot "${output}" "${output}/boot.o" "${output}/putc.o")
     doom_cpu_link_rom(stack "${output}" "${output}/stack.o" "${output}/putc.o")
@@ -101,5 +111,5 @@ block()
     add_dependencies(globals-rom llvm-mc lld llvm-objcopy)
     add_custom_target(llvm-add-rom DEPENDS "${output}/llvm_add.bin")
     add_dependencies(llvm-add-rom llvm-mc lld llvm-objcopy llc)
-    add_dependencies(boot-ok-sim boot-ok-rom stack-rom globals-rom llvm-add-rom llvm-calls-rom sram-sum-rom)
+    add_dependencies(boot-ok-sim boot-ok-rom stack-rom globals-rom llvm-add-rom llvm-calls-rom sram-sum-rom libc-strlen-rom)
 endblock()
