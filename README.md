@@ -15,6 +15,15 @@ build/targets/rd32i-sim/app/rd32i_sim build/targets/hello-world-c/hello-world-c.
 
 The [C application](firmware/examples/hello-world-c/main.c) prints `Hello, world!` through UART0. Build `hello-world-c` for the ROM alone, or `boot-ok-sim` for the original assembly demo and its no-argument launcher.
 
+## Render a wall
+
+The portable [column renderer](src/doom-poc/) builds as a host library and an RD32I archive. The [wall-poc firmware](firmware/examples/wall-poc/main.c) draws a 64×64 frame into SRAM and prints its Adler-32 checksum over UART.
+
+```sh
+cmake --build --preset default --target doom-poc-test wall-poc rd32i-sim
+ctest --preset default -R '^(doom_poc\.wall_column|firmware\.wall-poc)$'
+```
+
 ## Check firmware
 
 ```sh

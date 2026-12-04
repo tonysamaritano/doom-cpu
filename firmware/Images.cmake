@@ -15,3 +15,11 @@ doom_cpu_add_firmware_image(hello-world-c
     ${hello_boot_compat} TEST_CASE boot_ok.hello-world-c EXPECTED_LINE "Hello, world!"
 )
 unset(hello_boot_compat)
+
+set(wall_expected "Wall POC checksum: 3d73ec9c")
+doom_cpu_add_firmware_image(wall-poc
+    PROFILE rd32i-base STARTUP CRT0 CONSOLE UART_STDIO
+    SOURCES examples/wall-poc/main.c
+    LIBRARIES doom-poc libc builtins C_HEADERS stdio.h C_OPTIONS -fno-builtin-printf
+    TEST_CASE firmware.wall-poc EXPECTED_LINE "${wall_expected}"
+)
