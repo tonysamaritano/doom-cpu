@@ -70,6 +70,13 @@ void result(const rd::Profile &p, uint32_t word, uint32_t a, uint32_t b,
     }
 }
 
+bool unmapped(const rd::Profile &p, uint32_t address)
+{
+    return !p.rom.contains(address) && !p.ram.contains(address) &&
+           !p.uart.contains(address) && !p.spi.contains(address) &&
+           !p.dma.contains(address);
+}
+
 void arithmetic(const rd::Profile &p)
 {
     constexpr uint32_t a = 0x80000001;
@@ -106,10 +113,12 @@ void arithmetic(const rd::Profile &p)
         else
         {
             Case c(p, word, p.ram.base, 5);
-            c.bus.store(p.ram.base, 4, 0xfeed);
+            if (p.ram.size >= 4)
+                c.bus.store(p.ram.base, 4, 0xfeed);
             c.fault(2, word);
-            check(c.bus.load(p.ram.base, 4) == 0xfeed,
-                  "disabled M modified SRAM");
+            if (p.ram.size >= 4)
+                check(c.bus.load(p.ram.base, 4) == 0xfeed,
+                      "disabled M modified SRAM");
         }
     }
     if (p.multiply)
@@ -150,9 +159,18 @@ void memory(const rd::Profile &p)
     store.bus.store(p.rom.base + 4, 4, 123);
     check(store.bus.load(p.rom.base + 4, 4) == split(11, 1, 1), "ROM write");
     check(store.bus.fetch(base) == 0, "instruction fetch outside ROM");
-    uint32_t unmapped = base + p.ram.size;
-    store.bus.store(unmapped, 4, ~0u);
-    check(store.bus.load(unmapped, 4) == 0, "unmapped access");
+    rd::Profile narrow_rom = p;
+    narrow_rom.rom.size = 4;
+    rd::Bus clipped(narrow_rom, {0, reg(1, 0)});
+    check(clipped.fetch(p.rom.base + 4) == 0 &&
+              clipped.instruction(p.rom.base + 4).op == rd::Op::Illegal,
+          "decoded instruction outside ROM window");
+    const uint32_t after_ram = base + p.ram.size;
+    if (unmapped(p, after_ram))
+    {
+        store.bus.store(after_ram, 4, ~0u);
+        check(store.bus.load(after_ram, 4) == 0, "unmapped access");
+    }
 }
 
 void control(const rd::Profile &p)
@@ -233,6 +251,7 @@ void devices(const rd::Profile &p)
 {
     rd::Bus bus(p, {0});
     const auto dma = p.dma.base;
+    const auto spi = p.spi.base;
     auto start =
         [&](uint32_t source, uint32_t dest, uint32_t count, unsigned cmd)
     {
@@ -248,8 +267,21 @@ void devices(const rd::Profile &p)
     check(start(last, p.uart.base + 4, 1, 1) == 4, "invalid destination");
     check(start(0, 0, 0, 5) == 4 && start(0, 0, 0, 1) == 2,
           "empty DMA descriptor");
+    bus.store(dma, 4, 0x65432100);
+    bus.store(dma + 2, 2, 0xdead);
+    check(bus.load(dma + 1, 1) == 0x21 && bus.load(dma + 2, 2) == 0x6543,
+          "DMA descriptor subword lanes");
+    bus.store(dma + 13, 1, 1);
+    check(bus.load(dma + 12, 4) == 2, "DMA command requires lane zero");
+    bus.store(spi + 9, 1, 3);
+    bus.store(spi + 2, 2, 0xfeff);
+    bus.store(spi + 12, 4, -1);
+    check(bus.load(spi + 8, 4) == 0 && bus.load(spi + 4, 4) == 1 &&
+              bus.load(spi + 5, 1) == 0 && bus.load(spi + 12, 4) == 0,
+          "SPI ignores upper lanes and reserved register");
     check(start(last, p.spi.base, 1, 1) == 1, "DMA did not start");
     bus.store(dma + 4, 4, 0);
+    bus.tick();
     bus.tick();
     check(bus.load(dma + 4, 4) == p.spi.base && bus.load(dma + 12, 4) == 2 &&
               bus.load(p.spi.base + 4, 4) == 2,
@@ -257,6 +289,111 @@ void devices(const rd::Profile &p)
     for (unsigned i = 0; i < 16 * p.half_period; ++i)
         bus.tick();
     check(bus.load(p.spi.base + 4, 4) == 1, "SPI failed to drain");
+}
+
+void serial_arbitration(const rd::Profile &p)
+{
+    const auto uart = p.uart.base;
+    const auto spi = p.spi.base;
+    const auto dma = p.dma.base;
+    const auto ram = p.ram.base;
+    const uint64_t uart_byte_ticks = uint64_t{10} * p.clocks_per_bit;
+    const uint64_t spi_byte_ticks = uint64_t{16} * p.half_period;
+    for (const uint32_t dest : {uart, spi})
+    {
+        rd::Bus bus(p, {0});
+        std::string output;
+        bus.uart_output = [&](uint8_t byte)
+        {
+            output += char(byte);
+        };
+        bus.store(uart, 1, 'A');
+        bus.store(uart, 1, 'X');
+        bus.store(uart + 1, 1, 'Z');
+        const uint32_t after_uart = uart + p.uart.size;
+        if (unmapped(p, after_uart))
+            bus.store(after_uart, 1, 'Z');
+        check(bus.load(uart + 4, 4) == 0 && output.empty(),
+              "UART ignores upper lanes and addresses beyond its window");
+        bus.store(spi, 1, 0x67);
+        bus.store(ram, 4, 0x4442); // 'B', 'D'
+        bus.store(dma, 4, ram);
+        bus.store(dma + 4, 4, dest);
+        bus.store(dma + 8, 4, 2);
+        bus.store(dma + 12, 1, 1);
+        bus.tick();
+        bus.tick();
+        check(bus.load(dma + 8, 4) == 2 && output.empty(),
+              "DMA register reads bypass stalled serial arbitration");
+        // The entire aligned word has been read before DMA waits on TX.
+        bus.store(ram, 4, 0x5a59);
+        if (dest == uart)
+        {
+            check(bus.load(spi + 8, 4) == 0 && output == "A" &&
+                      bus.load(dma + 8, 4) == 1,
+                  "CPU SPI read waits behind a stalled DMA UART write");
+            bus.store(uart, 1, 'C');
+        }
+        else
+        {
+            bus.store(uart, 1, 'C');
+            const char *completed_uart =
+                spi_byte_ticks >= 2 * uart_byte_ticks ? "AX" : "A";
+            check(output == completed_uart && bus.load(dma + 8, 4) == 1,
+                  "Stalled DMA SPI byte precedes CPU UART write, which then "
+                  "owns the bus while UART is busy");
+        }
+        for (uint64_t i = 0; i < 6 * uart_byte_ticks + 2 * spi_byte_ticks; ++i)
+            bus.tick();
+        check(bus.load(dma + 12, 4) == 2 &&
+                  output == (dest == uart ? "AXBDC" : "AXC") &&
+                  bus.load(spi, 4) == 0 && bus.load(spi + 4, 4) == 1,
+              "DMA and CPU serial bytes survive shared-port backpressure");
+    }
+}
+
+void register_aliases(rd::Profile p)
+{
+    p.rom = {0, 64};
+    p.ram = {0x10000000, 64};
+    p.uart = {0x50000000, 16};
+    p.spi = {0x50000040, 32};
+    p.dma = {0x50000080, 32};
+    const auto uart = p.uart.base;
+    const auto spi = p.spi.base;
+    const auto dma = p.dma.base;
+    rd::Bus bus(p, {0});
+    std::string output;
+    bus.uart_output = [&](uint8_t byte)
+    {
+        output += char(byte);
+    };
+    bus.store(uart + 8, 1, 'A');
+    bus.store(uart + 16, 1, 'X');
+    check(bus.load(uart + 12, 4) == 1 && bus.load(uart + 20, 4) == 0,
+          "UART register alias must stay within window");
+    bus.store(spi + 24, 1, 2);
+    bus.store(spi + 40, 1, 3);
+    bus.store(spi + 16, 1, 0x67);
+    check(bus.load(spi + 8, 4) == 2 && bus.load(spi + 24, 4) == 2 &&
+              bus.load(spi + 20, 4) == 2 && bus.load(spi + 40, 4) == 0,
+          "SPI register aliases must stay within window");
+    bus.store(dma + 16, 4, p.ram.base);
+    bus.store(dma + 32, 4, 0);
+    bus.store(dma + 20, 4, spi + 16);
+    bus.store(dma + 24, 4, 2);
+    bus.store(dma + 28, 1, 1);
+    check(bus.load(dma, 4) == p.ram.base &&
+              bus.load(dma + 16, 4) == p.ram.base &&
+              bus.load(dma + 32, 4) == 0 && bus.load(dma + 28, 4) == 4,
+          "DMA registers alias inside window and TX destination is exact");
+    bus.store(dma + 20, 4, spi);
+    bus.store(dma + 28, 1, 1);
+    check(bus.load(dma + 12, 4) == 1, "DMA aliased command starts transfer");
+    for (unsigned i = 0; i < 20 * p.clocks_per_bit + 64 * p.half_period; ++i)
+        bus.tick();
+    check(output == "A" && bus.load(dma + 28, 4) == 2,
+          "aliased UART and DMA writes complete");
 }
 
 // Run the same polling program with and without skipping. Compare at arbitrary
@@ -309,12 +446,14 @@ void poll_equivalence(const rd::Profile &p, unsigned count, unsigned budget,
                   a.csr == b.csr && a.active == b.active &&
                   a.halted == b.halted && fast_uart == reference_uart,
               "poll batching changed CPU state or UART yield boundary");
-        for (uint32_t address :
-             {p.dma.base, p.dma.base + 8, p.dma.base + 12, p.spi.base + 4})
+        for (uint32_t address : {p.dma.base, p.dma.base + 8, p.dma.base + 12})
             check(fast.load(address, 4) == reference.load(address, 4),
                   "poll batching changed DMA/SPI progress");
         elapsed += steps;
     }
+    check(fast.load(p.spi.base + 4, 4) == 1 &&
+              reference.load(p.spi.base + 4, 4) == 1,
+          "poll batching did not drain SPI");
 }
 
 } // namespace
@@ -330,6 +469,8 @@ int main(int argc, char **argv)
     if (p->dma.size)
     {
         devices(*p);
+        serial_arbitration(*p);
+        register_aliases(*p);
         for (unsigned batch : {1u, 2u, 17u, 64u, 257u, 4096u})
             for (unsigned count : {1u, 2u, 3u, 25u})
                 for (bool uart_pending : {false, true})

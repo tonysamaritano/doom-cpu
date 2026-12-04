@@ -90,6 +90,9 @@ endforeach()
 
 doom_cpu_add_firmware_image(spi-dma-rom
     PROFILE rd32im-doom STARTUP OWN SOURCES spi_dma/transfer.S)
+doom_cpu_add_firmware_image(serial-contention-rom
+    PROFILE rd32im-doom STARTUP OWN SOURCES spi_dma/contention.S
+    TEST_CASE firmware.serial-contention EXPECTED_LINE "ABDC")
 get_target_property(dma_sim rd32im-doom-sim DOOM_CPU_RUNNER_EXECUTABLE)
 cmake_path(GET dma_sim PARENT_PATH dma_sim_dir)
 set(dma_rom "${PROJECT_BINARY_DIR}/targets/spi-dma-rom/spi-dma-rom.bin")

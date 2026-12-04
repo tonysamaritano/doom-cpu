@@ -6,9 +6,14 @@
 
 namespace rd
 {
+// SoC aperture selection is separate from register and byte-lane decoding.
+static constexpr uint32_t uart_offset_mask = 7, four_word_offset_mask = 15;
+
 Bus::Bus(Profile config, std::vector<uint32_t> image, SpiLcd *panel)
     : profile(config), rom(std::move(image)), ram(config.ram.size), lcd(panel)
 {
+    if (rom.size() > config.rom.size / 4)
+        rom.resize(config.rom.size / 4);
     code.reserve(rom.size());
     for (uint32_t word : rom)
         code.push_back(decode(word, config.multiply));
@@ -20,41 +25,48 @@ static uint32_t slice(uint32_t word, uint32_t address, unsigned width)
     return width == 4 ? word : word & ((1u << (8 * width)) - 1);
 }
 
-uint32_t Bus::load_device(uint32_t address, unsigned width) const
+uint32_t Bus::load_device(uint32_t address, unsigned width)
 {
+    const uint32_t offset = address & four_word_offset_mask;
     if (profile.dma.contains(address))
     {
         const uint32_t registers[] = {source, dest, count, status};
-        return slice(registers[((address - profile.dma.base) / 4) & 3], address,
-                     width);
+        return slice(registers[offset / 4], address, width);
     }
-    if (profile.uart.contains(address) && address - profile.uart.base == 4)
-        return queued_uart < 0;
+    if (profile.uart.contains(address))
+    {
+        access_serial(SerialAccess::Register);
+        // The headless runner has no RX data or errors; its RX pin is idle.
+        return (address & uart_offset_mask) == 4 && queued_uart < 0;
+    }
     if (profile.spi.contains(address))
     {
-        if (address - profile.spi.base == 4)
+        access_serial(SerialAccess::Register);
+        // MISO stays low, as in the RTL LCD harness.
+        if (offset == 4)
             return spi_end ? 2 : 1;
-        if (address - profile.spi.base == 8)
+        if (offset == 8)
             return spi_control;
     }
     return 0;
 }
 
-void Bus::advance(uint64_t time)
+void Bus::advance_serial(uint64_t time)
 {
     now = time;
-    if (spi_end && spi_end <= now)
+    while ((spi_end && spi_end <= now) || (uart_end && uart_end <= now))
     {
-        if (lcd && (spi_control & 1))
+        if (spi_end && spi_end <= now && (!uart_end || spi_end <= uart_end))
         {
-            if (const char *error =
-                    lcd->transfer_byte(spi_control & 2, spi_byte))
-                throw std::runtime_error(error);
+            if (lcd && (spi_control & 1))
+            {
+                if (const char *error =
+                        lcd->transfer_byte(spi_control & 2, spi_byte))
+                    throw std::runtime_error(error);
+            }
+            spi_end = 0;
+            continue;
         }
-        spi_end = 0;
-    }
-    while (uart_end && uart_end <= now)
-    {
         if (uart_output)
             uart_output(uart_byte);
         if (queued_uart < 0)
@@ -85,55 +97,94 @@ void Bus::send_spi(uint8_t byte)
     spi_end = now + uint64_t{16} * profile.half_period;
 }
 
-void Bus::tick_devices()
+uint64_t Bus::transmitter_ready_at(bool uart) const
 {
-    advance(now + 1);
-    if (status != Busy)
-        return;
-    const bool spi = dest == profile.spi.base && profile.spi.size;
-    if (spi ? spi_end != 0 : queued_uart >= 0)
-        return;
-    transmit_dma_byte(spi);
+    if (uart)
+        return queued_uart >= 0 ? uart_end : now;
+    return spi_end ? spi_end : now;
 }
 
-uint64_t Bus::skip_dma_poll(uint32_t address, uint64_t budget)
+void Bus::access_serial(SerialAccess access)
+{
+    // Resolve an already offered DMA byte before this CPU request when the
+    // DMA owns the stalled port or has priority on a fresh offer.
+    if (dma_buffered && (dma_holds_serial || prefer_dma))
+    {
+        advance_serial(transmitter_ready_at(dma_to_uart()));
+        transmit_dma_byte();
+    }
+    if (access != SerialAccess::Register)
+    {
+        const auto ready =
+            transmitter_ready_at(access == SerialAccess::UartTransmit);
+        // A stalled CPU store owns the serial bus. DMA can still read SRAM.
+        if (ready > now && status == Busy && !dma_buffered)
+            buffer_dma_word();
+        advance_serial(ready);
+    }
+    prefer_dma = true;
+}
+
+void Bus::advance_devices(uint64_t time)
+{
+    while (status == Busy && now < time)
+    {
+        if (!dma_buffered)
+        {
+            advance_serial(now + 1);
+            buffer_dma_word();
+            continue;
+        }
+        const auto next =
+            std::max(now + 1, transmitter_ready_at(dma_to_uart()));
+        if (next > time)
+        {
+            dma_holds_serial = true;
+            break;
+        }
+        advance_serial(next);
+        transmit_dma_byte();
+    }
+    if (time > now)
+        advance_serial(time);
+}
+
+uint64_t Bus::skip_poll(uint32_t address, uint32_t expected, uint64_t budget)
 {
     // A stable, side-effect-free BUSY read followed by a taken back edge costs
     // two ticks. Stop before the last byte, so the CPU observes DONE normally.
-    if (!profile.dma.size || address != profile.dma.base + 12 ||
-        !streaming_spi() || uart_end || count <= 1)
+    if (!profile.dma.contains(address) ||
+        (address & four_word_offset_mask) != 12 || expected != Busy ||
+        !can_skip_poll())
         return 0;
-    const uint64_t first = spi_end ? spi_end - now : 1;
+    const uint64_t first = std::max(dma_buffered ? uint64_t{1} : uint64_t{2},
+                                    spi_end ? spi_end - now : 0);
     const uint64_t period = uint64_t{16} * profile.half_period;
     const uint64_t ticks =
         std::min(budget, first + (count - 2) * period) & ~uint64_t{1};
-    const uint64_t end = now + ticks;
-    for (uint64_t event = now + first; event <= end; event += period)
-    {
-        advance(event);
-        transmit_dma_byte(true);
-    }
-    advance(end);
+    advance_devices(now + ticks);
     return ticks;
 }
 
-void Bus::transmit_dma_byte(bool spi)
+void Bus::buffer_dma_word()
 {
-    if (!dma_buffered)
-    {
-        dma_word = load(source & ~3u, 4);
-        dma_buffered = true;
-    }
+    dma_word = load(source & ~3u, 4);
+    dma_buffered = true;
+}
+
+void Bus::transmit_dma_byte()
+{
     const uint8_t byte = dma_word >> (8 * ((source ^ uint32_t{swap}) & 3));
-    if (spi)
-        send_spi(byte);
-    else
+    if (dma_to_uart())
         send_uart(byte);
+    else
+        send_spi(byte);
+    prefer_dma = dma_holds_serial = false;
     ++source;
-    if (!(source & 3))
-        dma_buffered = false;
     if (--count == 0)
         status = Done;
+    if (count == 0 || !(source & 3))
+        dma_buffered = false;
 }
 
 void Bus::start_dma(uint8_t command)
@@ -159,19 +210,22 @@ void Bus::start_dma(uint8_t command)
 
 void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
 {
-    if (profile.uart.contains(address) && address == profile.uart.base)
+    const uint32_t offset = address & four_word_offset_mask;
+    if (profile.uart.contains(address))
     {
-        if (queued_uart >= 0)
-            advance(uart_end);
-        send_uart(static_cast<uint8_t>(value));
+        const bool data = (address & uart_offset_mask) == 0;
+        access_serial(data ? SerialAccess::UartTransmit
+                           : SerialAccess::Register);
+        if (data)
+            send_uart(static_cast<uint8_t>(value));
     }
     else if (profile.spi.contains(address))
     {
-        const uint32_t offset = address - profile.spi.base;
-        if (offset != 0 && offset != 8)
+        const bool waits_for_spi = offset == 0 || offset == 8;
+        access_serial(waits_for_spi ? SerialAccess::SpiTransmitOrControl
+                                    : SerialAccess::Register);
+        if (!waits_for_spi)
             return;
-        if (spi_end)
-            advance(spi_end);
         if (offset == 0)
             send_spi(static_cast<uint8_t>(value));
         else
@@ -190,7 +244,7 @@ void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
     }
     else if (profile.dma.contains(address) && status != Busy)
     {
-        switch (address - profile.dma.base)
+        switch (offset)
         {
         case 0:
             if (width == 4)

@@ -37,9 +37,10 @@ class Bus
         static constexpr Instruction unmapped{Op::Illegal, 0, 0, 0, 0};
         return i < code.size() ? code[i] : unmapped;
     }
-    bool streaming_spi() const
+    bool can_skip_poll() const
     {
-        return status == Busy && profile.spi.size && dest == profile.spi.base;
+        return status == Busy && profile.spi.size && dest == profile.spi.base &&
+               !uart_end && count > 1;
     }
     uint32_t fetch(uint32_t pc) const
     {
@@ -47,7 +48,7 @@ class Bus
         return profile.rom.contains(pc) && i < rom.size() ? rom[i] : 0;
     }
     // The CPU supplies naturally aligned accesses of one, two or four bytes.
-    [[gnu::always_inline]] uint32_t load(uint32_t address, unsigned width) const
+    [[gnu::always_inline]] uint32_t load(uint32_t address, unsigned width)
     {
         if (profile.ram.contains(address))
         {
@@ -79,20 +80,33 @@ class Bus
     void tick()
     {
         if (spi_end || uart_end || status == Busy)
-            tick_devices();
+            advance_devices(now + 1);
     }
-    uint64_t skip_dma_poll(uint32_t address, uint64_t budget);
+    uint64_t skip_poll(uint32_t address, uint32_t expected, uint64_t budget);
     bool yield_requested = false;
     const Profile profile;
     // TX bytes become visible after the character has finished shifting.
     std::function<void(uint8_t)> uart_output;
 
   private:
-    void tick_devices();
-    uint32_t load_device(uint32_t address, unsigned width) const;
+    enum class SerialAccess
+    {
+        Register,
+        UartTransmit,
+        SpiTransmitOrControl
+    };
+    uint32_t load_device(uint32_t address, unsigned width);
     void store_device(uint32_t address, unsigned width, uint32_t value);
-    void advance(uint64_t time);
-    void transmit_dma_byte(bool spi);
+    void access_serial(SerialAccess access);
+    bool dma_to_uart() const
+    {
+        return profile.uart.size && dest == profile.uart.base;
+    }
+    void advance_devices(uint64_t time);
+    void advance_serial(uint64_t time);
+    uint64_t transmitter_ready_at(bool uart) const;
+    void buffer_dma_word();
+    void transmit_dma_byte();
     void start_dma(uint8_t command);
     void send_spi(uint8_t byte);
     void send_uart(uint8_t byte);
@@ -113,6 +127,7 @@ class Bus
     uint32_t source = 0, dest = 0, count = 0;
     DmaStatus status = Idle;
     bool swap = false, dma_buffered = false;
+    bool prefer_dma = false, dma_holds_serial = false;
     uint32_t dma_word = 0;
 };
 

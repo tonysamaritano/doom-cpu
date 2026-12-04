@@ -211,23 +211,26 @@ uint64_t Cpu::run(Bus &bus, uint64_t budget)
     uint64_t steps = 0;
     while (steps < budget && !halted && !bus.yield_requested)
     {
-        const auto &ins = bus.instruction(pc);
         bus.tick();
+        const auto &ins = bus.instruction(pc);
         execute(bus, ins);
         ++steps;
-        if (ins.op == Op::Beq && ins.immediate == uint32_t(-4) &&
-            !bus.yield_requested && bus.streaming_spi() && budget - steps >= 2)
-        {
-            const auto &load = bus.instruction(pc);
-            // Only a side-effect-free DMA BUSY poll qualifies. Neither the
-            // effective address nor the comparison value may depend on rd.
-            if (load.op == Op::Lw && load.rd && load.rs1 != load.rd &&
-                ins.rs1 != ins.rs2 &&
-                (ins.rs1 == load.rd || ins.rs2 == load.rd) &&
-                regs[ins.rs1] == 1 && regs[ins.rs2] == 1)
-                steps += bus.skip_dma_poll(regs[load.rs1] + load.immediate,
-                                           budget - steps);
-        }
+        if (ins.op != Op::Beq || ins.immediate != uint32_t(-4) ||
+            bus.yield_requested || budget - steps < 2 || !bus.can_skip_poll())
+            continue;
+        const uint32_t expected = regs[ins.rs1];
+        if (ins.rs1 == ins.rs2 || expected != regs[ins.rs2])
+            continue;
+
+        // The load must leave the effective address and comparison operand
+        // unchanged. The bus decides whether the read itself can be skipped.
+        const auto &load = bus.instruction(pc);
+        if (load.op != Op::Lw || !load.rd || load.rs1 == load.rd ||
+            (ins.rs1 != load.rd && ins.rs2 != load.rd))
+            continue;
+        const uint32_t address = regs[load.rs1] + load.immediate;
+        if (!(address & 3))
+            steps += bus.skip_poll(address, expected, budget - steps);
     }
     return steps;
 }
