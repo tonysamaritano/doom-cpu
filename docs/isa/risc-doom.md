@@ -108,6 +108,8 @@ The other synchronous cause numbers are reserved. A write to `trap_pc` preserves
 
 The stack grows downward and is 16-byte aligned at call boundaries. On callee entry, the ninth 32-bit argument is at `0(sp)`, the tenth at `4(sp)`. Register arguments require no stack slots.
 
+Variadic calls use the same argument locations. For 32-bit integers and pointers, `va_list` is a cursor over consecutive four-byte slots. A callee that uses `va_start` saves the remaining argument registers in order immediately below its entry `sp`. Thus the slot for `r10` ends just before the caller’s first stack argument. If the named parameters already fill the registers, the cursor starts at the first unnamed stack argument. Each `va_arg` reads one word and advances four bytes; `va_copy` copies the cursor. The current ABI covers single-word integers and pointers after C’s default argument promotions.
+
 ## Assembler object format
 
 The assembler emits little-endian ELF32 relocatable objects. The fork uses the project-private machine ID `0xD032`. Same-section local branches and jumps are resolved during assembly. Unresolved references use ELF RELA entries with explicit byte addends.
