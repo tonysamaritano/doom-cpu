@@ -5,6 +5,7 @@
 function parseLayout(def, lefFiles) {
   const clean = text => text.replace(/#[^\n]*/g, "");
   def = clean(def);
+  if (!/^\s*END\s+DESIGN\s*$/m.test(def)) throw Error("Incomplete DEF: missing END DESIGN.");
   const lef = lefFiles.map(clean).join("\n");
   const layers = [null];
   const layerIds = new Map();
@@ -35,7 +36,12 @@ function parseLayout(def, lefFiles) {
 
   function entries(section) {
     const match = def.match(new RegExp("^\\s*" + section + "\\s+(\\d+)\\s*;([\\s\\S]*?)^\\s*END\\s+" + section + "\\b", "m"));
-    if (!match) return [];
+    if (!match) {
+      if (new RegExp("^\\s*" + section + "\\s+\\d+\\b", "m").test(def)) {
+        throw Error("Incomplete DEF section: " + section);
+      }
+      return [];
+    }
     const rows = match[2].split(";").map(row => row.trim()).filter(Boolean);
     if (rows.length !== Number(match[1])) throw Error("Incomplete DEF section: " + section);
     return rows;
