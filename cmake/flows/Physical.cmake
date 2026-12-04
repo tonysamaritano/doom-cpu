@@ -82,9 +82,12 @@ function(doom_cpu_add_physical target)
     set(provenance_inputs "${MAPPED_NETLIST}" "${liberty}" ${lefs} "${PHYSICAL_SETTINGS}" "${constraints}"
         "${platform_settings}" "${scripts}/route.tcl" "${scripts}/verify-route.tcl" "${inputs}"
         "${output_dir}/${TOP}.def" "${output_dir}/${TOP}.odb" "${output_dir}/drc.rpt")
+    set(package_stamp "${work_dir}/packaged.stamp")
     add_custom_command(
-        OUTPUT "${viewer_zip}" "${output_dir}/${TOP}.def" "${output_dir}/${TOP}.odb" "${output_dir}/drc.rpt"
+        OUTPUT "${package_stamp}" "${viewer_zip}" "${output_dir}/${TOP}.def" "${output_dir}/${TOP}.odb" "${output_dir}/drc.rpt"
             "${verify_log}" "${provenance}"
+        # A failed attempt may recreate every other output while leaving the old ZIP in place.
+        COMMAND "${CMAKE_COMMAND}" -E rm -f "${package_stamp}"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${scripts}/verify-route.tcl" "${work_dir}/verify-route.tcl"
         COMMAND "${Python3_EXECUTABLE}" -B "${scripts}/run.py" ${runner_args}
             --work-dir "${work_dir}" --script "${work_dir}/verify-route.tcl" --threads 2 --log "${verify_log}"
@@ -97,10 +100,11 @@ function(doom_cpu_add_physical target)
             "-DDESIGN=${DESIGN}" "-DCONFIG=${CONFIG}" "-DPLATFORM=${PLATFORM}" "-DINPUTS=${provenance_inputs}"
             -P "${scripts}/Provenance.cmake"
         COMMAND "${CMAKE_COMMAND}" -E rename "${viewer_zip}.tmp" "${viewer_zip}"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${package_stamp}"
         DEPENDS "${route_stamp}" "${scripts}/verify-route.tcl" "${scripts}/Provenance.cmake" ${runner_dependencies}
         JOB_POOL doom_cpu_routing
         COMMENT "Reopening and verifying the ${target} DEF and packaging matching LEFs"
         VERBATIM
     )
-    add_custom_target("${target}" DEPENDS "${viewer_zip}")
+    add_custom_target("${target}" DEPENDS "${package_stamp}")
 endfunction()

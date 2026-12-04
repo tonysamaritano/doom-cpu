@@ -28,7 +28,7 @@ def cached_image():
     image = subprocess.run(["docker", "image", "inspect", IMAGE_TAG], capture_output=True, text=True)
     provision = (
         f"Provision {IMAGE_TAG} with digest {IMAGE_DIGEST.split('@', 1)[1]} in the active Docker daemon. "
-        "See the image setup in README.md or configure DOOM_CPU_OPENROAD_EXECUTABLE."
+        "See the image setup in AGENTS.md or configure DOOM_CPU_OPENROAD_EXECUTABLE."
     )
     if image.returncode:
         raise SystemExit(
