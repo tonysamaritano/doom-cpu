@@ -2,8 +2,7 @@
 # Gather the test providers from their manifests, including new design variants.
 get_property(simulations GLOBAL PROPERTY DOOM_CPU_TEST_SIMULATIONS)
 add_executable(spi-lcd-test "${CMAKE_CURRENT_LIST_DIR}/software/spi_lcd.cpp")
-target_include_directories(spi-lcd-test PRIVATE "${PROJECT_SOURCE_DIR}/sim/rd32i")
-target_compile_features(spi-lcd-test PRIVATE cxx_std_17)
+target_link_libraries(spi-lcd-test PRIVATE rd32-sim-io)
 set_target_properties(spi-lcd-test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/spi-lcd-test")
 add_test(NAME display.spi-lcd COMMAND spi-lcd-test)

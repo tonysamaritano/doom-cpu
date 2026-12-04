@@ -1,4 +1,5 @@
 #include "machine.h"
+#include "spi_lcd.h"
 #include <algorithm>
 #include <stdexcept>
 #include <utility>

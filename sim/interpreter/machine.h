@@ -1,11 +1,12 @@
 #pragma once
 #include "instruction.h"
-#include "spi_lcd.h"
 #include <array>
 #include <cstdint>
 #include <functional>
 #include <string_view>
 #include <vector>
+
+class SpiLcd;
 
 namespace rd
 {

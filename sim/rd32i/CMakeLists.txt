@@ -12,18 +12,15 @@ if(NOT sram_size)
     message(FATAL_ERROR "The RD32I simulator requires an SRAM0 memory region")
 endif()
 
-add_executable(rd32i_sim main.cpp display.cpp framebuffer.cpp)
+add_subdirectory(../common common)
+add_executable(rd32i_sim main.cpp framebuffer.cpp)
 target_compile_definitions(rd32i_sim PRIVATE
     "RD32I_ROM_BASE=${rom_base}" "RD32I_ROM_SIZE=${rom_size}" "RD32I_UART_CLKS_PER_BIT=${uart_clks_per_bit}"
     "RD32I_SRAM_BASE=${sram_base}" "RD32I_SRAM_SIZE=${sram_size}")
-target_link_libraries(rd32i_sim PRIVATE ${model_target})
-
-include(Window.cmake)
-doom_cpu_add_lcd_window(rd32i_sim)
+target_link_libraries(rd32i_sim PRIVATE ${model_target} $<TARGET_NAME_IF_EXISTS:rd32-sim-window> rd32-sim-io)
 
 if(BUILD_TESTING AND DOOM_CPU_SIM_CONFIG STREQUAL "rd32im-doom")
     add_executable(spi_dma_pins "../../tests/rtl/soc/spi_dma_pins.cpp")
-    target_include_directories(spi_dma_pins PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(spi_dma_pins PRIVATE "RD32I_ROM_SIZE=${rom_size}")
-    target_link_libraries(spi_dma_pins PRIVATE ${model_target})
+    target_link_libraries(spi_dma_pins PRIVATE ${model_target} rd32-sim-io)
 endif()

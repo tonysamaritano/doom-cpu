@@ -1,6 +1,7 @@
 #include "machine.h"
 #include "profiles.h"
 #include "rom_image.h"
+#include "spi_lcd.h"
 #include "uart_stop_line.h"
 #include <algorithm>
 #include <charconv>
