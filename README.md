@@ -104,3 +104,14 @@ Build `risc-doom-core-rd32im-icache-nangate45` for the routed core and its three
 Build `risc-doom-core-rd32im-icache-sim` and run `ctest --preset default -R 'core.rd32im-icache'` for Verilator program, hit, conflict, reset and randomized checks. RTL selects the number of rows with `ICACHE_INDEX_BITS`. The Nangate45 binding supports nine index bits using the pinned 512×64 FakeRAM LEF and Liberty abstracts. The abstract exposes pins and rails, with no transistor-level bitcell artwork.
 
 For an offline build, set `DOOM_CPU_NANGATE45_SOURCE_DIR` to a mirror containing both the standard-cell files and the pinned `lib/fakeram45_512x64.lib` and `lef/fakeram45_512x64.lef` files.
+
+Render the physical target with Pillow installed:
+
+```sh
+d=build/targets/risc-doom-core-rd32im-icache-nangate45
+tools/scripts/render-sram-layout "$d/risc_doom_core.def" "$d/work/viewer/fakeram45_512x64.lef" "$d/layout.png"
+```
+
+The optional `risc-doom-core-rd32im-icache-nangate45-signed` target imports the [2016 DOOM series vector](https://commons.wikimedia.org/wiki/File:Doom_%E2%80%93_Game%E2%80%99s_logo.svg), credited to id Software and Bethesda. The [vendored SVG](cmake/platforms/nangate45/artwork/doom.svg) supplies the contours. Metal10 strokes sample the silhouette in a field of isolated squares at the northeast edge. The signed DEF extends the original die on the north side, preserving all routed geometry. This is a visualization variant. Bond pads, a seal ring and foundry signoff require a chip-level floorplan.
+
+Set `DOOM_CPU_LAYOUT_PYTHON` to a Python interpreter with `klayout==0.30.4.post1` installed. The exporter supports the vendored SVG’s translated straight-line contours, checks clearance against imported layout layers and checks metal10 width and spacing. It rereads both the signed DEF and the artwork-only GDS and compares the exported geometry. Open the signed viewer bundle to inspect the mark on metal10.

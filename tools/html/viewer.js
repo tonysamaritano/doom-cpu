@@ -1,6 +1,18 @@
 "use strict";
 
-function openLayout(layout) {
+// The illustration is registered to one specific route. Rebuilding the same
+// named top can move every cell, so match the complete DEF before using it.
+async function loadWaferSurface(design, name) {
+  if (name !== "risc_doom_core" || !globalThis.crypto?.subtle) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(design.replace(/\r\n/g, "\n")));
+  const hex = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+  if (hex !== "045096875bfef0c2ae2576a2ec91ed77f0a4fb231b7e316e31503afc78c54bca") return null;
+  const texture = await new THREE.TextureLoader().loadAsync(rd32iWaferImage);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function openLayout(layout, surfaceTexture) {
   const viewport = document.getElementById("viewport");
   const [x0, y0, x1, y1] = layout.die;
   const width = x1 - x0;
@@ -25,15 +37,22 @@ function openLayout(layout) {
   const target = new THREE.Vector3();
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const stamp = new THREE.Object3D();
-  const palette = [0xe7a16e, 0x7fe3cf, 0xf1c77b, 0x9eacff, 0xf492b0, 0x78bdf2, 0xc7a7ff];
+  const palette = [0xc6a482, 0xd6bd9f, 0xb8a7b6, 0xc9c1aa, 0xc2ae96, 0xb9c0c1, 0xd4c7b1];
   const pinColor = 0xfdf2c5;
-  const viaColor = 0x8193ad;
-  const cellColor = 0xc28267;
+  const viaColor = 0xb6abb2;
+  const cellColor = 0x807085;
   const stack = new Map();
   const div = document.getElementById("layers");
   const spacingInput = document.getElementById("spacing");
   const wafer = { value: 1 };
-  let spacing = Number(spacingInput.value);
+  const surface = surfaceTexture && {
+    surfaceImage: { value: surfaceTexture }, surfaceWeight: { value: 1 }
+  };
+  const surfaceEnabled = document.getElementById("surfaceEnabled");
+  document.getElementById("surfaceControl").hidden = !surface;
+  surfaceEnabled.addEventListener("change", draw);
+  const exposedLayer = document.getElementById("exposedLayer");
+  const optics = { stackTop: { value: 0 }, opticalDensity: { value: 0 } };
   const renderSize = new THREE.Vector2();
   const pinLabels = makePinLabels(layout.pins, layout.die, (layer) => stack.get(layer));
   const labelMode = document.getElementById("ioLabelMode");
@@ -46,8 +65,8 @@ function openLayout(layout) {
     if (!w || !h) return;
     const aspect = w / h;
     const labels = showPins ? labelMode.value : "off";
-    const framing = { off: 0.63, overview: 0.73, outputs: 0.78, inputs: 0.80, all: 0.86 }[labels];
-    const halfHeight = size * framing / (Math.min(aspect, 1) * zoomLevel);
+    const framing = { off: 0.55, overview: 0.73, outputs: 0.78, inputs: 0.80, all: 0.86 }[labels];
+    const halfHeight = size * (framing + 0.23 * (1 - wafer.value)) / (Math.min(aspect, 1) * zoomLevel);
     viewHeight = 2 * halfHeight;
     const halfWidth = halfHeight * aspect;
     const projection = camera.projectionMatrix;
@@ -66,6 +85,12 @@ function openLayout(layout) {
     camera.projectionMatrixInverse.copy(projection).invert();
     renderer.getSize(renderSize);
     if (renderSize.x !== w || renderSize.y !== h) renderer.setSize(w, h, false);
+    if (surface) {
+      const fullStack = cells.visible && showPins && showVias && showPower &&
+        Array.from(stack.values()).every(group => group.visible);
+      surface.surfaceWeight.value = surfaceEnabled.checked && fullStack && !selected.visible &&
+        picker.value === "" ? 0.98 : 0;
+    }
     renderer.render(scene, camera);
     pinLabels.render(renderer, camera, w, h, labels, toolbar.offsetTop + toolbar.offsetHeight + 6);
   }
@@ -87,8 +112,8 @@ function openLayout(layout) {
     div.append(line);
   }
 
-  function instances(specs, color) {
-    const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial({ color }), specs.length);
+  function instances(specs, material) {
+    const mesh = new THREE.InstancedMesh(geometry, material, specs.length);
     specs.forEach(([x, y, z, w, h, d, tint], i) => {
       stamp.position.set(x - centerX, z, centerY - y);
       stamp.scale.set(w, h, d);
@@ -99,8 +124,8 @@ function openLayout(layout) {
     return mesh;
   }
 
-  const die = instances([[centerX, centerY, -0.9, width, 1.3, depth]], 0x253443);
-  siliconFinish(die.material, wafer);
+  const finish = (color, filmNm, reflectance) => dieMaterial(color, size, filmNm, reflectance, wafer, optics, surface);
+  const die = instances([[centerX, centerY, -0.9, width, 1.3, depth]], finish(0x38303e, 345, 0.045));
   scene.add(die);
   const outlinePoints = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(
     ([x, y]) => new THREE.Vector3(x - centerX, -0.23, centerY - y)
@@ -110,11 +135,16 @@ function openLayout(layout) {
     new THREE.LineBasicMaterial({ color: 0x778795 })
   ));
 
+  const pinArtwork = cellPinMask(layout, renderer.capabilities.maxTextureSize);
+  const showPinMetal = { value: 1 };
+  const cellSurface = dieMaterial(0xffffff, size, 318, 0.09, wafer, optics, surface, {
+    pinArtwork: { value: pinArtwork }, extent: { value: new THREE.Vector2(width, depth) }, showPinMetal
+  });
   const cells = instances(layout.cells.map(([, master, x, y, w, h]) => {
     const filler = master.startsWith("FILLCELL");
-    return [x + w / 2, y + h / 2, 0, Math.max(w * 0.9, w - 0.07), filler ? 0.20 : 0.48, Math.max(h * 0.9, h - 0.09),
-      filler ? 0x465568 : cellColor];
-  }), 0xffffff);
+    return [x + w / 2, y + h / 2, 0, w, filler ? 0.20 : 0.48, h,
+      filler ? 0x49404d : cellColor];
+  }), cellSurface);
   scene.add(cells);
   const selected = new THREE.LineSegments(
     new THREE.EdgesGeometry(geometry),
@@ -128,7 +158,7 @@ function openLayout(layout) {
     if (!visible) clearSelection();
   });
 
-  const routingLayers = new Set();
+  const routingLayers = new Set((layout.fills || []).map(fill => fill[0]));
   for (const [, , segments, vias] of layout.nets) {
     for (const [metal] of segments) routingLayers.add(metal);
     for (const [metal] of vias) {
@@ -138,15 +168,31 @@ function openLayout(layout) {
   }
   for (const [,, , metal] of layout.pins) routingLayers.add(metal);
 
+  if ([...routingLayers].some(id => layout.layers[id].estimated)) {
+    document.querySelector(".aside-note").textContent = "Missing LEF heights or thicknesses use estimated dimensions at 1×.";
+  }
+  exposedLayer.add(new Option("Full stack", ""));
+  for (const id of [...routingLayers].sort((a, b) => b - a).slice(1)) {
+    exposedLayer.add(new Option(layout.layers[id].name, id));
+  }
+  const enabledLayers = new Set(routingLayers);
+  // The dielectric envelope provides a sidewall at the edge of the die.
+  // Attenuation through its interior is evaluated on each conductor.
+  const coating = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color: 0x82768b, transparent: true, opacity: 0, depthWrite: false
+  }));
+  scene.add(coating);
   const powerMeshes = [];
   const pinMeshes = [];
 
   let showPins = true;
   const viaMeshes = [];
   let showVias = true;
-  let showPower = false;
+  let showPower = true;
   for (const metal of [...routingLayers].sort((a, b) => a - b)) {
-    const signalSpecs = [];
+    const { thickness } = layout.layers[metal];
+    const signalSpecs = (layout.fills || []).filter(([layer]) => layer === metal)
+      .map(([, x1, y1, x2, y2]) => [(x1+x2)/2, (y1+y2)/2, 0, x2-x1, layout.layers[metal].thickness, y2-y1]);
     const powerSpecs = [];
     const signalVias = [];
     const powerVias = [];
@@ -154,7 +200,7 @@ function openLayout(layout) {
       for (const [layer, xa, ya, xb, yb, traceWidth] of segments) {
         if (layer !== metal) continue;
         const spec = [(xa + xb) / 2, (ya + yb) / 2, 0,
-          Math.abs(xa - xb) + traceWidth, 0.13, Math.abs(ya - yb) + traceWidth];
+          Math.abs(xa - xb) + traceWidth, thickness, Math.abs(ya - yb) + traceWidth];
         (power ? powerSpecs : signalSpecs).push(spec);
       }
       for (const [layer, x, y] of vias) {
@@ -164,28 +210,30 @@ function openLayout(layout) {
     const group = new THREE.Group();
     scene.add(group);
     const color = palette[(metal - 1) % palette.length];
-    const wires = instances(signalSpecs, color);
+    const filmNm = 414 + 6 * metal;
+    const wires = instances(signalSpecs, finish(color, filmNm, 0.63));
     group.add(wires);
 
-    const power = instances(powerSpecs, 0x94b4e5);
+    const power = instances(powerSpecs, finish(0xcab798, filmNm, 0.68));
     group.add(power);
     powerMeshes.push(power);
 
     const pins = instances(layout.pins.filter((pin) => pin[3] === metal)
-      .map(([, x, y]) => [x, y, 0, 0.45, 0.25, 0.45]), pinColor);
+      .map(([, x, y]) => [x, y, 0, 0.45, thickness + 0.01, 0.45]), finish(pinColor, 0, 0.88));
     group.add(pins);
     pinMeshes.push(pins);
 
     for (const [specs, powerOnly] of [[signalVias, false], [powerVias, true]]) {
-      const via = instances(specs, viaColor);
+      const via = instances(specs, finish(viaColor, 55, 0.80));
       group.add(via);
       viaMeshes.push({ via, metal, powerOnly });
     }
 
     stack.set(metal, group);
     layerToggle(layout.layers[metal].name, color, true, (value) => {
-      group.visible = value;
-      updateVias();
+      if (value) enabledLayers.add(metal);
+      else enabledLayers.delete(metal);
+      updateSpacing();
     });
   }
 
@@ -196,24 +244,48 @@ function openLayout(layout) {
   }
 
   function updateSpacing() {
-    spacing = THREE.MathUtils.lerp(Number(spacingInput.value), 0.18, wafer.value);
-    document.getElementById("spacingValue").textContent = spacing.toFixed(1) + " µm";
-    for (const [metal, group] of stack) group.position.y = 0.46 + (metal - 1) * spacing;
-    for (const { via } of viaMeshes) via.scale.y = spacing;
+    const scale = THREE.MathUtils.lerp(Number(spacingInput.value), 1, wafer.value);
+    spacingInput.setAttribute("aria-valuetext", scale.toFixed(1) + " times");
+    document.getElementById("spacingValue").textContent = Number(scale.toFixed(1)) + "×";
+    const ceiling = exposedLayer.disabled ? Infinity : Number(exposedLayer.value) || Infinity;
+    const firstHeight = layout.layers[1].height;
+    let top = 0;
+    for (const [metal, group] of stack) {
+      const { height, thickness } = layout.layers[metal];
+      group.position.y = firstHeight + (height - firstHeight) * scale + thickness / 2;
+      group.visible = enabledLayers.has(metal) && metal <= ceiling;
+      if (group.visible) top = Math.max(top, group.position.y + thickness / 2);
+    }
+    showPinMetal.value = Number(enabledLayers.has(1) || !routingLayers.has(1));
+    for (const { via, metal } of viaMeshes) {
+      const upper = stack.get(metal + 1);
+      if (!upper) continue;
+      const lower = stack.get(metal);
+      via.position.y = layout.layers[metal].thickness / 2;
+      via.scale.y = Math.max(0, upper.position.y - layout.layers[metal + 1].thickness / 2 -
+        lower.position.y - via.position.y);
+    }
+    updateVias();
+    optics.stackTop.value = top;
+    optics.opticalDensity.value = (1 - wafer.value) / (scale * scale);
+    coating.visible = top > 0 && optics.opticalDensity.value > 0.005;
+    coating.scale.set(width, top + 0.27, depth);
+    coating.position.y = (top - 0.23) / 2;
+    coating.material.opacity = 0.055 * optics.opticalDensity.value;
   }
 
+  exposedLayer.addEventListener("change", () => { updateSpacing(); draw(); });
   layerToggle("Vias", viaColor, true, (value) => { showVias = value; updateVias(); });
   layerToggle("I/O pins", pinColor, true, (value) => {
     showPins = value;
     for (const mesh of pinMeshes) mesh.visible = value;
   });
-  layerToggle("Power nets", 0x94b4e5, false, (value) => {
+  layerToggle("Power nets", 0xcab798, showPower, (value) => {
     showPower = value;
     for (const mesh of powerMeshes) mesh.visible = value;
     updateVias();
   });
-  for (const mesh of powerMeshes) mesh.visible = false;
-  updateVias();
+  exposedLayer.disabled = true;
   updateSpacing();
   spacingInput.addEventListener("input", () => { updateSpacing(); draw(); });
 
@@ -283,6 +355,7 @@ function openLayout(layout) {
     document.querySelector(".help").textContent = toWafer ? "Drag to pan · Scroll or pinch to zoom" :
       "Drag to orbit · Shift-drag to pan · Scroll or pinch to zoom";
     spacingInput.disabled = toWafer;
+    exposedLayer.disabled = toWafer;
     const from = { theta, phi, blend: wafer.value };
     const angle = (toWafer ? 0 : layeredTheta) - theta;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -415,9 +488,9 @@ function openLayout(layout) {
       const segments = layout.nets[Number(picker.value)][2];
       for (const [layer, group] of stack) {
         const boxes = segments.filter(segment => segment[0] === layer).map(([, ax, ay, bx, by, w]) =>
-          [(ax + bx) / 2, (ay + by) / 2, 0.08, Math.abs(ax - bx) + w, 0.17, Math.abs(ay - by) + w]);
+          [(ax + bx) / 2, (ay + by) / 2, 0.01, Math.abs(ax - bx) + w, layout.layers[layer].thickness + 0.02, Math.abs(ay - by) + w]);
         if (!boxes.length) continue;
-        const mesh = instances(boxes, 0xffffff);
+        const mesh = instances(boxes, new THREE.MeshBasicMaterial({ color: 0xffffff }));
         group.add(mesh);
         highlights.push(mesh);
       }
@@ -426,11 +499,14 @@ function openLayout(layout) {
   });
 
   updateCamera();
+  if (location.hash === "#layered") setView(false);
   const observer = new ResizeObserver(draw);
   observer.observe(viewport);
   return () => {
     observer.disconnect();
     cancelAnimationFrame(viewFrame);
+    surfaceTexture?.dispose();
+    pinArtwork.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
   };
@@ -480,12 +556,13 @@ form.addEventListener("submit", async event => {
     if (!lefs.length) throw Error("Add the technology and cell LEFs, then open the layout.");
     const [design, ...libraries] = await Promise.all([def, ...lefs].map(file => file.text()));
     const layout = parseLayout(design, libraries);
+    const texture = await loadWaferSurface(design, layout.name);
     if (closeLayout) closeLayout();
     const next = template.cloneNode(true);
     document.querySelector("main").replaceWith(next);
     next.hidden = false;
     document.getElementById("stats").replaceChildren();
-    closeLayout = openLayout(layout);
+    closeLayout = openLayout(layout, texture);
     document.querySelector("h1").textContent = layout.name;
     document.title = layout.name + " · Physical layout";
     message.textContent = "";
