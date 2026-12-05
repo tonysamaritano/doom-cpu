@@ -38,5 +38,9 @@ proc create_platform_power_grid {} {
     add_pdn_stripe -grid grid -layer metal5 -width 0.56 -pitch 16.8 -offset 2.8
     add_pdn_connect -grid grid -layers {metal1 metal4}
     add_pdn_connect -grid grid -layers {metal4 metal5}
+    if {[info exists ::macro_master] && $::macro_master ne ""} {
+        define_pdn_grid -macro -name sram_grid -default -grid_over_pg_pins
+        add_pdn_connect -grid sram_grid -layers {metal4 metal5}
+    }
     pdngen
 }

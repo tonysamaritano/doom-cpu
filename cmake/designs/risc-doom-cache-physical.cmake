@@ -1,0 +1,5 @@
+include("${CMAKE_CURRENT_LIST_DIR}/risc-doom-core-physical.cmake")
+set(die_area "0 0 310 310")
+set(core_area "5 5 305 305")
+set(macro_master fakeram45_512x64)
+set(macro_location "14 14")

@@ -5,6 +5,11 @@ function(doom_cpu_add_platform name manifest)
     set(prefix "DOOM_CPU_${platform}")
     set(cache_dir "${DOOM_CPU_DOWNLOAD_DIR}/${name}")
     set(${prefix}_SOURCE_DIR "" CACHE PATH "Local mirror of the ${name} platform data")
+    cmake_parse_arguments(PARSE_ARGV 2 PLATFORM "" "FALLBACK_SOURCE_DIR" "")
+    set(source_dir "${${prefix}_SOURCE_DIR}")
+    if(NOT source_dir)
+        set(source_dir "${PLATFORM_FALLBACK_SOURCE_DIR}")
+    endif()
     cmake_path(ABSOLUTE_PATH manifest BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
     include("${manifest}")
 
@@ -27,7 +32,7 @@ function(doom_cpu_add_platform name manifest)
             COMMAND "${CMAKE_COMMAND}"
                 "-DASSET_MANIFEST=${manifest}"
                 "-DASSET_CACHE_DIR=${cache_dir}"
-                "-DASSET_SOURCE_DIR=${${prefix}_SOURCE_DIR}"
+                "-DASSET_SOURCE_DIR=${source_dir}"
                 -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/AcquireAssets.cmake"
             BYPRODUCTS ${assets}
             COMMENT "Preparing ${name} platform data"

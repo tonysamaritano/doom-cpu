@@ -1,7 +1,8 @@
 `include "risc_doom_decode.vh"
 
 module risc_doom_core
-    #(parameter [31 : 0] RESET_PC = 0, RESET_TRAP_VECTOR = 32'h100)
+    #(parameter [31 : 0] RESET_PC = 0, RESET_TRAP_VECTOR = 32'h100,
+                         ICACHE_INDEX_BITS = 0)
     (input wire clk, reset,
      output wire imem_req_valid,
      input wire imem_req_ready,
@@ -30,16 +31,44 @@ module risc_doom_core
     // The fetch unit's held packet is the IF/ID register.
     wire d_valid, d_ready;
     wire [31 : 0] d_pc, d_instruction, d_immediate;
+    wire fetch_req, fetch_ready, fetch_response;
+    wire [31 : 0] fetch_addr, fetch_data;
+    generate
+        if (ICACHE_INDEX_BITS != 0)
+        begin : cached
+            instruction_cache #(.INDEX_BITS(ICACHE_INDEX_BITS))
+                icache(.clk(clk),
+                       .reset(reset),
+                       .req_valid(fetch_req),
+                       .req_ready(fetch_ready),
+                       .req_addr(fetch_addr),
+                       .rsp_valid(fetch_response),
+                       .rsp_data(fetch_data),
+                       .mem_valid(imem_req_valid),
+                       .mem_ready(imem_req_ready),
+                       .mem_addr(imem_req_addr),
+                       .mem_rsp_valid(imem_rsp_valid),
+                       .mem_rsp_data(imem_rsp_data));
+        end
+        else
+        begin : uncached
+            assign imem_req_valid = fetch_req,
+                   imem_req_addr = fetch_addr;
+            assign fetch_ready = imem_req_ready,
+                   fetch_response = imem_rsp_valid,
+                   fetch_data = imem_rsp_data;
+        end
+    endgenerate
     risc_doom_fetch #(.RESET_PC(RESET_PC))
         fetch(.clk(clk),
               .reset(reset),
               .redirect_valid(redirect_valid),
               .redirect_pc(redirect_pc),
-              .req_valid(imem_req_valid),
-              .req_ready(imem_req_ready),
-              .req_addr(imem_req_addr),
-              .rsp_valid(imem_rsp_valid),
-              .rsp_data(imem_rsp_data),
+              .req_valid(fetch_req),
+              .req_ready(fetch_ready),
+              .req_addr(fetch_addr),
+              .rsp_valid(fetch_response),
+              .rsp_data(fetch_data),
               .out_valid(d_valid),
               .out_ready(d_ready),
               .out_pc(d_pc),

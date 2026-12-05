@@ -96,6 +96,17 @@ doom_cpu_add_physical(risc-doom-core-rd32im-nangate45
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-physical.cmake"
 )
 
+doom_cpu_add_simulation(instruction-cache-sim DESIGN instruction_cache CONFIG four-lines)
+doom_cpu_add_simulation(risc-doom-core-rd32im-icache-sim DESIGN risc_doom_core CONFIG rd32im-icache)
+doom_cpu_add_platform(cache45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-assets.cmake"
+    FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
+set(cache_target risc-doom-core-rd32im-icache-nangate45)
+doom_cpu_add_synthesis(${cache_target}-synth DESIGN risc_doom_core CONFIG rd32im-icache PLATFORM nangate45
+    MACRO_LIBERTY "${DOOM_CPU_CACHE45_MACRO_LIB}" MACRO_LEF "${DOOM_CPU_CACHE45_MACRO_LEF}"
+    MEMORY_MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-bank.v")
+doom_cpu_add_physical(${cache_target} SYNTHESIS ${cache_target}-synth
+    SETTINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/designs/risc-doom-cache-physical.cmake")
+
 if(BUILD_TESTING)
     include(tests/Project.cmake)
 endif()

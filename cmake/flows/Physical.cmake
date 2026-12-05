@@ -20,7 +20,9 @@ function(doom_cpu_add_physical target)
     set(platform_settings "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../platforms/${PLATFORM}/physical.tcl")
     string(TOUPPER "${PLATFORM}" platform_prefix)
     set(liberty "${DOOM_CPU_${platform_prefix}_LIBERTY}")
-    set(lefs "${DOOM_CPU_${platform_prefix}_LEFS}")
+    get_property(macro_lib TARGET "${PHYSICAL_SYNTHESIS}" PROPERTY DOOM_CPU_MACRO_LIBERTY)
+    get_property(macro_lef TARGET "${PHYSICAL_SYNTHESIS}" PROPERTY DOOM_CPU_MACRO_LEF)
+    set(lefs ${DOOM_CPU_${platform_prefix}_LEFS} ${macro_lef})
     if("${liberty}" STREQUAL "" OR "${lefs}" STREQUAL "" OR NOT EXISTS "${platform_settings}")
         message(FATAL_ERROR "No physical design settings for platform '${PLATFORM}'")
     endif()
@@ -34,6 +36,9 @@ function(doom_cpu_add_physical target)
     endif()
     set(output_dir "${PROJECT_BINARY_DIR}/targets/${target}")
     set(work_dir "${output_dir}/work")
+    if(macro_lib)
+        set(stage_macro COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${macro_lib}" "${work_dir}/macro.lib")
+    endif()
     set(viewer_dir "${work_dir}/viewer")
     set(route_log "${output_dir}/openroad-route.log")
     set(verify_log "${output_dir}/openroad-verify.log")
@@ -62,6 +67,7 @@ function(doom_cpu_add_physical target)
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${viewer_dir}"
         COMMAND "${CMAKE_COMMAND}" -E rm -f "${route_stamp}"
         ${stage_lefs}
+        ${stage_macro}
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${liberty}" "${work_dir}/library.lib"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${MAPPED_NETLIST}" "${work_dir}/mapped.v"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${constraints}" "${work_dir}/constraints.sdc"
@@ -72,14 +78,14 @@ function(doom_cpu_add_physical target)
             --work-dir "${work_dir}" --script "${work_dir}/route.tcl" --threads 2 --log "${route_log}"
         COMMAND "${CMAKE_COMMAND}" -E touch "${route_stamp}"
         DEPENDS "${PHYSICAL_SYNTHESIS}" "${MAPPED_NETLIST}" "${OPENROAD_LINK_REPORT}"
-            "${liberty}" ${lefs} "${PHYSICAL_SETTINGS}" "${constraints}" "${platform_settings}"
+            "${liberty}" ${macro_lib} ${lefs} "${PHYSICAL_SETTINGS}" "${constraints}" "${platform_settings}"
             "${inputs}" "${scripts}/route.tcl" ${runner_dependencies}
         JOB_POOL doom_cpu_routing
         COMMENT "Placing and routing ${target} in OpenROAD"
         VERBATIM
     )
 
-    set(provenance_inputs "${MAPPED_NETLIST}" "${liberty}" ${lefs} "${PHYSICAL_SETTINGS}" "${constraints}"
+    set(provenance_inputs "${MAPPED_NETLIST}" "${liberty}" ${macro_lib} ${lefs} "${PHYSICAL_SETTINGS}" "${constraints}"
         "${platform_settings}" "${scripts}/route.tcl" "${scripts}/verify-route.tcl" "${inputs}"
         "${output_dir}/${TOP}.def" "${output_dir}/${TOP}.odb" "${output_dir}/drc.rpt")
     set(package_stamp "${work_dir}/packaged.stamp")

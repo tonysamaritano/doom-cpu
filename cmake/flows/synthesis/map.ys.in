@@ -1,5 +1,7 @@
 read_liberty -lib -ignore_miss_func "@liberty@"
+@read_macro@
 read_verilog -defer@verilog_arguments@
+@map_macro@
 hierarchy -check -top @design_TOP@@parameter_arguments@
 flatten -noscopeinfo @design_TOP@
 synth -top @design_TOP@ -flatten -noabc
@@ -9,5 +11,5 @@ clean -purge
 script platform-map.ys
 clean -purge
 check -assert -mapped
-tee -o synthesis.stat stat -liberty "@liberty@"
+tee -o synthesis.stat stat @stat_libraries@
 write_verilog -noattr -noexpr -nohex -nodec mapped.tmp.v

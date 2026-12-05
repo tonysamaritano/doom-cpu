@@ -1,3 +1,5 @@
+set macro_master {@macro_master@}
+set macro_location {@macro_location@}
 set design_top {@TOP@}
 set layout_lefs [list@layout_lefs@]
 set die_area {@die_area@}

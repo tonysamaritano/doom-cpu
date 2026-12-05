@@ -12,7 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--top", required=True)
     parser.add_argument("--netlist", type=Path, required=True)
-    parser.add_argument("--liberty", type=Path, required=True)
+    parser.add_argument("--liberty", type=Path, nargs="+", required=True)
     parser.add_argument("--lefs", type=Path, nargs="+", required=True)
     parser.add_argument("--log", type=Path, required=True)
     parser.add_argument("--openroad")
@@ -23,15 +23,18 @@ def main():
         script = work_dir / "link.tcl"
         shutil.copyfile(HERE / script.name, script)
         netlist = "mapped.v"
-        liberty = "typical.lib"
         shutil.copyfile(args.netlist, work_dir / netlist)
-        shutil.copyfile(args.liberty, work_dir / liberty)
+        libraries = []
+        for index, source in enumerate(args.liberty):
+            name = f"library-{index}.lib"
+            shutil.copyfile(source, work_dir / name)
+            libraries.append(name)
         lefs = []
         for index, source in enumerate(args.lefs):
             lef = f"technology-{index}.lef"
             shutil.copyfile(source, work_dir / lef)
             lefs.append(lef)
-        environment = {"DESIGN_TOP": args.top, "MAPPED_NETLIST": netlist, "LIBERTY_FILE": liberty,
+        environment = {"DESIGN_TOP": args.top, "MAPPED_NETLIST": netlist, "LIBERTY_FILE": "\n".join(libraries),
                        "LEF_FILES": "\n".join(lefs)}
         run_openroad(work_dir, script, args.log, threads=1, executable=args.openroad, environment=environment)
 

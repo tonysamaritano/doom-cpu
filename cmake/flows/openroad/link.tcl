@@ -1,7 +1,7 @@
 foreach lef [split $::env(LEF_FILES) "\n"] {
     read_lef $lef
 }
-read_liberty $::env(LIBERTY_FILE)
+foreach lib [split $::env(LIBERTY_FILE) "\n"] { read_liberty $lib }
 read_verilog $::env(MAPPED_NETLIST)
 link_design $::env(DESIGN_TOP)
 set block [ord::get_db_block]

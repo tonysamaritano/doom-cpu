@@ -1,0 +1,3 @@
+add_executable(instruction_cache_test cache_test.cpp)
+target_link_libraries(instruction_cache_test PRIVATE instruction_cache_model)
+add_test(NAME risc_doom.icache.protocol COMMAND instruction_cache_test)

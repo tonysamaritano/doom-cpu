@@ -163,11 +163,13 @@ class CoreTest
                 return retired == 1;
             },
             "first forwarding retirement");
-        for (unsigned count = 2; count <= 5; ++count)
-        {
-            tick();
-            expect_value(retired, count, "ALU dependency inserted a bubble");
-        }
+        if (!TEST_ICACHE)
+            for (unsigned count = 2; count <= 5; ++count)
+            {
+                tick();
+                expect_value(retired, count,
+                             "ALU dependency inserted a bubble");
+            }
         wait_until(
             [&]
             {
@@ -183,8 +185,9 @@ class CoreTest
             "dependent store offered");
         // tick() advances past the sampled edge. On the reply edge decode
         // takes the forwarded byte; EX, LSU issue and the bus offer follow.
-        expect_value(cycle - 1, response_cycle + 3,
-                     "load response to store offer");
+        if (!TEST_ICACHE)
+            expect_value(cycle - 1, response_cycle + 3,
+                         "load response to store offer");
         expect_value(held_data->data, 0xffffff80u, "forwarded signed byte");
         finish();
         fast_fetch = false;
@@ -206,6 +209,24 @@ class CoreTest
         misaligned_return();
         double_fault();
         resets();
+        if (TEST_ICACHE)
+        {
+            boot("hot jump loop", {jal(0, 0)}, {{0}, {0}, {0}, {0}, {0}});
+            finish();
+            expect_value(reset_address_reads, 1,
+                         "loop must hit after one refill");
+            boot("upper half of the cache holds independent lines",
+                 {jal(0, 1024)}, {{0}, {1024}, {0}, {1024}, {0}});
+            program(1024, {jal(0, -1024)});
+            finish();
+            expect_value(reset_address_reads, 1, "bit ten selects another row");
+            boot("different tags at one cache index", {jal(0, 2048)},
+                 {{0}, {2048}, {0}, {2048}, {0}});
+            program(2048, {jal(0, -2048)});
+            finish();
+            expect(reset_address_reads >= 3,
+                   "conflicting tag must cause refill");
+        }
         dut.final();
     }
 
@@ -492,6 +513,7 @@ class CoreTest
               std::initializer_list<DataAccess> accesses = {})
     {
         scenario = name;
+        reset_address_reads = 0;
         instructions.clear();
         program(0, words);
         retirements = trace;
@@ -597,6 +619,7 @@ class CoreTest
         expect(!instruction_response, "overlapping instruction requests");
         if (dut.imem_req_ready)
         {
+            reset_address_reads += address == 0;
             const auto it = instructions.find(address);
             instruction_response =
                 Response{cycle + (fast_fetch ? 1 : 3),
@@ -721,6 +744,7 @@ class CoreTest
     std::optional<Response> instruction_response;
     std::optional<Response> data_response;
     uint32_t io_data = 0;
+    unsigned reset_address_reads = 0;
     unsigned cycle = 0;
     bool fast_fetch = false;
     unsigned instruction_stalls = 0;

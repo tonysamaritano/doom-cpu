@@ -96,3 +96,11 @@ Select `PROFILE rd32im-base` in a firmware image to compile for M and run its te
 Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45`, `risc-doom-core-nangate45` (RD32I), or `risc-doom-core-rd32im-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle’s extracted files in the [layout viewer](tools/html/index.html).
 
 See the [project lessons](docs/learning.md), [ISA](docs/isa/risc-doom.md), [memory interface](docs/architecture/memory.md), [freestanding runtime](docs/architecture/rd32i-runtime.md), and [build architecture](AGENTS.md).
+
+### RD32IM with an instruction SRAM
+
+Build `risc-doom-core-rd32im-icache-nangate45` for the routed core and its three matching LEFs. The optional direct-mapped L1 holds 512 instructions (2,048 bytes of instruction data). Each synchronous SRAM row holds one word and its tag. Reset invalidates every row. The backing instruction memory must be immutable between resets. The default cores bypass the cache.
+
+Build `risc-doom-core-rd32im-icache-sim` and run `ctest --preset default -R 'core.rd32im-icache'` for Verilator program, hit, conflict, reset and randomized checks. RTL selects the number of rows with `ICACHE_INDEX_BITS`. The Nangate45 binding supports nine index bits using the pinned 512×64 FakeRAM LEF and Liberty abstracts. The abstract exposes pins and rails, with no transistor-level bitcell artwork.
+
+For an offline build, set `DOOM_CPU_NANGATE45_SOURCE_DIR` to a mirror containing both the standard-cell files and the pinned `lib/fakeram45_512x64.lib` and `lef/fakeram45_512x64.lef` files.

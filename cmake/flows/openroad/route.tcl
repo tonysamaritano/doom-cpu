@@ -5,12 +5,21 @@ foreach lef $layout_lefs {
     read_lef $lef
 }
 read_liberty library.lib
+if {$macro_master ne ""} { read_liberty macro.lib }
 read_verilog mapped.v
 link_design $design_top
 read_sdc constraints.sdc
 
 initialize_floorplan -die_area $die_area -core_area $core_area -site $floorplan_site
 configure_tracks_and_routing
+if {$macro_master ne ""} {
+    set macros {}
+    foreach inst [[ord::get_db_block] getInsts] {
+        if {[[$inst getMaster] getName] eq $macro_master} { lappend macros $inst }
+    }
+    if {[llength $macros] != 1} { error "Expected one $macro_master instance" }
+    place_macro -macro_name [[lindex $macros 0] getName] -location $macro_location
+}
 place_platform_pins
 create_platform_power_grid
 

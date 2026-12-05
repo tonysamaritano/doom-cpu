@@ -22,3 +22,8 @@ set(risc_doom_m_blocks risc_doom_muldiv_decode)
 set(risc_doom_m_defines RISC_DOOM_ENABLE_MULDIV)
 doom_cpu_add_design_config(DESIGN risc_doom_core NAME rd32im
     DEFINES ${risc_doom_m_defines} DEPENDS ${risc_doom_m_blocks})
+
+include("${CMAKE_CURRENT_LIST_DIR}/InstructionCache.cmake")
+doom_cpu_add_design_config(DESIGN risc_doom_core NAME rd32im-icache
+    DEFINES ${risc_doom_m_defines} DEPENDS ${risc_doom_m_blocks} instruction_cache
+    PARAMETERS ICACHE_INDEX_BITS=9)
