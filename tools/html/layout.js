@@ -12,6 +12,8 @@ function parseLayout(def, lefFiles, selectedNets) {
   const macros = new Map();
   const pinDirections = new Map();
   const terminals = new Map();
+  const cellArtwork = new Map();
+  const orientations = [];
   const viaLayers = new Map();
 
   function layerId(name) {
@@ -24,15 +26,41 @@ function parseLayout(def, lefFiles, selectedNets) {
       const width = body.match(/\bWIDTH\s+([\d.eE+-]+)\s*;/);
       if (!width) throw Error("Missing routing width for " + name);
       layerIds.set(name, layers.length);
-      layers.push({ name, width: Number(width[1]) });
+      const bottom = body.match(/^\s*HEIGHT\s+([\d.eE+-]+)\s*;/m);
+      const thick = body.match(/^\s*THICKNESS\s+([\d.eE+-]+)\s*;/m);
+      const previous = layers[layers.length - 1];
+      layers.push({
+        name, width: Number(width[1]),
+        height: bottom ? Number(bottom[1]) : previous ? previous.height + previous.thickness + 0.12 : 0.37,
+        thickness: thick ? Number(thick[1]) : 0.13,
+        estimated: !bottom || !thick
+      });
     } else if (kind === "MACRO") {
       const size = body.match(/\bSIZE\s+(\S+)\s+BY\s+(\S+)\s*;/);
-      if (size) macros.set(name, size.slice(1).map(Number));
       if (selectedNets) {
         const directions = new Map();
         for (const [, pin, details] of body.matchAll(/^\s*PIN\s+(\S+)\s*$(.*?)^\s*END\s+\1\s*$/gms))
           directions.set(pin, details.match(/\bDIRECTION\s+(\w+)/)?.[1]);
         pinDirections.set(name, directions);
+      }
+      if (size) {
+        macros.set(name, size.slice(1).map(Number));
+        const shapes = [];
+        // PORT describes conducting pin shapes. OBS is a routing exclusion
+        // and cannot establish the shape of the device underneath it.
+        for (const [, port] of body.matchAll(/^\s*PORT\s*$([\s\S]*?)^\s*END\s*$/gm)) {
+          let layer;
+          for (const [, kind, args] of port.matchAll(/\b(LAYER|RECT|POLYGON)\s+([^;]+);/g)) {
+            if (kind === "LAYER") {
+              layer = args.trim().split(/\s+/)[0];
+              continue;
+            }
+            const coords = args.trim().split(/\s+/).map(Number);
+            if (layer && coords.every(Number.isFinite) && (kind === "RECT" ? coords.length === 4 :
+                coords.length >= 6 && coords.length % 2 === 0)) shapes.push({ layer, coords });
+          }
+        }
+        cellArtwork.set(name, shapes);
       }
     } else if (kind === "VIA") {
       viaLayers.set(name, Array.from(body.matchAll(/\bLAYER\s+(\S+)\s*;/g), m => m[1]));
@@ -69,6 +97,7 @@ function parseLayout(def, lefFiles, selectedNets) {
     if (!macros.has(master)) throw Error("Missing cell LEF for " + master);
     const [w, h] = macros.get(master);
     const rotated = ["W", "E", "FW", "FE"].includes(pos[3]);
+    orientations.push(pos[3]);
     return [instance, master, pos[1] / units, pos[2] / units, rotated ? h : w, rotated ? w : h];
   });
   const pins = entries("PINS").map(row => {
@@ -91,6 +120,18 @@ function parseLayout(def, lefFiles, selectedNets) {
 
   const instances = selectedNets && new Map(cells.map(c => [c[0], c]));
   const ports = selectedNets && new Map(pins.map(p => [p[0], p]));
+  const fills = [];
+  for (const row of entries("FILLS")) {
+    const kind = row.match(/^-\s+LAYER\s+(\S+)\s+([\s\S]+)$/);
+    if (!kind) throw Error("Unsupported DEF fill geometry");
+    const rectangles = /RECT\s+\(\s*(-?\d+)\s+(-?\d+)\s*\)\s*\(\s*(-?\d+)\s+(-?\d+)\s*\)/g;
+    if (kind[2].replace(rectangles, "").trim()) throw Error("Unsupported DEF fill geometry");
+    for (const match of kind[2].matchAll(rectangles)) {
+      const [x1, y1, x2, y2] = match.slice(1).map(n => Number(n) / units);
+      if (x2 <= x1 || y2 <= y1) throw Error("Invalid DEF fill rectangle");
+      fills.push([layerId(kind[1]), x1, y1, x2, y2]);
+    }
+  }
   const nets = [];
   for (const section of ["NETS", "SPECIALNETS"]) {
     for (const row of entries(section)) {
@@ -143,7 +184,7 @@ function parseLayout(def, lefFiles, selectedNets) {
       nets.push([net, section === "SPECIALNETS", segments, vias]);
     }
   }
-  return { name, die, layers, cells, pins, nets, terminals };
+  return { name, die, layers, cells, pins, fills, nets, terminals, cellArtwork, orientations };
 }
 
 // The offline clip compiler consumes the same physical model as the viewer.

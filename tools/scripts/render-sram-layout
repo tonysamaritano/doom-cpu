@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Render a routed OpenROAD DEF and the LEF pin geometry of its SRAM macro."""
+import argparse
+import re
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("layout", type=Path)
+parser.add_argument("macro_lef", type=Path)
+parser.add_argument("output", type=Path)
+args = parser.parse_args()
+layout = args.layout.read_text()
+lef = args.macro_lef.read_text()
+master = re.search(r"^MACRO (\S+)", lef, re.M)[1]
+units = int(re.search(r"UNITS DISTANCE MICRONS (\d+)", layout)[1])
+die = re.search(r"DIEAREA \( (\d+) (\d+) \) \( (\d+) (\d+) \)", layout)
+x0, y0, x1, y1 = [int(v) / units for v in die.groups()]
+width, height = map(float, re.search(r"SIZE ([\d.]+) BY ([\d.]+)", lef).groups())
+placement = re.search(r"\s" + re.escape(master) + r"\s+\+ FIXED \( (\d+) (\d+) \) N\b", layout)
+if not placement:
+    parser.error(f"expected a fixed north-facing {master} macro")
+mx, my = [int(v) / units for v in placement.groups()]
+img = Image.new("RGB", (1520, 1040), "#10171e")
+draw = ImageDraw.Draw(img)
+scale = min(900 / (x1-x0), 900 / (y1-y0))
+def point(x, y):
+    return (40 + (x - x0) * scale, 985 - (y - y0) * scale)
+
+draw.rectangle([point(x0, y1), point(x1, y0)], fill="#152830", outline="#617981")
+draw.rectangle([point(mx, my+height), point(mx+width, my)], fill="#1c202b")
+colors = ["#23454c", "#508b8c", "#977950", "#7b709c", "#a56d5a", "#8790ad"]
+segment = re.compile(r"(?:ROUTED|NEW) metal(\d+) .*?\( (\d+) (\d+) \) \( (\d+|\*) (\d+|\*) \)")
+for line in layout.splitlines():
+    match = segment.search(line)
+    if match:
+        level, ax, ay, bx, by = match.groups()
+        bx = ax if bx == "*" else bx
+        by = ay if by == "*" else by
+        draw.line([point(int(ax)/units, int(ay)/units), point(int(bx)/units, int(by)/units)],
+                  fill=colors[min(int(level),len(colors))-1], width=1)
+def label(x, y, text, size, color):
+    draw.text((x,y), text, font=ImageFont.load_default(size=size), fill=color)
+
+zoom = min(490 / width, 475 / height)
+left, bottom = 980, 736
+draw.rectangle([left, bottom-height*zoom,left+width*zoom,bottom], fill="#16242c", outline="#ebbd72",width=2)
+for pin, body in re.findall(r"\bPIN (\S+)(.*?)\n  END \1\s", lef, re.S):
+    color = {"VDD":"#e6bd77","VSS":"#75969e"}.get(pin,"#d8e6df")
+    for a,b,c,d in re.findall(r"RECT ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)", body):
+        a,b,c,d = map(float,(a,b,c,d))
+        draw.rectangle([left+a*zoom,bottom-d*zoom,left+c*zoom,bottom-b*zoom],fill=color)
+        draw.rectangle([point(mx+a,my+d),point(mx+c,my+b)],fill=color)
+draw.rectangle([point(mx,my+height),point(mx+width,my)],outline="#ffe08e",width=3)
+label(40,20,"RD32IM / instruction cache",36,"#f0e9db")
+label(980,154,"L1 instruction SRAM",34,"#f0e9db")
+label(980,213,master,24,"#becdd0")
+label(980,253,f"{width:g} × {height:g} µm",22,"#becdd0")
+label(980,774,"Gold  VDD     Blue  VSS     White  signal pins",20,"#e0cbab")
+label(980,827,"Macro detail from the LEF abstract",21,"#bdcccf")
+label(40,996,f"Nangate45  /  routed DEF  /  {x1-x0:g} × {y1-y0:g} µm",20,"#bdcccf")
+fills = re.search(r"^FILLS \d+ ;(.*?)^END FILLS", layout, re.M | re.S)
+if fills:
+    rects = [tuple(int(n)/units for n in match) for match in re.findall(
+        r"LAYER metal10 RECT \( (\d+) (\d+) \) \( (\d+) (\d+) \)", fills[1])]
+    if rects:
+        xmin = min(r[0] for r in rects)
+        xmax = max(r[2] for r in rects)
+        ymax = max(r[3] for r in rects)
+        ymin = min(r[1] for r in rects)
+        # Magnify the right end of the signature field at the same orientation
+        # as the die. Every square and horizontal stroke comes from DEF FILLS.
+        window_left = max(xmin, xmax - 96)
+        detail_scale = min(490 / (xmax - window_left), 320 / (ymax - ymin))
+        draw.rectangle([960, 140, 1519, 1039], fill="#10171e")
+        label(980, 265, "Die signature", 34, "#f0e9db")
+        label(980, 322, "North-east corner  /  metal 10", 21, "#bdcccf")
+        detail_top = 410
+        draw.rectangle([970, detail_top-10, 1480, detail_top+(ymax-ymin)*detail_scale+10],
+                       fill="#152830")
+        for a,b,c,d in rects:
+            draw.rectangle([point(a,d),point(c,b)], fill="#ad9976")
+            if c > window_left:
+                draw.rectangle([980+(max(a,window_left)-window_left)*detail_scale,
+                                detail_top+(ymax-d)*detail_scale,
+                                980+(c-window_left)*detail_scale,
+                                detail_top+(ymax-b)*detail_scale], fill="#bca67e")
+        label(980, 705, "10 µm", 18, "#bdcccf")
+        draw.line([980, 700, 980 + 10*detail_scale, 700], fill="#bdcccf", width=2)
+img.save(args.output)

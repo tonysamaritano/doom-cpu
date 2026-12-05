@@ -1,0 +1,14 @@
+word_size = 64
+num_words = 512
+words_per_row = 4
+num_rw_ports = 1
+num_r_ports = 0
+num_w_ports = 0
+num_banks = 1
+tech_name = "freepdk45"
+check_lvsdrc = False
+analytical_delay = True
+route_supplies = False
+output_name = "icache_512x64"
+output_path = "."
+perimeter_pins = False

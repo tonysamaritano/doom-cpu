@@ -78,21 +78,190 @@ function makeBloom(renderer) {
   };
 }
 
-function siliconFinish(material, wafer) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.wafer = wafer;
-    shader.vertexShader = 'varying vec3 surface;\nvarying vec3 face;\n' + shader.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n surface = position; face = normal;');
-    shader.fragmentShader = 'uniform float wafer;\nvarying vec3 surface;\nvarying vec3 face;\n' + shader.fragmentShader
-      .replace('#include <color_fragment>', `
-        #include <color_fragment>
-        float sheen = smoothstep(-0.7, 0.6, dot(surface.xz, vec2(0.85, 0.52)));
-        vec3 film = mix(vec3(0.011, 0.032, 0.046), vec3(0.070, 0.048, 0.095), sheen);
-        float band = dot(surface.xz, vec2(0.64, 0.90));
-        vec3 oxide = 0.046 + 0.027 * cos(6.0 * band + vec3(1.1, 3.3, 4.7));
-        film = mix(film, oxide, wafer);
-        float rim = smoothstep(0.489, 0.499, max(abs(surface.x), abs(surface.z)));
-        diffuseColor.rgb = mix(film * 0.44, film + rim * vec3(0.09, 0.13, 0.16), max(face.y, 0.0));
-      `);
+// Optical illustration of the exposed stack. Film thicknesses are art-directed
+// in nanometres; DEF/LEF supplies geometry, not optical process parameters.
+function dieMaterial(color, dieSize, thickness, reflectance, wafer, optics, surface, pins) {
+  return new THREE.ShaderMaterial({
+    defines: { ...(pins && { CELL_SURFACE: 1 }), ...(surface && { DIE_SURFACE: 1 }) },
+    uniforms: {
+      ...pins,
+      ...optics,
+      ...surface,
+      base: { value: new THREE.Color(color) },
+      dieSize: { value: dieSize },
+      thickness: { value: thickness },
+      reflectance: { value: reflectance },
+      wafer
+    },
+    extensions: { derivatives: true },
+    vertexShader: `
+      varying vec3 point;
+      varying vec3 face;
+      varying vec3 tint;
+      varying vec2 localMicrons;
+      varying vec2 halfSpan;
+      void main() {
+        vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        point = world.xyz;
+        halfSpan = 0.5 * vec2(instanceMatrix[0].x, instanceMatrix[2].z);
+        localMicrons = position.xz * 2.0 * halfSpan;
+        // All layout boxes are axis aligned, including the stretched vias.
+        face = normal;
+        tint = vec3(1.0);
+        #ifdef USE_INSTANCING_COLOR
+          tint = instanceColor;
+        #endif
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: `
+      #ifdef CELL_SURFACE
+        uniform sampler2D pinArtwork;
+        uniform vec2 extent;
+        uniform float showPinMetal;
+      #endif
+      #ifdef DIE_SURFACE
+        uniform sampler2D surfaceImage;
+        uniform float surfaceWeight;
+      #endif
+      uniform vec3 base;
+      uniform float dieSize, thickness, reflectance, wafer, stackTop, opticalDensity;
+      varying vec3 point;
+      varying vec3 face;
+      varying vec3 tint;
+      varying vec2 localMicrons;
+      varying vec2 halfSpan;
+      void main() {
+        vec2 uv = point.xz / dieSize;
+        vec3 eye = normalize(mix(normalize(cameraPosition - point),
+                                 vec3(0., 1., 0.), wafer));
+        vec3 reflected = reflect(-eye, face);
+        // A broad off-axis microscope illuminator and a narrower white strip.
+        vec2 ray = reflected.xz + uv * 0.72;
+        float field = exp(-2.4 * dot(ray, ray));
+        float strip = exp(-7.0 * abs(dot(ray, vec2(0.82, 0.57)) + 0.16));
+        float angle = max(dot(face, eye), 0.0);
+        float filmCos = sqrt(1.0 - (1.0 - angle * angle) / (1.46 * 1.46));
+        float metal = 0.;
+        #ifdef CELL_SURFACE
+          metal = texture2D(pinArtwork, vec2(0.5) + point.xz * vec2(1., -1.) / extent).r
+                  * showPinMetal * max(face.y, 0.);
+        #endif
+        // Gentle variation in passivation and a warm-to-cool field across
+        // the objective. Keep neighbouring metal levels optically related.
+        float polish = sin(dot(point.xz, vec2(0.55, 0.23))) *
+                       sin(dot(point.xz, vec2(-0.31, 0.42)));
+        float filmNm = thickness + 132.0 * uv.x + 63.0 * uv.y + 57.0 * metal + 4.0 * polish
+                       + 10.0 * sin(dot(uv, vec2(3.2, -4.5)));
+        vec3 phase = 18.347 * filmNm * filmCos / vec3(635., 540., 455.);
+        vec3 film = 0.52 + 0.48 * cos(phase);
+        // Keep the fine surface grain fixed to the die and fade it below
+        // pixel resolution to avoid sparkle while zooming.
+        vec2 grainUV = point.xz * 4.0;
+        float grain = fract(sin(dot(mod(floor(grainUV), 251.0),
+                                    vec2(12.9898, 78.233))) * 43758.5453);
+        vec2 footprint = fwidth(grainUV);
+        float resolved = 1.0 - smoothstep(0.3, 1.0, max(footprint.x, footprint.y));
+        vec2 inset = halfSpan - abs(localMicrons);
+        float width = min(halfSpan.x, halfSpan.y);
+        float rolled = clamp(1.0 - min(inset.x, inset.y) / max(0.001, min(0.18, width * 0.60)), 0., 1.);
+        float bevel = rolled * sign(inset.x < inset.y ? localMicrons.x : -localMicrons.y);
+        float glint = smoothstep(0.08, 0.86, bevel) * max(face.y, 0.);
+        vec3 body = mix(base * tint, vec3(0.92, 0.68, 0.32), metal) * (0.18 + 0.82 * film);
+        vec3 lamp = mix(vec3(1.22, 1.02, 0.74), vec3(0.85, 0.96, 1.15),
+                        smoothstep(-0.3, 0.45, uv.x + 0.25 * uv.y));
+        vec3 light = body * (0.48 + 0.72 * field)
+                   + (reflectance + 0.37 * metal) * (0.06 + 0.27 * strip) * mix(film, vec3(1.0), 0.34);
+        light *= mix(0.46, 1.0, max(face.y, 0.0)) * (1.0 + 0.25 * resolved * (grain - 0.5) + 0.045 * polish);
+        // Opposite trace shoulders catch and occlude the off-axis light.
+        light *= 1.0 + 0.32 * reflectance * bevel;
+        light += vec3(1., 0.88, 0.67) * reflectance * 0.55 * glint;
+        light *= lamp;
+        // Approximate reflected-light contrast loss along the path back
+        // through the dielectric. Opening the stack exposes the metals.
+        float pathLength = max(stackTop - point.y, 0.) / max(0.24, eye.y);
+        float transmission = exp(-1.25 * opticalDensity * pathLength);
+        vec3 silver = vec3(0.69, 0.65, 0.59) * (0.34 + 0.43 * field + 0.48 * strip);
+        silver *= 0.46 + 0.54 * max(face.y, 0.);
+        light = mix(light, silver, (1. - wafer) * reflectance);
+        light = mix(vec3(0.031, 0.023, 0.044) * (0.7 + 0.3 * field), light, transmission);
+        // At physical spacing the polished stack acts as one reflecting field.
+        // Keep the sparse substrate, patterned cells, and upper conductors
+        // distinct even when individual lines become smaller than a pixel.
+        float compact = clamp(opticalDensity, 0., 1.);
+        vec2 source = reflected.xz + uv * 0.82 - vec2(0.12, -0.64);
+        float illumination = exp(-2.6 * dot(source, source));
+        float softbox = exp(-5.0 * abs(dot(source, vec2(0.80, 0.60)) + 0.12));
+        vec3 oxide = mix(vec3(0.36, 0.27, 0.17), vec3(0.19, 0.18, 0.27),
+                         smoothstep(-0.48, 0.48, uv.x + uv.y * 0.32));
+        vec3 fieldColor = oxide * (0.39 + 0.53 * illumination + 0.37 * softbox);
+        float throughFilm = exp(-0.93 * pathLength);
+        vec3 micrograph = fieldColor;
+        #ifdef CELL_SURFACE
+          micrograph = fieldColor * (0.37 + 0.85 * metal);
+        #else
+          // Buried wires modulate the background. Near the surface the same
+          // metal picks up a broad, view-dependent reflection of the source.
+          float conductor = smoothstep(0.16, 0.55, reflectance);
+          vec3 exposed = vec3(0.86, 0.75, 0.52) * (0.36 + 0.47 * illumination + 0.62 * softbox);
+          vec3 wire = mix(fieldColor * 0.25, exposed, throughFilm);
+          micrograph = mix(fieldColor, wire, conductor);
+        #endif
+        float textureContrast = 1.0 + 0.06 * polish + 0.15 * resolved * (grain - 0.5);
+        micrograph *= textureContrast * (0.35 + 0.65 * max(face.y, 0.));
+        micrograph += reflectance * throughFilm * glint * vec3(0.27, 0.24, 0.20);
+        light = mix(light, micrograph, compact * max(face.y, 0.));
+        #ifdef DIE_SURFACE
+          // The illustration supplies the optical finish. Real instanced
+          // geometry still supplies local metal relief and trace highlights.
+          vec3 plate = texture2D(surfaceImage, vec2(0.5) + uv * vec2(1., -1.)).rgb;
+          vec3 relief = plate * (0.90 + 0.16 * reflectance + 0.14 * bevel * reflectance);
+          float blend = surfaceWeight * smoothstep(0.5, 1., wafer) * max(face.y, 0.);
+          light = mix(light, relief, blend);
+        #endif
+        gl_FragColor = vec4(light, 1.);
+        #include <colorspace_fragment>
+      }`
+  });
+}
+
+// Rasterize the first routing layer's cell pins once. Mipmaps integrate
+// subpixel metal coverage in the overview while retaining the pin silhouettes.
+function cellPinMask(layout, maxTextureSize) {
+  const [left, bottom, right, top] = layout.die;
+  const limit = Math.min(4096, maxTextureSize);
+  const density = Math.min(32, limit / Math.max(right - left, top - bottom));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.ceil(density * (right - left)));
+  canvas.height = Math.max(1, Math.ceil(density * (top - bottom)));
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const paths = new Map();
+  for (const [master, shapes] of layout.cellArtwork) {
+    const path = new Path2D();
+    for (const { layer, coords } of shapes) {
+      if (layer !== layout.layers[1].name) continue;
+      const [x, y, x2, y2] = coords;
+      if (coords.length === 4) path.rect(x, y, x2 - x, y2 - y);
+      else {
+        path.moveTo(x, y);
+        for (let i = 2; i < coords.length; i += 2) path.lineTo(coords[i], coords[i + 1]);
+        path.closePath();
+      }
+    }
+    paths.set(master, path);
+  }
+  const axes = {
+    N: [1, 0, 0, 1], S: [-1, 0, 0, -1], FN: [-1, 0, 0, 1], FS: [1, 0, 0, -1],
+    W: [0, 1, -1, 0], E: [0, -1, 1, 0], FW: [0, -1, -1, 0], FE: [0, 1, 1, 0]
   };
+  const sx = canvas.width / (right - left);
+  const sy = canvas.height / (top - bottom);
+  ctx.fillStyle = "white";
+  layout.cells.forEach(([, master, x, y, w, h], index) => {
+    const [a, b, c, d] = axes[layout.orientations[index]];
+    const ox = x + (a < 0 || c < 0 ? w : 0);
+    const oy = y + (b < 0 || d < 0 ? h : 0);
+    ctx.setTransform(sx * a, -sy * b, sx * c, -sy * d, sx * (ox - left), sy * (top - oy));
+    ctx.fill(paths.get(master));
+  });
+  return new THREE.CanvasTexture(canvas);
 }
