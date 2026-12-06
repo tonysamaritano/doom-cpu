@@ -13,6 +13,46 @@ const front = nangate45.representativeFrontEnd([[0.1, 0.15, 0.2, 0.45], [0.48, 0
 assert.equal(front.poly.length, 1);
 assert.ok(Math.abs((front.poly[0][0] + front.poly[0][2]) / 2 - 0.34) < 1e-9);
 
+// Stage partition: a register belongs to the stage it feeds, and logic to the
+// stage whose register it computes. A gate shared at equal depth stays neutral.
+{
+  const { pipelineStages, pipelineOccupancy, OTHER } = await import("../../tools/film/stages.mjs");
+  const cells = [["f0", "DFF_X1"], ["g1", "NAND2_X1"], ["f1", "DFF_X1"], ["g2", "INV_X1"], ["f2", "DFF_X1"]]
+    .map(([name, master], i) => [name, master, i, 0, 1, 1.4]);
+  const wires = { "d_pc[2]": [["f0/Q", "source"], ["g1/A1", "cell"]], "_1_": [["g1/ZN", "source"], ["f1/D", "cell"]],
+    "x_valid": [["f1/Q", "source"], ["g2/A", "cell"]], "_2_": [["g2/ZN", "source"], ["f2/D", "cell"], ["g1/A2", "cell"]],
+    "m_valid": [["f2/Q", "source"]] };
+  const nets = Object.keys(wires).map(name => [name, false, [[1, 0, 0, 1, 0, 0.1]], []]);
+  const terminals = new Map(Object.entries(wires).map(([name, ends]) =>
+    [name, ends.map(([terminal, role]) => [terminal, 0, 0, role])]));
+  const stages = pipelineStages({ cells, nets, terminals });
+  // f0 is the IF/ID register (ID); f1 the ID/EX register (EX); f2 EX/MEM (MEM).
+  // g1 feeds ID/EX, so it is decode logic; g2 feeds EX/MEM and, through g1, ID/EX.
+  assert.deepEqual([...stages.cells], [1, 1, 2, 2, 3]);
+  assert.deepEqual([...stages.nets], [1, 1, 2, 2, 3]);
+  const shared = pipelineStages({ cells, nets: [...nets, ["_3_", false, [], []]], terminals: new Map([...terminals,
+    ["_1_", [["g2/ZN", "source"], ["f1/D", "cell"], ["f2/D", "cell"]].map(([t, r]) => [t, 0, 0, r])]]) });
+  assert.equal(shared.cells[3], OTHER);
+  // Occupancy: a fetch at 0, its response, then EX, MEM and WB on later edges.
+  // A second response that never reaches EX was stale and is not shown in ID.
+  const table = {
+    1: { imem_req_valid: 1, imem_req_ready: 1, imem_req_addr: 0 },
+    3: { imem_rsp_valid: 1, d_pc: 0, imem_req_valid: 1, imem_req_ready: 1, imem_req_addr: 4 },
+    5: { x_valid: 1, "execute.pc": 0, imem_rsp_valid: 1, d_pc: 4 },
+    7: { m_valid: 1, m_pc: 0 },
+    9: { "commit.valid": 1, retire_pc: 0 }
+  };
+  const bit = (name, tick) => {
+    const row = table[tick + 1] ?? {};
+    const bus = name.match(/^(.*)\[(\d+)\]$/);
+    if (bus) return ((row[bus[1]] ?? 0) >>> Number(bus[2])) & 1;
+    return row[name] ?? 0;
+  };
+  assert.deepEqual(pipelineOccupancy(bit, [1, 3, 5, 7, 9]), [
+    [1, 0, -1, -1, -1, -1], [3, 4, 0, -1, -1, -1], [5, -1, -1, 0, -1, -1], [7, -1, -1, -1, 0, -1], [9, -1, -1, -1, -1, 0]]);
+  assert.equal(pipelineOccupancy(() => undefined, [1]), null);
+}
+
 const root = mkdtempSync(join(tmpdir(), "activity-test-"));
 try {
   const lef = `LAYER m1
@@ -125,6 +165,11 @@ $upscope`).replace("$dumpvars", "$dumpvars\n0c\n1v\nb0000 p")
     const edit = shotModule.resolveFilmShot({ width: 16, height: 16, fps: 30 }, cueShot, { ...baked, retirements });
     assert.deepEqual(edit.time, [[0, 0], [0.5, at]]);
   }
+  const badFocus = { ...shot, camera: [{ ...shot.camera[0], focus: [1, 1] }] };
+  assert.throws(() => shotModule.resolveFilmShot({ width: 16, height: 16, fps: 30 }, badFocus, baked), /seven stage values/);
+  assert.throws(() => shotModule.resolveFilmShot({ width: 16, height: 16, fps: 30 },
+    { ...shot, strip: { from: 0, to: 1 } }, baked), /pipeline occupancy/);
+  assert.equal(baked.stages.cells.length, 1);
   const filmJson = name => JSON.parse(readFileSync(new URL("../../tools/film/" + name, import.meta.url)));
   const silicon = filmJson("shots/silicon.json");
   const defaults = filmJson("defaults.json");

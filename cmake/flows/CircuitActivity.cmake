@@ -62,7 +62,7 @@ block()
                 COMMAND "${CMAKE_COMMAND}" -E make_directory "${film_root}"
                 COMMAND node "${film_src}/bake.mjs" "${bundle}" "${out}/capture.vcd" "${activity}" ${from} ${to}
                     TOP.risc_doom_core "${out}/capture-source.json"
-                DEPENDS "${out}/capture-source.json" "${src}/inputs.mjs" "${src}/trace.mjs" "${out}/capture.vcd" "${bundle}" "${film_src}/bake.mjs"
+                DEPENDS "${out}/capture-source.json" "${src}/inputs.mjs" "${src}/trace.mjs" "${out}/capture.vcd" "${bundle}" "${film_src}/bake.mjs" "${film_src}/stages.mjs"
                     "${PROJECT_SOURCE_DIR}/tools/html/layout.js" VERBATIM)
         endif()
         add_custom_command(OUTPUT "${film_root}/${shot}.html"

@@ -38,13 +38,20 @@ function buildSilicon(layout, look = {}) {
     uTaper: { value: look.taper ?? 0.16 },
     uHeld: { value: new THREE.Color(...(look.held ?? [0.05, 0.42, 0.62])) },
     uNetGlow: { value: null }, uCellGlow: { value: null }, uGlowWidth: { value: 256 },
+    // Per-owner stage state: visibility, lift in scene units, stage index.
+    uNetAux: { value: null }, uCellAux: { value: null }, uNeutral: { value: new THREE.Vector3(1, 0, 6) },
+    uStageColor: { value: Array.from({ length: 7 }, () => new THREE.Color(0, 0, 0)) }, uTint: { value: 0 },
+    // Bare-surface brightness; stage scenes lower it so emitted light reads.
+    uSurface: { value: 1 },
     // Delayering: material above this real height is etched away.
     uStrip: { value: 1e3 }
   };
   const common = `
     uniform float uScale, uGain, uH1, uTop, uFog, uTaper, uGlowWidth, uStrip;
     uniform vec3 uBoxMin, uBoxMax, uFogTop, uFogBottom, uLamp, uLampDir, uCopper, uHeld;
-    uniform sampler2D uNetGlow, uCellGlow;
+    uniform sampler2D uNetGlow, uCellGlow, uNetAux, uCellAux;
+    uniform vec3 uNeutral, uStageColor[7];
+    uniform float uTint, uSurface;
     float liftY(float y) { return y <= uH1 ? y : uH1 + (y - uH1) * uScale; }
     float realY(float y) { return y <= uH1 ? y : uH1 + (y - uH1) / uScale; }
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -89,24 +96,36 @@ function buildSilicon(layout, look = {}) {
       if (owner < 0.) return vec4(0.);
       int i = int(owner + 0.5), w = int(uGlowWidth);
       return texelFetch(table, ivec2(i - (i / w) * w, i / w), 0);
-    }`;
+    }
+    vec3 auxOf(float owner, sampler2D table) {
+      if (owner < 0.) return uNeutral;
+      int i = int(owner + 0.5), w = int(uGlowWidth);
+      return texelFetch(table, ivec2(i - (i / w) * w, i / w), 0).rgb;
+    }
+    vec3 heldColor(float stage) {
+      int s = int(stage + 0.5);
+      vec3 c = uStageColor[0];
+      for (int k = 1; k < 7; ++k) if (k == s) c = uStageColor[k];
+      return mix(uHeld, c, uTint);
+    }`
   const finish = "gl_FragColor = vec4(color, 1.);\n#include <colorspace_fragment>";
 
   // ---- Copper lines ----------------------------------------------------------
-  const lineVertex = `
+  const lineVertex = aux => `
     ${common}
     attribute vec4 box;   // world x, world z, size x, size z
     attribute vec3 slab;  // real centre height, real thickness, owner
-    varying vec3 vP, vN, vL;
+    varying vec3 vP, vN, vL, vAux;
     varying float vOwner, vAcross;
     void main() {
+      vAux = auxOf(slab.z, ${aux});
       float t = slab.y * uGain;
       float inset = uTaper * t;
       vec2 half_ = 0.5 * box.zw;
       vec2 s = sign(position.xz);
       // Damascene trenches are narrower at the bottom than at the top.
       vec2 h = position.y < 0. ? max(half_ - inset, half_ * 0.55) : half_;
-      vP = vec3(box.x + s.x * h.x, liftY(slab.x) + position.y * t, box.y + s.y * h.y);
+      vP = vec3(box.x + s.x * h.x, liftY(slab.x) + position.y * t + vAux.y, box.y + s.y * h.y);
       vN = abs(normal.y) > 0.5 ? normal : normalize(vec3(normal.x, inset / max(t, 1e-4), normal.z));
       vL = vec3(position.xz * box.zw, position.y * t);
       vAcross = 2. * (box.z < box.w ? position.x : position.z);
@@ -115,11 +134,11 @@ function buildSilicon(layout, look = {}) {
     }`;
   const metalFragment = table => `
     ${common}
-    varying vec3 vP, vN, vL;
+    varying vec3 vP, vN, vL, vAux;
     varying float vOwner, vAcross;
     uniform float uRough;
     void main() {
-      if (realY(vP.y) > uStrip) discard;
+      if (realY(vP.y - vAux.y) > uStrip || vAux.x < 0.01) discard;
       vec3 n = normalize(vN);
       vec3 V = normalize(cameraPosition - vP);
       // Copper grains are a few hundred nanometres across.
@@ -138,11 +157,11 @@ function buildSilicon(layout, look = {}) {
       // net floods the whole line and burns hottest at its centre.
       vec4 g = glowOf(vOwner, ${table});
       float filament = exp(-vAcross * vAcross * 6.) * (0.35 + 0.65 * (1. - side));
-      vec3 e = uHeld * g.a * (0.06 + 0.9 * filament) + g.rgb * (0.22 + 1.1 * filament);
-      color = withMedium(color, e, vP);
+      vec3 e = heldColor(vAux.z) * g.a * (0.06 + 0.9 * filament) + g.rgb * (0.22 + 1.1 * filament);
+      color = withMedium(color * vAux.x * uSurface, e, vP);
       ${finish}
     }`;
-  function lineMesh(specs, table) {
+  function lineMesh(specs, table, aux) {
     const geometry = new THREE.InstancedBufferGeometry().copy(new THREE.BoxGeometry(1, 1, 1));
     const box = new Float32Array(specs.length * 4), slab = new Float32Array(specs.length * 3);
     specs.forEach((s, i) => { box.set(s.slice(0, 4), i * 4); slab.set(s.slice(4, 7), i * 3); });
@@ -150,7 +169,7 @@ function buildSilicon(layout, look = {}) {
     geometry.setAttribute("slab", new THREE.InstancedBufferAttribute(slab, 3));
     geometry.instanceCount = specs.length;
     const material = new THREE.ShaderMaterial({ uniforms: { ...uniforms, uRough: { value: 0.35 } },
-      vertexShader: lineVertex, fragmentShader: metalFragment(table) });
+      vertexShader: lineVertex(aux), fragmentShader: metalFragment(table) });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     return mesh;
@@ -174,6 +193,12 @@ function buildSilicon(layout, look = {}) {
   };
   uniforms.uNetGlow.value = glowTable(ownedNets.length);
   uniforms.uCellGlow.value = glowTable(layout.cells.length);
+  uniforms.uNetAux.value = glowTable(ownedNets.length);
+  uniforms.uCellAux.value = glowTable(layout.cells.length);
+  for (const table of [uniforms.uNetAux.value, uniforms.uCellAux.value]) {
+    const texels = table.image.data;
+    for (let i = 0; i < texels.length; i += 4) { texels[i] = 1; texels[i + 2] = 6; }
+  }
 
   // ---- Routed wires and power ------------------------------------------------
   const lines = [];
@@ -198,7 +223,7 @@ function buildSilicon(layout, look = {}) {
     lines.push([(fx0 + fx1) / 2 - centerX, centerY - (fy0 + fy1) / 2, fx1 - fx0, fy1 - fy0,
       height + thickness / 2, thickness, -1]);
   }
-  scene.add(lineMesh(lines, "uNetGlow"));
+  scene.add(lineMesh(lines, "uNetGlow", "uNetAux"));
 
   // ---- Vias: slightly tapered round cuts ---------------------------------------
   {
@@ -212,12 +237,13 @@ function buildSilicon(layout, look = {}) {
     const vertexShader = `
       ${common}
       attribute vec4 cut, span;
-      varying vec3 vP, vN, vL;
+      varying vec3 vP, vN, vL, vAux;
       varying float vOwner, vAcross;
       void main() {
+        vAux = auxOf(cut.w, uNetAux);
         float bottom = liftY(span.x) + 0.5 * span.y * uGain - 0.02;
         float top = liftY(span.z) - 0.5 * span.w * uGain + 0.02;
-        vP = vec3(cut.x + position.x * cut.z, mix(bottom, top, position.y + 0.5), cut.y + position.z * cut.z);
+        vP = vec3(cut.x + position.x * cut.z, mix(bottom, top, position.y + 0.5) + vAux.y, cut.y + position.z * cut.z);
         vN = normal;
         vL = vec3(position.xz * cut.z, 0.);
         vAcross = 0.8;
@@ -284,23 +310,24 @@ function buildSilicon(layout, look = {}) {
       plugSpecs.push([px, pz, CONTACT, index, top ? GATE_TOP : SURFACE, H1 + 0.01]);
     }
   });
-  scene.add(lineMesh(cellLines, "uCellGlow"));
+  scene.add(lineMesh(cellLines, "uCellGlow", "uCellAux"));
 
   // Boxes with an optional flare at the base: diffusion and gates with spacers.
   const frontVertex = `
     ${common}
     attribute vec4 box;   // world x, world z, size x, size z
     attribute vec4 slab;  // bottom, top, owner cell, spacer width
-    varying vec3 vP, vN;
+    varying vec3 vP, vN, vAux;
     varying float vOwner, vSide;
     void main() {
+      vAux = auxOf(slab.z, uCellAux);
       vec2 half_ = 0.5 * box.zw;
       vec2 s = sign(position.xz);
       // Spacers flare across the gate's short axis.
       vec2 across = box.z < box.w ? vec2(1., 0.) : vec2(0., 1.);
       vec2 h = half_ + (position.y < 0. ? slab.w * across : vec2(0.));
       float t = slab.y - slab.x;
-      vP = vec3(box.x + s.x * h.x, mix(slab.x, slab.y, position.y + 0.5), box.y + s.y * h.y);
+      vP = vec3(box.x + s.x * h.x, mix(slab.x, slab.y, position.y + 0.5) + vAux.y, box.y + s.y * h.y);
       vec2 tilt = across * slab.w / max(t, 1e-4);
       vN = abs(normal.y) > 0.5 ? normal : normalize(vec3(normal.x, dot(abs(normal.xz), tilt), normal.z));
       vSide = abs(normal.y) > 0.5 ? 0. : 1.;
@@ -311,9 +338,10 @@ function buildSilicon(layout, look = {}) {
     ${common}
     uniform vec3 uTopColor, uSideColor;
     uniform float uMetal, uGlowK, uGrain;
-    varying vec3 vP, vN;
+    varying vec3 vP, vN, vAux;
     varying float vOwner, vSide;
     void main() {
+      if (vAux.x < 0.01) discard;
       vec3 n = normalize(vN), V = normalize(cameraPosition - vP);
       float side = clamp(vSide, 0., 1.);
       float grain = noise(vP.xz * uGrain + vP.y * 40.) * 0.6 + noise(vP.xz * uGrain * 3.1) * 0.4;
@@ -327,7 +355,7 @@ function buildSilicon(layout, look = {}) {
       vec3 color = mix(diffuse, metal, uMetal * (1. - 0.6 * side));
       color += 0.04 * pow(c, 3.) * environment(R, vP.y);
       vec3 g = glowOf(vOwner, uCellGlow).rgb;
-      color = withMedium(color, g * uGlowK * (1. - 0.4 * side), vP);
+      color = withMedium(color * vAux.x * uSurface, g * uGlowK * (1. - 0.4 * side), vP);
       ${finish}
     }`;
   function frontMesh(specs, look) {
@@ -364,10 +392,11 @@ function buildSilicon(layout, look = {}) {
       ${common}
       attribute vec4 plug;
       attribute vec2 span;
-      varying vec3 vP, vN;
+      varying vec3 vP, vN, vAux;
       varying float vOwner, vSide;
       void main() {
-        vP = vec3(plug.x + position.x * plug.z, mix(span.x, span.y, position.y + 0.5), plug.y + position.z * plug.z);
+        vAux = auxOf(plug.w, uCellAux);
+        vP = vec3(plug.x + position.x * plug.z, mix(span.x, span.y, position.y + 0.5) + vAux.y, plug.y + position.z * plug.z);
         vN = normal;
         vSide = abs(normal.y) > 0.5 ? 0. : 1.;
         vOwner = plug.w;
@@ -391,11 +420,12 @@ function buildSilicon(layout, look = {}) {
     const vertexShader = `
       ${common}
       attribute vec4 cell, meta;
-      varying vec3 vP, vN;
+      varying vec3 vP, vN, vAux;
       varying vec2 vUV;
       varying vec4 vMeta;
       void main() {
-        vP = vec3(cell.x + position.x * cell.z, (position.y + 0.5) * ${STI.toFixed(3)}, cell.y + position.z * cell.w);
+        vAux = auxOf(meta.z, uCellAux);
+        vP = vec3(cell.x + position.x * cell.z, (position.y + 0.5) * ${STI.toFixed(3)} + vAux.y, cell.y + position.z * cell.w);
         vN = normal;
         // Macro coordinates: u along the row, v from the ground rail.
         vUV = vec2((position.x + 0.5) * cell.z, (0.5 - position.z) * cell.w);
@@ -407,10 +437,11 @@ function buildSilicon(layout, look = {}) {
     // N-well under the PMOS half of each row.
     const fragmentShader = `
       ${common}
-      varying vec3 vP, vN;
+      varying vec3 vP, vN, vAux;
       varying vec2 vUV;
       varying vec4 vMeta;
       void main() {
+        if (vAux.x < 0.01) discard;
         float nwell = smoothstep(0.69, 0.71, vUV.y);
         vec3 color = mix(vec3(0.018, 0.022, 0.028), vec3(0.026, 0.021, 0.030), nwell);
         color *= 0.85 + 0.3 * noise(vP.xz * 25.);
@@ -419,8 +450,7 @@ function buildSilicon(layout, look = {}) {
         color *= (0.6 + 0.5 * lit) * (0.35 + 0.65 * max(n.y, 0.));
         float c = 1. - max(dot(n, V), 0.);
         color += (0.02 + 0.4 * pow(c, 5.)) * environment(reflect(-V, n), vP.y) * 0.5;
-        vec3 g = glowOf(vMeta.z, uCellGlow).rgb;
-        color = withMedium(color, vec3(0.), vP);
+        color = withMedium(color * vAux.x, vec3(0.), vP);
         ${finish}
       }`;
     const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader }));
@@ -517,5 +547,6 @@ function buildSilicon(layout, look = {}) {
     sky.scale.setScalar(3000);
   }
   return { scene, uniforms, update, ownedNets, netOwner, lift, centerX, centerY, topReal,
-    netGlow: uniforms.uNetGlow.value, cellGlow: uniforms.uCellGlow.value };
+    netGlow: uniforms.uNetGlow.value, cellGlow: uniforms.uCellGlow.value,
+    netAux: uniforms.uNetAux.value, cellAux: uniforms.uCellAux.value };
 }

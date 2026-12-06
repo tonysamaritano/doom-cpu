@@ -41,6 +41,22 @@ A clip is one JSON shot in `tools/film/shots/<name>.json`. CMake turns it into
 - Near-vertical views are fine; the up vector is corrected automatically.
 - Check every close pass with stills: wide wires and vias can fill the frame.
 
+## Pipeline stages
+
+Start from `shots/pipeline.json` for anything about the five stages. Stage keys
+(`focus`, `lift`, `tint`, `wash`, `surface`, `grid`) are documented in the
+"Pipeline stages" section of `circuit-activity.md`. What works:
+
+- Lower `surface` (0.3–0.45) and raise `wash` so stage colour beats copper.
+  Drop `grid` to ~0.05–0.1 so the power lattice doesn't cover the regions.
+- An exploded stack reads best seen low and wide, with lifts of 45 scene units
+  per stage at `spacing` 2. Fetch goes on top and write back at the bottom.
+- To follow an instruction, hold the camera and move `focus`. Moving between
+  layers is confusing. Read when each stage is busy from the bake's `pipeline`
+  records, and time labels to those windows.
+- Put labels at explicit `at` points with `side` and `rise` so they don't
+  collide with each other, the caption or the strip.
+
 ## Honesty
 
 Captions must match what the trace shows at that moment. Retire timing: reset

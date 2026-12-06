@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import layoutModule from "../html/layout.js";
 import { readBundle, digest } from "../activity/inputs.mjs";
 import { scanVcd } from "../activity/trace.mjs";
+import { STAGE_NAMES, pipelineStages, pipelineOccupancy } from "./stages.mjs";
 
 const [bundle, vcd, output, fromText, toText, scope = "TOP.risc_doom_core", receiptFile] = process.argv.slice(2);
 if (!toText) throw Error("Usage: node bake.mjs viewer.zip capture.vcd activity.json from-tick to-tick [scope] [capture-source.json]");
@@ -121,9 +122,27 @@ for (const [index, net] of [...traced, ...derived].sort((a, b) => a[0] - b[0])) 
   toggles += net.toggles.length;
   if (/^clk$|clknet_/.test(layout.nets[index][0])) clock.push(index);
 }
+// Pipeline stages of the routed cells, and the instruction in each stage.
+const stages = pipelineStages(layout);
+const valueAt = (index, tick) => {
+  const n = traced.get(index);
+  if (!n) return undefined;
+  let flips = 0;
+  for (const t of n.toggles) { if (t > tick) break; flips++; }
+  return n.value ^ (flips & 1);
+};
+const clk = readouts.get("clk");
+const edges = clk ? clk.events.filter(([, v]) => v === 1).map(([t]) => t + from) : [];
+const pipeline = pipelineOccupancy((name, tick) => {
+  const index = netIndex.get(name);
+  return index === undefined ? undefined : valueAt(index, tick);
+}, edges)?.map(([edge, ...slots]) => [edge - from, ...slots]) ?? null;
+
 const routed = layout.nets.filter(n => !n[1] && n[2].length).length;
-const result = { format: "doom-cpu.film-activity.v2", sources, retirements, design: layout.name, from, to, nets, clock,
-  readouts: Object.fromEntries(readouts) };
+const result = { format: "doom-cpu.film-activity.v3", sources, retirements, design: layout.name, from, to, nets, clock,
+  readouts: Object.fromEntries(readouts),
+  stages: { names: STAGE_NAMES, cells: [...stages.cells], nets: [...stages.nets], counts: stages.counts },
+  pipeline };
 const temp = output + "." + randomUUID() + ".tmp";
 try {
   await writeFile(temp, JSON.stringify(result));
@@ -131,3 +150,6 @@ try {
 } finally { await rm(temp, { force: true }); }
 console.log(`${nets.length}/${routed} routed signal nets animated (${traced.size} traced, ` +
   `${derived.size} through buffers), ${toggles} toggles in ticks ${from}-${to}`);
+console.log("Pipeline stages: " + Object.entries(stages.counts).map(([k, v]) => k + " " + v).join(", ") +
+  (stages.unclassified.length ? "; unclassified registers: " + stages.unclassified.slice(0, 8).join(" ") : "") +
+  (pipeline ? "; " + pipeline.length + " cycles of stage occupancy" : "; no stage occupancy readouts"));

@@ -78,6 +78,25 @@ A time key can anchor an editorial beat to a committed write. For example, `[25.
 
 The optional keys are `titles`, `captions`, `credits`, `readouts` (the time window for the cycle, fetch and retire display) and `trace`. Keep captions true to the trace: the readouts come from the simulated core, not from the shot.
 
+### Pipeline stages
+
+Every bake records the pipeline stage of each routed cell and net, and the instruction in each stage on every clock. The [pipeline](../../tools/film/shots/pipeline.json) shot uses them to show the five stages on the die, follow one instruction through them, and then show the pipeline full.
+
+[stages.mjs](../../tools/film/stages.mjs) recovers the stages from the flattened netlist. Synthesis renames cells, but the pipeline registers keep their RTL net names. Each flip-flop joins the stage its register feeds: `fetch.*` is fetch, `d_pc` and the buffered word are decode, `execute.*` and `x_*` are execute, `m_*` and `memory.*` are memory, and `commit.*` is write back. The register file's storage is its own group. Combinational logic joins the stage whose registers it computes. A breadth-first walk runs back from every register input. A gate reached from two stages at the same depth stays neutral. This covers hazard, stall and forwarding control. A net belongs to the stage of its driver. On the routed RD32I core, every one of the 1,671 flip-flops matches a register rule. 281 cells stay neutral, 154 of them clock buffers.
+
+Stage occupancy comes from the pipeline registers just before each rising edge. Execute, memory and write back read `x_valid` with `execute.pc`, `m_valid` with `m_pc`, and `commit.valid` with `retire_pc`. Fetch holds an accepted instruction-memory address until its response. A response hands `d_pc` to decode. A redirect makes the fetch unit drop a stale response, and that flag has no named net. A decoded word therefore counts only if it reaches the ID/EX register. The capture's first program fetches from a slow memory, so one instruction moves through the stages at a time. After the reset at tick 90, a one-cycle memory fills the pipeline. Ticks 101 to 105 have five instructions in flight.
+
+Stage keys interpolate like other camera properties. Arrays hold seven values: fetch, decode, execute, memory, write back, register file and everything else, including the clock tree.
+
+- `focus`: visibility per stage. It scales a stage's surfaces and light. A value under 0.01 removes the stage.
+- `lift`: height per stage in scene units. Distinct lifts give an exploded view of the stages.
+- `tint` (0–1): switching and held light take the stage colours from `defaults.json` instead of gold and teal.
+- `wash`: a steady glow in the stage colour, which paints each region.
+- `surface`: the brightness of bare metal and silicon. Lower it so stage light reads.
+- `grid`: visibility of power straps and fill metal. It defaults to the last `focus` value.
+
+`strip` lists the time windows for the pipeline strip, five slots read from the occupancy records. A word slides to the next slot on the clock edge that moves it. A committed write rises out of write back. `labels` attach text to a stage: `{from, to, stage, text, sub, at, side, rise}`. A label hangs from the densest patch of the stage's cells. The `at` key overrides that anchor with `[DEF x, DEF y]`. `captionY` moves the caption line.
+
 Heights are in microns above the substrate, with metal1 at 0.37 µm. Above metal1, heights scale with `spacing`. At `spacing` 1 the stack is true to the LEF. At `spacing` 4, a camera at height 1 glides just over the transistors under the metal1 pins and vias. At 8, metal4 and metal5 sit far enough apart to fly between them.
 
 ### Rendering
@@ -92,4 +111,4 @@ Heights are in microns above the substrate, with metal1 at 0.37 µm. Above metal
 
 A net at one holds a faint teal level. A transition flashes gold, or blue on the clock tree, and the filament at the wire's center flashes brightest. Driving cells flash along their gate lines and contact plugs. [film.js](../../tools/film/film.js) owns the timeline, glow, HDR bloom, readouts and director. Each frame is a pure function of its index, so preview and export match.
 
-[bake.mjs](../../tools/film/bake.mjs) uses the shared layout parser and streaming VCD reader. Project targets check the capture receipt before baking; the packager checks the exact bundle digest and tick window before publishing. Binary film bakes reject unknown mapped values. Nets traced in the VCD take their simulated values. A net that clock-tree synthesis or the router inserted after mapping has no VCD declaration. When a buffer or inverter drives such a net, the net inherits that cell's input value. The reviewed RD32I capture covers all 9,960 routed signal nets. The larger traced count in the build log also includes nets without regular routed wire. Shots with the same `trace` window share one bake.
+[bake.mjs](../../tools/film/bake.mjs) uses the shared layout parser and streaming VCD reader. It writes `doom-cpu.film-activity.v3`, which adds stages and occupancy to the earlier records. Project targets check the capture receipt before baking; the packager checks the exact bundle digest and tick window before publishing. Binary film bakes reject unknown mapped values. Nets traced in the VCD take their simulated values. A net that clock-tree synthesis or the router inserted after mapping has no VCD declaration. When a buffer or inverter drives such a net, the net inherits that cell's input value. The reviewed RD32I capture covers all 9,960 routed signal nets. The larger traced count in the build log also includes nets without regular routed wire. Shots with the same `trace` window share one bake.

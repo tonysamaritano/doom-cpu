@@ -33,12 +33,48 @@
 
   // ---- Activity ------------------------------------------------------------
   const clock = new Set(activity.clock);
+  // Pipeline stages: 0-4 IF..WB, 5 register file, 6 everything else.
+  const OTHER = 6;
+  const stageOfNet = index => clock.has(index) ? OTHER : activity.stages.nets[index];
+  const stageOfCell = cell => activity.stages.cells[cell];
   const nets = activity.nets.map(([index, initial, toggles, driver]) =>
-    ({ owner: silicon.netOwner.get(index), initial, toggles, driver, clock: clock.has(index) }));
+    ({ owner: silicon.netOwner.get(index), initial, toggles, driver, clock: clock.has(index),
+      stage: stageOfNet(index), driverStage: driver >= 0 ? stageOfCell(driver) : OTHER }));
   const netTexels = silicon.netGlow.image.data, cellTexels = silicon.cellGlow.image.data;
   const palette = edit.palette;
-  function paint(tick, tau, power) {
-    cellTexels.fill(0);
+  const stageColor = edit.stages.colors;
+  const stageHot = stageColor.map(c => c.map(v => v * edit.stages.hot));
+  const mixed = (a, b, u) => u <= 0 ? a : [0, 1, 2].map(i => a[i] + (b[i] - a[i]) * u);
+  const ownerStages = silicon.ownedNets.map(stageOfNet);
+  let auxKey = "";
+  // Visibility, lift and stage index per owner, for the shaders.
+  function arrange({ focus, lift, tint, surface, grid }) {
+    silicon.uniforms.uTint.value = tint;
+    silicon.uniforms.uSurface.value = surface;
+    stageColor.forEach((c, i) => silicon.uniforms.uStageColor.value[i].setRGB(...c));
+    silicon.uniforms.uNeutral.value.set(grid, lift[OTHER], OTHER);
+    const key = focus.join() + "|" + lift.join();
+    if (key === auxKey) return;
+    auxKey = key;
+    const fill = (texels, stageOf, count) => {
+      for (let i = 0; i < count; ++i) {
+        const s = stageOf(i);
+        texels[i * 4] = focus[s];
+        texels[i * 4 + 1] = lift[s];
+        texels[i * 4 + 2] = s;
+      }
+    };
+    fill(silicon.netAux.image.data, i => ownerStages[i], ownerStages.length);
+    fill(silicon.cellAux.image.data, stageOfCell, layout.cells.length);
+    silicon.netAux.needsUpdate = silicon.cellAux.needsUpdate = true;
+  }
+  function paint(tick, tau, power, { focus, tint, wash }) {
+    if (wash > 0) {
+      for (let cell = 0; cell < layout.cells.length; ++cell) {
+        const s = stageOfCell(cell), k = wash * focus[s] * edit.stages.wash;
+        for (let c = 0; c < 3; ++c) cellTexels[cell * 4 + c] = k * stageColor[s][c];
+      }
+    } else cellTexels.fill(0);
     for (const net of nets) {
       const list = net.toggles;
       let lo = 0, hi = list.length;
@@ -46,15 +82,20 @@
       const value = net.initial ^ (lo & 1);
       const flash = lo ? Math.exp(-(tick - list[lo - 1]) / tau) : 0;
       const tone = net.clock ? palette.clock : palette.signal;
+      const f = focus[net.stage];
       if (net.owner !== undefined) {
         const o = net.owner * 4;
-        for (let c = 0; c < 3; ++c) netTexels[o + c] = power * tone.hot[c] * tone.flash * flash;
-        netTexels[o + 3] = net.clock ? 0 : power * tone.level * value;
+        const hot = net.clock ? tone.hot : mixed(tone.hot, stageHot[net.stage], tint);
+        const k = wash * f * edit.stages.wash;
+        for (let c = 0; c < 3; ++c)
+          netTexels[o + c] = f * power * hot[c] * tone.flash * flash + k * stageColor[net.stage][c];
+        netTexels[o + 3] = net.clock ? 0 : f * power * tone.level * value;
       }
       if (net.driver >= 0 && !net.clock) {
-        const o = net.driver * 4;
+        const o = net.driver * 4, s = net.driverStage;
+        const hot = mixed(palette.cell.hot, stageHot[s], tint);
         for (let c = 0; c < 3; ++c)
-          cellTexels[o + c] = Math.max(cellTexels[o + c], power * palette.cell.hot[c] * palette.cell.flash * flash);
+          cellTexels[o + c] = Math.max(cellTexels[o + c], focus[s] * power * hot[c] * palette.cell.flash * flash);
       }
     }
     silicon.netGlow.needsUpdate = true;
@@ -160,6 +201,13 @@
     const [i, j, u] = segment(list, t);
     return THREE.MathUtils.lerp(list[i][name], list[j][name], smooth(clamp01(u)));
   }
+  // Per-stage arrays interpolate element by element.
+  function vector(name, t, fallback) {
+    const list = edit.camera.filter(k => name in k);
+    if (!list.length) return fallback;
+    const [i, j, u] = segment(list, t), e = smooth(clamp01(u));
+    return list[i][name].map((v, k) => THREE.MathUtils.lerp(v, list[j][name][k], e));
+  }
   // Catmull-Rom through the keys that set this property, eased per span so
   // moves settle into holds and accelerate out of them.
   function spline(name, t) {
@@ -190,6 +238,30 @@
     return activity.retirements.findLast(event => event.at <= tick);
   }
   const hex = n => "0x" + (n >>> 0).toString(16).padStart(8, "0");
+  const asmAt = (pc, absolute) =>
+    (edit.programs ?? []).find(p => absolute >= p.from && absolute < p.to)?.asm[String(pc)];
+
+  // Each stage's label sits over its densest patch of cells.
+  const anchors = (() => {
+    const bin = 10, grid = new Map();
+    layout.cells.forEach(([, master, x, y, w, h], cell) => {
+      if (/^(FILLCELL|TAPCELL)/.test(master)) return;
+      const key = stageOfCell(cell) + "," + Math.floor((x + w / 2) / bin) + "," + Math.floor((y + h / 2) / bin);
+      grid.set(key, (grid.get(key) ?? 0) + 1);
+    });
+    return Array.from({ length: 7 }, (_, s) => {
+      let best = [0, centerX, centerY];
+      for (const [key] of grid) {
+        const [k, i, j] = key.split(",").map(Number);
+        if (k !== s) continue;
+        let n = 0;
+        for (let di = -1; di <= 1; ++di) for (let dj = -1; dj <= 1; ++dj) n += grid.get(s + "," + (i + di) + "," + (j + dj)) ?? 0;
+        if (n > best[0]) best = [n, (i + 0.5) * bin, (j + 0.5) * bin];
+      }
+      return best.slice(1);
+    });
+  })();
+  const css = (c, a = 1) => "rgba(" + c.map(v => Math.round(255 * Math.min(1, Math.pow(v, 0.8)))).join(",") + "," + a + ")";
 
   // ---- Frame ---------------------------------------------------------------
   const output = document.getElementById("film");
@@ -221,10 +293,14 @@
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     silicon.update(camera, spacing, scalar("gain", t, undefined), scalar("fog", t, undefined), scalar("strip", t, 1e3));
-    paint(tick, tau, scalar("power", t, 1));
+    const stage = { focus: vector("focus", t, [1, 1, 1, 1, 1, 1, 1]), lift: vector("lift", t, [0, 0, 0, 0, 0, 0, 0]),
+      tint: scalar("tint", t, 0), wash: scalar("wash", t, 0), surface: scalar("surface", t, 1) };
+    stage.grid = scalar("grid", t, stage.focus[OTHER]);
+    arrange(stage);
+    paint(tick, tau, scalar("power", t, 1), stage);
     renderBloomed(scalar("bloom", t, 1), scalar("fade", t, 1), scalar("haze", t, 1), frame % 97);
     ctx.drawImage(renderer.domElement, 0, 0, W, H);
-    hud(t, tick);
+    hud(t, tick, stage);
     last = { t, tick, spacing };
   }
 
@@ -247,7 +323,128 @@
   };
   const sans = (weight, size) => weight + " " + size + "px 'Helvetica Neue', Helvetica, Arial, sans-serif";
   const mono = (weight, size) => weight + " " + size + "px Menlo, 'SF Mono', Consolas, monospace";
-  function hud(t, tick) {
+  function rounded(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  }
+  // Labels hang from a point on each stage's layer.
+  function labels(t, stage) {
+    for (const label of edit.labels ?? []) {
+      const alpha = Math.min(fadeIn(t, label.from, label.from + 0.6), 1 - fadeIn(t, label.to - 0.6, label.to));
+      if (alpha <= 0.001) continue;
+      const s = label.stage, [ax, ay] = label.at ?? anchors[s];
+      const p = world([ax, ay, 0]).add(new THREE.Vector3(0, stage.lift[s] + silicon.lift(label.height ?? 1), 0));
+      const v = p.clone().project(camera);
+      if (v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) continue;
+      const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H;
+      const side = label.side ?? 1, reach = 70 * alpha;
+      const rise = label.rise ?? 70, ex = x + side * (40 + reach), ey = y - rise;
+      const color = stageColor[s];
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = css(color, 0.9);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + side * 40, ey);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      ctx.fillStyle = css(color);
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      const align = side > 0 ? "left" : "right", tx = ex + side * 12;
+      text(label.text, tx, ey + 10, sans(700, 34), css(color), align, alpha);
+      text(label.sub, tx, ey + 44, sans(400, 22), "rgba(236,230,216,0.8)", align, alpha);
+    }
+  }
+  // Five slots read from the pipeline registers. A word slides to the next
+  // stage on the clock edge that moves it.
+  const STAGE_TITLES = ["FETCH", "DECODE", "EXECUTE", "MEMORY", "WRITE BACK"];
+  function strip(t, tick) {
+    const alpha = Math.max(0, ...[].concat(edit.strip ?? []).map(w =>
+      Math.min(fadeIn(t, w.from, w.from + 0.8), 1 - fadeIn(t, w.to - 0.8, w.to))));
+    if (alpha <= 0.01) return;
+    const cycles = activity.pipeline;
+    let k = cycles.findIndex(c => c[0] > tick);
+    if (k < 0) k = cycles.length - 1;
+    const now = cycles[k], before = cycles[k - 1] ?? [now[0] - 2, -1, -1, -1, -1, -1];
+    const edge = before[0], a = smooth(clamp01((tick - edge) / 0.8));
+    const slotW = 262, slotH = 62, gap = 22, x0 = (W - 5 * slotW - 4 * gap) / 2, y0 = H - 122;
+    const slotX = s => x0 + s * (slotW + gap);
+    ctx.globalAlpha = alpha;
+    shade(H - 300, H, 0, 0.75);
+    for (let s = 0; s < 5; ++s) {
+      const c = stageColor[s], busy = now[1 + s] >= 0;
+      text(STAGE_TITLES[s], slotX(s) + 4, y0 - 14, sans(700, 19), css(c, busy ? 1 : 0.55), "left", alpha);
+      ctx.globalAlpha = alpha;
+      rounded(slotX(s), y0, slotW, slotH, 10);
+      ctx.fillStyle = "rgba(8,10,14,0.55)";
+      ctx.fill();
+      ctx.strokeStyle = css(c, busy ? 0.85 : 0.3);
+      ctx.lineWidth = busy ? 2.5 : 1.5;
+      ctx.stroke();
+      if (s < 4) {
+        const cx = slotX(s) + slotW + gap / 2, cy = y0 + slotH / 2;
+        ctx.strokeStyle = "rgba(236,230,216,0.35)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - 4, cy - 7);
+        ctx.lineTo(cx + 3, cy);
+        ctx.lineTo(cx - 4, cy + 7);
+        ctx.stroke();
+      }
+    }
+    const absolute = activity.from + now[0];
+    function pill(pc, position, colorFrom, colorTo, opacity, scale = 1) {
+      if (opacity <= 0.01) return;
+      const color = mixed(stageColor[colorFrom], stageColor[colorTo], clamp01(position - colorFrom));
+      const w = (slotW - 14) * scale, h = (slotH - 14) * scale;
+      const x = x0 + position * (slotW + gap) + (slotW - w) / 2, y = y0 + (slotH - h) / 2;
+      ctx.globalAlpha = alpha * opacity;
+      rounded(x, y, w, h, 8);
+      ctx.fillStyle = css(color, 0.92);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      const asm = asmAt(pc, absolute);
+      text(asm ?? hex(pc), x + w / 2, y + h / 2 + 8, mono(600, asm ? 22 : 19), asm ? "#0b0d10" : "rgba(11,13,16,0.6)",
+        "center", alpha * opacity);
+    }
+    for (let s = 0; s < 5; ++s) {
+      const pc = now[1 + s];
+      if (pc < 0) continue;
+      if (s > 0 && before[s] === pc && before[1 + s] !== pc) pill(pc, s - 1 + a, s - 1, s, 1);
+      else if (before[1 + s] === pc) pill(pc, s, s, s, 1);
+      else pill(pc, s - 0.35 * (1 - a), s, s, a, 0.85 + 0.15 * a);
+    }
+    for (let s = 0; s < 5; ++s) {
+      const pc = before[1 + s];
+      if (pc < 0 || now[1 + s] === pc || (s < 4 && now[2 + s] === pc)) continue;
+      // A finished word leaves to the right; a discarded one fades in place.
+      if (s === 4) pill(pc, 4 + 0.45 * a, 4, 4, 1 - a);
+      else pill(pc, s, s, s, (1 - a) * 0.8, 1 - 0.15 * a);
+    }
+    // Committed results rise out of write back.
+    for (const r of activity.retirements) {
+      const age = tick - r.at;
+      if (age < 0 || age > 2.4 || !r.write || !r.rd) continue;
+      const rise = smooth(clamp01(age / 2.4));
+      const value = Math.abs(r.data | 0) < 1e5 ? String(r.data | 0) : hex(r.data);
+      text("r" + r.rd + " ← " + value, slotX(4) + slotW, y0 - 50 - 40 * rise, mono(700, 34),
+        css(stageColor[4]), "right", alpha * (1 - rise * rise));
+    }
+    // The heartbeat: a pulse on every rising edge, and the cycle count.
+    const beat = Math.exp(-Math.max(0, tick - edge) * 2.2);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(243,196,122," + (0.25 + 0.75 * beat) + ")";
+    ctx.beginPath();
+    ctx.arc(x0 - 46, y0 + slotH / 2, 7 + 6 * beat, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    text("CYCLE " + String(Math.floor(absolute / 2)).padStart(3, "0"), x0 - 72, y0 + slotH / 2 + 9, mono(500, 24),
+      "rgba(236,230,216,0.85)", "right", alpha);
+  }
+  function hud(t, tick, stage) {
     const ink = "#ece6d8", dim = "rgba(236,230,216,0.6)", accent = "#f3c47a";
     shade(0, 260, 0.5, 0);
     shade(H - 240, H, 0, 0.65);
@@ -275,9 +472,11 @@
       }
       (edit.credits ?? []).forEach((line, i) => text(line, W - 96, 64 + 28 * i, sans(400, 20), dim, "right", live));
     }
+    labels(t, stage);
+    strip(t, tick);
     for (const caption of edit.captions ?? []) {
       const alpha = Math.min(fadeIn(t, caption.from, caption.from + 0.5), 1 - fadeIn(t, caption.to - 0.5, caption.to));
-      text(caption.text, W / 2, 196, sans(500, 34), ink, "center", alpha);
+      text(caption.text, W / 2, edit.captionY ?? 196, sans(500, 34), ink, "center", alpha);
     }
   }
 

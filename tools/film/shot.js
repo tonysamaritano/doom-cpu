@@ -7,7 +7,7 @@ function resolveFilmShot(defaults, shot, activity) {
       .map(key => [key, Object.hasOwn(override, key) ? merge(base[key], override[key]) : base[key]]));
   }
   const edit = merge(defaults, shot);
-  if (activity.format !== "doom-cpu.film-activity.v2" ||
+  if (activity.format !== "doom-cpu.film-activity.v3" ||
       edit.trace?.from !== activity.from || edit.trace?.to !== activity.to)
     throw Error("Shot needs a different activity bake. Rebuild its film target.");
   for (const key of ["width", "height", "fps"])
@@ -35,6 +35,11 @@ function resolveFilmShot(defaults, shot, activity) {
     if (!keys.length || keys.some(k => !Array.isArray(k[name]) || k[name].length !== 3 ||
         !k[name].every(Number.isFinite))) throw Error("Invalid camera " + name);
   }
+  for (const name of ["focus", "lift"])
+    if (edit.camera.some(k => name in k && (!Array.isArray(k[name]) || k[name].length !== 7 ||
+        !k[name].every(Number.isFinite)))) throw Error("Camera " + name + " needs seven stage values");
+  if ((edit.strip || edit.labels?.length) && !activity.pipeline) throw Error("Bake has no pipeline occupancy");
+  if (edit.labels?.some(l => !Number.isInteger(l.stage) || l.stage < 0 || l.stage > 6)) throw Error("Invalid label stage");
   if (edit.readouts && ["clk", "reset", "retire_valid", "retire_pc", "wb_write", "wb_rd", "wb_data", "imem_req_addr"]
     .some(name => activity.readouts[name]?.initial == null)) throw Error("Missing architectural readouts");
   return edit;
