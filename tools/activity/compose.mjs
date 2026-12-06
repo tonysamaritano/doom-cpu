@@ -4,7 +4,8 @@ import { readFile, writeFile, rename, rm } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { parseLayout } from "../html/layout.js";
+import layoutModule from "../html/layout.js";
+const { parseLayout } = layoutModule;
 import { readTrace } from "./trace.mjs";
 
 const [bundle, vcd, editFile, output, receiptFile] = process.argv.slice(2);

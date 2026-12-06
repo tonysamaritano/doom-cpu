@@ -39,7 +39,7 @@ sdk_flags = []
 if sys.platform == "darwin":
     sysroot = "-isysroot " + shlex.quote(environment["SDKROOT"])
     sdk_flags = ["-CFLAGS", sysroot, "-LDFLAGS", sysroot]
-subprocess.run([args.verilator.resolve(), "--cc", "--exe", "--build", "-j", "4", "--trace-vcd",
+subprocess.run([args.verilator.resolve(), "--cc", "--exe", "--build", "-j", "4", "--trace-vcd", "--trace-underscore",
                 "--trace-depth", "1", "--top-module", "risc_doom_core", "-Wno-fatal",
                 "-CFLAGS", "-DCORE_CAPTURE_VCD=1 -DTEST_ICACHE=0 -DTEST_RD32IM=0 -std=c++17",
                 *sdk_flags, args.netlist.resolve(), "cells.v", args.harness.resolve()], cwd=work, check=True, env=environment)
