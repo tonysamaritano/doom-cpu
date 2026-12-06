@@ -1,5 +1,8 @@
 #include "Vrisc_doom_core.h"
 #include "verilated_cov.h"
+#if CORE_CAPTURE_VCD
+#include "verilated_vcd_c.h"
+#endif
 #include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
@@ -128,6 +131,17 @@ class CoreTest
     explicit CoreTest(VerilatedContext &context) : dut(&context)
     {
     }
+
+#if CORE_CAPTURE_VCD
+    void capture(const char *path)
+    {
+        dut.trace(&trace, 1);
+        trace.set_time_resolution("1ns");
+        trace.set_time_unit("1ns");
+        trace.open(path);
+        expect(trace.isOpen(), "could not open VCD");
+    }
+#endif
 
     void run()
     {
@@ -704,6 +718,9 @@ class CoreTest
         dut.dmem_rsp_data = dut.dmem_rsp_valid ? data_response->data : 0;
         dut.eval();
 
+#if CORE_CAPTURE_VCD
+        trace.dump(trace_tick++);
+#endif
         if (reset)
         {
             expect(!dut.imem_req_valid && !dut.dmem_req_valid &&
@@ -732,9 +749,16 @@ class CoreTest
 
         dut.clk = 1;
         dut.eval();
+#if CORE_CAPTURE_VCD
+        trace.dump(trace_tick++);
+#endif
         ++cycle;
     }
 
+#if CORE_CAPTURE_VCD
+    VerilatedVcdC trace;
+    uint64_t trace_tick = 0;
+#endif
     Vrisc_doom_core dut;
     std::unordered_map<uint32_t, uint32_t> instructions;
     std::vector<Retirement> retirements;
@@ -760,8 +784,18 @@ int main(int argc, char **argv)
 {
     VerilatedContext context;
     context.threads(1);
+#if CORE_CAPTURE_VCD
+    if (argc != 2)
+        return 2;
+    context.traceEverOn(true);
+#endif
     CoreTest test(context);
+#if CORE_CAPTURE_VCD
+    test.capture(argv[1]);
+#endif
     test.run();
+#if !CORE_CAPTURE_VCD
     if (argc > 1)
         context.coveragep()->write(argv[1]);
+#endif
 }

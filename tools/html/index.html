@@ -9,6 +9,8 @@
   <script defer src="layout.js"></script>
   <script defer src="effects.js"></script>
   <script defer src="io-labels.js"></script>
+  <script defer src="activity-time.js"></script>
+  <script defer src="activity-overlay.js"></script>
   <script defer src="viewer.js"></script>
 </head>
 <body>
@@ -54,6 +56,13 @@
       </div>
     </section>
     <aside>
+      <details class="stack-controls"><summary>Circuit activity</summary>
+        <label>Compiled clip <input id="activityFile" type="file" accept=".html"></label>
+        <div id="activityControls" hidden><button id="activityPlay">Play</button>
+          <input id="activityFrame" type="range" min="0" value="0" aria-label="Activity frame">
+        </div>
+        <output id="activityStatus" aria-live="polite"></output>
+      </details>
       <label for="signalPicker">Highlight net</label>
       <select id="signalPicker"></select>
       <details class="stack-controls" open>

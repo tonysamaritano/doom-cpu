@@ -2,7 +2,7 @@
 
 // Read the rectilinear geometry emitted by OpenROAD. Coordinates in the
 // returned model are microns; layer indices follow technology LEF stack order.
-function parseLayout(def, lefFiles) {
+function parseLayout(def, lefFiles, selectedNets) {
   const clean = text => text.replace(/#[^\n]*/g, "");
   def = clean(def);
   if (!/^\s*END\s+DESIGN\s*$/m.test(def)) throw Error("Incomplete DEF: missing END DESIGN.");
@@ -10,6 +10,8 @@ function parseLayout(def, lefFiles) {
   const layers = [null];
   const layerIds = new Map();
   const macros = new Map();
+  const pinDirections = new Map();
+  const terminals = new Map();
   const viaLayers = new Map();
 
   function layerId(name) {
@@ -26,6 +28,12 @@ function parseLayout(def, lefFiles) {
     } else if (kind === "MACRO") {
       const size = body.match(/\bSIZE\s+(\S+)\s+BY\s+(\S+)\s*;/);
       if (size) macros.set(name, size.slice(1).map(Number));
+      if (selectedNets) {
+        const directions = new Map();
+        for (const [, pin, details] of body.matchAll(/^\s*PIN\s+(\S+)\s*$(.*?)^\s*END\s+\1\s*$/gms))
+          directions.set(pin, details.match(/\bDIRECTION\s+(\w+)/)?.[1]);
+        pinDirections.set(name, directions);
+      }
     } else if (kind === "VIA") {
       viaLayers.set(name, Array.from(body.matchAll(/\bLAYER\s+(\S+)\s*;/g), m => m[1]));
     }
@@ -81,10 +89,27 @@ function parseLayout(def, lefFiles) {
       row.matchAll(/\+\s+LAYER\s+(\S+)\s+WIDTH\s+(\d+)/g), m => [m[1], m[2] / units])));
   }
 
+  const instances = selectedNets && new Map(cells.map(c => [c[0], c]));
+  const ports = selectedNets && new Map(pins.map(p => [p[0], p]));
   const nets = [];
   for (const section of ["NETS", "SPECIALNETS"]) {
     for (const row of entries(section)) {
       const net = row.split(/\s+/)[1];
+      const key = net.replace(/\\([\[\]])/g, "$1");
+      if (selectedNets?.has(key)) {
+        const ends = [];
+        for (const [, inst, pin] of row.split("+", 1)[0].matchAll(/\(\s+(\S+)\s+(\S+)\s+\)/g)) {
+          if (inst === "PIN") {
+            const port = ports.get(pin);
+            if (port) ends.push([pin, port[1], port[2], port[4] === "INPUT" ? "source" : "port"]);
+          } else {
+            const cell = instances.get(inst);
+            if (cell) ends.push([inst + "/" + pin, cell[2] + cell[4] / 2, cell[3] + cell[5] / 2,
+              pinDirections.get(cell[1])?.get(pin) === "OUTPUT" ? "source" : "cell"]);
+          }
+        }
+        terminals.set(key, ends);
+      }
       const segments = [], vias = [];
       const rule = rules.get(row.match(/\+\s+NONDEFAULTRULE\s+(\S+)/)?.[1]);
       const paths = row.split(/(?:\+\s+(?:ROUTED|FIXED|COVER|SHIELD)\s+|\bNEW\s+)(\S+)\s+/);
@@ -118,5 +143,8 @@ function parseLayout(def, lefFiles) {
       nets.push([net, section === "SPECIALNETS", segments, vias]);
     }
   }
-  return { name, die, layers, cells, pins, nets };
+  return { name, die, layers, cells, pins, nets, terminals };
 }
+
+// The offline clip compiler consumes the same physical model as the viewer.
+if (typeof module !== "undefined") module.exports = { parseLayout };

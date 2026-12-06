@@ -53,3 +53,6 @@ add_test(NAME viewer.def-lef
 add_test(NAME toolchain.configure-recovery COMMAND "${CMAKE_COMMAND}"
     "-DMODULE=${PROJECT_SOURCE_DIR}/cmake/LLVM.cmake"
     "-DWORK=${PROJECT_BINARY_DIR}/tests/llvm-recovery" -P "${CMAKE_CURRENT_LIST_DIR}/cmake/LlvmBuildRecovery.cmake")
+
+add_test(NAME viewer.circuit-activity
+    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/activity.mjs" "${CMAKE_COMMAND}")

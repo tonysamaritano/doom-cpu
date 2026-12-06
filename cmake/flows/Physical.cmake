@@ -113,4 +113,6 @@ function(doom_cpu_add_physical target)
         VERBATIM
     )
     add_custom_target("${target}" DEPENDS "${package_stamp}")
+    set_target_properties("${target}" PROPERTIES
+        DOOM_CPU_VIEWER_BUNDLE "${viewer_zip}" DOOM_CPU_PHYSICAL_PROVENANCE "${provenance}")
 endfunction()

@@ -107,6 +107,8 @@ doom_cpu_add_synthesis(${cache_target}-synth DESIGN risc_doom_core CONFIG rd32im
 doom_cpu_add_physical(${cache_target} SYNTHESIS ${cache_target}-synth
     SETTINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/designs/risc-doom-cache-physical.cmake")
 
+include(cmake/flows/CircuitActivity.cmake)
+
 if(BUILD_TESTING)
     include(tests/Project.cmake)
 endif()

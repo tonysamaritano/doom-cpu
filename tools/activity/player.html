@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Circuit activity</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101619;color:#e7ece9;font:16px system-ui}
+main{max-width:1500px;margin:auto;padding:1.5vw}canvas{width:100%;display:block;background:#12191d;border:1px solid #384548}
+nav{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:14px 0}input{flex:1;min-width:9em;accent-color:#71dfc3}
+button,select{background:#202e32;border:1px solid #506366;color:inherit;padding:.6em;border-radius:4px}
+output{font-variant-numeric:tabular-nums}details{overflow-wrap:anywhere}pre{white-space:pre-wrap}
+</style>
+<main><canvas width="1920" height="1080" aria-label="Routed circuit activity"></canvas>
+<nav aria-label="Playback"><button id="play">Play</button><button id="back" aria-label="Previous frame">−1</button>
+<button id="forward" aria-label="Next frame">+1</button><select id="shots" aria-label="Shot"></select>
+<input id="seek" type="range" min="0" value="0" aria-label="Timeline frame"><output id="position"></output></nav>
+<p id="probe" role="status">Select a wire to inspect its bit and connected terminals.</p>
+<details><summary>Compose an edit</summary>
+<p>Mark a range within a shot, then append it. Append ranges in playback order. Shift-drag on the circuit to crop the shot.</p>
+<button id="resetCrop">Reset framing</button>
+<button id="mark">Mark in</button> <output id="marked"></output>
+<button id="append">Append through current frame</button>
+<button id="undo">Undo last cut</button> <button id="save">Save edit JSON</button>
+<ol id="cuts"></ol><output id="editStatus" role="status"></output></details>
+<details><summary>Trace and routing sources</summary><pre id="sources"></pre></details></main>
+<script id="project" type="application/json">/*DATA*/</script><script>/*PLAYER*/</script></html>

@@ -1,6 +1,6 @@
 "use strict";
 
-function openLayout(layout) {
+function openLayout(layout, sourceFiles) {
   const viewport = document.getElementById("viewport");
   const [x0, y0, x1, y1] = layout.die;
   const width = x1 - x0;
@@ -425,10 +425,12 @@ function openLayout(layout) {
     draw();
   });
 
+  const closeActivity = attachActivity(layout, sourceFiles, stack, instances, draw);
   updateCamera();
   const observer = new ResizeObserver(draw);
   observer.observe(viewport);
   return () => {
+    closeActivity();
     observer.disconnect();
     cancelAnimationFrame(viewFrame);
     renderer.dispose();
@@ -485,7 +487,7 @@ form.addEventListener("submit", async event => {
     document.querySelector("main").replaceWith(next);
     next.hidden = false;
     document.getElementById("stats").replaceChildren();
-    closeLayout = openLayout(layout);
+    closeLayout = openLayout(layout, [def, ...lefs]);
     document.querySelector("h1").textContent = layout.name;
     document.title = layout.name + " · Physical layout";
     message.textContent = "";
