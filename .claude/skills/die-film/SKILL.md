@@ -32,6 +32,12 @@ A clip is one JSON shot in `tools/film/shots/<name>.json`. CMake turns it into
   proportions from far away, 4 for gate-level glides at height ~1, 6–8 to fly
   between upper metal layers. Ease spacing between keys; never jump it near the
   camera or the stack moves through the lens.
+- Fly through the transistor contact level along a row boundary (DEF y a
+  multiple of 1.4) at height ~0.25. That corridor has no plugs.
+- `strip` delayers: 0.36 etches everything above the gate level for a
+  plan view of the transistors. Ramp it from ~12 down to 0.36 to etch layer
+  by layer, and back up to re-deposit. To find a busy patch for the reveal,
+  rank cells by toggles from the baked activity in the shot's tick window.
 - Near-vertical views are fine; the up vector is corrected automatically.
 - Check every close pass with stills: wide wires and vias can fill the frame.
 
@@ -40,4 +46,4 @@ A clip is one JSON shot in `tools/film/shots/<name>.json`. CMake turns it into
 Captions must match what the trace shows at that moment. Retire timing: reset
 releases at tick 2, `addi r1, r0, 7` retires at tick 17, `add r2, r1, r1` at 27,
 then `addi r0`, `jalr` and `jal` at 37, 47 and 67. The second reset is at tick 90.
-The wiring and metal1 are real layout; the transistor layer is representative.
+The wiring and metal1 are real layout. The front end is inferred from each cell's metal1 and is representative.

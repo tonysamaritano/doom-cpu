@@ -1,6 +1,6 @@
 {
  "title": "RISC-DOOM silicon, running",
- "duration": 42,
+ "duration": 44,
  "titles": [
   {
    "from": 0.6,
@@ -9,8 +9,8 @@
    "sub": "RD32I core  \u00b7  Nangate45 45 nm  \u00b7  9,959 cells  \u00b7  250 \u00d7 250 \u00b5m"
   },
   {
-   "from": 37.5,
-   "to": 44,
+   "from": 39.5,
+   "to": 46,
    "text": "Every routed wire, switching",
    "sub": "Gate-level simulation of this exact layout, net for net"
   }
@@ -34,22 +34,30 @@
   ],
   [
    22,
-   26
+   24
   ],
   [
-   27,
-   34
+   26,
+   28
+  ],
+  [
+   28.5,
+   30
   ],
   [
    31,
+   50
+  ],
+  [
+   34,
    100
   ],
   [
-   37,
+   40,
    600
   ],
   [
-   42,
+   44,
    600
   ]
  ],
@@ -161,70 +169,137 @@
    "fov": 56
   },
   {
-   "t": 22,
+   "t": 21.5,
    "pos": [
-    137,
-    143,
-    1.15
+    142.6,
+    156.85,
+    0.9
    ],
    "look": [
-    145,
-    150,
+    135,
+    156.85,
     0.1
    ],
    "fov": 62,
-   "spacing": 4
+   "spacing": 4,
+   "strip": 1000
   },
   {
-   "t": 25,
+   "t": 23,
    "pos": [
-    146,
-    150,
-    1.0
+    141,
+    156.85,
+    0.26
    ],
    "look": [
-    154,
-    157,
-    0.1
+    131,
+    156.85,
+    0.19
    ],
-   "fov": 64,
+   "fov": 74
+  },
+  {
+   "t": 26,
+   "pos": [
+    132.2,
+    156.85,
+    0.25
+   ],
+   "look": [
+    122.2,
+    156.85,
+    0.19
+   ],
+   "fov": 74,
    "spacing": 4,
    "power": 1
   },
   {
-   "t": 27,
+   "t": 27.3,
    "pos": [
-    150,
-    152,
-    2.6
+    130.6,
+    157.2,
+    1.0
    ],
    "look": [
-    158,
-    160,
-    0.3
+    130.2,
+    157.8,
+    0
    ],
-   "fov": 58,
-   "spacing": 4
+   "fov": 55,
+   "strip": 12
+  },
+  {
+   "t": 28.8,
+   "pos": [
+    131.1,
+    158,
+    3.2
+   ],
+   "look": [
+    131.1,
+    158.7,
+    0
+   ],
+   "fov": 42,
+   "spacing": 2,
+   "strip": 0.36,
+   "bloom": 0.85
   },
   {
    "t": 31,
    "pos": [
-    160,
-    150,
-    45
+    131.1,
+    158.2,
+    3.6
    ],
    "look": [
-    140,
+    131.1,
+    158.9,
+    0
+   ],
+   "fov": 42,
+   "spacing": 2,
+   "strip": 0.36,
+   "bloom": 0.85
+  },
+  {
+   "t": 32.3,
+   "pos": [
+    131,
+    157.5,
+    9
+   ],
+   "look": [
+    131,
+    159,
+    0
+   ],
+   "fov": 44,
+   "spacing": 3,
+   "strip": 2.5,
+   "bloom": 0.9
+  },
+  {
+   "t": 34,
+   "pos": [
     160,
+    150,
+    40
+   ],
+   "look": [
+    142,
+    158,
     2
    ],
    "fov": 48,
-   "spacing": 6,
-   "power": 1.6,
-   "bloom": 1.2
+   "spacing": 5,
+   "strip": 12,
+   "power": 1.2,
+   "bloom": 1.1
   },
   {
-   "t": 35,
+   "t": 37,
    "pos": [
     290,
     -10,
@@ -238,10 +313,11 @@
    "fov": 38,
    "spacing": 6,
    "power": 2.5,
-   "bloom": 1.4
+   "bloom": 1.4,
+   "strip": 1000
   },
   {
-   "t": 39,
+   "t": 41,
    "pos": [
     125,
     106,
@@ -258,11 +334,11 @@
    "bloom": 1.2
   },
   {
-   "t": 41,
+   "t": 43,
    "fade": 1
   },
   {
-   "t": 42,
+   "t": 44,
    "pos": [
     125,
     108,
@@ -289,17 +365,22 @@
   },
   {
    "from": 19.4,
-   "to": 23,
+   "to": 22.6,
    "text": "Down past the first copper layer, to the transistors"
   },
   {
-   "from": 23.2,
-   "to": 27,
+   "from": 23,
+   "to": 26.2,
    "text": "add r2, r1, r1  \u2014  the ALU computes 7 + 7"
   },
   {
-   "from": 32,
-   "to": 36,
+   "from": 28.6,
+   "to": 31.6,
+   "text": "Metal etched away: gates, diffusion and tungsten contacts"
+  },
+  {
+   "from": 34,
+   "to": 38,
    "text": "The core runs its test programs at full speed"
   }
  ],
@@ -310,6 +391,6 @@
  ],
  "readouts": {
   "from": 4,
-  "to": 38
+  "to": 40
  }
 }

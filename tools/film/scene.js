@@ -8,8 +8,9 @@
 //   - The metal1 inside every placed standard cell (LEF PORT and OBS shapes),
 //     transformed by the cell's placement orientation.
 // Geometry that is representative:
-//   - Diffusion, poly gate fingers and contacts below metal1. The library
-//     abstract has no front-end layers, so these follow the cell's site grid.
+//   - Diffusion, gates, spacers and tungsten contacts below metal1. The
+//     library abstract has no front-end layers, so they are inferred from
+//     each cell's real metal1 (see frontEnd below).
 // Appearance is art-directed: damascene copper with tapered sidewalls and
 // grain, a light-absorbing dielectric volume, etch-stop interfaces, and a
 // silicon substrate. Vertical exaggeration and thickness gain are uniforms so
@@ -36,13 +37,16 @@ function buildSilicon(layout, look = {}) {
     uCopper: { value: new THREE.Color(...(look.copper ?? [0.97, 0.58, 0.40])) },
     uTaper: { value: look.taper ?? 0.16 },
     uHeld: { value: new THREE.Color(...(look.held ?? [0.05, 0.42, 0.62])) },
-    uNetGlow: { value: null }, uCellGlow: { value: null }, uGlowWidth: { value: 256 }
+    uNetGlow: { value: null }, uCellGlow: { value: null }, uGlowWidth: { value: 256 },
+    // Delayering: material above this real height is etched away.
+    uStrip: { value: 1e3 }
   };
   const common = `
-    uniform float uScale, uGain, uH1, uTop, uFog, uTaper, uGlowWidth;
+    uniform float uScale, uGain, uH1, uTop, uFog, uTaper, uGlowWidth, uStrip;
     uniform vec3 uBoxMin, uBoxMax, uFogTop, uFogBottom, uLamp, uLampDir, uCopper, uHeld;
     uniform sampler2D uNetGlow, uCellGlow;
     float liftY(float y) { return y <= uH1 ? y : uH1 + (y - uH1) * uScale; }
+    float realY(float y) { return y <= uH1 ? y : uH1 + (y - uH1) / uScale; }
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float noise(vec2 p) {
       vec2 i = floor(p), f = fract(p);
@@ -115,6 +119,7 @@ function buildSilicon(layout, look = {}) {
     varying float vOwner, vAcross;
     uniform float uRough;
     void main() {
+      if (realY(vP.y) > uStrip) discard;
       vec3 n = normalize(vN);
       vec3 V = normalize(cameraPosition - vP);
       // Copper grains are a few hundred nanometres across.
@@ -251,6 +256,11 @@ function buildSilicon(layout, look = {}) {
   for (const [master, shapes] of layout.cellArtwork) {
     cellShapes.set(master, shapes.filter(s => s.layer === metal1.name).flatMap(s => rectangles(s.coords)));
   }
+  // Front-end dimensions in microns (FreePDK45 scale): a 1.4 µm row, rails,
+  // diffusion bands, 50 nm gates 100 nm tall, 65 nm contacts.
+  const ROW = 1.4, RAIL = 0.1, NBAND = [0.12, 0.48], PBAND = [0.86, 1.28];
+  const STI = 0.012, SURFACE = 0.025, GATE = 0.05, GATE_TOP = 0.125, SPACER = 0.03, CONTACT = 0.065;
+  const frontEnds = new Map(), diffusionSpecs = [], polySpecs = [], plugSpecs = [];
   const cellLines = [], feol = [];
   layout.cells.forEach(([, master, x, y, w, h], index) => {
     const [a, b, c, d] = axes[layout.orientations[index]] || axes.N;
@@ -261,10 +271,166 @@ function buildSilicon(layout, look = {}) {
       cellLines.push([(ax + bx) / 2 - centerX, centerY - (ay + by) / 2, Math.abs(bx - ax), Math.abs(by - ay),
         metal1.height + metal1.thickness / 2, metal1.thickness, index]);
     }
-    const filler = /^(FILLCELL|TAPCELL)/.test(master);
+    const filler = /^(FILLCELL|TAPCELL|ANTENNA)/.test(master);
     feol.push([x + w / 2 - centerX, centerY - (y + h / 2), w, h, d < 0 ? 1 : 0, filler ? 1 : 0, index, Math.round(w / 0.19)]);
+    if (filler) return;
+    if (!frontEnds.has(master)) frontEnds.set(master, frontEnd(cellShapes.get(master) || [], w));
+    const fe = frontEnds.get(master);
+    const place = ([u0, v0, u1, v1]) => {
+      const ax = ox + a * u0 + c * v0, ay = oy + b * u0 + d * v0;
+      const bx = ox + a * u1 + c * v1, by = oy + b * u1 + d * v1;
+      return [(ax + bx) / 2 - centerX, centerY - (ay + by) / 2, Math.abs(bx - ax), Math.abs(by - ay)];
+    };
+    for (const r of fe.diffusion) diffusionSpecs.push([...place(r), 0, SURFACE, index, 0]);
+    for (const r of fe.poly) polySpecs.push([...place(r), SURFACE, GATE_TOP, index, r[4] ?? SPACER]);
+    for (const [u, v, top] of fe.contacts) {
+      const [px, pz] = place([u, v, u, v]);
+      plugSpecs.push([px, pz, CONTACT, index, top ? GATE_TOP : SURFACE, H1 + 0.01]);
+    }
   });
   scene.add(lineMesh(cellLines, "uCellGlow"));
+
+  // ---- Front end ---------------------------------------------------------------
+  // What a cross-section and a delayered plan view of a 45 nm cell show:
+  // silicided diffusion islands set in shallow-trench oxide, polysilicon gates
+  // about 100 nm tall with nitride spacers, and tapered tungsten plugs from the
+  // source, drain and gate pads up to metal1. The library abstract has no
+  // front-end layers, so this is inferred from each cell's real metal1: a
+  // vertical metal1 run over a diffusion band lands on contacts, a pin pad
+  // between the bands lands on a gate contact, and gates sit between
+  // neighbouring contact columns at the 0.19 µm contacted pitch.
+  function frontEnd(rects, width) {
+    const columns = [], contacts = [], pads = [];
+    for (const [rx0, ry0, rx1, ry1] of rects) {
+      if (ry1 <= RAIL || ry0 >= ROW - RAIL || ry1 - ry0 < rx1 - rx0) continue;
+      const cx = (rx0 + rx1) / 2;
+      let landed = false;
+      for (const [b0, b1] of [NBAND, PBAND]) {
+        const lo = Math.max(ry0 + 0.04, b0 + 0.04), hi = Math.min(ry1 - 0.04, b1 - 0.04);
+        if (hi < lo) continue;
+        landed = true;
+        const n = 1 + Math.floor((hi - lo) / 0.14);
+        for (let i = 0; i < n; ++i) contacts.push([cx, n === 1 ? (lo + hi) / 2 : lo + (hi - lo) * i / (n - 1), false]);
+        if (!columns.some(x => Math.abs(x - cx) < 0.05)) columns.push(cx);
+      }
+      const cy = (ry0 + ry1) / 2;
+      if (!landed && cy > NBAND[1] && cy < PBAND[0]) pads.push([cx, cy]);
+    }
+    columns.sort((p, q) => p - q);
+    const gates = [];
+    for (let i = 0; i + 1 < columns.length; ++i) {
+      const gap = columns[i + 1] - columns[i];
+      if (gap < 0.13) continue;
+      const n = Math.max(1, Math.round(gap / 0.19) - 1);
+      for (let k = 1; k <= n; ++k) gates.push(columns[i] + gap * k / (n + 1));
+    }
+    const poly = gates.map(g => [g - GATE / 2, 0.07, g + GATE / 2, ROW - 0.07]);
+    for (const [px, py] of pads) {
+      if (!gates.length) continue;
+      const g = gates.reduce((best, x) => Math.abs(x - px) < Math.abs(best - px) ? x : best);
+      poly.push([Math.min(g, px) - 0.045, py - 0.045, Math.max(g, px) + 0.045, py + 0.045, 0.012]);
+      contacts.push([px, py, true]);
+    }
+    const diffusion = columns.length ? [NBAND, PBAND].map(([b0, b1]) =>
+      [Math.max(0.03, columns[0] - 0.075), b0, Math.min(width - 0.03, columns.at(-1) + 0.075), b1]) : [];
+    return { diffusion, poly, contacts };
+  }
+
+  // Boxes with an optional flare at the base: diffusion and gates with spacers.
+  const frontVertex = `
+    ${common}
+    attribute vec4 box;   // world x, world z, size x, size z
+    attribute vec4 slab;  // bottom, top, owner cell, spacer width
+    varying vec3 vP, vN;
+    varying float vOwner, vSide;
+    void main() {
+      vec2 half_ = 0.5 * box.zw;
+      vec2 s = sign(position.xz);
+      // Spacers flare across the gate's short axis.
+      vec2 across = box.z < box.w ? vec2(1., 0.) : vec2(0., 1.);
+      vec2 h = half_ + (position.y < 0. ? slab.w * across : vec2(0.));
+      float t = slab.y - slab.x;
+      vP = vec3(box.x + s.x * h.x, mix(slab.x, slab.y, position.y + 0.5), box.y + s.y * h.y);
+      vec2 tilt = across * slab.w / max(t, 1e-4);
+      vN = abs(normal.y) > 0.5 ? normal : normalize(vec3(normal.x, dot(abs(normal.xz), tilt), normal.z));
+      vSide = abs(normal.y) > 0.5 ? 0. : 1.;
+      vOwner = slab.z;
+      gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+    }`;
+  const frontFragment = `
+    ${common}
+    uniform vec3 uTopColor, uSideColor;
+    uniform float uMetal, uGlowK, uGrain;
+    varying vec3 vP, vN;
+    varying float vOwner, vSide;
+    void main() {
+      vec3 n = normalize(vN), V = normalize(cameraPosition - vP);
+      float side = clamp(vSide, 0., 1.);
+      float grain = noise(vP.xz * uGrain + vP.y * 40.) * 0.6 + noise(vP.xz * uGrain * 3.1) * 0.4;
+      vec3 albedo = mix(uTopColor, uSideColor, side) * (0.85 + 0.3 * grain);
+      vec3 R = reflect(-V, n);
+      float lit = daylight(vP.y);
+      float c = 1. - max(dot(n, V), 0.);
+      vec3 F = albedo + (1. - albedo) * pow(c, 5.);
+      vec3 diffuse = albedo * (0.5 + 0.5 * lit) * (0.3 + 0.7 * max(n.y, 0.));
+      vec3 metal = F * environment(R, vP.y) * 0.45 + F * uLamp * lit * pow(max(dot(R, uLampDir), 0.), 60.) * 1.2;
+      vec3 color = mix(diffuse, metal, uMetal * (1. - 0.6 * side));
+      color += 0.04 * pow(c, 3.) * environment(R, vP.y);
+      vec3 g = glowOf(vOwner, uCellGlow).rgb;
+      color = withMedium(color, g * uGlowK * (1. - 0.4 * side), vP);
+      ${finish}
+    }`;
+  function frontMesh(specs, look) {
+    const geometry = new THREE.InstancedBufferGeometry().copy(new THREE.BoxGeometry(1, 1, 1));
+    const a = new Float32Array(specs.length * 4), b = new Float32Array(specs.length * 4);
+    specs.forEach((s, i) => { a.set(s.slice(0, 4), i * 4); b.set(s.slice(4, 8), i * 4); });
+    geometry.setAttribute("box", new THREE.InstancedBufferAttribute(a, 4));
+    geometry.setAttribute("slab", new THREE.InstancedBufferAttribute(b, 4));
+    geometry.instanceCount = specs.length;
+    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, uTopColor: { value: new THREE.Color(...look.top) },
+        uSideColor: { value: new THREE.Color(...look.side) }, uMetal: { value: look.metal },
+        uGlowK: { value: look.glow }, uGrain: { value: look.grain } },
+      vertexShader: frontVertex, fragmentShader: frontFragment }));
+    mesh.frustumCulled = false;
+    return mesh;
+  }
+  // Nickel silicide on the source and drain; the trench oxide shows at the edges.
+  scene.add(frontMesh(diffusionSpecs, { top: [0.12, 0.122, 0.13], side: [0.05, 0.055, 0.065], metal: 0.45,
+    glow: 0.04, grain: 60 }));
+  // Silicided polysilicon tops over pale silicon nitride spacers.
+  scene.add(frontMesh(polySpecs, { top: [0.36, 0.28, 0.20], side: [0.16, 0.17, 0.20], metal: 0.5,
+    glow: 0.55, grain: 90 }));
+  // Tungsten plugs, slightly wider at the top where the contact etch opens.
+  {
+    const base = new THREE.CylinderGeometry(0.5, 0.38, 1, 10, 1, false);
+    const geometry = new THREE.InstancedBufferGeometry().copy(base);
+    const a = new Float32Array(plugSpecs.length * 4), b = new Float32Array(plugSpecs.length * 2);
+    plugSpecs.forEach((s, i) => { a.set(s.slice(0, 4), i * 4); b.set(s.slice(4, 6), i * 2); });
+    geometry.setAttribute("plug", new THREE.InstancedBufferAttribute(a, 4));
+    geometry.setAttribute("span", new THREE.InstancedBufferAttribute(b, 2));
+    geometry.instanceCount = plugSpecs.length;
+    const vertexShader = `
+      ${common}
+      attribute vec4 plug;
+      attribute vec2 span;
+      varying vec3 vP, vN;
+      varying float vOwner, vSide;
+      void main() {
+        vP = vec3(plug.x + position.x * plug.z, mix(span.x, span.y, position.y + 0.5), plug.y + position.z * plug.z);
+        vN = normal;
+        vSide = abs(normal.y) > 0.5 ? 0. : 1.;
+        vOwner = plug.w;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+      }`;
+    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, uTopColor: { value: new THREE.Color(0.50, 0.51, 0.54) },
+        uSideColor: { value: new THREE.Color(0.44, 0.45, 0.48) }, uMetal: { value: 0.9 },
+        uGlowK: { value: 0.25 }, uGrain: { value: 140 } },
+      vertexShader, fragmentShader: frontFragment }));
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+  }
   {
     const geometry = new THREE.InstancedBufferGeometry().copy(new THREE.BoxGeometry(1, 1, 1));
     const a = new Float32Array(feol.length * 4), b = new Float32Array(feol.length * 4);
@@ -279,7 +445,7 @@ function buildSilicon(layout, look = {}) {
       varying vec2 vUV;
       varying vec4 vMeta;
       void main() {
-        vP = vec3(cell.x + position.x * cell.z, 0.06 + position.y * 0.12, cell.y + position.z * cell.w);
+        vP = vec3(cell.x + position.x * cell.z, (position.y + 0.5) * ${STI.toFixed(3)}, cell.y + position.z * cell.w);
         vN = normal;
         // Macro coordinates: u along the row, v from the ground rail.
         vUV = vec2((position.x + 0.5) * cell.z, (0.5 - position.z) * cell.w);
@@ -287,53 +453,27 @@ function buildSilicon(layout, look = {}) {
         vMeta = meta;
         gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
       }`;
+    // Trench oxide over the wells: glassy, dark, and faintly showing the
+    // N-well under the PMOS half of each row.
     const fragmentShader = `
       ${common}
       varying vec3 vP, vN;
       varying vec2 vUV;
       varying vec4 vMeta;
-      float box(vec2 p, vec2 lo, vec2 hi) {
-        vec2 w = fwidth(p) * 0.75;
-        vec2 a = smoothstep(lo - w, lo + w, p) * (1. - smoothstep(hi - w, hi + w, p));
-        return a.x * a.y;
-      }
       void main() {
-        float u = vUV.x, v = vUV.y, sites = vMeta.w, width = sites * 0.19;
-        bool filler = vMeta.y > 0.5;
-        float nwell = smoothstep(0.69, 0.71, v);
-        vec3 color = mix(vec3(0.060, 0.066, 0.076), vec3(0.072, 0.068, 0.084), nwell);
-        float diffusion = 0., poly = 0., contact = 0.;
-        if (!filler) {
-          diffusion = max(box(vec2(u, v), vec2(0.07, 0.17), vec2(width - 0.07, 0.55)),
-                       box(vec2(u, v), vec2(0.07, 0.86), vec2(width - 0.07, 1.24)));
-          float k = floor(u / 0.19 + 0.5);
-          if (k >= 1. && k <= sites - 1.) poly = box(vec2(u - k * 0.19, v), vec2(-0.025, 0.11), vec2(0.025, 1.29));
-          float m = floor(u / 0.19);
-          vec2 q = vec2(u - (m + 0.5) * 0.19, v);
-          for (int j = 0; j < 4; ++j) {
-            float cy = j == 0 ? 0.29 : j == 1 ? 0.43 : j == 2 ? 0.98 : 1.12;
-            contact = max(contact, box(q, vec2(-0.032, cy - 0.032), vec2(0.032, cy + 0.032)));
-          }
-          contact *= diffusion * (1. - poly);
-        }
-        float sheen = noise(vP.xz * 30.);
-        color = mix(color, vec3(0.30, 0.31, 0.27) + 0.06 * sheen, diffusion);
-        color = mix(color, vec3(0.36, 0.07, 0.08) + 0.05 * sheen, poly);
-        color = mix(color, vec3(0.55, 0.56, 0.60), contact);
+        float nwell = smoothstep(0.69, 0.71, vUV.y);
+        vec3 color = mix(vec3(0.018, 0.022, 0.028), vec3(0.026, 0.021, 0.030), nwell);
+        color *= 0.85 + 0.3 * noise(vP.xz * 25.);
         vec3 n = normalize(vN), V = normalize(cameraPosition - vP);
         float lit = daylight(vP.y);
-        // The front end sits under the whole stack; give it its own fill so the
-        // transistors stay legible when the film flies down to them.
-        color *= (0.9 + 0.8 * lit) * (0.35 + 0.65 * max(n.y, 0.));
-        color += (0.08 * diffusion + 0.25 * poly + 0.4 * contact) * uLamp * lit *
-                 pow(max(dot(reflect(-V, n), uLampDir), 0.), 30.);
+        color *= (0.6 + 0.5 * lit) * (0.35 + 0.65 * max(n.y, 0.));
+        float c = 1. - max(dot(n, V), 0.);
+        color += (0.02 + 0.4 * pow(c, 5.)) * environment(reflect(-V, n), vP.y) * 0.5;
         vec3 g = glowOf(vMeta.z, uCellGlow).rgb;
-        vec3 e = g * (1.4 * poly + 0.22 * diffusion + 0.6 * contact + 0.03);
-        color = withMedium(color, e, vP);
+        color = withMedium(color, vec3(0.), vP);
         ${finish}
       }`;
-    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader,
-      extensions: { derivatives: true } }));
+    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader }));
     mesh.frustumCulled = false;
     scene.add(mesh);
   }
@@ -408,15 +548,18 @@ function buildSilicon(layout, look = {}) {
   scene.add(sky);
 
   const lift = y => y <= H1 ? y : H1 + (y - H1) * uniforms.uScale.value;
-  function update(camera, scale, gain = 1 + (scale - 1) * 0.05, fog) {
+  function update(camera, scale, gain = 1 + (scale - 1) * 0.05, fog, strip = 1e3) {
     uniforms.uScale.value = scale;
     uniforms.uGain.value = gain;
+    uniforms.uStrip.value = strip;
     if (fog !== undefined) uniforms.uFog.value = fog;
-    const top = lift(topReal);
+    // The dielectric goes with the metal it surrounds.
+    const top = lift(Math.min(topReal, strip));
     uniforms.uBoxMax.value.y = top;
     for (const sheet of sheets) {
       const { real, thickness } = sheet.userData;
       sheet.position.y = lift(real - thickness / 2) + thickness * gain / 2 + 0.004;
+      sheet.visible = real <= strip;
     }
     shell.position.y = top / 2;
     shell.scale.y = top;

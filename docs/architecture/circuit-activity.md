@@ -72,7 +72,7 @@ A shot overrides [defaults.json](../../tools/film/defaults.json). Nested objects
 
 - `duration`: length in seconds.
 - `time`: `[second, tick]` pairs. Film time maps to trace ticks piecewise linearly. One clock cycle is two ticks. Reset releases at tick 2. The first program retires `addi r1, r0, 7` at tick 17 and `add r2, r1, r1` at tick 27.
-- `camera`: keys at time `t`. Each key carries any of `pos` and `look` (`[DEF x µm, DEF y µm, height]`), `fov`, `spacing` (vertical exaggeration of the metal stack), `power` (glow intensity), `bloom`, `fade`, `gain` and `fog`. Each property is interpolated across only the keys that set it. Positions use Catmull-Rom splines.
+- `camera`: keys at time `t`. Each key carries any of `pos` and `look` (`[DEF x µm, DEF y µm, height]`), `fov`, `spacing` (vertical exaggeration of the metal stack), `power` (glow intensity), `bloom`, `fade`, `gain`, `fog` and `strip`. `strip` is a delayering height in real microns: metal and dielectric above it are etched away, as in a reverse-engineering plan view. Use 0.36 to expose the contact and gate level just under metal1. Each property is interpolated across only the keys that set it. Positions use Catmull-Rom splines.
 
 The optional keys are `titles`, `captions`, `credits`, `readouts` (the time window for the cycle, fetch and retire display) and `trace`. Keep captions true to the trace: the readouts come from the simulated core, not from the shot.
 
@@ -85,9 +85,10 @@ Heights are in microns above the substrate, with metal1 at 0.37 µm. Above metal
 - Wires have tapered sidewalls, edge roughness and grain. They sit in a dielectric volume, and fog accumulates over the real micron path length through it.
 - Vias are tapered cuts sized per layer.
 - The standard cells' metal1 shapes are drawn from the LEF.
-- The transistor layer is drawn on the real cell placements and site grid: diffusion, poly gates and contacts. It is representative because no FEOL GDS is used.
+- The front end follows the structures that 45 nm cross-sections and delayered plan views show. Silicided diffusion islands sit in dark trench oxide over the wells. Polysilicon gates stand 100 nm tall, 50 nm wide, with flared nitride spacers and silicided tops. Tapered tungsten plugs rise from the diffusion and gate pads to metal1. The library abstract has no front-end layers, so each cell's front end is inferred from its real metal1. A vertical metal1 run over a diffusion band lands on source and drain contacts. A pin pad between the bands lands on a gate contact, with a poly strap to the nearest gate. Gates sit between neighbouring contact columns at the 0.19 µm contacted pitch. Fillers have no front end.
+- Rows are 1.4 µm tall. Along a row boundary, a 0.3 µm corridor under the shared power rail holds no plugs, so a camera at height 0.25 can fly through the contact level.
 
-A net at one holds a faint teal level. A transition flashes gold, or blue on the clock tree, and the filament at the wire's center flashes brightest. Driving cells flash at their poly gates. [film.js](../../tools/film/film.js) owns the timeline, glow, HDR bloom, readouts and director. Each frame is a pure function of its index, so preview and export match.
+A net at one holds a faint teal level. A transition flashes gold, or blue on the clock tree, and the filament at the wire's center flashes brightest. Driving cells flash along their gate lines and contact plugs. [film.js](../../tools/film/film.js) owns the timeline, glow, HDR bloom, readouts and director. Each frame is a pure function of its index, so preview and export match.
 
 [bake.mjs](../../tools/film/bake.mjs) reads the DEF connectivity and LEF pin directions. Nets traced in the VCD take their simulated values. A net that clock-tree synthesis or the router inserted after mapping has no VCD declaration. When a buffer or inverter drives such a net, the net inherits that cell's input value. All 9,960 routed signal nets are animated: 11,445 traced nets and 145 derived through buffers. Shots with the same `trace` window share one bake.
 

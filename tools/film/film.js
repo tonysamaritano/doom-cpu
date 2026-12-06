@@ -235,7 +235,7 @@
     camera.near = Math.max(0.01, Math.min(1, Math.abs(camera.position.y) * 0.004));
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    silicon.update(camera, spacing, scalar("gain", t, undefined), scalar("fog", t, undefined));
+    silicon.update(camera, spacing, scalar("gain", t, undefined), scalar("fog", t, undefined), scalar("strip", t, 1e3));
     paint(tick, tau, scalar("power", t, 1));
     renderBloomed(scalar("bloom", t, 1), scalar("fade", t, 1), scalar("haze", t, 1), frame % 97);
     ctx.drawImage(renderer.domElement, 0, 0, W, H);
