@@ -499,17 +499,6 @@ function openLayout(layout, surfaceTexture, sourceFiles) {
   });
 
   const closeActivity = attachActivity(layout, sourceFiles, stack, instances, draw);
-  // Scripted films drive the same scene, camera and layer stack directly.
-  globalThis.dieStage = {
-    scene, camera, renderer, layout, stack, instances, wafer, surface, cells, viaMeshes, powerMeshes, pinMeshes,
-    centerX, centerY, size,
-    setStack(scale, exposed) {
-      spacingInput.value = scale;
-      exposedLayer.disabled = exposed == null;
-      exposedLayer.value = exposed == null ? "" : String(exposed);
-      updateSpacing();
-    }
-  };
   updateCamera();
   if (location.hash === "#layered") setView(false);
   const observer = new ResizeObserver(draw);

@@ -1,0 +1,15 @@
+{
+ "title": "Clock tree",
+ "duration": 12,
+ "time": [[0, 0], [1.5, 0], [11, 24], [12, 24]],
+ "camera": [
+  {"t": 0, "pos": [125, 60, 260], "look": [125, 125, 0], "fov": 36, "spacing": 3, "power": 0, "bloom": 1.1, "fade": 0},
+  {"t": 0.8, "fade": 1},
+  {"t": 1.5, "power": 1},
+  {"t": 6, "pos": [60, 70, 120], "look": [120, 130, 4], "fov": 40, "spacing": 5},
+  {"t": 11, "pos": [40, 150, 70], "look": [125, 125, 4], "fov": 44, "spacing": 6, "fade": 1},
+  {"t": 12, "pos": [36, 154, 66], "look": [125, 125, 4], "fade": 0}
+ ],
+ "captions": [{"from": 2, "to": 6, "text": "Every edge, the clock tree fires across the die"}],
+ "readouts": {"from": 1.5, "to": 11.5}
+}

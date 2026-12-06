@@ -44,18 +44,50 @@ The compiler reads geometry once per compilation, streams VCD input, retains tra
 
 `viewer.circuit-activity` exercises composition from a physical ZIP and VCD including coordinate and driver checks, sparse routing, vector order, four-state values, source mismatch and preservation of a previous output. Run the optional media smoke check with `node tests/viewer/activity.mjs cmake --video` on a host with Chromium, ffmpeg and ffprobe. It opens the physical viewer, attaches the clip, scrubs it, rejects a wrong geometry digest, and checks the encoded video stream.
 
-## Die film
+## Die films
 
-`die-film` renders the routed RD32I core in the 3D viewer scene with every routed signal net animated from the same gate-level capture. `die-film-video` encodes it at 1920×1080, 30 fps, using the host GPU through headless Chrome.
+Each JSON file in [tools/film/shots/](../../tools/film/shots/) is a shot. It renders the routed RD32I core with every routed signal net animated from the same gate-level capture. CMake registers two targets per shot:
+
+| Target | Output |
+|---|---|
+| `film-<shot>` | `build/targets/film/<shot>.html`, a self-contained page with a director mode |
+| `film-<shot>-video` | `build/targets/film/<shot>.mp4`, 1920×1080, encoded on the host GPU through headless Chrome |
+
+`die-film` and `die-film-video` are aliases for the `silicon` shot.
 
 ```sh
-cmake --build --preset default --target die-film-video
+cmake --build --preset default --target film-silicon-video
 ```
 
-The film target has three steps:
+### Make a new clip
 
-1. [bake.mjs](../../tools/film/bake.mjs) reads the DEF connectivity and LEF pin directions. Nets traced in the VCD take their simulated values. A net that clock-tree synthesis or the router inserted after mapping has no VCD declaration. When a buffer or inverter drives such a net, the net inherits that cell's input value. All 9,960 routed signal nets are animated: 11,445 traced nets and 145 derived through buffers. The bake also extracts the reset, fetch, retirement and writeback readouts that the on-screen display shows.
-2. [build.mjs](../../tools/film/build.mjs) packs the viewer, the layout, the baked activity and an edit into one HTML page. Open it in a browser to preview. Space pauses and the arrow keys step. Add `#t=15&pause` to the URL to open on a given second.
-3. [film.js](../../tools/film/film.js) adds an additive glow copy of each animated wire, via and driving cell. A net at one glows teal. A transition flashes gold, or blue on the clock tree, and decays over a few trace ticks. The camera, layer spacing, viewer shading mode, power ramp and bloom follow the keys in [silicon.json](../../tools/film/silicon.json). A piecewise map converts film seconds to trace ticks. Each frame is a pure function of its index, so the preview and the export match.
+1. Copy [clock-tree.json](../../tools/film/shots/clock-tree.json) to `tools/film/shots/<name>.json`. Reconfigure, or let the build reconfigure itself, and the targets appear.
+2. Build `film-<name>`. Serve the repository root (`python3 -m http.server 8765`, or the `film` launch configuration) and open `http://localhost:8765/build/targets/film/<name>.html#edit=/tools/film/shots/<name>.json`. With `#edit`, a page refresh reloads the shot without a rebuild.
+3. Direct the camera. Space plays, the arrow keys step (Shift steps one second), and Home rewinds. Press C for a free camera. Drag to look, WASD to fly, Q and E to move down and up, and the wheel to set speed. Press K to record a camera key at the current time. The key goes to the panel and the clipboard, ready to paste into `camera`. Add `&t=12&pause` to open on a given second.
+4. Review stills before encoding: `FRAMES=300,450 CHROME_GPU=1 node tools/activity/export.mjs build/targets/film/<name>.html out/` writes PNGs for those frame numbers. Then build `film-<name>-video`.
 
-Camera positions are DEF microns, with the third coordinate as height in viewer units. Layer heights scale with `spacing`. At `spacing` 8, metal4 sits about 6.5 units up and metal5 about 11, so a camera at height 9 flies between them. For the exporter, `FRAMES=0,300 node tools/activity/export.mjs page.html out/` writes PNG stills instead of a video.
+### Shot format
+
+A shot overrides [defaults.json](../../tools/film/defaults.json). Nested objects merge and arrays replace. Shared settings live in `defaults.json`: frame size, palette, glow decay, bloom, material look, the program listing for retire captions, and the baked `trace` window. A shot needs only these keys:
+
+- `duration`: length in seconds.
+- `time`: `[second, tick]` pairs. Film time maps to trace ticks piecewise linearly. One clock cycle is two ticks. Reset releases at tick 2. The first program retires `addi r1, r0, 7` at tick 17 and `add r2, r1, r1` at tick 27.
+- `camera`: keys at time `t`. Each key carries any of `pos` and `look` (`[DEF x µm, DEF y µm, height]`), `fov`, `spacing` (vertical exaggeration of the metal stack), `power` (glow intensity), `bloom`, `fade`, `gain` and `fog`. Each property is interpolated across only the keys that set it. Positions use Catmull-Rom splines.
+
+The optional keys are `titles`, `captions`, `credits`, `readouts` (the time window for the cycle, fetch and retire display) and `trace`. Keep captions true to the trace: the readouts come from the simulated core, not from the shot.
+
+Heights are in microns above the substrate, with metal1 at 0.37 µm. Above metal1, heights scale with `spacing`. At `spacing` 1 the stack is true to the LEF. At `spacing` 4, a camera at height 1 glides just over the transistors under the metal1 pins and vias. At 8, metal4 and metal5 sit far enough apart to fly between them.
+
+### Rendering
+
+[scene.js](../../tools/film/scene.js) builds the die from the routed DEF and the LEFs. The scene contains these elements:
+
+- Wires have tapered sidewalls, edge roughness and grain. They sit in a dielectric volume, and fog accumulates over the real micron path length through it.
+- Vias are tapered cuts sized per layer.
+- The standard cells' metal1 shapes are drawn from the LEF.
+- The transistor layer is drawn on the real cell placements and site grid: diffusion, poly gates and contacts. It is representative because no FEOL GDS is used.
+
+A net at one holds a faint teal level. A transition flashes gold, or blue on the clock tree, and the filament at the wire's center flashes brightest. Driving cells flash at their poly gates. [film.js](../../tools/film/film.js) owns the timeline, glow, HDR bloom, readouts and director. Each frame is a pure function of its index, so preview and export match.
+
+[bake.mjs](../../tools/film/bake.mjs) reads the DEF connectivity and LEF pin directions. Nets traced in the VCD take their simulated values. A net that clock-tree synthesis or the router inserted after mapping has no VCD declaration. When a buffer or inverter drives such a net, the net inherits that cell's input value. All 9,960 routed signal nets are animated: 11,445 traced nets and 145 derived through buffers. Shots with the same `trace` window share one bake.
+

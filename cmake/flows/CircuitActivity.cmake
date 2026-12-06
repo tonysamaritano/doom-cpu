@@ -29,23 +29,49 @@ block()
         DEPENDS "${out}/program.html" "${src}/export.mjs" VERBATIM)
     add_custom_target(core-activity-clip DEPENDS "${out}/program.mp4")
 
-    # The die film animates every routed net in the 3D viewer scene.
+    # Die films: every JSON shot in tools/film/shots/ becomes `film-<shot>` (a
+    # self-contained HTML page with the director) and `film-<shot>-video` (MP4).
+    # A shot's `trace` window (or the one in defaults.json) selects the baked ticks; shots that share a window
+    # share one bake.
     set(film_src "${PROJECT_SOURCE_DIR}/tools/film")
-    set(film "${PROJECT_BINARY_DIR}/targets/die-film")
-    set(viewer_sources "${PROJECT_SOURCE_DIR}/tools/html/index.html" "${PROJECT_SOURCE_DIR}/tools/html/layout.js"
-        "${PROJECT_SOURCE_DIR}/tools/html/viewer.js" "${PROJECT_SOURCE_DIR}/tools/html/effects.js"
-        "${PROJECT_SOURCE_DIR}/tools/html/io-labels.js" "${PROJECT_SOURCE_DIR}/tools/html/activity-overlay.js")
-    add_custom_command(OUTPUT "${film}/activity.json"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${film}"
-        COMMAND node "${film_src}/bake.mjs" "${bundle}" "${out}/capture.vcd" "${film}/activity.json" 0 600
-        DEPENDS "${out}/capture.vcd" "${bundle}" "${film_src}/bake.mjs" "${PROJECT_SOURCE_DIR}/tools/html/layout.js" VERBATIM)
-    add_custom_command(OUTPUT "${film}/silicon.html"
-        COMMAND node "${film_src}/build.mjs" "${bundle}" "${film}/activity.json" "${film_src}/silicon.json" "${film}/silicon.html"
-        DEPENDS "${film}/activity.json" "${bundle}" "${film_src}/build.mjs" "${film_src}/film.js"
-            "${film_src}/silicon.json" ${viewer_sources} VERBATIM)
-    add_custom_target(die-film DEPENDS "${film}/silicon.html")
-    add_custom_command(OUTPUT "${film}/silicon.mp4"
-        COMMAND "${CMAKE_COMMAND}" -E env CHROME_GPU=1 node "${src}/export.mjs" "${film}/silicon.html" "${film}/silicon.mp4"
-        DEPENDS "${film}/silicon.html" "${src}/export.mjs" VERBATIM)
-    add_custom_target(die-film-video DEPENDS "${film}/silicon.mp4")
+    set(film_root "${PROJECT_BINARY_DIR}/targets/film")
+    set(film_scripts "${film_src}/build.mjs" "${film_src}/defaults.json" "${film_src}/scene.js" "${film_src}/film.js"
+        "${PROJECT_SOURCE_DIR}/tools/html/layout.js" "${PROJECT_SOURCE_DIR}/tools/html/vendor/three.min.js")
+    file(GLOB shots CONFIGURE_DEPENDS "${film_src}/shots/*.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${film_src}/defaults.json" ${shots})
+    file(READ "${film_src}/defaults.json" defaults_json)
+    string(JSON default_from GET "${defaults_json}" trace from)
+    string(JSON default_to GET "${defaults_json}" trace to)
+    set(windows)
+    foreach(shot_file IN LISTS shots)
+        get_filename_component(shot "${shot_file}" NAME_WE)
+        file(READ "${shot_file}" shot_json)
+        string(JSON from ERROR_VARIABLE missing GET "${shot_json}" trace from)
+        string(JSON to ERROR_VARIABLE missing GET "${shot_json}" trace to)
+        if(missing)
+            set(from ${default_from})
+            set(to ${default_to})
+        endif()
+        set(activity "${film_root}/activity-${from}-${to}.json")
+        if(NOT "${from}-${to}" IN_LIST windows)
+            list(APPEND windows "${from}-${to}")
+            add_custom_command(OUTPUT "${activity}"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${film_root}"
+                COMMAND node "${film_src}/bake.mjs" "${bundle}" "${out}/capture.vcd" "${activity}" ${from} ${to}
+                DEPENDS "${out}/capture.vcd" "${bundle}" "${film_src}/bake.mjs"
+                    "${PROJECT_SOURCE_DIR}/tools/html/layout.js" VERBATIM)
+        endif()
+        add_custom_command(OUTPUT "${film_root}/${shot}.html"
+            COMMAND node "${film_src}/build.mjs" "${bundle}" "${activity}" "${shot_file}" "${film_root}/${shot}.html"
+            DEPENDS "${activity}" "${bundle}" "${shot_file}" ${film_scripts} VERBATIM)
+        add_custom_target(film-${shot} DEPENDS "${film_root}/${shot}.html")
+        add_custom_command(OUTPUT "${film_root}/${shot}.mp4"
+            COMMAND "${CMAKE_COMMAND}" -E env CHROME_GPU=1
+                node "${src}/export.mjs" "${film_root}/${shot}.html" "${film_root}/${shot}.mp4"
+            DEPENDS "${film_root}/${shot}.html" "${src}/export.mjs" VERBATIM)
+        add_custom_target(film-${shot}-video DEPENDS "${film_root}/${shot}.mp4")
+    endforeach()
+    # Original names for the flagship shot.
+    add_custom_target(die-film DEPENDS film-silicon)
+    add_custom_target(die-film-video DEPENDS film-silicon-video)
 endblock()

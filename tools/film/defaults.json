@@ -1,0 +1,77 @@
+{
+ "title": "Die film",
+ "width": 1920,
+ "height": 1080,
+ "fps": 30,
+ "palette": {
+  "signal": {
+   "on": [
+    0.04,
+    0.36,
+    0.55
+   ],
+   "level": 0.45,
+   "hot": [
+    5.5,
+    2.7,
+    0.6
+   ],
+   "flash": 1
+  },
+  "clock": {
+   "on": [
+    0.2,
+    0.22,
+    0.9
+   ],
+   "level": 0.3,
+   "hot": [
+    1.2,
+    1.5,
+    5.0
+   ],
+   "flash": 0.6
+  },
+  "cell": {
+   "hot": [
+    5.0,
+    2.0,
+    0.5
+   ],
+   "flash": 0.9
+  }
+ },
+ "glow": {
+  "minTau": 0.7,
+  "rateTau": 2.0,
+  "captionTicks": 10
+ },
+ "bloom": {
+  "threshold": 0.95
+ },
+ "look": {
+  "fog": 0.006,
+  "held": [
+   0.04,
+   0.36,
+   0.55
+  ]
+ },
+ "programs": [
+  {
+   "from": 0,
+   "to": 90,
+   "asm": {
+    "0": "addi r1, r0, 7",
+    "4": "add r2, r1, r1",
+    "8": "addi r0, r2, 1",
+    "12": "jalr r0, r0, 16",
+    "16": "jal r0, 0"
+   }
+  }
+ ],
+ "trace": {
+  "from": 0,
+  "to": 600
+ }
+}

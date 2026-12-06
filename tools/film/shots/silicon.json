@@ -1,21 +1,20 @@
 {
  "title": "RISC-DOOM silicon, running",
- "width": 1920,
- "height": 1080,
- "fps": 30,
- "duration": 36,
- "titles": {
-  "open": [
-   "RISC-DOOM",
-   "RD32I core  \u00b7  Nangate45 45 nm  \u00b7  9,959 cells  \u00b7  250 \u00d7 250 \u00b5m"
-  ],
-  "close": [
-   "Every routed wire, switching",
-   "Gate-level simulation of this exact layout, net for net"
-  ]
- },
- "credit": "Gate-level simulation of the routed netlist",
- "credit2": "9,960 of 9,960 routed signal nets animated",
+ "duration": 42,
+ "titles": [
+  {
+   "from": 0.6,
+   "to": 7.5,
+   "text": "RISC-DOOM",
+   "sub": "RD32I core  \u00b7  Nangate45 45 nm  \u00b7  9,959 cells  \u00b7  250 \u00d7 250 \u00b5m"
+  },
+  {
+   "from": 37.5,
+   "to": 44,
+   "text": "Every routed wire, switching",
+   "sub": "Gate-level simulation of this exact layout, net for net"
+  }
+ ],
  "time": [
   [
    0,
@@ -30,23 +29,27 @@
    10
   ],
   [
-   22,
-   34
+   17,
+   17.5
   ],
   [
-   24.5,
-   48
+   22,
+   26
   ],
   [
    27,
+   34
+  ],
+  [
+   31,
    100
   ],
   [
-   33,
+   37,
    600
   ],
   [
-   36,
+   42,
    600
   ]
  ],
@@ -64,7 +67,6 @@
     0
    ],
    "fov": 34,
-   "wafer": 1,
    "spacing": 1,
    "power": 0,
    "bloom": 1,
@@ -87,7 +89,7 @@
    "pos": [
     125,
     108,
-    470
+    420
    ],
    "look": [
     125,
@@ -95,7 +97,6 @@
     0
    ],
    "fov": 34,
-   "wafer": 1,
    "spacing": 1
   },
   {
@@ -111,7 +112,6 @@
     8
    ],
    "fov": 38,
-   "wafer": 0,
    "spacing": 6
   },
   {
@@ -127,8 +127,8 @@
     4
    ],
    "fov": 44,
-   "bloom": 1,
-   "spacing": 8
+   "spacing": 8,
+   "bloom": 1
   },
   {
    "t": 17,
@@ -143,41 +143,88 @@
     1.2
    ],
    "fov": 52,
-   "bloom": 1.25
+   "spacing": 8,
+   "bloom": 1.2
   },
   {
-   "t": 20.5,
+   "t": 19.5,
    "pos": [
-    132,
+    133,
     139,
-    9.6
+    5.5
    ],
    "look": [
-    148,
-    158,
-    1.0
+    143,
+    150,
+    0.5
    ],
    "fov": 56
   },
   {
-   "t": 24.5,
+   "t": 22,
    "pos": [
-    144,
-    146,
-    34
+    137,
+    143,
+    1.15
    ],
    "look": [
-    142,
+    145,
+    150,
+    0.1
+   ],
+   "fov": 62,
+   "spacing": 4
+  },
+  {
+   "t": 25,
+   "pos": [
+    146,
+    150,
+    1.0
+   ],
+   "look": [
+    154,
+    157,
+    0.1
+   ],
+   "fov": 64,
+   "spacing": 4,
+   "power": 1
+  },
+  {
+   "t": 27,
+   "pos": [
+    150,
+    152,
+    2.6
+   ],
+   "look": [
+    158,
+    160,
+    0.3
+   ],
+   "fov": 58,
+   "spacing": 4
+  },
+  {
+   "t": 31,
+   "pos": [
+    160,
+    150,
+    45
+   ],
+   "look": [
+    140,
     160,
     2
    ],
-   "fov": 50,
-   "wafer": 0,
-   "spacing": 8,
-   "bloom": 1.25
+   "fov": 48,
+   "spacing": 6,
+   "power": 1.6,
+   "bloom": 1.2
   },
   {
-   "t": 28,
+   "t": 35,
    "pos": [
     290,
     -10,
@@ -189,10 +236,12 @@
     10
    ],
    "fov": 38,
-   "bloom": 1
+   "spacing": 6,
+   "power": 2.5,
+   "bloom": 1.4
   },
   {
-   "t": 33,
+   "t": 39,
    "pos": [
     125,
     106,
@@ -204,15 +253,16 @@
     0
    ],
    "fov": 34,
-   "wafer": 1,
-   "spacing": 1
+   "spacing": 1,
+   "power": 1.6,
+   "bloom": 1.2
   },
   {
-   "t": 35,
+   "t": 41,
    "fade": 1
   },
   {
-   "t": 36,
+   "t": 42,
    "pos": [
     125,
     108,
@@ -223,7 +273,6 @@
     125,
     0
    ],
-   "fov": 34,
    "fade": 0
   }
  ],
@@ -239,73 +288,28 @@
    "text": "Each flash is a wire switching in gate-level simulation"
   },
   {
-   "from": 18.4,
-   "to": 22.4,
+   "from": 19.4,
+   "to": 23,
+   "text": "Down past the first copper layer, to the transistors"
+  },
+  {
+   "from": 23.2,
+   "to": 27,
    "text": "add r2, r1, r1  \u2014  the ALU computes 7 + 7"
   },
   {
-   "from": 27.4,
-   "to": 31.6,
+   "from": 32,
+   "to": 36,
    "text": "The core runs its test programs at full speed"
   }
  ],
- "programs": [
-  {
-   "from": 0,
-   "to": 90,
-   "asm": {
-    "0": "addi r1, r0, 7",
-    "4": "add r2, r1, r1",
-    "8": "addi r0, r2, 1",
-    "12": "jalr r0, r0, 16",
-    "16": "jal r0, 0"
-   }
-  }
+ "credits": [
+  "Gate-level simulation of the routed netlist",
+  "9,960 of 9,960 routed signal nets animated",
+  "Wiring from the routed DEF \u00b7 transistor layer representative"
  ],
- "palette": {
-  "signal": {
-   "on": [
-    0.04,
-    0.36,
-    0.55
-   ],
-   "level": 0.45,
-   "hot": [
-    3.2,
-    1.6,
-    0.35
-   ],
-   "flash": 1
-  },
-  "clock": {
-   "on": [
-    0.2,
-    0.22,
-    0.9
-   ],
-   "level": 0.3,
-   "hot": [
-    0.7,
-    0.9,
-    3.0
-   ],
-   "flash": 0.6
-  },
-  "cell": {
-   "hot": [
-    2.4,
-    1.0,
-    0.3
-   ],
-   "flash": 0.9
-  }
- },
- "glow": {
-  "minTau": 0.7,
-  "rateTau": 2.0,
-  "captionTicks": 10
- },
- "bloom": {
-  "threshold": 0.85
+ "readouts": {
+  "from": 4,
+  "to": 38
  }
 }
