@@ -38,7 +38,7 @@ function attachActivity(layout, files, layers, instances, draw) {
       }
     }
     for (const [layer, group] of groups) {
-      const mesh = instances(group.boxes, 0xffffff);
+      const mesh = instances(group.boxes, new THREE.MeshBasicMaterial({ color: 0xffffff }));
       layers.get(layer).add(mesh);
       meshes.push(mesh);
       for (const span of group.spans) ranges.push({ ...span, mesh });

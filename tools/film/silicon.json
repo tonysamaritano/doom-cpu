@@ -1,0 +1,311 @@
+{
+ "title": "RISC-DOOM silicon, running",
+ "width": 1920,
+ "height": 1080,
+ "fps": 30,
+ "duration": 36,
+ "titles": {
+  "open": [
+   "RISC-DOOM",
+   "RD32I core  \u00b7  Nangate45 45 nm  \u00b7  9,959 cells  \u00b7  250 \u00d7 250 \u00b5m"
+  ],
+  "close": [
+   "Every routed wire, switching",
+   "Gate-level simulation of this exact layout, net for net"
+  ]
+ },
+ "credit": "Gate-level simulation of the routed netlist",
+ "credit2": "9,960 of 9,960 routed signal nets animated",
+ "time": [
+  [
+   0,
+   0
+  ],
+  [
+   5.5,
+   0
+  ],
+  [
+   9,
+   10
+  ],
+  [
+   22,
+   34
+  ],
+  [
+   24.5,
+   48
+  ],
+  [
+   27,
+   100
+  ],
+  [
+   33,
+   600
+  ],
+  [
+   36,
+   600
+  ]
+ ],
+ "camera": [
+  {
+   "t": 0,
+   "pos": [
+    125,
+    106,
+    500
+   ],
+   "look": [
+    125,
+    125,
+    0
+   ],
+   "fov": 34,
+   "wafer": 1,
+   "spacing": 1,
+   "power": 0,
+   "bloom": 1,
+   "fade": 0
+  },
+  {
+   "t": 1.2,
+   "fade": 1
+  },
+  {
+   "t": 3.5,
+   "power": 0
+  },
+  {
+   "t": 5,
+   "power": 1
+  },
+  {
+   "t": 5.5,
+   "pos": [
+    125,
+    108,
+    470
+   ],
+   "look": [
+    125,
+    125,
+    0
+   ],
+   "fov": 34,
+   "wafer": 1,
+   "spacing": 1
+  },
+  {
+   "t": 9.5,
+   "pos": [
+    10,
+    -30,
+    170
+   ],
+   "look": [
+    120,
+    125,
+    8
+   ],
+   "fov": 38,
+   "wafer": 0,
+   "spacing": 6
+  },
+  {
+   "t": 13,
+   "pos": [
+    95,
+    92,
+    52
+   ],
+   "look": [
+    140,
+    150,
+    4
+   ],
+   "fov": 44,
+   "bloom": 1,
+   "spacing": 8
+  },
+  {
+   "t": 17,
+   "pos": [
+    127,
+    133,
+    9.4
+   ],
+   "look": [
+    141,
+    151,
+    1.2
+   ],
+   "fov": 52,
+   "bloom": 1.25
+  },
+  {
+   "t": 20.5,
+   "pos": [
+    132,
+    139,
+    9.6
+   ],
+   "look": [
+    148,
+    158,
+    1.0
+   ],
+   "fov": 56
+  },
+  {
+   "t": 24.5,
+   "pos": [
+    144,
+    146,
+    34
+   ],
+   "look": [
+    142,
+    160,
+    2
+   ],
+   "fov": 50,
+   "wafer": 0,
+   "spacing": 8,
+   "bloom": 1.25
+  },
+  {
+   "t": 28,
+   "pos": [
+    290,
+    -10,
+    190
+   ],
+   "look": [
+    125,
+    125,
+    10
+   ],
+   "fov": 38,
+   "bloom": 1
+  },
+  {
+   "t": 33,
+   "pos": [
+    125,
+    106,
+    520
+   ],
+   "look": [
+    125,
+    125,
+    0
+   ],
+   "fov": 34,
+   "wafer": 1,
+   "spacing": 1
+  },
+  {
+   "t": 35,
+   "fade": 1
+  },
+  {
+   "t": 36,
+   "pos": [
+    125,
+    108,
+    505
+   ],
+   "look": [
+    125,
+    125,
+    0
+   ],
+   "fov": 34,
+   "fade": 0
+  }
+ ],
+ "captions": [
+  {
+   "from": 9.6,
+   "to": 13,
+   "text": "Reset releases. The clock tree fires on every edge."
+  },
+  {
+   "from": 13.4,
+   "to": 17.2,
+   "text": "Each flash is a wire switching in gate-level simulation"
+  },
+  {
+   "from": 18.4,
+   "to": 22.4,
+   "text": "add r2, r1, r1  \u2014  the ALU computes 7 + 7"
+  },
+  {
+   "from": 27.4,
+   "to": 31.6,
+   "text": "The core runs its test programs at full speed"
+  }
+ ],
+ "programs": [
+  {
+   "from": 0,
+   "to": 90,
+   "asm": {
+    "0": "addi r1, r0, 7",
+    "4": "add r2, r1, r1",
+    "8": "addi r0, r2, 1",
+    "12": "jalr r0, r0, 16",
+    "16": "jal r0, 0"
+   }
+  }
+ ],
+ "palette": {
+  "signal": {
+   "on": [
+    0.04,
+    0.36,
+    0.55
+   ],
+   "level": 0.45,
+   "hot": [
+    3.2,
+    1.6,
+    0.35
+   ],
+   "flash": 1
+  },
+  "clock": {
+   "on": [
+    0.2,
+    0.22,
+    0.9
+   ],
+   "level": 0.3,
+   "hot": [
+    0.7,
+    0.9,
+    3.0
+   ],
+   "flash": 0.6
+  },
+  "cell": {
+   "hot": [
+    2.4,
+    1.0,
+    0.3
+   ],
+   "flash": 0.9
+  }
+ },
+ "glow": {
+  "minTau": 0.7,
+  "rateTau": 2.0,
+  "captionTicks": 10
+ },
+ "bloom": {
+  "threshold": 0.85
+ }
+}

@@ -28,4 +28,24 @@ block()
         COMMAND node "${src}/export.mjs" "${out}/program.html" "${out}/program.mp4"
         DEPENDS "${out}/program.html" "${src}/export.mjs" VERBATIM)
     add_custom_target(core-activity-clip DEPENDS "${out}/program.mp4")
+
+    # The die film animates every routed net in the 3D viewer scene.
+    set(film_src "${PROJECT_SOURCE_DIR}/tools/film")
+    set(film "${PROJECT_BINARY_DIR}/targets/die-film")
+    set(viewer_sources "${PROJECT_SOURCE_DIR}/tools/html/index.html" "${PROJECT_SOURCE_DIR}/tools/html/layout.js"
+        "${PROJECT_SOURCE_DIR}/tools/html/viewer.js" "${PROJECT_SOURCE_DIR}/tools/html/effects.js"
+        "${PROJECT_SOURCE_DIR}/tools/html/io-labels.js" "${PROJECT_SOURCE_DIR}/tools/html/activity-overlay.js")
+    add_custom_command(OUTPUT "${film}/activity.json"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${film}"
+        COMMAND node "${film_src}/bake.mjs" "${bundle}" "${out}/capture.vcd" "${film}/activity.json" 0 600
+        DEPENDS "${out}/capture.vcd" "${bundle}" "${film_src}/bake.mjs" "${PROJECT_SOURCE_DIR}/tools/html/layout.js" VERBATIM)
+    add_custom_command(OUTPUT "${film}/silicon.html"
+        COMMAND node "${film_src}/build.mjs" "${bundle}" "${film}/activity.json" "${film_src}/silicon.json" "${film}/silicon.html"
+        DEPENDS "${film}/activity.json" "${bundle}" "${film_src}/build.mjs" "${film_src}/film.js"
+            "${film_src}/silicon.json" ${viewer_sources} VERBATIM)
+    add_custom_target(die-film DEPENDS "${film}/silicon.html")
+    add_custom_command(OUTPUT "${film}/silicon.mp4"
+        COMMAND "${CMAKE_COMMAND}" -E env CHROME_GPU=1 node "${src}/export.mjs" "${film}/silicon.html" "${film}/silicon.mp4"
+        DEPENDS "${film}/silicon.html" "${src}/export.mjs" VERBATIM)
+    add_custom_target(die-film-video DEPENDS "${film}/silicon.mp4")
 endblock()

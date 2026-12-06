@@ -13,7 +13,12 @@ const chrome = process.env.CHROME || (process.platform === "darwin" ?
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "chromium");
 const profile = await mkdtemp(join(tmpdir(), "circuit-clip-"));
 const temporary = output + "." + randomUUID() + ".mp4";
-const browser = spawn(chrome, ["--headless", "--disable-gpu", "--disable-background-networking",
+// Software rendering is the portable default; CHROME_GPU=1 uses the host GPU.
+const gpu = process.env.CHROME_GPU === "1" ? ["--use-angle=metal", "--enable-gpu"] : ["--disable-gpu"];
+// FRAMES=0,90,180 renders only those frames; a directory output receives PNGs.
+const only = process.env.FRAMES?.split(",").map(Number);
+const stills = output.endsWith("/");
+const browser = spawn(chrome, ["--headless", ...gpu, "--disable-background-networking",
   "--no-first-run", "--remote-debugging-pipe", "--user-data-dir=" + profile],
   { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
 const pending = new Map();
@@ -51,7 +56,8 @@ try {
   const { targetId } = await call("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await call("Target.attachToTarget", { targetId, flatten: true });
   await call("Page.enable", {}, sessionId);
-  const nav = await call("Page.navigate", { url: pathToFileURL(resolve(input)).href }, sessionId);
+  const url = /^https?:/.test(input) ? input : pathToFileURL(resolve(input)).href;
+  const nav = await call("Page.navigate", { url: url + (url.includes("#") ? "" : "#export") }, sessionId);
   if (nav.errorText) throw Error(nav.errorText);
   async function evaluate(expression) {
     const r = await call("Runtime.evaluate", { expression, returnByValue: true }, sessionId);
@@ -59,20 +65,35 @@ try {
     return r.result.value;
   }
   let meta;
-  for (let attempt = 0; attempt < 200 && !meta; ++attempt) {
+  for (let attempt = 0; attempt < 1200 && !meta; ++attempt) {
     meta = await evaluate("window.circuitClip && [circuitClip.count, circuitClip.fps]");
+    const failure = await evaluate("document.body?.dataset.filmError");
+    if (failure) throw Error(failure);
     if (!meta) await new Promise(done => setTimeout(done, 50));
   }
   if (!meta) throw Error("The file did not initialize a circuit clip");
   const [count, fps] = meta;
+  const frameCanvas = "(circuitClip.canvas || document.querySelector('canvas'))";
+  if (stills) {
+    const { writeFile, mkdir } = await import("node:fs/promises");
+    await mkdir(output, { recursive: true });
+    for (const f of only ?? Array.from({ length: count }, (_, i) => i)) {
+      const png = await evaluate("circuitClip.render(" + f + ");" + frameCanvas + ".toDataURL('image/png')");
+      await writeFile(join(output, "frame-" + String(f).padStart(5, "0") + ".png"), Buffer.from(png.slice(png.indexOf(",") + 1), "base64"));
+    }
+    console.log((only ?? []).length + " stills: " + output);
+    process.exit(0);
+  }
   encoder = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "image2pipe", "-framerate",
     String(fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
     "-movflags", "+faststart", temporary], { stdio: ["pipe", "ignore", "inherit"] });
   const encoded = once(encoder, "close");
   encoded.catch(() => {});
   encoder.stdin.on("error", () => {});
+  const started = Date.now();
   for (let f = 0; f < count; ++f) {
-    const png = await evaluate("circuitClip.render(" + f + ");document.querySelector('canvas').toDataURL('image/png')");
+    const png = await evaluate("circuitClip.render(" + f + ");" + frameCanvas + ".toDataURL('image/png')");
+    if (f % 60 === 59) console.log("frame " + (f + 1) + "/" + count + " · " + ((Date.now() - started) / (f + 1)).toFixed(0) + " ms/frame");
     const bytes = Buffer.from(png.slice(png.indexOf(",") + 1), "base64");
     await new Promise((done, fail) => encoder.stdin.write(bytes, err => err ? fail(err) : done()));
   }

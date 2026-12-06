@@ -43,3 +43,19 @@ A shot's `from` and `to` are inclusive VCD ticks. Its `frames` is a positive int
 The compiler reads geometry once per compilation, streams VCD input, retains transitions only for requested signals through the last requested tick, and embeds only selected routes plus placed-cell footprints. Per-shot geometry is cached and frame seeking uses binary search over signal transitions. Compilation still holds the parsed DEF in memory. Movie encoding processes one frame at a time. Re-editing the shot JSON reuses the capture and route; only new physical inputs require a new verified capture.
 
 `viewer.circuit-activity` exercises composition from a physical ZIP and VCD including coordinate and driver checks, sparse routing, vector order, four-state values, source mismatch and preservation of a previous output. Run the optional media smoke check with `node tests/viewer/activity.mjs cmake --video` on a host with Chromium, ffmpeg and ffprobe. It opens the physical viewer, attaches the clip, scrubs it, rejects a wrong geometry digest, and checks the encoded video stream.
+
+## Die film
+
+`die-film` renders the routed RD32I core in the 3D viewer scene with every routed signal net animated from the same gate-level capture. `die-film-video` encodes it at 1920×1080, 30 fps, using the host GPU through headless Chrome.
+
+```sh
+cmake --build --preset default --target die-film-video
+```
+
+The film target has three steps:
+
+1. [bake.mjs](../../tools/film/bake.mjs) reads the DEF connectivity and LEF pin directions. Nets traced in the VCD take their simulated values. A net that clock-tree synthesis or the router inserted after mapping has no VCD declaration. When a buffer or inverter drives such a net, the net inherits that cell's input value. All 9,960 routed signal nets are animated: 11,445 traced nets and 145 derived through buffers. The bake also extracts the reset, fetch, retirement and writeback readouts that the on-screen display shows.
+2. [build.mjs](../../tools/film/build.mjs) packs the viewer, the layout, the baked activity and an edit into one HTML page. Open it in a browser to preview. Space pauses and the arrow keys step. Add `#t=15&pause` to the URL to open on a given second.
+3. [film.js](../../tools/film/film.js) adds an additive glow copy of each animated wire, via and driving cell. A net at one glows teal. A transition flashes gold, or blue on the clock tree, and decays over a few trace ticks. The camera, layer spacing, viewer shading mode, power ramp and bloom follow the keys in [silicon.json](../../tools/film/silicon.json). A piecewise map converts film seconds to trace ticks. Each frame is a pure function of its index, so the preview and the export match.
+
+Camera positions are DEF microns, with the third coordinate as height in viewer units. Layer heights scale with `spacing`. At `spacing` 8, metal4 sits about 6.5 units up and metal5 about 11, so a camera at height 9 flies between them. For the exporter, `FRAMES=0,300 node tools/activity/export.mjs page.html out/` writes PNG stills instead of a video.
