@@ -11,7 +11,7 @@ The root [CMakeLists.txt](CMakeLists.txt) registers the supported combinations o
 | `pong-nangate45-synth` | Yosys maps the same configured RTL to Nangate45. OpenROAD links the exported netlist against the Liberty and LEFs. |
 | `pong-nangate45` | Consumes the checked synthesis target, places and routes it, reopens the DEF, and packages it with the exact LEFs used. |
 
-Use the default Ninja/Clang preset. Put outputs under `build/targets/<target>/`, shared downloads under `build/downloads/`, and installed tools under `build/toolchain/`. All build work belongs under the ignored `build/` tree. Local plans go in the ignored `.plans/` directory.
+Use the default Ninja/Clang preset. Put outputs under `build/targets/<target>/`, shared downloads under `build/downloads/`, and installed tools under `build/toolchain/`. All build work belongs under the ignored `build/` tree. Local plans and reviews go in the ignored `.plans/` directory, not `docs/`.
 
 The base CPU uses the same physical flow. Build `risc-doom-core-nangate45` for the routed DEF and matching LEFs, or `risc-doom-core-nangate45-synth` for the mapped netlist.
 
