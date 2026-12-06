@@ -16,12 +16,9 @@
   // `#edit=/tools/film/shots/x.json` reloads the shot from a dev server, so
   // camera and timing changes need only a page refresh.
   const embedded = id => JSON.parse(document.getElementById(id).textContent);
-  const isObject = v => v && typeof v === "object" && !Array.isArray(v);
-  const merge = (base, over) => Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(over)])]
-    .map(k => [k, k in over ? (isObject(base[k]) && isObject(over[k]) ? merge(base[k], over[k]) : over[k]) : base[k]]));
   const shot = params.get("edit") ? await (await fetch(params.get("edit"), { cache: "no-store" })).json()
     : embedded("film-edit");
-  const edit = merge(embedded("film-defaults"), shot);
+  const edit = resolveFilmShot(embedded("film-defaults"), shot, activity);
   const layout = parseLayout(def, lefs);
   if (layout.name !== activity.design) throw Error("Activity belongs to " + activity.design);
   const W = edit.width, H = edit.height, fps = edit.fps;
@@ -178,14 +175,6 @@
       .add(p1.clone().multiplyScalar(3).sub(p0).sub(p2.clone().multiplyScalar(3)).add(p3).multiplyScalar(s3))
       .multiplyScalar(0.5);
   }
-  function tickAt(t) {
-    const keys = edit.time;
-    const i = keys.findLastIndex(k => k[0] <= t);
-    if (i < 0) return keys[0][1];
-    if (i >= keys.length - 1) return keys.at(-1)[1];
-    const [t0, k0] = keys[i], [t1, k1] = keys[i + 1];
-    return k0 + (k1 - k0) * (t - t0) / (t1 - t0);
-  }
   // Camera keys are DEF microns with a third coordinate in scene height.
   const world = ([x, y, z]) => new THREE.Vector3(x - centerX, z, centerY - y);
   const layout3 = v => [+(v.x + centerX).toFixed(2), +(centerY - v.z).toFixed(2), +v.y.toFixed(2)];
@@ -198,11 +187,7 @@
     return value;
   };
   function lastRetire(tick) {
-    let at = -1;
-    for (const [t, v] of activity.readouts.retire_valid.events) { if (t > tick) break; if (v === 1) at = t; }
-    if (at < 0) return null;
-    return { at, pc: readout("retire_pc", at) >>> 0, write: readout("wb_write", at),
-      rd: readout("wb_rd", at), data: readout("wb_data", at) >>> 0 };
+    return activity.retirements.findLast(event => event.at <= tick);
   }
   const hex = n => "0x" + (n >>> 0).toString(16).padStart(8, "0");
 
@@ -215,8 +200,8 @@
   let last = { t: 0, tick: 0, spacing: 1 };
   function render(frame) {
     const t = frame / fps;
-    const tick = Math.max(0, Math.min(activity.to - activity.from, tickAt(t)));
-    const rate = Math.abs(tickAt(t + 1 / fps) - tickAt(t));
+    const tick = Math.max(0, Math.min(activity.to - activity.from, filmTickAt(edit.time, t)));
+    const rate = Math.abs(filmTickAt(edit.time, t + 1 / fps) - tick);
     const tau = Math.max(edit.glow.minTau, edit.glow.rateTau * rate);
     const spacing = scalar("spacing", t, 1);
     if (free.on) {
@@ -276,7 +261,7 @@
       1 - fadeIn(t, readouts.to - 0.8, readouts.to)) : 0;
     if (live > 0.01) {
       const reset = readout("reset", tick);
-      text("CYCLE " + String(Math.floor(tick / 2)).padStart(4, "0") + (reset ? "   RESET" : ""), 96, H - 150,
+      text("CYCLE " + String(Math.floor((activity.from + tick) / 2)).padStart(4, "0") + (reset ? "   RESET" : ""), 96, H - 150,
         mono(500, 26), reset ? accent : ink, "left", live);
       text("FETCH " + hex(readout("imem_req_addr", tick)), 96, H - 112, mono(500, 26), dim, "left", live);
       const r = lastRetire(tick);
@@ -297,7 +282,7 @@
   }
 
   window.circuitClip = { count, fps, canvas: output, render, silicon, camera };
-  if (location.hash.includes("export")) return;
+  if (params.has("export")) return;
 
   // ---- Director ------------------------------------------------------------
   // Space plays. Arrows step (Shift: one second). C toggles a free camera:

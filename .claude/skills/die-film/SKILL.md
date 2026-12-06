@@ -44,6 +44,7 @@ A clip is one JSON shot in `tools/film/shots/<name>.json`. CMake turns it into
 ## Honesty
 
 Captions must match what the trace shows at that moment. Retire timing: reset
-releases at tick 2, `addi r1, r0, 7` retires at tick 17, `add r2, r1, r1` at 27,
-then `addi r0`, `jalr` and `jal` at 37, 47 and 67. The second reset is at tick 90.
+releases at tick 2. The first writes become valid at ticks 17 and 27 and commit
+at ticks 19 and 29. Use a `firstWrite` time key for a narrated register write;
+the shot resolver gets its tick from the bake. The second reset is at tick 90.
 The wiring and metal1 are real layout. The front end is inferred from each cell's metal1 and is representative.

@@ -249,17 +249,11 @@ function cellPinMask(layout, maxTextureSize) {
     }
     paths.set(master, path);
   }
-  const axes = {
-    N: [1, 0, 0, 1], S: [-1, 0, 0, -1], FN: [-1, 0, 0, 1], FS: [1, 0, 0, -1],
-    W: [0, 1, -1, 0], E: [0, -1, 1, 0], FW: [0, -1, -1, 0], FE: [0, 1, 1, 0]
-  };
   const sx = canvas.width / (right - left);
   const sy = canvas.height / (top - bottom);
   ctx.fillStyle = "white";
-  layout.cells.forEach(([, master, x, y, w, h], index) => {
-    const [a, b, c, d] = axes[layout.orientations[index]];
-    const ox = x + (a < 0 || c < 0 ? w : 0);
-    const oy = y + (b < 0 || d < 0 ? h : 0);
+  layout.cells.forEach(([, master], index) => {
+    const [a, b, c, d, ox, oy] = placementTransform(layout, index);
     ctx.setTransform(sx * a, -sy * b, sx * c, -sy * d, sx * (ox - left), sy * (top - oy));
     ctx.fill(paths.get(master));
   });

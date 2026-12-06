@@ -11,8 +11,8 @@
   {
    "from": 39.5,
    "to": 46,
-   "text": "Every routed wire, switching",
-   "sub": "Gate-level simulation of this exact layout, net for net"
+   "text": "Every routed wire, driven by simulation",
+   "sub": "Gate-level simulation, mapped onto this exact layout"
   }
  ],
  "time": [
@@ -37,8 +37,8 @@
    24
   ],
   [
-   26,
-   28
+   25.5,
+   {"firstWrite": {"pc": 4, "rd": 2, "data": 14}}
   ],
   [
    28.5,
@@ -366,7 +366,7 @@
   {
    "from": 19.4,
    "to": 22.6,
-   "text": "Down past the first copper layer, to the transistors"
+   "text": "Below the copper: the transistor level (representative)"
   },
   {
    "from": 23,
@@ -385,7 +385,7 @@
   }
  ],
  "credits": [
-  "Gate-level simulation of the routed netlist",
+  "Gate-level simulation of the mapped netlist",
   "9,960 of 9,960 routed signal nets animated",
   "Wiring from the routed DEF \u00b7 transistor layer representative"
  ],

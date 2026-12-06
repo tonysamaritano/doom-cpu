@@ -1,9 +1,7 @@
 // Compile a verified physical ZIP, a VCD, and an edit into a portable player.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, rm } from "node:fs/promises";
-import { createReadStream } from "node:fs";
-import { resolve } from "node:path";
-import { execFileSync } from "node:child_process";
+import { readBundle, digest } from "./inputs.mjs";
 import layoutModule from "../html/layout.js";
 const { parseLayout } = layoutModule;
 import { readTrace } from "./trace.mjs";
@@ -29,15 +27,7 @@ for (const shot of edit.shots) {
       shot.view[2] <= shot.view[0] || shot.view[3] <= shot.view[1])) throw Error("Invalid view in " + shot.title);
   shot.signals.forEach(s => names.add(s));
 }
-const entries = execFileSync("unzip", ["-Z1", resolve(bundle)], { encoding: "utf8" }).trim().split("\n");
-const defs = entries.filter(f => f.endsWith(".def"));
-const lefs = entries.filter(f => f.endsWith(".lef"));
-if (defs.length !== 1 || !lefs.length) throw Error("Expected one DEF and its LEFs");
-function extract(name) {
-  if (!/^[\w./-]+$/.test(name) || name.startsWith("-")) throw Error("Unsupported bundle entry: " + name);
-  return execFileSync("unzip", ["-p", resolve(bundle), name], { encoding: "utf8", maxBuffer: 512 * 1024 ** 2 });
-}
-const def = extract(defs[0]);
+const { def, libraries } = readBundle(bundle);
 const trace = await readTrace(vcd, edit.scope, names, Math.max(...edit.shots.map(s => s.to)));
 function bitKey(channel, offset) {
   if (channel.keys) return channel.keys[offset];
@@ -48,7 +38,6 @@ function bitKey(channel, offset) {
 const selectedNets = new Set();
 for (const c of trace.channels.values())
   for (let i = 0; i < c.width; ++i) selectedNets.add(bitKey(c, i));
-const libraries = lefs.map(extract);
 const layout = parseLayout(def, libraries, selectedNets);
 const contentHash = text => createHash("sha256").update(text).digest("hex");
 if (layout.name !== edit.design) throw Error("Expected design " + edit.design + ", got " + layout.name);
@@ -69,11 +58,6 @@ for (const channel of trace.channels.values()) {
   }
   if (!channel.bits.length) throw Error("No routed DEF wire for " + channel.name);
   console.log(channel.name + ": " + channel.bits.length + "/" + channel.width + " bits routed");
-}
-async function digest(path) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest("hex");
 }
 const data = { format: "doom-cpu.activity.v1", edit, geometry: { def: contentHash(def), lefs: libraries.map(contentHash).sort() }, timescale: trace.timescale, die: layout.die, cells: layout.cells.map(c => c.slice(2)),
   channels: [...trace.channels.values()], sources: { bundle: await digest(bundle), vcd: await digest(vcd) } };

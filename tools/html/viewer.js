@@ -12,7 +12,7 @@ async function loadWaferSurface(design, name) {
   return texture;
 }
 
-function openLayout(layout, surfaceTexture, sourceFiles) {
+function openLayout(layout, surfaceTexture, sourceFiles, renderer) {
   const viewport = document.getElementById("viewport");
   const [x0, y0, x1, y1] = layout.die;
   const width = x1 - x0;
@@ -20,7 +20,6 @@ function openLayout(layout, surfaceTexture, sourceFiles) {
   const size = Math.max(width, depth);
   const centerX = (x0 + x1) / 2;
   const centerY = (y0 + y1) / 2;
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   viewport.append(renderer.domElement);
   renderer.domElement.setAttribute("aria-hidden", "true");
@@ -558,16 +557,36 @@ form.addEventListener("submit", async event => {
     if (!lefs.length) throw Error("Add the technology and cell LEFs, then open the layout.");
     const [design, ...libraries] = await Promise.all([def, ...lefs].map(file => file.text()));
     const layout = parseLayout(design, libraries);
-    const texture = await loadWaferSurface(design, layout.name);
-    if (closeLayout) closeLayout();
+    let texture, warning = "";
+    try {
+      texture = await loadWaferSurface(design, layout.name);
+    } catch (error) {
+      warning = "Illustrated surface unavailable: " + error.message;
+    }
+    const previous = document.querySelector("main");
+    const stats = document.getElementById("stats");
+    const previousStats = Array.from(stats.children);
     const next = template.cloneNode(true);
-    document.querySelector("main").replaceWith(next);
     next.hidden = false;
-    document.getElementById("stats").replaceChildren();
-    closeLayout = openLayout(layout, texture, [def, ...lefs]);
+    previous.replaceWith(next);
+    stats.replaceChildren();
+    let renderer, closeNext;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      closeNext = openLayout(layout, texture, [def, ...lefs], renderer);
+    } catch (error) {
+      renderer?.dispose();
+      renderer?.forceContextLoss();
+      texture?.dispose();
+      next.replaceWith(previous);
+      stats.replaceChildren(...previousStats);
+      throw error;
+    }
+    closeLayout?.();
+    closeLayout = closeNext;
     document.querySelector("h1").textContent = layout.name;
     document.title = layout.name + " · Physical layout";
-    message.textContent = "";
+    message.textContent = warning;
   } catch (error) {
     message.textContent = error.message;
   } finally {

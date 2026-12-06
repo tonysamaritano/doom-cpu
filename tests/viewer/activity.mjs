@@ -1,10 +1,17 @@
 // Exercise the compiler from ZIP + VCD through the exact player model.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import shotModule from "../../tools/film/shot.js";
+import nangate45 from "../../tools/film/nangate45.js";
+assert.deepEqual(nangate45.representativeFrontEnd([], 1), { diffusion: [], poly: [], contacts: [] });
+const front = nangate45.representativeFrontEnd([[0.1, 0.15, 0.2, 0.45], [0.48, 0.15, 0.58, 0.45]], 1);
+assert.equal(front.poly.length, 1);
+assert.ok(Math.abs((front.poly[0][0] + front.poly[0][2]) / 2 - 0.34) < 1e-9);
 
 const root = mkdtempSync(join(tmpdir(), "activity-test-"));
 try {
@@ -71,6 +78,72 @@ b1 !
   assert.deepEqual(bus.bits[0].segments, [[1, 1, 2, 1, 7, 0.1]]);
   assert.deepEqual(local.events, [[0, "00"], [4, "1z"]]);
   assert.equal(local.bits.length, 2);
+  // Film activity is indexed by physical net order. Even an identically named
+  // reroute must fail before a previous deliverable is replaced.
+  const tool = file => fileURLToPath(new URL("../../tools/film/" + file, import.meta.url));
+  const bake = [tool("bake.mjs"), "layout.zip", "film.vcd", "activity.json", "2", "12", "top"];
+  const invocation = args => spawnSync(process.execPath, args, { cwd: root, encoding: "utf8" });
+  writeFileSync(join(root, "film.vcd"), vcd);
+  assert.match(invocation(bake).stderr, /known value/);
+  const binary = vcd.replace("bx !", "b0 !").replace("z#", "1#");
+  writeFileSync(join(root, "film.vcd"), binary);
+  execFileSync(process.execPath, bake, { cwd: root });
+  const baked = JSON.parse(readFileSync(join(root, "activity.json"), "utf8"));
+  assert.deepEqual(baked.nets[0].slice(1), [0, [2, 10], 0]);
+  assert.match(invocation([...bake.slice(0, -2), "13", "top"]).stderr, /exceeds/);
+  assert.match(invocation([...bake.slice(0, -1), "missing"]).stderr, /scope/);
+  writeFileSync(join(root, "bad-receipt.json"), "{}");
+  assert.match(invocation([...bake, "bad-receipt.json"]).stderr, /provenance mismatch/);
+  // With valid held high over adjacent clocks, each edge uses the pre-edge
+  // architectural values. A nonzero window retains the preceding commit.
+  const pipeline = binary.replace("$upscope", `$var wire 1 c clk $end
+$var wire 1 v retire_valid $end
+$var wire 4 p retire_pc [3:0] $end
+$upscope`).replace("$dumpvars", "$dumpvars\n0c\n1v\nb0000 p")
+    .replace("#4", "#1\n1c\nb0100 p\n#2\n0c\n#3\n1c\nb1000 p\n#4");
+  writeFileSync(join(root, "pipeline.vcd"), pipeline);
+  const edges = [...bake];
+  edges[2] = "pipeline.vcd";
+  edges[3] = "edges.json";
+  execFileSync(process.execPath, edges, { cwd: root });
+  const commits = JSON.parse(readFileSync(join(root, "edges.json"), "utf8")).retirements;
+  assert.deepEqual(commits.map(r => [r.at, r.pc]), [[-1, 0], [1, 4]]);
+  const shot = { duration: 1, time: [[0, 0], [1, 10]], trace: { from: 2, to: 12 },
+    camera: [{ t: 0, pos: [0, 0, 5], look: [0, 0, 0] }] };
+  const pack = [tool("build.mjs"), "layout.zip", "activity.json", "shot.json", "film.html"];
+  writeFileSync(join(root, "shot.json"), JSON.stringify(shot));
+  execFileSync(process.execPath, pack, { cwd: root });
+  const original = readFileSync(join(root, "film.html"));
+  // A narration cue follows the first matching committed write inside the window.
+  const write = { pc: 4, rd: 2, data: 14 };
+  const cueShot = { ...shot, time: [[0, 0], [0.5, { firstWrite: write }]] };
+  writeFileSync(join(root, "shot.json"), JSON.stringify(cueShot));
+  assert.match(invocation(pack).stderr, /Missing committed write/);
+  assert.deepEqual(readFileSync(join(root, "film.html")), original);
+  for (const at of [4, 6]) {
+    const retirements = [-1, 1, at, 9].map(t => ({ at: t, ...write, write: Number(t !== 1) }));
+    const edit = shotModule.resolveFilmShot({ width: 16, height: 16, fps: 30 }, cueShot, { ...baked, retirements });
+    assert.deepEqual(edit.time, [[0, 0], [0.5, at]]);
+  }
+  const filmJson = name => JSON.parse(readFileSync(new URL("../../tools/film/" + name, import.meta.url)));
+  const silicon = filmJson("shots/silicon.json");
+  const defaults = filmJson("defaults.json");
+  const registerBeat = shotModule.resolveFilmShot(defaults, silicon, {
+    ...baked, ...defaults.trace, readouts: Object.fromEntries(
+      ["clk", "reset", "retire_valid", "retire_pc", "wb_write", "wb_rd", "wb_data", "imem_req_addr"]
+        .map(name => [name, { initial: 0 }])), retirements: [{ ...write, at: 29, write: 1 }]
+  });
+  const resultFrame = 25.5 * registerBeat.fps;
+  assert.ok(shotModule.filmTickAt(registerBeat.time, (resultFrame - 1) / registerBeat.fps) < 29);
+  assert.equal(shotModule.filmTickAt(registerBeat.time, resultFrame / registerBeat.fps), 29);
+  assert.ok(registerBeat.captions.some(c => c.text.includes("add r2") && c.from <= 25.5 && c.to > 25.5));
+  writeFileSync(join(root, "shot.json"), JSON.stringify({ ...shot, trace: { from: 0, to: 10 } }));
+  assert.match(invocation(pack).stderr, /different activity bake/);
+  writeFileSync(join(root, "layout.def"), def.replace("10000 10000", "11000 11000"));
+  execFileSync(process.argv[2] || "cmake", ["-E", "tar", "cf", "reroute.zip", "--format=zip", "--",
+    "layout.def", "tech.lef"], { cwd: root });
+  assert.match(invocation([pack[0], "reroute.zip", ...pack.slice(2)]).stderr, /different physical bundle/);
+  assert.deepEqual(readFileSync(join(root, "film.html")), original);
   if (process.argv.includes("--video")) {
     const viewer = new URL("../../tools/html/", import.meta.url);
     const document = readFileSync(new URL("index.html", viewer), "utf8");
@@ -86,17 +159,19 @@ b1 !
           target.dispatchEvent(new Event("change"));
         }
         async function waitFor(condition) {
-          for (let i = 0; i < 100; i++) {
+          for (let i = 0; i < 800; i++) {
             if (condition()) return;
             await new Promise(done => setTimeout(done, 25));
           }
           throw Error(window.document.getElementById("message").value || "timed out");
         }
         const el = id => window.document.getElementById(id);
+        window.loadWaferSurface = async () => { throw Error("test surface decode"); };
         choose("defFile","layout.def",def);
         choose("lefFiles","tech.lef",lef);
         el("loader").requestSubmit();
         await waitFor(() => el("viewport").querySelector("canvas"));
+        if (!el("message").textContent.includes("test surface decode")) throw Error("missing surface warning");
         choose("activityFile","clip.html",html);
         await waitFor(() => !el("activityControls").hidden);
         el("activityFrame").value = 2;
@@ -105,6 +180,11 @@ b1 !
         choose("activityFile","bad.html",html.replace(/"def":"[a-f0-9]{64}"/, '"def":"wrong"'));
         await waitFor(() => el("activityStatus").textContent.includes("different DEF"));
         if (el("activityControls").hidden) throw Error("lost working layout");
+        const originalScene = el("viewport");
+        THREE.WebGLRenderer = class { constructor() { throw Error("test replacement failure"); } };
+        el("loader").requestSubmit();
+        await waitFor(() => el("message").textContent.includes("test replacement failure"));
+        if (el("viewport") !== originalScene || el("activityControls").hidden) throw Error("lost previous scene");
         window.document.body.dataset.smoke = "passed";
       } catch (error) { window.document.body.dataset.smoke = error.message; }
     });</script>`;
@@ -114,7 +194,7 @@ b1 !
     const chrome = process.env.CHROME || (process.platform === "darwin" ?
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "chromium");
     const dom = execFileSync(chrome, ["--headless", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
-      "--user-data-dir=" + join(root, "profile"), "--virtual-time-budget=6000", "--dump-dom", testPage],
+      "--user-data-dir=" + join(root, "profile"), "--virtual-time-budget=90000", "--dump-dom", testPage],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 12*1024*1024 });
     assert.equal(dom.match(/<body data-smoke="([^"]*)"/)?.[1], "passed");
     const cutTest = `<script>
@@ -139,6 +219,21 @@ b1 !
       "--virtual-time-budget=3000", "--dump-dom", cutPage], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     assert.equal(edited.match(/<body data-cut="([^"]*)"/)?.[1], "[6,12]");
     const exporter = fileURLToPath(new URL("../../tools/activity/export.mjs", import.meta.url));
+    execFileSync(process.execPath, [exporter, "player.html", "test.mp4"], { cwd: root });
+    const previousVideo = readFileSync(join(root, "test.mp4"));
+    const fault = `<script>
+      const drawFrame = circuitClip.render;
+      circuitClip.render = frame => {
+        if (frame === 1) throw Error("injected frame failure");
+        return drawFrame(frame);
+      };
+    </script>`;
+    writeFileSync(join(root, "broken.html"), html.replace("</html>", () => fault + "</html>"));
+    const failed = invocation([exporter, "broken.html", "test.mp4"]);
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, /injected frame failure/);
+    assert.deepEqual(readFileSync(join(root, "test.mp4")), previousVideo);
+    assert.deepEqual(readdirSync(root).filter(name => name.startsWith("test.mp4.")), []);
     execFileSync(process.execPath, [exporter, "player.html", "test.mp4"], { cwd: root });
     const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_streams", "-of", "json", "test.mp4"],
       { cwd: root, encoding: "utf8" })).streams[0];

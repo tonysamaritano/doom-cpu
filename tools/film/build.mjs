@@ -1,35 +1,32 @@
 // Pack one routed layout, its baked activity, a shot and the film runtime into
 // a single HTML page that plays in a browser and exports frame by frame.
-import { readFile, writeFile, rename } from "node:fs/promises";
+import { readFile, writeFile, rename, rm } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
-import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { readBundle, digest } from "../activity/inputs.mjs";
+import shotModule from "./shot.js";
 
 const [bundle, activityFile, editFile, output] = process.argv.slice(2);
 if (!output) throw Error("Usage: node build.mjs viewer.zip activity.json shot.json film.html");
-const entries = execFileSync("unzip", ["-Z1", resolve(bundle)], { encoding: "utf8" }).trim().split("\n");
-const extract = name => execFileSync("unzip", ["-p", resolve(bundle), name], { encoding: "utf8", maxBuffer: 512 * 1024 ** 2 });
-const files = [entries.find(f => f.endsWith(".def")), ...entries.filter(f => f.endsWith(".lef")).sort()].map(extract);
+const { def, libraries } = readBundle(bundle);
+const files = [def, ...libraries];
 const pack = text => gzipSync(Buffer.from(text), { level: 9 }).toString("base64");
-// A shot overrides tools/film/defaults.json; nested objects merge, arrays replace.
-const merge = (base, over) => Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(over)])]
-  .map(k => [k, k in over ? (isObject(base[k]) && isObject(over[k]) ? merge(base[k], over[k]) : over[k]) : base[k]]));
-const isObject = v => v && typeof v === "object" && !Array.isArray(v);
 const defaults = JSON.parse(await readFile(new URL("defaults.json", import.meta.url), "utf8"));
 const shot = JSON.parse(await readFile(editFile, "utf8"));
-const edit = merge(defaults, shot);
-for (const key of ["width", "height", "fps", "duration", "time", "camera", "palette", "glow", "bloom"])
-  if (!(key in edit)) throw Error(editFile + " is missing " + key);
+const activityText = await readFile(activityFile, "utf8");
+const baked = JSON.parse(activityText);
+if (baked.sources?.bundle !== await digest(bundle)) throw Error("Activity belongs to a different physical bundle");
+const edit = shotModule.resolveFilmShot(defaults, shot, baked);
 const source = async path => readFile(new URL(path, import.meta.url), "utf8");
-const scripts = await Promise.all(["../html/vendor/three.min.js", "../html/layout.js", "scene.js", "film.js"].map(source));
+const scripts = await Promise.all(["../html/vendor/three.min.js", "../html/layout.js", "shot.js", "nangate45.js", "scene.js", "film.js"].map(source));
 const json = value => JSON.stringify(value).replaceAll("<", "\\u003c");
 const geometry = pack(JSON.stringify(files));
-const activity = pack(await readFile(activityFile, "utf8"));
+const activity = pack(activityText);
 const page = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>${edit.title ?? "Die film"}</title>
+<title>${String(edit.title ?? "Die film").replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</title>
 <style>
 html, body { margin: 0; background: #000; overflow: hidden; font: 13px Menlo, monospace; color: #d8d2c4; }
 #film { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: contain; }
@@ -55,6 +52,9 @@ ${scripts.map(s => "<script>" + s.replaceAll("</script", "<\\/script") + "</scri
 </body>
 </html>
 `;
-await writeFile(output + ".tmp", page);
-await rename(output + ".tmp", output);
+const temp = output + "." + randomUUID() + ".tmp";
+try {
+  await writeFile(temp, page);
+  await rename(temp, output);
+} finally { await rm(temp, { force: true }); }
 console.log(output + ": " + (page.length / 1024 ** 2).toFixed(1) + " MiB");

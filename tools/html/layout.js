@@ -1,5 +1,16 @@
 "use strict";
 
+const placementAxes = {
+  N: [1, 0, 0, 1], S: [-1, 0, 0, -1], FN: [-1, 0, 0, 1], FS: [1, 0, 0, -1],
+  W: [0, 1, -1, 0], E: [0, -1, 1, 0], FW: [0, -1, -1, 0], FE: [0, 1, 1, 0]
+};
+
+function placementTransform(layout, index) {
+  const [, , x, y, w, h] = layout.cells[index];
+  const [a, b, c, d] = placementAxes[layout.orientations[index]];
+  return [a, b, c, d, x + (a < 0 || c < 0 ? w : 0), y + (b < 0 || d < 0 ? h : 0)];
+}
+
 // Read the rectilinear geometry emitted by OpenROAD. Coordinates in the
 // returned model are microns; layer indices follow technology LEF stack order.
 function parseLayout(def, lefFiles, selectedNets) {
@@ -96,7 +107,8 @@ function parseLayout(def, lefFiles, selectedNets) {
     if (!pos) throw Error("Component has no placement: " + instance);
     if (!macros.has(master)) throw Error("Missing cell LEF for " + master);
     const [w, h] = macros.get(master);
-    const rotated = ["W", "E", "FW", "FE"].includes(pos[3]);
+    if (!Object.hasOwn(placementAxes, pos[3])) throw Error("Unknown DEF orientation: " + pos[3]);
+    const rotated = placementAxes[pos[3]][0] === 0;
     orientations.push(pos[3]);
     return [instance, master, pos[1] / units, pos[2] / units, rotated ? h : w, rotated ? w : h];
   });
@@ -137,7 +149,7 @@ function parseLayout(def, lefFiles, selectedNets) {
     for (const row of entries(section)) {
       const net = row.split(/\s+/)[1];
       const key = net.replace(/\\([\[\]])/g, "$1");
-      if (selectedNets?.has(key)) {
+      if (selectedNets === true || selectedNets?.has(key)) {
         const ends = [];
         for (const [, inst, pin] of row.split("+", 1)[0].matchAll(/\(\s+(\S+)\s+(\S+)\s+\)/g)) {
           if (inst === "PIN") {

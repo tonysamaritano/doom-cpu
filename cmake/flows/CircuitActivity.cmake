@@ -21,7 +21,7 @@ block()
         COMMAND node "${src}/compose.mjs" "${bundle}" "${out}/capture.vcd" "${src}/program.json"
             "${out}/program.html" "${out}/capture-source.json"
         DEPENDS "${out}/capture.vcd" "${out}/capture-source.json" "${bundle}" "${src}/program.json"
-            "${src}/compose.mjs" "${src}/trace.mjs" "${src}/player.html" "${src}/player.js"
+            "${src}/compose.mjs" "${src}/inputs.mjs" "${src}/trace.mjs" "${src}/player.html" "${src}/player.js"
             "${PROJECT_SOURCE_DIR}/tools/html/layout.js" "${PROJECT_SOURCE_DIR}/tools/html/activity-time.js" VERBATIM)
     add_custom_target(core-activity DEPENDS "${out}/program.html")
     add_custom_command(OUTPUT "${out}/program.mp4"
@@ -35,7 +35,7 @@ block()
     # share one bake.
     set(film_src "${PROJECT_SOURCE_DIR}/tools/film")
     set(film_root "${PROJECT_BINARY_DIR}/targets/film")
-    set(film_scripts "${film_src}/build.mjs" "${film_src}/defaults.json" "${film_src}/scene.js" "${film_src}/film.js"
+    set(film_scripts "${film_src}/build.mjs" "${src}/inputs.mjs" "${film_src}/shot.js" "${film_src}/nangate45.js" "${film_src}/defaults.json" "${film_src}/scene.js" "${film_src}/film.js"
         "${PROJECT_SOURCE_DIR}/tools/html/layout.js" "${PROJECT_SOURCE_DIR}/tools/html/vendor/three.min.js")
     file(GLOB shots CONFIGURE_DEPENDS "${film_src}/shots/*.json")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${film_src}/defaults.json" ${shots})
@@ -46,19 +46,23 @@ block()
     foreach(shot_file IN LISTS shots)
         get_filename_component(shot "${shot_file}" NAME_WE)
         file(READ "${shot_file}" shot_json)
-        string(JSON from ERROR_VARIABLE missing GET "${shot_json}" trace from)
-        string(JSON to ERROR_VARIABLE missing GET "${shot_json}" trace to)
-        if(missing)
-            set(from ${default_from})
-            set(to ${default_to})
-        endif()
+        foreach(bound IN ITEMS from to)
+            string(JSON ${bound} ERROR_VARIABLE missing GET "${shot_json}" trace ${bound})
+            if(missing)
+                set(${bound} "${default_${bound}}")
+            endif()
+            if(NOT "${${bound}}" MATCHES "^[0-9]+$")
+                message(FATAL_ERROR "Invalid trace.${bound} in ${shot_file}")
+            endif()
+        endforeach()
         set(activity "${film_root}/activity-${from}-${to}.json")
         if(NOT "${from}-${to}" IN_LIST windows)
             list(APPEND windows "${from}-${to}")
             add_custom_command(OUTPUT "${activity}"
                 COMMAND "${CMAKE_COMMAND}" -E make_directory "${film_root}"
                 COMMAND node "${film_src}/bake.mjs" "${bundle}" "${out}/capture.vcd" "${activity}" ${from} ${to}
-                DEPENDS "${out}/capture.vcd" "${bundle}" "${film_src}/bake.mjs"
+                    TOP.risc_doom_core "${out}/capture-source.json"
+                DEPENDS "${out}/capture-source.json" "${src}/inputs.mjs" "${src}/trace.mjs" "${out}/capture.vcd" "${bundle}" "${film_src}/bake.mjs"
                     "${PROJECT_SOURCE_DIR}/tools/html/layout.js" VERBATIM)
         endif()
         add_custom_command(OUTPUT "${film_root}/${shot}.html"
