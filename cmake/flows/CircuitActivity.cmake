@@ -48,7 +48,7 @@ block()
     set(pixel_state "${pixel_dir}/state.bin")
     add_custom_command(OUTPUT "${pixel_state}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${pixel_dir}"
-        COMMAND rd32-interpreter --profile rd32im-doom --spi-lcd --max-steps 1605810619
+        COMMAND rd32-interpreter --profile rd32im-doom --spi-lcd --max-steps 893117952
             --snapshot "${pixel_state}.tmp" "${pixel_rom}"
         COMMAND "${CMAKE_COMMAND}" -E rename "${pixel_state}.tmp" "${pixel_state}"
         DEPENDS doom-demo rd32-interpreter "${pixel_rom}" VERBATIM)

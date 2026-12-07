@@ -12,7 +12,9 @@ static uint8_t indexed_planes[DOOM_INDEXED_PLANE_COUNT]
 uint16_t doom_framebuffer[DOOM_VIDEO_HEIGHT][DOOM_VIDEO_WIDTH]
     __attribute__((section(".doom_framebuffer"), aligned(4)));
 
-extern unsigned lcd_present(const void *pixels, unsigned bytes);
+extern void lcd_init(void);
+extern void lcd_begin(const void *pixels, unsigned bytes);
+extern unsigned lcd_finish(void);
 
 static uint64_t time_us(void *context)
 {
@@ -39,7 +41,7 @@ static _Noreturn void stop(void *context, int status, const char *format,
     }
 }
 
-static bool present(void)
+static bool begin_present(void)
 {
     if (!doom_video_begin())
     {
@@ -55,12 +57,20 @@ static bool present(void)
         }
     }
     doom_video_end();
-    if (lcd_present(doom_framebuffer, sizeof(doom_framebuffer)) != 2)
-    {
-        puts("DOOM ERROR: LCD DMA transfer failed");
-        return false;
-    }
+    lcd_begin(doom_framebuffer, sizeof(doom_framebuffer));
     return true;
+}
+
+static bool finish_present(void)
+{
+    enum
+    {
+        DMA_DONE = 2
+    };
+    if (lcd_finish() == DMA_DONE)
+        return true;
+    puts("DOOM ERROR: LCD DMA transfer failed");
+    return false;
 }
 
 void main(void)
@@ -81,20 +91,26 @@ void main(void)
         return;
     }
 
+    lcd_init();
 #ifdef DOOM_PLAY_DEMO
     doom_start_demo();
     unsigned frame = 0;
+    bool more;
     do
     {
-        if (!present())
+        if (!begin_present())
+            return;
+        /* Render the next indexed frame while DMA owns the RGB buffer. */
+        more = doom_step_demo();
+        if (!finish_present())
             return;
         if (++frame == 8)
             puts("DEMO1 FRAME 8");
-    } while (doom_step_demo());
+    } while (more);
     puts("DEMO1 COMPLETE");
 #else
     doom_start_e1m1();
-    if (present())
+    if (begin_present() && finish_present())
         puts("DOOM E1M1 FRAME READY");
 #endif
 }

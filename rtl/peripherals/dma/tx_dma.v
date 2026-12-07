@@ -4,9 +4,10 @@ module tx_dma
     #(parameter [31 : 0] MEMORY_BASE = 32'h10000000, MEMORY_MASK = 32'hfff80000)
     (input wire clk, reset,
      input wire req_valid, req_write,
-     input wire [1 : 0] req_word,
+     input wire [2 : 0] req_word,
      input wire [3 : 0] req_mask,
      input wire [31 : 0] req_data,
+     output wire req_ready,
      output reg [31 : 0] rsp_data,
      output wire rsp_valid,
      output wire irq,
@@ -20,11 +21,15 @@ module tx_dma
      output wire [7 : 0] tx_data,
      input wire tx_ready);
     localparam IDLE = 2'd0, READ = 2'd1, WAIT_WORD = 2'd2, SEND = 2'd3;
-    localparam SOURCE = 2'd0, DEST = 2'd1, COUNT = 2'd2, COMMAND = 2'd3;
+    localparam SOURCE = 3'd0, DEST = 3'd1, COUNT = 3'd2, COMMAND = 3'd3,
+               WAIT_STATUS = 3'd4;
     reg [1 : 0] state;
     reg pending, done, error, swap_pairs;
     reg [31 : 0] source, remaining, buffer_word;
     wire busy = state != IDLE;
+    wire [31 : 0] status = {29'b0, error, done, busy};
+    wire wait_read = req_word == WAIT_STATUS && !req_write && (&req_mask);
+    wire accept = req_valid && req_ready;
     localparam [31 : 0] LAST_BYTE = MEMORY_BASE | ~MEMORY_MASK;
     wire in_bounds = (source & MEMORY_MASK) == MEMORY_BASE &&
                      remaining - 1'b1 <= (LAST_BYTE - source);
@@ -39,6 +44,7 @@ module tx_dma
     assign read_valid = !reset && state == READ;
     assign tx_valid = !reset && state == SEND;
     assign tx_data = buffer_word[8 * lane +: 8];
+    assign req_ready = !reset && !(wait_read && busy);
     assign rsp_valid = !reset && pending;
     assign irq = !reset && (done || error);
     always @(posedge clk)
@@ -58,8 +64,8 @@ module tx_dma
         end
         else
         begin
-            pending <= req_valid;
-            if (req_valid)
+            pending <= accept;
+            if (accept)
             begin
                 rsp_data <= 0;
                 if (!req_write)
@@ -72,7 +78,12 @@ module tx_dma
                         COUNT:
                             rsp_data <= remaining;
                         COMMAND:
-                            rsp_data <= {29'b0, error, done, busy};
+                            rsp_data <= status;
+                        WAIT_STATUS:
+                            if (wait_read)
+                                rsp_data <= status;
+                        default:
+                            ;
                     endcase
                 end
                 else if (!busy)

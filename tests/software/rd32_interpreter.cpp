@@ -371,13 +371,105 @@ void serial_arbitration(const rd::Profile &p)
     }
 }
 
+void completion_wait(const rd::Profile &p)
+{
+    const auto dma = p.dma.base;
+    const auto uart = p.uart.base;
+    const auto spi = p.spi.base;
+    const auto wait = dma + 16;
+    const auto status = dma + 12;
+    const uint64_t drain_ticks =
+        uint64_t{60} * p.clocks_per_bit + uint64_t{96} * p.half_period;
+    auto start = [&](rd::Bus &bus, uint32_t dest)
+    {
+        bus.store(p.ram.base, 4, 0x44434241); // 'A', 'B', 'C', 'D'
+        bus.store(dma, 4, p.ram.base);
+        bus.store(dma + 4, 4, dest);
+        bus.store(dma + 8, 4, 4);
+        bus.store(status, 1, 1);
+    };
+    for (const uint32_t dest : {uart, spi})
+    {
+        rd::Bus blocking(p, {0}), clocked(p, {0});
+        std::string blocked_output, clocked_output;
+        blocking.uart_output = [&](uint8_t byte)
+        {
+            blocked_output += char(byte);
+        };
+        clocked.uart_output = [&](uint8_t byte)
+        {
+            clocked_output += char(byte);
+        };
+        check(blocking.load(wait, 4) == 0, "DMA WAIT while idle");
+        blocking.store(status, 1, 5);
+        check(blocking.load(wait, 4) == 4 && blocking.interrupt_pending(),
+              "DMA WAIT returns sticky error immediately");
+        for (auto *bus : {&blocking, &clocked})
+        {
+            bus->store(uart, 1, 'X');
+            bus->store(uart, 1, 'Y');
+            bus->store(spi, 1, 0x67);
+            start(*bus, dest);
+        }
+        check(blocking.load(wait, 2) == 0 && blocking.load(wait + 1, 1) == 0 &&
+                  blocking.load(wait + 4, 4) == 0 &&
+                  blocking.load(status, 4) == 1 && blocked_output.empty(),
+              "partial WAIT and reserved reads return immediately while busy");
+        for (uint64_t i = 0; i < drain_ticks && clocked.load(status, 4) == 1;
+             ++i)
+            clocked.tick();
+        check(blocking.load(wait, 4) == 2 && clocked.load(status, 4) == 2 &&
+                  blocking.load(dma + 8, 4) == 0 &&
+                  blocking.load(status, 4) == 2 &&
+                  blocking.interrupt_pending() &&
+                  blocked_output == clocked_output,
+              "DMA WAIT advances both serial devices through DMA completion");
+        if (dest == spi)
+            check(blocking.load(spi + 4, 4) == 2,
+                  "DMA WAIT returns before the final SPI byte finishes");
+        for (uint64_t i = 0; i < drain_ticks; ++i)
+        {
+            blocking.tick();
+            clocked.tick();
+            check(blocked_output == clocked_output &&
+                      blocking.load(spi + 4, 4) == clocked.load(spi + 4, 4),
+                  "DMA WAIT preserves serial timing after DMA completion");
+        }
+        check(blocked_output == (dest == uart ? "XYABCD" : "XY"),
+              "serial output drains after DMA WAIT");
+    }
+
+    if (p.rom.size < 16)
+        return;
+    using enum rd::Cpu::Csr;
+    rd::Bus bus(p, {imm(9, 2, 16), imm(3, 0, 1, 5, 5), split(11, 0, 12),
+                    0x2013}); // lw WAIT, addi, sb ACK, tret
+    rd::Cpu cpu(p.rom.base);
+    cpu.regs[1] = dma;
+    cpu.regs[2] = 4;
+    cpu.csr[InterruptEnable] = 1;
+    cpu.csr[TrapVector] = p.rom.base + 8;
+    start(bus, spi);
+    cpu.step(bus);
+    check(cpu.regs[3] == 2 && cpu.pc == p.rom.base + 4 && !cpu.active &&
+              bus.interrupt_pending(),
+          "interrupted DMA WAIT retires with the final result");
+    cpu.step(bus);
+    check(cpu.active && cpu.csr[TrapCause] == 0x8000000b &&
+              cpu.csr[TrapPc] == p.rom.base + 4 && cpu.regs[5] == 0,
+          "DMA WAIT interrupt saves the instruction following the load");
+    check(cpu.run(bus, 3) == 3 && cpu.regs[5] == 1 && !cpu.active &&
+              !cpu.halted && !bus.interrupt_pending(),
+          "DMA WAIT handler can acknowledge and return");
+}
+
 void register_aliases(rd::Profile p)
 {
     p.rom = {0, 64};
     p.ram = {0x10000000, 64};
     p.uart = {0x50000000, 16};
     p.spi = {0x50000040, 32};
-    p.dma = {0x50000080, 32};
+    p.dma = {0x50000080, 64};
     const auto uart = p.uart.base;
     const auto spi = p.spi.base;
     const auto dma = p.dma.base;
@@ -397,21 +489,26 @@ void register_aliases(rd::Profile p)
     check(bus.load(spi + 8, 4) == 2 && bus.load(spi + 24, 4) == 2 &&
               bus.load(spi + 20, 4) == 2 && bus.load(spi + 40, 4) == 0,
           "SPI register aliases must stay within window");
-    bus.store(dma + 16, 4, p.ram.base);
-    bus.store(dma + 32, 4, 0);
-    bus.store(dma + 20, 4, spi + 16);
-    bus.store(dma + 24, 4, 2);
+    bus.store(dma + 32, 4, p.ram.base);
+    bus.store(dma + 64, 4, 0);
+    bus.store(dma + 36, 4, spi + 16);
+    bus.store(dma + 40, 4, 2);
+    bus.store(dma + 16, 4, 0);
+    bus.store(dma + 20, 4, 0);
     bus.store(dma + 28, 1, 1);
-    check(bus.load(dma, 4) == p.ram.base &&
-              bus.load(dma + 16, 4) == p.ram.base &&
-              bus.load(dma + 32, 4) == 0 && bus.load(dma + 28, 4) == 4,
-          "DMA registers alias inside window and TX destination is exact");
-    bus.store(dma + 20, 4, spi);
-    bus.store(dma + 28, 1, 1);
+    check(bus.load(dma, 4) == p.ram.base && bus.load(dma + 16, 4) == 0 &&
+              bus.load(dma + 4, 4) == spi + 16 && bus.load(dma + 64, 4) == 0 &&
+              bus.load(dma + 28, 4) == 0 && bus.load(dma + 12, 4) == 0,
+          "DMA WAIT and reserved writes leave the descriptor unchanged");
+    bus.store(dma + 44, 1, 1);
+    check(bus.load(dma + 12, 4) == 4, "DMA TX destination is exact");
+    bus.store(dma + 36, 4, spi);
+    bus.store(dma + 44, 1, 1);
     check(bus.load(dma + 12, 4) == 1, "DMA aliased command starts transfer");
+    check(bus.load(dma + 48, 4) == 2, "DMA aliased WAIT sees completion");
     for (unsigned i = 0; i < 20 * p.clocks_per_bit + 64 * p.half_period; ++i)
         bus.tick();
-    check(output == "A" && bus.load(dma + 28, 4) == 2,
+    check(output == "A" && bus.load(dma + 44, 4) == 2,
           "aliased UART and DMA writes complete");
 }
 
@@ -574,6 +671,7 @@ int main(int argc, char **argv)
 
     devices(*p);
     serial_arbitration(*p);
+    completion_wait(*p);
     register_aliases(*p);
     if (p->rom.size >= 36)
         interrupts(*p);

@@ -92,12 +92,14 @@ foreach(peripheral IN ITEMS dma0 spi0)
 endforeach()
 if(NOT "SPI0_BASE=1073741840" IN_LIST doom_PARAMETERS OR NOT "DMA0_BASE=1073741856" IN_LIST doom_PARAMETERS
     OR NOT doom_DEFINES STREQUAL im_soc_DEFINES
+    OR NOT "DMA0_MASK=4294967264" IN_LIST doom_PARAMETERS
     OR NOT "ROM0_MASK=4290772992" IN_LIST doom_PARAMETERS
     OR NOT "SRAM0_MASK=4294443008" IN_LIST doom_PARAMETERS
     OR NOT doom_rom_bytes EQUAL 4194304 OR NOT doom_sram_bytes EQUAL 524288
     OR NOT doom_symbols MATCHES "ROM0_SIZE, 4194304\n"
-    OR NOT doom_symbols MATCHES "SRAM0_SIZE, 524288\n")
-    message(FATAL_ERROR "Doom profile must select the larger ROM0 and SRAM0 windows with the RD32IM core")
+    OR NOT doom_symbols MATCHES "SRAM0_SIZE, 524288\n"
+    OR NOT doom_symbols MATCHES "DMA0_SIZE, 32\n")
+    message(FATAL_ERROR "Doom profile must select the RD32IM core and the expected ROM0, SRAM0, SPI0 and DMA0 windows")
 endif()
 
 execute_process(COMMAND "${CMAKE_COMMAND}" -DCHECK_OVERLAP=ON -P "${CMAKE_CURRENT_LIST_FILE}"

@@ -52,8 +52,9 @@ add_custom_target(check-doom-demo
 add_custom_target(doom-test-inputs
     DEPENDS ${doom_engine_test_inputs} ${doom_e1m1_test_inputs} ${doom_demo_test_inputs})
 
+# Frame 8 takes about 46M steps with the DMA interrupt and 75M with polling.
 add_test(NAME interpreter.doom.demo.playback COMMAND "${CMAKE_COMMAND}"
     "-DSIM=$<TARGET_FILE:rd32-interpreter>" ${demo_expectation}
     "-DFRAME=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/frame8.ppm"
-    "-DARGS=--profile;rd32im-doom;--frame-out" -P "${CMAKE_CURRENT_LIST_DIR}/check_lcd_frame.cmake")
+    "-DARGS=--profile;rd32im-doom;--max-steps;55000000;--frame-out" -P "${CMAKE_CURRENT_LIST_DIR}/check_lcd_frame.cmake")
 set_tests_properties(interpreter.doom.demo.playback PROPERTIES LABELS interpreter TIMEOUT 240)

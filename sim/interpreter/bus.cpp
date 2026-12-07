@@ -8,6 +8,7 @@ namespace rd
 {
 // SoC aperture selection is separate from register and byte-lane decoding.
 static constexpr uint32_t uart_offset_mask = 7, four_word_offset_mask = 15;
+static constexpr uint32_t dma_offset_mask = 31, dma_wait_offset = 16;
 
 Bus::Bus(Profile config, std::vector<uint32_t> image, SpiLcd *panel)
     : profile(config), rom(std::move(image)), ram(config.ram.size), lcd(panel)
@@ -27,11 +28,21 @@ static uint32_t slice(uint32_t word, uint32_t address, unsigned width)
 
 uint32_t Bus::load_device(uint32_t address, unsigned width)
 {
-    const uint32_t offset = address & four_word_offset_mask;
     if (profile.dma.contains(address))
     {
-        const uint32_t registers[] = {source, dest, count, status};
-        return slice(registers[offset / 4], address, width);
+        const uint32_t offset = address & dma_offset_mask;
+        if (offset < dma_wait_offset)
+        {
+            const uint32_t registers[] = {source, dest, count, status};
+            return slice(registers[offset / 4], address, width);
+        }
+        if (offset != dma_wait_offset || width != 4)
+            return 0;
+        // Keep progressing the same DMA and serial events as normal ticks.
+        // The load completes when the peripheral accepts the final byte.
+        while (status == Busy)
+            advance_dma_event(next_dma_event());
+        return status;
     }
     if (profile.uart.contains(address))
     {
@@ -41,6 +52,7 @@ uint32_t Bus::load_device(uint32_t address, unsigned width)
     }
     if (profile.spi.contains(address))
     {
+        const uint32_t offset = address & four_word_offset_mask;
         access_serial(SerialAccess::Register);
         // MISO stays low, as in the RTL LCD harness.
         if (offset == 4)
@@ -129,24 +141,32 @@ void Bus::advance_devices(uint64_t time)
 {
     while (status == Busy && now < time)
     {
-        if (!dma_buffered)
-        {
-            advance_serial(now + 1);
-            buffer_dma_word();
-            continue;
-        }
-        const auto next =
-            std::max(now + 1, transmitter_ready_at(dma_to_uart()));
+        const auto next = next_dma_event();
         if (next > time)
         {
             dma_holds_serial = true;
             break;
         }
-        advance_serial(next);
-        transmit_dma_byte();
+        advance_dma_event(next);
     }
     if (time > now)
         advance_serial(time);
+}
+
+uint64_t Bus::next_dma_event() const
+{
+    if (!dma_buffered)
+        return now + 1;
+    return std::max(now + 1, transmitter_ready_at(dma_to_uart()));
+}
+
+void Bus::advance_dma_event(uint64_t time)
+{
+    advance_serial(time);
+    if (dma_buffered)
+        transmit_dma_byte();
+    else
+        buffer_dma_word();
 }
 
 uint64_t Bus::skip_poll(uint32_t address, uint32_t expected, uint64_t budget)
@@ -154,9 +174,8 @@ uint64_t Bus::skip_poll(uint32_t address, uint32_t expected, uint64_t budget)
     // A stable, side-effect-free BUSY read followed by a taken back edge costs
     // two ticks. Stop before the last byte so the CPU can observe DONE or
     // take the DMA interrupt at its normal boundary.
-    if (!profile.dma.contains(address) ||
-        (address & four_word_offset_mask) != 12 || expected != Busy ||
-        !can_skip_poll())
+    if (!profile.dma.contains(address) || (address & dma_offset_mask) != 12 ||
+        expected != Busy || !can_skip_poll())
         return 0;
     const uint64_t first = std::max(dma_buffered ? uint64_t{1} : uint64_t{2},
                                     spi_end ? spi_end - now : 0);
@@ -211,7 +230,6 @@ void Bus::start_dma(uint8_t command)
 
 void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
 {
-    const uint32_t offset = address & four_word_offset_mask;
     if (profile.uart.contains(address))
     {
         const bool data = (address & uart_offset_mask) == 0;
@@ -222,6 +240,7 @@ void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
     }
     else if (profile.spi.contains(address))
     {
+        const uint32_t offset = address & four_word_offset_mask;
         const bool waits_for_spi = offset == 0 || offset == 8;
         access_serial(waits_for_spi ? SerialAccess::SpiTransmitOrControl
                                     : SerialAccess::Register);
@@ -246,7 +265,7 @@ void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
     else if (profile.dma.contains(address) && status != Busy &&
              !dma_completed_on_cpu_tick)
     {
-        switch (offset)
+        switch (address & dma_offset_mask)
         {
         case 0:
             if (width == 4)

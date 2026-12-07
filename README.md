@@ -49,6 +49,8 @@ build/targets/rd32im-doom-sim/app/rd32i_sim --cycles 40000000 \
 
 For headless capture, use `--framebuffer-out frame.ppm` in place of `--framebuffer-window`. The `check-doom-rd32im` target tests the standalone engine archive and its M instructions.
 
+During demo playback the CPU renders the next indexed frame while DMA streams the current RGB565 buffer. An interrupt handler saves the DMA result. Before reusing the buffer, firmware issues one blocking DMA read and releases SPI chip select after the final bit.
+
 The Doom SoC also supports SRAM-to-SPI and SRAM-to-UART transmit DMA, including high-byte-first RGB565 output. [Register map and firmware sequence](docs/architecture/spi-dma.md)
 
 ## Iterate on firmware with the interpreter
@@ -62,7 +64,7 @@ build/targets/rd32-interpreter/rd32-interpreter --profile rd32im-doom \
   build/targets/doom-demo/doom-demo.bin
 ```
 
-UART TX goes to stdout. The LCD consumes the SPI master’s transmitted bytes after DMA reads SRAM. The Verilator LCD reconstructs those bytes from pin transitions. UART RX stays idle and SPI MISO is tied low, as in the headless RTL runner. The interpreter caches decoded ROM instructions. During a stable DMA-status polling loop it advances through SPI byte completions, accounting for the guest instructions skipped. Use Verilator for pipeline timing, arbitration, and cycle benchmarks. Build `check-rd32-interpreter` for the ISA, firmware, DMA, and LCD regressions. The current SoC has synchronous traps only. A preemptive RTOS would need a timer and interrupt delivery.
+UART TX goes to stdout. The LCD consumes the SPI master’s transmitted bytes after DMA reads SRAM. The Verilator LCD reconstructs those bytes from pin transitions. UART RX stays idle and SPI MISO is tied low, as in the headless RTL runner. The interpreter caches decoded ROM instructions. During a stable DMA-status polling loop it advances through SPI byte completions, accounting for the guest instructions skipped. Use Verilator for pipeline timing, arbitration, and cycle benchmarks. Build `check-rd32-interpreter` for the ISA, firmware, DMA, and LCD regressions. The Doom SoC delivers DMA completion and error through its external interrupt.
 
 To time recorded playback without dumping frames, run the same command with `--spi-lcd --max-steps 60000000000 --stop-on-line 'DEMO1 COMPLETE'` in place of the frame-8 options. The runner reports complete LCD frames. The recording advances one game tic per frame at 35 tics per game second. For a live macOS window, use `--lcd-window --frame-rate 35` in place of `--spi-lcd`. The demo supplies the player input.
 

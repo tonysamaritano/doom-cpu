@@ -34,7 +34,7 @@ module risc_doom_soc
     wire spi_selected = ENABLE_SPI0 != 0 && (address & SPI0_MASK) == SPI0_BASE;
     wire dma_selected = ENABLE_DMA0 != 0 && (address & DMA0_MASK) == DMA0_BASE;
     wire cpu_io = uart_selected || spi_selected;
-    wire spi_ready, spi_response, dma_response, dma_irq;
+    wire spi_ready, spi_response, dma_ready, dma_response, dma_irq;
     wire [31 : 0] spi_data, dma_data;
     wire io_valid, io_cpu_ready, io_cpu_response, io_dma;
     wire [31 : 0] dma_destination, dma_read_address;
@@ -95,7 +95,9 @@ module risc_doom_soc
              .dmem_req_addr(address),
              .dmem_req_mask(mask),
              .dmem_req_data(store_data),
-             .dmem_req_ready(cpu_io ? io_cpu_ready : !reset),
+             .dmem_req_ready(cpu_io         ? io_cpu_ready
+                             : dma_selected ? dma_ready
+                                            : !reset),
              .dmem_rsp_valid(io_cpu_response || dma_response || sram_response ||
                              rom_response || unmapped_response),
              .dmem_rsp_data(io_cpu_response
@@ -126,9 +128,10 @@ module risc_doom_soc
                     .reset(reset),
                     .req_valid(request && dma_selected),
                     .req_write(write),
-                    .req_word(address[3 : 2]),
+                    .req_word(address[4 : 2]),
                     .req_mask(mask),
                     .req_data(store_data),
+                    .req_ready(dma_ready),
                     .rsp_valid(dma_response),
                     .rsp_data(dma_data),
                     .irq(dma_irq),
@@ -162,6 +165,7 @@ module risc_doom_soc
             assign io_dma = 0;
             assign io_cpu_ready = io_ready;
             assign io_cpu_response = uart_response || spi_response;
+            assign dma_ready = 0;
             assign dma_response = 0;
             assign dma_data = 0;
             assign dma_irq = 0;

@@ -138,6 +138,8 @@ class Bus
         return profile.uart.size && dest == profile.uart.base;
     }
     void advance_devices(uint64_t time);
+    uint64_t next_dma_event() const;
+    void advance_dma_event(uint64_t time);
     void advance_serial(uint64_t time);
     uint64_t transmitter_ready_at(bool uart) const;
     void buffer_dma_word();

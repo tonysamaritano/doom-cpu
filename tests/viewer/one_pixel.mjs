@@ -10,12 +10,12 @@ const [interpreter, rom, snapshot, replayLog, vcd, frameOut] = process.argv.slic
 if (!frameOut)
   throw Error("usage: one_pixel.mjs INTERPRETER ROM SNAPSHOT REPLAY_LOG VCD FRAME_OUT");
 
-const snapshotStep = 1605810619;
-const storeStep = 1605810691;
-const displayStep = 1610667027;
+const snapshotStep = 893117952;
+const storeStep = 893118024;
+const displayStep = 897589879;
 const frameIndex = 174;
-const resumePc = 0x15cc;
-const storePc = 0x15f8;
+const resumePc = 0x1674;
+const storePc = 0x16a0;
 const address = 0x1005fe1c;
 const data = 0xfffaff1a;
 const x = 160, y = 122;

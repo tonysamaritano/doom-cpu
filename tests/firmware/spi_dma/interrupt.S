@@ -2,8 +2,11 @@
     .include "report_ok.inc"
 
     .equ DMA_COMMAND, 12
+    .equ DMA_WAIT, 16
     .equ DMA_START, 1
+    .equ DMA_BUSY, 1
     .equ DMA_DONE, 2
+    .equ DMA_ERROR, 4
     .equ DMA_ACK, 4
     .equ TRANSFER_BYTES, 32
     .equ WORK_ITERATIONS, 512
@@ -57,23 +60,72 @@ _start:
     bne r3, r0, .failed
     lw r3, 8(r4)
     bne r3, r0, .failed
+    lw r3, DMA_WAIT(r4)
+    bne r3, r0, .failed
+
+    /* A rejected transfer leaves a sticky error for WAIT and STATUS. */
+    csrw interrupt_enable, r0
+    sw r0, 0(r4)
+    li r3, DMA_START
+    sw r3, 8(r4)
+    sw r3, DMA_COMMAND(r4)
+    lw r3, DMA_WAIT(r4)
+    li r7, DMA_ERROR
+    bne r3, r7, .failed
+    lw r3, DMA_COMMAND(r4)
+    bne r3, r7, .failed
+    li r3, DMA_ACK
+    sb r3, DMA_COMMAND(r4)
+    lw r3, DMA_WAIT(r4)
+    bne r3, r0, .failed
+
+    /* Start WAIT while busy with IRQs enabled. The returned status must
+       retire before the pending IRQ enters the handler. */
+    sw r6, 0(r4)
+    li r7, TRANSFER_BYTES
+    sw r7, 8(r4)
+    li r3, 1
+    csrw interrupt_enable, r3
+    li r3, DMA_START
+    sw r3, DMA_COMMAND(r4)
+    lw r7, DMA_COMMAND(r4)
+    li r3, DMA_BUSY
+    bne r7, r3, .failed
+    li r12, -1
+    lw r12, DMA_WAIT(r4)
+.join_resume:
+    li r7, DMA_DONE
+    bne r12, r7, .failed
+    li r7, 2
+    bne r10, r7, .failed
+    lw r3, DMA_WAIT(r4)
+    bne r3, r0, .failed
     report_ok
 .done:
     jal r0, .done
 
 .handler:
     /* The fixture reserves r20-r22 for the handler. */
-    bne r10, r0, .failed
     csrr r20, trap_cause
     li r21, 0x8000000b
     bne r20, r21, .failed
     csrr r20, trap_value
     bne r20, r0, .failed
     csrr r20, trap_pc
+    bne r10, r0, .join_irq
     la r21, .work
     la r22, .work_end
     bltu r20, r21, .failed
     bgeu r20, r22, .failed
+    jal r0, .acknowledge
+.join_irq:
+    li r21, 1
+    bne r10, r21, .failed
+    la r21, .join_resume
+    bne r20, r21, .failed
+    li r21, DMA_DONE
+    bne r12, r21, .failed
+.acknowledge:
     lw r20, DMA_COMMAND(r4)
     li r21, DMA_DONE
     bne r20, r21, .failed
