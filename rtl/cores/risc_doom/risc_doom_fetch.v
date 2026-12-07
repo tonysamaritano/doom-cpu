@@ -24,12 +24,17 @@ module risc_doom_fetch
     assign out_pc = packet_pc;
     assign out_instruction = buffered ? buffered_instruction : rsp_data;
 
-    // Reuse the outstanding slot on the response edge. Only reserve it
-    // when decode can consume the previous word or the slot is empty.
-    assign req_valid = !reset && (held_offer || ((!pending || rsp_valid) &&
-                                                 (!available || out_ready)));
-    assign req_addr = held_offer ? held_pc : next_pc;
+    // Reuse the request slot on the response edge. A redirect frees the
+    // output slot even when decode cannot consume the previous word.
+    assign req_valid =
+               !reset &&
+               (held_offer || ((!pending || rsp_valid) &&
+                               (redirect_valid || !available || out_ready)));
+    assign req_addr =
+               held_offer ? held_pc : (redirect_valid ? redirect_pc : next_pc);
     wire accepted = req_valid && req_ready;
+    // A redirect invalidates an older held offer even if its PC matches.
+    wire discard_offer = held_offer && (stale_offer || redirect_valid);
 
     always @(posedge clk)
     begin
@@ -44,22 +49,21 @@ module risc_doom_fetch
         end
         else
         begin
-            if (redirect_valid)
-                next_pc <= redirect_pc;
-            else if (accepted && !stale_offer)
+            if (accepted && !discard_offer)
                 next_pc <= req_addr + 4;
+            else if (redirect_valid)
+                next_pc <= redirect_pc;
 
             held_offer <= req_valid && !req_ready;
             if (req_valid && !req_ready)
                 held_pc <= req_addr;
-            stale_offer <=
-                req_valid && !req_ready && (stale_offer || redirect_valid);
+            stale_offer <= req_valid && !req_ready && discard_offer;
 
             if (accepted)
             begin
                 packet_pc <= req_addr;
                 pending <= 1;
-                stale_response <= stale_offer || redirect_valid;
+                stale_response <= discard_offer;
             end
             else if (rsp_valid)
                 pending <= 0;
@@ -72,7 +76,6 @@ module risc_doom_fetch
         end
     end
 `ifdef RISC_DOOM_FETCH_FORMAL
-    localparam FORMAL_REDIRECT_BYPASS = 0;
 `include "fetch_properties.svh"
 `endif
 endmodule

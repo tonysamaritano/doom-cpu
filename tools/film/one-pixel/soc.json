@@ -5,11 +5,11 @@
  "time": [
   [
    0,
-   274.5
+   268.5
   ],
   [
    6,
-   426.5
+   414.5
   ]
  ],
  "camera": [
@@ -337,7 +337,7 @@
  "captions": [],
  "width": 960,
  "height": 540,
- "requiredWrite": { "at": 369, "pc": 5760, "rd": 9, "data": 268437704 },
+ "requiredWrite": { "at": 359, "pc": 5760, "rd": 9, "data": 268437704 },
  "trace": {
   "from": 4,
   "to": 518

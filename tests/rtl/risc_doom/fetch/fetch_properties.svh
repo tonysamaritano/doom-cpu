@@ -10,15 +10,13 @@ reg model_buffered;
 reg [31 : 0] model_buffer_pc, model_instruction;
 
 wire sends_read = req_valid && req_ready;
-wire redirects_offer =
-         FORMAL_REDIRECT_BYPASS && redirect_valid && !model_offered;
-wire current_offer = redirects_offer ||
+wire redirect_offer = redirect_valid && !model_offered;
+wire current_offer = redirect_offer ||
                      (!redirect_valid && !(model_offered && model_offer_stale));
 wire returns_current = model_pending && rsp_valid && !model_read_stale;
 wire has_output = model_buffered || returns_current;
 wire can_offer = (!model_pending || rsp_valid) &&
-                 (!has_output || out_ready ||
-                  (FORMAL_REDIRECT_BYPASS && redirect_valid));
+                 (redirect_valid || !has_output || out_ready);
 
 always @(posedge clk)
 begin
@@ -44,7 +42,7 @@ begin
     begin
         if (sends_read && current_offer)
             model_next_pc <=
-                (redirects_offer ? redirect_pc : model_next_pc) + 32'd4;
+                (redirect_offer ? redirect_pc : model_next_pc) + 32'd4;
         else if (redirect_valid)
             model_next_pc <= redirect_pc;
         if (redirect_valid)
@@ -87,9 +85,9 @@ begin
         if (req_valid)
         begin
             assert (!model_pending || rsp_valid);
-            assert (req_addr == (model_offered     ? model_held_pc
-                                 : redirects_offer ? redirect_pc
-                                                   : model_next_pc));
+            assert (req_addr == (model_offered    ? model_held_pc
+                                 : redirect_offer ? redirect_pc
+                                                  : model_next_pc));
             assert (req_addr[1 : 0] == 0);
         end
         if (out_valid)

@@ -9,12 +9,12 @@ Fetch uses 32-bit byte addresses and reads one aligned, little-endian instructio
 | `req_valid`, `req_ready`, `req_addr` | Fetch offers an address independently of ready. Both valid and ready high accept one read. A stalled offer keeps valid asserted and its address stable until acceptance or reset. |
 | `rsp_valid`, `rsp_data` | Memory returns exactly one response per accepted read, on a later edge. Fetch always accepts it. The single outstanding read identifies the response. |
 | `out_valid`, `out_ready`, `out_pc`, `out_instruction` | Both valid and ready high transfer the instruction and its PC to decode. A stalled output holds its payload until transfer, redirect, or reset. |
-| `redirect_valid`, `redirect_pc` | The controller supplies a four-byte-aligned target. A redirect suppresses output transfer on that edge. Fetch drops any buffered instruction and drains any stale memory transaction. The latest target wins, even if an older read is still stalled. |
+| `redirect_valid`, `redirect_pc` | The controller supplies a four-byte-aligned target. A redirect suppresses output transfer on that edge. Fetch drops any buffered instruction and drains any stale memory transaction. If the request slot is available and no older offer is held, fetch offers the target on the redirect edge. The latest target wins, even if an older read is still stalled. |
 | `reset` | Shared, synchronous, active high. Request and output valid are suppressed during reset. At the reset edge both endpoints cancel pending work. Memory must suppress subsequent replies for canceled reads. Fetch restarts at the aligned SoC parameter `RESET_PC` (default zero). |
 
 Fetch may accept a replacement request on the edge that returns the previous response. A memory adapter retires the old transaction and records the new one on that edge. With a one-cycle response and decode ready, fetch delivers one instruction per clock after startup. The response goes directly to decode or, if decode stalls, into a one-word buffer.
 
-After a sequential instruction, the next PC is its byte address plus four modulo 2³². The controller checks target alignment before redirecting. With a stalled request, redirect changes the next useful fetch address while the original bus offer stays live.
+After a sequential instruction, the next PC is its byte address plus four modulo 2³². The controller checks target alignment before redirecting. A target accepted on the redirect edge starts the new instruction stream. If refused, its offer remains stable until accepted or reset. A subsequent redirect supersedes that target while preserving any held bus offer and discarding its eventual response.
 
 The interface currently represents successful instruction reads. A system that reports instruction-access faults will need response status carried alongside the PC, subject to the same stale-response rules.
 

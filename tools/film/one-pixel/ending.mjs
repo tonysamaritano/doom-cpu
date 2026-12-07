@@ -50,7 +50,7 @@ const shot = {
   title: SOC ? 'One pixel: metal to die, the SoC zoom' : 'One pixel: transistor to die, one continuous pull-back',
   duration: DURATION, titles: [],
   // Activity keys follow the captured palette-loop timing.
-  time: SOC ? [[0, 274.5], [DURATION, 426.5]] : [[0, 172], [DURATION, 454]],
+  time: SOC ? [[0, 268.5], [DURATION, 414.5]] : [[0, 170], [DURATION, 442]],
   camera, captions: [], width: 960, height: 540,
   trace: { from: 4, to: 518 },
 };

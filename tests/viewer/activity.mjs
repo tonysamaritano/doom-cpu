@@ -215,7 +215,7 @@ $upscope`).replace("$dumpvars", "$dumpvars\n0c\n1v\nb0000 p")
     const activity = { ...boundActivity, ...authored.trace };
     assert.throws(() => shotModule.resolveFilmShot(defaults, authored, activity), /Missing required committed write/);
     const { requiredWrite } = authored;
-    assert.equal(requiredWrite.at, 369);
+    assert.equal(requiredWrite.at, 359);
     assert.deepEqual(shotModule.resolveFilmShot(defaults, authored, {
       ...activity, retirements: [{ ...requiredWrite, write: 1 }]
     }).time, authored.time);

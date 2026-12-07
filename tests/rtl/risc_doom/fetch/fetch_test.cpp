@@ -51,6 +51,17 @@ class FetchTest
             expect(tick(inputs), "next fetch missed the response edge");
         }
 
+        scenario = "first offer takes the redirect target on the same edge";
+        reset({});
+        wait_for_request(0);
+        expect(tick({true, true, 0x100u}),
+               "target was not offered on an idle redirect edge");
+        const Inputs target_response{false, true, {}, 0xdeadbeefu};
+        drive(target_response);
+        expect_output(0x100u, *target_response.response);
+        tick(target_response);
+        wait_for_request(0x104u);
+
         scenario = "sequential fetch and output backpressure";
         reset({true, true, 0x80000000u});
         take_request(0);
@@ -63,21 +74,20 @@ class FetchTest
         expect_output(0, 0xdeadbeefu);
         tick({false, true});
 
-        scenario =
-            "redirect on first offer, held request, and delayed response";
+        scenario = "redirects during a held request and its delayed response";
         wait_for_request(4);
         expect(tick({false, true, 0x100u}),
-               "first visible request disappeared when redirected");
+               "held request disappeared when redirected");
         tick({false, true, 0x200u});
         tick({true, true, 0x300u});
         tick({true, true, 0x400u});
         tick({true, true});
         tick({false, true, {}, 0x12345678u});
 
-        scenario = "redirect on request acceptance";
+        scenario = "redirect on acceptance of a held request";
         wait_for_request(0x400u);
         expect(tick({true, true, 0x500u}),
-               "first visible request disappeared on redirect and acceptance");
+               "held request disappeared on redirect and acceptance");
         tick({false, true, {}, 0xabcdef01u});
 
         scenario = "redirect to the address already in flight";
@@ -87,18 +97,15 @@ class FetchTest
 
         scenario = "redirect on a fresh response";
         take_request(0x500u);
-        tick({false, true, 0x600u, 0xc001c0deu});
+        expect(
+            tick({true, false, 0x600u, 0xc001c0deu}),
+            "target did not replace the stale response while decode stalled");
 
         scenario = "redirect discards buffered output and PC wraps";
-        // Sequential replacement was offered on the redirect/response edge.
-        take_request(0x504u);
-        tick({false, false, {}, 0xfeed0001u});
-        take_request(0x600u);
         tick({false, false, {}, 0x11223344u});
         wait_for_output(0x600u, 0x11223344u);
-        tick({false, true, 0xfffffffcu});
-        take_request(0x604u);
-        tick({false, false, {}, 0xfeed0002u});
+        expect(tick({false, false, 0xfffffffcu}),
+               "target did not replace a buffered word while decode stalled");
         take_request(0xfffffffcu);
         tick({false, false, {}, 0x55667788u});
         wait_for_output(0xfffffffcu, 0x55667788u);
@@ -238,7 +245,8 @@ class FetchTest
             expect(dut.req_valid, "stalled request lost valid");
         if (dut.req_valid)
             expect_value(dut.req_addr,
-                         held_request ? held_request->pc : next_pc,
+                         held_request ? held_request->pc
+                                      : inputs.redirect.value_or(next_pc),
                          "request address");
 
         if (inputs.redirect)
@@ -263,8 +271,8 @@ class FetchTest
         if (dut.req_valid)
         {
             Request request{dut.req_addr,
-                            inputs.redirect.has_value() ||
-                                (held_request && held_request->stale)};
+                            held_request && (held_request->stale ||
+                                             inputs.redirect.has_value())};
             if (inputs.req_ready)
             {
                 expect(!outstanding, "accepted multiple outstanding requests");
