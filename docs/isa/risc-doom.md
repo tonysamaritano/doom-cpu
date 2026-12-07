@@ -2,7 +2,7 @@
 
 **Version 0.1 · Design draft**
 
-RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. The base integer ISA is **RISC-DOOM-32I**, abbreviated **RD32I**. Its LLVM target name is `rd32i`. The optional M extension (RD32IM) adds integer multiplication, division, and remainder. Doom-specific math is a candidate for a later extension.
+RISC-DOOM is a 32-bit load/store ISA for a C-programmable CPU targeting Doom. The base integer ISA is **RISC-DOOM-32I**, abbreviated **RD32I**. Its LLVM target name is `rd32i`. The optional M extension (RD32IM) adds integer multiplication, division, and remainder. The optional D features provide fixed-point arithmetic, flat-texture indexing and indexed byte loads.
 
 ## Architectural rules
 
@@ -90,6 +90,34 @@ All eight instructions use the register format `op rd, rs1, rs2`, family 48 (maj
 | 7 | `remu` | Unsigned remainder |
 
 Division by zero returns `0xffffffff` for a quotient and the dividend for a remainder. Signed division of `0x80000000` by `0xffffffff` returns `0x80000000` for the quotient and zero for the remainder. Both cases retire normally.
+
+## D extension, Tier 1
+
+Family 49 (major opcode `0x63`) uses the register format with bits 31:25 zero.
+Each feature has its own enable. The initial RD32IM profile can select all
+three. An unselected function, any other funct3 or nonzero upper function is
+illegal. Families 50 and 51 are set aside for possible gather and raster
+extensions respectively and have no assigned instructions.
+
+| funct3 | Feature | Assembly | Result |
+|---:|---|---|---|
+| 0 | `dfix` | `d.fixmul rd, rs1, rs2` | Bits 47:16 of the full signed 32 × 32 product. The result wraps. |
+| 1 | `dfix` | `d.fixdiv rd, rs1, rs2` | Doom signed 16.16 division as defined below. |
+| 2 | `dspot` | `d.spot rd, rs1` | Zero-extend the concatenation of rs1[15:10] and rs1[31:26] to 32 bits. The encoded rs2 must be zero. |
+| 3 | `dlbux` | `d.lbux rd, rs1, rs2` | Zero-extend one byte loaded at (rs1 + rs2) modulo 2³². |
+
+For `d.fixdiv`, form the mathematical unsigned magnitudes of both signed
+inputs, including magnitude 2³¹ for INT_MIN. If (|a| >> 14) >= |b|, return
+INT_MIN when the input signs differ and INT_MAX otherwise. This conservative
+guard is observable even when the quotient would fit. It applies to a zero
+denominator, including 0/0. Otherwise divide (a × 65536) by b, truncating
+toward zero. Neither fixed-point operation raises an arithmetic exception.
+
+Source values precede destination writeback, including register aliases.
+Writing r0 discards the result. An enabled indexed load to r0 still performs
+the access with ordinary LBU permissions, memory ordering, byte lane,
+MMIO side effects and precise faults. The pure register operations have no
+memory or hidden architectural state.
 
 ## Reset and precise traps
 
