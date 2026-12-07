@@ -68,7 +68,22 @@ begin
         if (m_valid && m_extension)
             assert (m_op < 8);
         if (m_issued)
+        begin
             assert (m_valid && (m_memory || m_extension) && !w_valid);
+            assert (!flush);
+        end
+        if ($past(live && m_issued && !m_done))
+            assert (m_issued && m_pc == $past(m_pc));
+        if ($past(live && m_issued && m_done))
+            assert (w_valid && w_pc == $past(m_pc));
+        if ($past(reset))
+            assert (!w_valid && w_pc == RESET_PC);
+        else if ($past(redirect_valid))
+            assert (!w_valid && w_pc == $past(redirect_pc));
+        else if ($past(retire_valid && !m_done))
+            assert (!w_valid && w_pc == $past(w_pc + 32'd4));
+        else if (!$past(live && m_done))
+            assert (w_pc == $past(w_pc));
         if (issue_valid)
         begin
             assert (m_store ? m_op < 3 : m_op < 5);

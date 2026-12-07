@@ -23,7 +23,7 @@ int main(int argc, char **argv)
         dma.reset = 1;
         dma.req_valid = dma.read_ready = dma.tx_ready = dma.read_rsp_valid = 0;
         tick(dma);
-        check(!dma.read_valid && !dma.tx_valid && !dma.rsp_valid,
+        check(!dma.read_valid && !dma.tx_valid && !dma.rsp_valid && !dma.irq,
               "reset cancels all offers");
         dma.reset = 0;
     };
@@ -65,9 +65,14 @@ int main(int argc, char **argv)
     start(base, UINT32_MAX, true);
     check(reg(false, 3) == 4, "wrapped source range");
     start(base, 1, false);
-    check(reg(false, 3) == 4, "unmapped destination");
+    check(reg(false, 3) == 4 && dma.irq, "unmapped destination interrupt");
+    reg(true, 3, 4, 2);
+    reg(true, 3, 6);
+    check(reg(false, 3) == 4 && dma.irq, "invalid ACK cleared the error");
+    reg(true, 3, 4, 1);
+    check(reg(false, 3) == 0 && !dma.irq, "ACK did not clear the error");
     start(0xffffffff, 0, false);
-    check(reg(false, 3) == 2 && !dma.tx_valid && !dma.read_valid,
+    check(reg(false, 3) == 2 && dma.irq && !dma.tx_valid && !dma.read_valid,
           "empty transfer");
     reg(true, 0, base, 2);
     reg(true, 1, 0, 4);
@@ -77,6 +82,25 @@ int main(int argc, char **argv)
     check(reg(false, 0) == UINT32_MAX && reg(false, 1) == target &&
               reg(false, 2) == 0,
           "masked or reserved programming changed descriptor");
+
+    start(base, 1, true);
+    check(reg(false, 3) == 1 && !dma.irq, "START retained the prior result");
+    reg(true, 3, 4, 1);
+    check(reg(false, 3) == 1 && !dma.irq, "ACK changed the busy channel");
+    dma.read_ready = 1;
+    tick(dma);
+    dma.read_ready = 0;
+    dma.read_rsp_valid = 1;
+    tick(dma);
+    dma.read_rsp_valid = 0;
+    check(dma.tx_valid && !dma.irq, "interrupt before final byte acceptance");
+    dma.tx_ready = 1;
+    reg(true, 3, 4, 1);
+    dma.tx_ready = 0;
+    check(reg(false, 3) == 2 && dma.irq, "ACK took priority over completion");
+    check(reg(false, 3) == 2 && dma.irq, "status read acknowledged completion");
+    reg(true, 3, 0xab000004);
+    check(reg(false, 3) == 0 && !dma.irq, "ACK did not clear completion");
 
     auto transfer = [&](uint32_t address, unsigned length, bool swap = false)
     {
@@ -124,7 +148,7 @@ int main(int argc, char **argv)
             tick(dma);
         }
         dma.read_ready = dma.read_rsp_valid = dma.tx_ready = 0;
-        check(!pending && reg(false, 3) == 2 &&
+        check(!pending && reg(false, 3) == 2 && dma.irq &&
                   reg(false, 0) == address + length && reg(false, 2) == 0 &&
                   !dma.tx_valid && !dma.read_valid,
               "completion state");
@@ -136,6 +160,8 @@ int main(int argc, char **argv)
     transfer(limit - 2, 2, true);
     transfer(limit - 13, 13);
     transfer(base + 1, 320 * 200 * 2);
+    reset();
+    check(reg(false, 3) == 0 && !dma.irq, "reset retained the result");
     for (int stage = 0; stage < 3; ++stage)
     {
         start(base, 16, true);

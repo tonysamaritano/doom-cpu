@@ -6,16 +6,17 @@
 module risc_doom_commit
     #(parameter [31 : 0] RESET_TRAP_VECTOR = 32'h100)
     (input wire clk, reset, valid, taken, data_misaligned,
+     input wire irq_external, irq_defer,
      input wire [3 : 0] unit_class, operation,
-     input wire [1 : 0] csr,
+     input wire [2 : 0] csr,
      input wire [4 : 0] rd,
      input wire [31 : 0] pc, value,
      output wire retire_valid, wb_write,
      output reg [31 : 0] wb_data,
      output wire flush, redirect_valid,
-     output wire [31 : 0] redirect_pc,
+     output wire [31 : 0] redirect_pc, sequential_pc,
      output reg halted);
-    reg trap_active;
+    reg trap_active, interrupt_enable;
     reg [31 : 0] trap_vector, trap_pc, trap_cause, trap_value;
     wire system_op = unit_class == `RD_CLASS_SYSTEM;
     wire returning = system_op && operation == `RD_OP_TRET;
@@ -28,26 +29,42 @@ module risc_doom_commit
     wire live = valid && !reset && !halted;
     assign retire_valid = live && !fault;
     assign wb_write = retire_valid && rd != 0;
-    assign flush = live && (fault || transfer);
-    assign redirect_valid = flush && !(fault && trap_active);
-    assign redirect_pc = fault ? trap_vector : target;
+
+    wire csr_write = retire_valid && system_op && operation == `RD_OP_CSRW;
+    wire vector_write = csr_write && csr == 3'd0;
+    wire irq_enable_write = csr_write && csr == 3'd4;
+    wire irq_enabled = irq_enable_write ? value[0] : interrupt_enable;
+    wire [31 : 0] handler_pc =
+                      vector_write ? {value[31 : 2], 2'b00} : trap_vector;
+    // Retire WB before taking an interrupt. An issued LSU or execution-unit
+    // request reaches WB before the interrupt may flush any younger work.
+    wire irq_take = !reset && !halted && !trap_active && !irq_defer &&
+                    irq_external && irq_enabled && !(live && fault);
+    assign sequential_pc = pc + 32'd4;
+    wire [31 : 0] resume_pc =
+                      retire_valid ? (transfer ? target : sequential_pc) : pc;
+    assign flush = (live && (fault || transfer)) || irq_take;
+    assign redirect_valid = flush && !(live && fault && trap_active);
+    assign redirect_pc = (live && fault) || irq_take ? handler_pc : target;
 
     always @*
     begin
         wb_data = value;
         if (unit_class == `RD_CLASS_JUMP)
-            wb_data = pc + 32'd4;
+            wb_data = sequential_pc;
         else if (system_op)
         begin
             case (csr)
-                2'd0:
+                3'd0:
                     wb_data = trap_vector;
-                2'd1:
+                3'd1:
                     wb_data = trap_pc;
-                2'd2:
+                3'd2:
                     wb_data = trap_cause;
-                2'd3:
+                3'd3:
                     wb_data = trap_value;
+                default:
+                    wb_data = {31'b0, csr == 3'd4 && interrupt_enable};
             endcase
         end
     end
@@ -58,14 +75,28 @@ module risc_doom_commit
         begin
             halted <= 0;
             trap_active <= 0;
+            interrupt_enable <= 0;
             trap_vector <= RESET_TRAP_VECTOR;
             trap_pc <= 0;
             trap_cause <= 0;
             trap_value <= 0;
         end
-        else if (live)
+        else
         begin
-            if (fault)
+            if (vector_write)
+                trap_vector <= handler_pc;
+            if (csr_write && csr == 3'd1)
+                trap_pc <= value;
+            if (irq_enable_write)
+                interrupt_enable <= value[0];
+            if (irq_take)
+            begin
+                trap_active <= 1;
+                trap_pc <= resume_pc;
+                trap_cause <= 32'h8000000b;
+                trap_value <= 0;
+            end
+            else if (live && fault)
             begin
                 if (trap_active)
                     halted <= 1;
@@ -91,16 +122,8 @@ module risc_doom_commit
                     end
                 end
             end
-            else if (returning)
+            else if (retire_valid && returning)
                 trap_active <= 0;
-            else if (system_op && operation == `RD_OP_CSRW)
-            begin
-                // Decode accepts CSRW only for trap_vector and trap_pc.
-                if (csr == 1)
-                    trap_pc <= value;
-                else
-                    trap_vector <= {value[31 : 2], 2'b00};
-            end
         end
     end
 `ifdef RISC_DOOM_CORE_FORMAL

@@ -22,11 +22,13 @@ Only lane 0 accesses these registers. A control write takes effect when the shif
 | 0 · SOURCE | Current logical source byte address | SRAM byte address |
 | 4 · DEST | Fixed destination register address | SPI0 DATA or UART0 DATA |
 | 8 · COUNT | Bytes remaining | 32-bit transfer length in bytes |
-| 12 · COMMAND/STATUS | Bit 0 busy, bit 1 done, bit 2 error | Write 1 to start; write 3 to start with adjacent byte pairs swapped |
+| 12 · COMMAND/STATUS | Bit 0 busy, bit 1 done, bit 2 error | Write 1 to start, 3 to start with adjacent byte pairs swapped, or 4 to acknowledge done or error |
 
-Use aligned word stores for SOURCE, DEST and COUNT. The command takes its low byte when lane 0 is enabled. Bits 2–7 are reserved; starting a transfer with any set reports an error. Programming writes while busy are ignored. An accepted start replaces the previous result. Zero length completes immediately for a supported command. A nonempty transfer must fit entirely in SRAM and target an enabled transmit register. Pair-swap also requires an even source address and length. Validation happens before the first read or peripheral write.
+Use aligned word stores for SOURCE, DEST and COUNT. The command takes its low byte when lane 0 is enabled. Starting a transfer with any of bits 2–7 set reports an error. Programming writes while busy are ignored, including an acknowledgement on the cycle that accepts the final byte. An accepted start replaces the previous result. Zero length completes immediately for a supported command. A nonempty transfer must fit entirely in SRAM and target an enabled transmit register. Pair-swap also requires an even source address and length. Validation happens before the first read or peripheral write.
 
 The DMA reads one aligned word at a time, waits for each byte to be accepted, then advances SOURCE and decrements COUNT. Ordinary transfers follow ascending memory addresses. Pair-swap sends the high byte of each little-endian RGB565 pixel first. For a 320×200 frame, program COUNT = 128000. Keep the source buffer stable until DONE. DONE means that the peripheral accepted the final byte. SPI STATUS indicates when the last bit has left the pin. Reset cancels outstanding DMA work and clears status.
+
+DMA0 drives the CPU's external interrupt input high while DONE or ERROR is set. Firmware can poll status or enable delivery with bit 0 of the `interrupt_enable` CSR. An interrupt handler reads STATUS to identify the result and writes command 4 while idle to clear both result bits and deassert the interrupt before `tret`. Reading STATUS preserves the pending result. The base SoC profiles hold the CPU's external interrupt input low.
 
 For an LCD memory-write transaction:
 
@@ -48,3 +50,5 @@ A future receive channel can use the same SOURCE, DEST and COUNT descriptor layo
 ## Verification
 
 Build `spi-sim`, `tx-dma-sim`, and `tx-mmio-arbiter-sim`, then run `ctest --preset default -R '^(spi|dma)[.]'` for block and coverage regressions. The `check-firmware` interpreter gate checks the complete 128,000-byte transfer at the LCD and the DMA completion message at UART TX. The `check-rtl-firmware` gate checks the SPI and UART pins against the same firmware. The fixture transmits a deterministic RGB565-sized pattern and checks CPU access to another SRAM word throughout the transfer.
+
+Both firmware gates run a DMA interrupt fixture that checks trap entry during foreground computation, acknowledgement at DMA0, and return to the foreground code.

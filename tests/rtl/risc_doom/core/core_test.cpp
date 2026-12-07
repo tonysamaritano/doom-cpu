@@ -19,6 +19,8 @@ constexpr unsigned trap_vector = 0;
 constexpr unsigned trap_pc = 1;
 constexpr unsigned trap_cause = 2;
 constexpr unsigned trap_value = 3;
+constexpr unsigned interrupt_enable = 4;
+constexpr uint32_t external_interrupt = 0x8000000bu;
 constexpr uint32_t tret = 0x2013;
 
 uint32_t immediate(unsigned opcode, unsigned op, unsigned rd, unsigned rs1,
@@ -223,6 +225,7 @@ class CoreTest
         misaligned_return();
         double_fault();
         resets();
+        interrupts();
         if (TEST_ICACHE)
         {
             boot("hot jump loop", {jal(0, 0)}, {{0}, {0}, {0}, {0}, {0}});
@@ -246,6 +249,214 @@ class CoreTest
 
   private:
     static constexpr unsigned wait_limit = 1024;
+
+    void interrupts()
+    {
+        irq_external = true;
+        boot("interrupt mask, level retrigger on TRET, then resume",
+             {lui(1, io_word), csrr(5, interrupt_enable), addi(2, 0, -2),
+              csrw(interrupt_enable, 2), csrr(5, interrupt_enable),
+              addi(2, 0, -1), csrw(interrupt_enable, 2), store(2, 1, 2, 0),
+              csrr(5, interrupt_enable), jal(0, 0)},
+             {{0, 1, io_word},
+              {4, 5, 0},
+              {8, 2, 0xfffffffeu},
+              {12},
+              {16, 5, 0},
+              {20, 2, 0xffffffffu},
+              {24},
+              {0x100, 6, 28},
+              {0x104, 7, external_interrupt},
+              {0x108, 8, 0},
+              {0x10c, 9, 1},
+              {0x110},
+              {0x100, 6, 28},
+              {0x104, 7, external_interrupt},
+              {0x108, 8, 0},
+              {0x10c, 9, 1},
+              {0x110},
+              {28},
+              {32, 5, 1},
+              {36},
+              {36}},
+             {{28, true, 15, 0xffffffffu}});
+        program(0x100, {csrr(6, trap_pc), csrr(7, trap_cause),
+                        csrr(8, trap_value), csrr(9, interrupt_enable), tret});
+        wait_for_retirements(13);
+        irq_external = false;
+        finish();
+
+        irq_external = true;
+        boot("reset masks an asserted interrupt after it was enabled",
+             {csrr(5, interrupt_enable), jal(0, 0)}, {{0, 5, 0}, {4}, {4}});
+        finish();
+        irq_external = false;
+
+        fast_fetch = true;
+        boot("retiring CSR disable masks a simultaneous interrupt",
+             {addi(2, 0, 1), csrw(interrupt_enable, 2),
+              csrw(interrupt_enable, 0), csrr(5, interrupt_enable), jal(0, 0)},
+             {{0, 2, 1}, {4}, {8}, {12, 5, 0}, {16}, {16}});
+        wait_for_wb(8);
+        irq_external = true;
+        finish();
+        irq_external = false;
+
+        for (const bool link : {false, true})
+        {
+            boot(link ? "interrupt preserves a retiring JAL link"
+                      : "interrupt resumes at a retiring taken branch target",
+                 {lui(1, io_word), addi(2, 0, 1), csrw(interrupt_enable, 2),
+                  link ? jal(4, 12) : branch(0, 0, 0, 12), store(2, 1, 0, 0), 0,
+                  store(2, 1, 2, 0), jal(0, 0)},
+                 {{0, 1, io_word},
+                  {4, 2, 1},
+                  {8},
+                  link ? Retirement{12, 4, 16} : Retirement{12},
+                  {0x100, 6, 24},
+                  {0x104},
+                  {24},
+                  {28},
+                  {28}},
+                 {{24, true, 15, 1}});
+            program(0x100, {csrr(6, trap_pc), tret});
+            wait_for_wb(12);
+            irq_external = true;
+            tick();
+            irq_external = false;
+            finish();
+        }
+
+        interrupt_memory();
+        interrupt_muldiv();
+
+        constexpr uint32_t invalid = 0xcafebabeu;
+        boot("synchronous WB fault wins over external interrupt",
+             {lui(1, io_word), addi(2, 0, 1), csrw(interrupt_enable, 2),
+              load(2, 3, 1, 0), invalid},
+             {{0, 1, io_word},
+              {4, 2, 1},
+              {8},
+              {12, 3, 42},
+              {0x100, 6, 16},
+              {0x104, 7, 2},
+              {0x108, 8, invalid},
+              {0x10c},
+              {0x10c}},
+             {{12, false, 15}});
+        program(0x100, {csrr(6, trap_pc), csrr(7, trap_cause),
+                        csrr(8, trap_value), jal(0, 0)});
+        // The older load stalls MEM long enough for the faulting word to
+        // wait in EX. When the load retires, the next WB packet is the fault.
+        wait_for_retirements(4);
+        expect_value(dut.retire_pc, 16, "faulting WB PC after the load");
+        irq_external = true;
+        finish();
+        irq_external = false;
+        fast_fetch = false;
+    }
+
+    void interrupt_memory()
+    {
+        boot("interrupt lets a stalled store complete exactly once",
+             {lui(1, io_word), addi(2, 0, 1), csrw(interrupt_enable, 2),
+              store(2, 1, 2, 0), store(2, 1, 0, 0), jal(0, 0)},
+             {{0, 1, io_word},
+              {4, 2, 1},
+              {8},
+              {12},
+              {0x100, 6, 16},
+              {0x104, 7, external_interrupt},
+              {0x108},
+              {16},
+              {20},
+              {20}},
+             {{12, true, 15, 1}, {16, true, 15, 0}});
+        program(0x100, {csrr(6, trap_pc), csrr(7, trap_cause), tret});
+        wait_until(
+            [this]
+            {
+                return held_data.has_value();
+            },
+            "waiting for a stalled store offer");
+        irq_external = true;
+        wait_for_retirements(5);
+        irq_external = false;
+        finish();
+
+        io_data = 42;
+        boot("short interrupt pulse ends before load retirement",
+             {lui(1, io_word), addi(2, 0, 1), csrw(interrupt_enable, 2),
+              load(2, 3, 1, 0), add(4, 3, 3), jal(0, 0)},
+             {{0, 1, io_word},
+              {4, 2, 1},
+              {8},
+              {12, 3, 42},
+              {16, 4, 84},
+              {20},
+              {20}},
+             {{12, false, 15}});
+        wait_until(
+            [this]
+            {
+                return data_response.has_value();
+            },
+            "waiting for a load response in flight");
+        irq_external = true;
+        tick();
+        irq_external = false;
+        finish();
+    }
+
+    void interrupt_muldiv()
+    {
+        if (!TEST_RD32IM)
+            return;
+
+        boot(
+            "interrupt retires an in-flight divide before entering the handler",
+            {addi(3, 0, 97), addi(4, 0, 3), csrw(interrupt_enable, 4),
+             muldiv(4, 5, 3, 4), add(6, 5, 5), jal(0, 0)},
+            {{0, 3, 97},
+             {4, 4, 3},
+             {8},
+             {12, 5, 32},
+             {0x100, 7, 16},
+             {0x104, 8, 32},
+             {0x108},
+             {16, 6, 64},
+             {20},
+             {20}});
+        program(0x100, {csrr(7, trap_pc), addi(8, 5, 0), tret});
+        wait_for_retirements(3);
+        for (unsigned i = 0; i < 12; ++i)
+            tick();
+        expect_value(retired, 3, "retirements during divide");
+        irq_external = true;
+        wait_for_retirements(5);
+        irq_external = false;
+        finish();
+    }
+
+    void wait_for_retirements(unsigned count)
+    {
+        wait_until(
+            [this, count]
+            {
+                return retired == count;
+            },
+            "waiting for the retirement count");
+    }
+
+    void wait_for_wb(uint32_t pc)
+    {
+        wait_until(
+            [this, pc]
+            {
+                return dut.retire_valid && dut.retire_pc == pc;
+            },
+            "waiting for a specific WB PC");
+    }
 
     void m_extension()
     {
@@ -706,6 +917,7 @@ class CoreTest
     {
         dut.clk = 0;
         dut.reset = reset;
+        dut.irq_external = irq_external;
         // Ready is withheld until an offer has remained stable for several
         // edges. The two ports have independent stalls and response latencies.
         dut.imem_req_ready = reset || fast_fetch || instruction_stalls >= 2;
@@ -771,6 +983,7 @@ class CoreTest
     unsigned reset_address_reads = 0;
     unsigned cycle = 0;
     bool fast_fetch = false;
+    bool irq_external = false;
     unsigned instruction_stalls = 0;
     unsigned data_stalls = 0;
     unsigned retired = 0;

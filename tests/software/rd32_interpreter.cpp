@@ -18,9 +18,10 @@ constexpr uint32_t imm(unsigned op, unsigned fn, uint32_t value,
 {
     return (value << 20) | (rs1 << 15) | (fn << 12) | (rd << 7) | op;
 }
-constexpr uint32_t split(unsigned op, unsigned fn, uint32_t offset)
+constexpr uint32_t split(unsigned op, unsigned fn, uint32_t offset,
+                         unsigned rs1 = 1, unsigned rs2 = 2)
 {
-    return ((offset & 0xfe0) << 20) | (2 << 20) | (1 << 15) | (fn << 12) |
+    return ((offset & 0xfe0) << 20) | (rs2 << 20) | (rs1 << 15) | (fn << 12) |
            ((offset & 31) << 7) | op;
 }
 
@@ -207,8 +208,8 @@ void control(const rd::Profile &p)
     for (uint32_t word :
          {0u, 0x15u, reg(1, 10), imm(3, 1, 0), imm(3, 5, 32), imm(9, 5, 0),
           split(11, 3, 0), split(13, 6, 0), imm(0x11, 1, 0), reg(0x61, 8),
-          0x2013u, imm(0x13, 0, 0), imm(0x13, 0, 4, 3, 0), imm(0x13, 1, 0),
-          imm(0x13, 1, 2, 0)})
+          0x2013u, imm(0x13, 0, 0), imm(0x13, 0, 5, 3, 0), imm(0x13, 1, 0),
+          imm(0x13, 1, 2, 0), imm(0x13, 1, 5, 0)})
     {
         Case c(p, word);
         c.fault(2, word);
@@ -219,12 +220,13 @@ void control(const rd::Profile &p)
         c.step();
         check(c.cpu.halted && c.cpu.csr == original, "halt must persist");
     }
-    for (unsigned csr = 0; csr < 4; ++csr)
+    for (unsigned csr = 0; csr <= rd::Cpu::InterruptEnable; ++csr)
     {
+        const uint32_t value = csr == rd::Cpu::InterruptEnable ? 1 : 0x1234;
         Case c(p, imm(0x13, 0, csr, 3, 0));
-        c.cpu.csr[csr] = 0x1234;
+        c.cpu.csr[csr] = value;
         c.step();
-        check(c.cpu.regs[3] == 0x1234 && !c.cpu.active, "CSRR");
+        check(c.cpu.regs[3] == value && !c.cpu.active, "CSRR");
     }
     Case vector(p, imm(0x13, 1, 0, 0), 0x1237);
     vector.step();
@@ -232,6 +234,11 @@ void control(const rd::Profile &p)
     Case epc(p, imm(0x13, 1, 1, 0), 0x1237);
     epc.step();
     check(epc.cpu.csr[1] == 0x1237, "trap pc low bits");
+    Case disable(p, imm(0x13, 1, 4, 0), 0xfffffffe);
+    disable.cpu.csr[rd::Cpu::InterruptEnable] = 1;
+    disable.step();
+    check(disable.cpu.csr[rd::Cpu::InterruptEnable] == 0,
+          "interrupt enable ignores high bits");
     Case tret(p, 0x2013);
     tret.cpu.active = true;
     tret.cpu.csr[1] = start + 12;
@@ -263,6 +270,10 @@ void devices(const rd::Profile &p)
     };
     const uint32_t last = p.ram.base + p.ram.size - 1;
     check(start(last, p.spi.base, 2, 1) == 4, "DMA crossing top of RAM");
+    check(bus.interrupt_pending(), "DMA error raises interrupt");
+    bus.store(dma + 12, 4, 0x12340004);
+    check(bus.load(dma + 12, 4) == 0 && !bus.interrupt_pending(),
+          "DMA acknowledgement clears error using command low byte");
     check(start(last, p.spi.base, 1, 3) == 4, "misaligned pair swap");
     check(start(last, p.uart.base + 4, 1, 1) == 4, "invalid destination");
     check(start(0, 0, 0, 5) == 4 && start(0, 0, 0, 1) == 2,
@@ -273,6 +284,13 @@ void devices(const rd::Profile &p)
           "DMA descriptor subword lanes");
     bus.store(dma + 13, 1, 1);
     check(bus.load(dma + 12, 4) == 2, "DMA command requires lane zero");
+    bus.store(dma + 13, 1, 4);
+    bus.store(dma + 12, 1, 6);
+    check(bus.load(dma + 12, 4) == 2 && bus.interrupt_pending(),
+          "DMA acknowledgement requires lane zero and command 4");
+    bus.store(dma + 12, 1, 4);
+    check(bus.load(dma + 12, 4) == 0 && !bus.interrupt_pending(),
+          "DMA acknowledgement clears done");
     bus.store(spi + 9, 1, 3);
     bus.store(spi + 2, 2, 0xfeff);
     bus.store(spi + 12, 4, -1);
@@ -282,10 +300,11 @@ void devices(const rd::Profile &p)
     check(start(last, p.spi.base, 1, 1) == 1, "DMA did not start");
     bus.store(dma + 4, 4, 0);
     bus.tick();
+    bus.store(dma + 12, 1, 4);
     bus.tick();
     check(bus.load(dma + 4, 4) == p.spi.base && bus.load(dma + 12, 4) == 2 &&
-              bus.load(p.spi.base + 4, 4) == 2,
-          "DMA done must precede final SPI clock");
+              bus.interrupt_pending() && bus.load(p.spi.base + 4, 4) == 2,
+          "DMA completion wins over busy acknowledgement before SPI drains");
     for (unsigned i = 0; i < 16 * p.half_period; ++i)
         bus.tick();
     check(bus.load(p.spi.base + 4, 4) == 1, "SPI failed to drain");
@@ -396,20 +415,92 @@ void register_aliases(rd::Profile p)
           "aliased UART and DMA writes complete");
 }
 
+void interrupts(const rd::Profile &p)
+{
+    using enum rd::Cpu::Csr;
+    const auto start = p.rom.base;
+    const auto dma = p.dma.base;
+    const std::vector<uint32_t> image = {
+        imm(0x13, 0, 4, 3, 0), // csrr r3, interrupt_enable
+        imm(3, 0, 1, 5, 5),    // addi r5, r5, 1
+        imm(0x13, 1, 4, 0, 8), // csrw interrupt_enable, r8
+        imm(3, 0, 1, 5, 5),    // addi r5, r5, 1
+        imm(0x13, 0, 4, 3, 0), // csrr r3, interrupt_enable
+        0x0f,                  // jal r0, 0
+        split(11, 0, 12),      // sb r2, 12(r1)
+        imm(3, 0, 4, 2, 2),    // addi r2, r2, 4
+        0x2013                 // tret
+    };
+    for (unsigned command : {1u, 5u})
+    {
+        rd::Bus bus(p, image);
+        rd::Cpu cpu(start);
+        cpu.regs[1] = dma;
+        cpu.regs[8] = UINT32_MAX;
+        cpu.csr[TrapVector] = start + 24;
+        bus.store(dma + 12, 1, command);
+
+        check(cpu.run(bus, 3) == 3 && cpu.pc == start + 12 && !cpu.active &&
+                  cpu.regs[3] == 0 && cpu.regs[5] == 1 &&
+                  cpu.csr[InterruptEnable] == 1,
+              "pending DMA is masked until interrupt enable commits");
+        for (unsigned entry = 0; entry < 2; ++entry)
+        {
+            cpu.step(bus);
+            check(cpu.active && !cpu.halted && cpu.pc == start + 24 &&
+                      cpu.csr[TrapPc] == start + 12 &&
+                      cpu.csr[TrapCause] == 0x8000000b &&
+                      cpu.csr[TrapValue] == 0 && cpu.regs[5] == 1,
+                  "DMA interrupt saves the next architectural PC");
+            check(cpu.run(bus, 3) == 3 && !cpu.active && !cpu.halted &&
+                      cpu.pc == start + 12 && cpu.regs[2] == (entry + 1) * 4 &&
+                      bus.interrupt_pending() == (entry == 0),
+                  "handler runs with IRQ masked until return and acknowledges "
+                  "on the second entry");
+        }
+        check(cpu.run(bus, 2) == 2 && !cpu.active && cpu.regs[3] == 1 &&
+                  cpu.regs[5] == 2,
+              "acknowledged IRQ resumes instruction with enable preserved");
+    }
+
+    constexpr auto ack = split(11, 0, 12); // sb r2, 12(r1)
+    rd::Bus bus(p, {ack, ack});
+    rd::Cpu cpu(start);
+    cpu.regs[1] = dma;
+    cpu.regs[2] = 4;
+    bus.store(dma, 4, p.ram.base);
+    bus.store(dma + 4, 4, p.spi.base);
+    bus.store(dma + 8, 4, 1);
+    bus.store(dma + 12, 1, 1);
+    bus.tick();
+    cpu.step(bus);
+    check(bus.load(dma + 12, 4) == 2 && bus.interrupt_pending(),
+          "DMA completion wins over a CPU acknowledgement on the same tick");
+    cpu.step(bus);
+    check(bus.load(dma + 12, 4) == 0 && !bus.interrupt_pending(),
+          "CPU can acknowledge DMA on the next tick");
+}
+
 // Run the same polling program with and without skipping. Compare at arbitrary
 // instruction boundaries, including while the last SPI byte is shifting.
 void poll_equivalence(const rd::Profile &p, unsigned count, unsigned budget,
-                      bool uart_pending)
+                      bool uart_pending, bool irq_enabled)
 {
     const std::vector<uint32_t> image = {
-        imm(9, 2, 12, 1, 4), // lw r1, 12(r4)
-        split(13, 0, -2),    // beq r1, r2, -4
-        0x0f                 // jal r0, 0
+        imm(9, 2, 12, 1, 4),    // lw r1, 12(r4)
+        split(13, 0, -2),       // beq r1, r2, -4
+        0x0f,                   // jal r0, 0
+        split(11, 0, 12, 4, 3), // sb r3, 12(r4)
+        0x2013                  // tret
     };
     rd::Bus fast(p, image), reference(p, image);
     rd::Cpu a(p.rom.base), b(p.rom.base);
     a.regs[2] = b.regs[2] = 1;
+    a.regs[3] = b.regs[3] = 4;
     a.regs[4] = b.regs[4] = p.dma.base;
+    a.csr[rd::Cpu::TrapVector] = b.csr[rd::Cpu::TrapVector] = p.rom.base + 12;
+    a.csr[rd::Cpu::InterruptEnable] = b.csr[rd::Cpu::InterruptEnable] =
+        irq_enabled;
     std::string fast_uart, reference_uart;
     fast.uart_output = [&](uint8_t byte)
     {
@@ -454,6 +545,10 @@ void poll_equivalence(const rd::Profile &p, unsigned count, unsigned budget,
     check(fast.load(p.spi.base + 4, 4) == 1 &&
               reference.load(p.spi.base + 4, 4) == 1,
           "poll batching did not drain SPI");
+    check(a.csr[rd::Cpu::TrapCause] == (irq_enabled ? 0x8000000bu : 0u) &&
+              !a.active && !a.halted &&
+              fast.interrupt_pending() == !irq_enabled,
+          "polling with IRQ enabled enters and returns from the DMA handler");
 }
 
 } // namespace
@@ -480,13 +575,17 @@ int main(int argc, char **argv)
     devices(*p);
     serial_arbitration(*p);
     register_aliases(*p);
-    if (p->rom.size >= 12)
+    if (p->rom.size >= 36)
+        interrupts(*p);
+    if (p->rom.size >= 20)
         for (unsigned count : {1u, 2u, 3u, 25u})
         {
             if (count > p->ram.size)
                 continue;
             for (unsigned batch : {1u, 2u, 17u, 64u, 257u, 4096u})
                 for (bool uart_pending : {false, true})
-                    poll_equivalence(*p, count, batch, uart_pending);
+                    for (bool irq_enabled : {false, true})
+                        poll_equivalence(*p, count, batch, uart_pending,
+                                         irq_enabled);
         }
 }

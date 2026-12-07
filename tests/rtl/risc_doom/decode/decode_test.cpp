@@ -79,9 +79,9 @@ Decoded reference(uint32_t word)
             return {Jump, 1, signExtend(i, 12)};
         break;
     case 19:
-        if (f == 0 && a == 0 && i < 4)
+        if (f == 0 && a == 0 && i <= 4)
             return {System, 0, i};
-        if (f == 1 && d == 0 && i < 2)
+        if (f == 1 && d == 0 && (i < 2 || i == 4))
             return {System, 1, i};
         if (word == 0x2013)
             return {System, 2};
@@ -127,7 +127,9 @@ int main(int argc, char **argv)
     check(dut, 0xfff00f0d, {Branch, 0, 0xfffffffcu}); // beq r0,r31,-4
     check(dut, 0x8000008f, {Jump, 0, 0xfff00000u});   // jal r1,-1048576
     check(dut, 0x00201013, {});                       // csrw trap_cause,r0
-    check(dut, 0x00002013, {System, 2});              // tret
+    check(dut, 0x00400093, {System, 0, 4}); // csrr r1,interrupt_enable
+    check(dut, 0x00409013, {System, 1, 4}); // csrw interrupt_enable,r1
+    check(dut, 0x00002013, {System, 2});    // tret
 
     auto exercise = [&](uint32_t word, unsigned extensionOp)
     {
@@ -162,7 +164,7 @@ int main(int argc, char **argv)
     // and all ones cover both canonical and malformed register fields.
     for (unsigned csr = 0; csr < 4096; ++csr)
     {
-        const unsigned step = csr < 4 ? 1 : 31;
+        const unsigned step = csr <= 4 ? 1 : 31;
         for (unsigned f = 0; f < 8; ++f)
             for (unsigned rs1 = 0; rs1 < 32; rs1 += step)
                 for (unsigned rd = 0; rd < 32; rd += step)

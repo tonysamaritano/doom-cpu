@@ -89,6 +89,22 @@ class Bus
         if (spi_end || uart_end || status == Busy)
             advance_devices(now + 1);
     }
+    void begin_cpu_step()
+    {
+        // The CPU's DMA register write and the device's final byte can share
+        // this tick. Busy at its start causes the DMA to ignore the write.
+        const bool dma_was_busy = status == Busy;
+        tick();
+        dma_completed_on_cpu_tick = dma_was_busy && status == Done;
+    }
+    void end_cpu_step()
+    {
+        dma_completed_on_cpu_tick = false;
+    }
+    bool interrupt_pending() const
+    {
+        return status == Done || status == Error;
+    }
     uint64_t skip_poll(uint32_t address, uint32_t expected, uint64_t budget);
     bool yield_requested = false;
     // Debug watchpoint: a store overlapping [begin, end) yields to the host.
@@ -145,6 +161,7 @@ class Bus
     };
     uint32_t source = 0, dest = 0, count = 0;
     DmaStatus status = Idle;
+    bool dma_completed_on_cpu_tick = false;
     bool swap = false, dma_buffered = false;
     bool prefer_dma = false, dma_holds_serial = false;
     uint32_t dma_word = 0;
@@ -157,7 +174,8 @@ struct Cpu
         TrapVector,
         TrapPc,
         TrapCause,
-        TrapValue
+        TrapValue,
+        InterruptEnable
     };
     explicit Cpu(uint32_t reset_pc) : pc(reset_pc)
     {
@@ -166,11 +184,13 @@ struct Cpu
     uint64_t run(Bus &bus, uint64_t budget);
     std::array<uint32_t, 32> regs{};
     uint32_t pc;
-    std::array<uint32_t, 4> csr{0x100, 0, 0, 0};
+    std::array<uint32_t, 5> csr{0x100, 0, 0, 0, 0};
     bool active = false, halted = false;
 
   private:
+    const Instruction *execute_step(Bus &bus);
     void execute(Bus &bus, const Instruction &ins);
     void trap(uint32_t cause, uint32_t value);
+    bool take_interrupt(const Bus &bus);
 };
 } // namespace rd

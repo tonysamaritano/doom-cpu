@@ -152,7 +152,8 @@ void Bus::advance_devices(uint64_t time)
 uint64_t Bus::skip_poll(uint32_t address, uint32_t expected, uint64_t budget)
 {
     // A stable, side-effect-free BUSY read followed by a taken back edge costs
-    // two ticks. Stop before the last byte, so the CPU observes DONE normally.
+    // two ticks. Stop before the last byte so the CPU can observe DONE or
+    // take the DMA interrupt at its normal boundary.
     if (!profile.dma.contains(address) ||
         (address & four_word_offset_mask) != 12 || expected != Busy ||
         !can_skip_poll())
@@ -242,7 +243,8 @@ void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
             }
         }
     }
-    else if (profile.dma.contains(address) && status != Busy)
+    else if (profile.dma.contains(address) && status != Busy &&
+             !dma_completed_on_cpu_tick)
     {
         switch (offset)
         {
@@ -261,6 +263,8 @@ void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
         case 12:
             if (value & 1)
                 start_dma(static_cast<uint8_t>(value));
+            else if ((value & 0xff) == 4)
+                status = Idle;
             break;
         }
     }

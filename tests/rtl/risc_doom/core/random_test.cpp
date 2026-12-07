@@ -46,7 +46,8 @@ enum class Op
     Bge,
     Bltu,
     Bgeu,
-    Jal
+    Jal,
+    CsrWrite
 };
 
 struct Instruction
@@ -61,6 +62,15 @@ struct Instruction
 constexpr uint32_t memory_base = 0x400;
 constexpr uint32_t memory_start = memory_base - 64;
 constexpr unsigned memory_register = 31;
+constexpr uint32_t handler_pc = 0x1000;
+constexpr uint32_t ack_address = 0x100;
+constexpr unsigned ack_step = 3, handler_steps = 6;
+constexpr std::array interrupt_setup{
+    Instruction{Op::Lui, 1, 0, 0, handler_pc},
+    Instruction{Op::CsrWrite, 0, 1, 0, 0}, // trap_vector
+    Instruction{Op::Addi, 1, 0, 0, 1},
+    Instruction{Op::CsrWrite, 0, 1, 0, 4}, // interrupt_enable
+    Instruction{Op::Addi, memory_register, 0, 0, memory_base}};
 using Memory = std::array<uint8_t, 128>;
 
 constexpr unsigned index(Op op, Op first)
@@ -90,6 +100,8 @@ uint32_t encode(const Instruction &instruction)
         return immediate_fields | (index(op, Op::Lb) << 12) | 9;
     if (op == Op::Jal)
         return (((immediate >> 1) & 0xfffffu) << 12) | (rd << 7) | 15;
+    if (op == Op::CsrWrite)
+        return immediate_fields | 0x1013;
 
     const bool store = op <= Op::Sw;
     const uint32_t offset = store ? immediate : immediate >> 1;
@@ -115,9 +127,16 @@ unsigned width(Op op)
     }
 }
 
-std::vector<Instruction> make_program(std::mt19937 &rng)
+constexpr uint32_t read_csr(unsigned reg, unsigned csr)
+{
+    return (csr << 20) | (reg << 7) | 0x13;
+}
+
+std::vector<Instruction> make_program(std::mt19937 &rng, bool interrupts)
 {
     std::vector<Instruction> program;
+    if (interrupts)
+        program.assign(interrupt_setup.begin(), interrupt_setup.end());
     for (unsigned rd = 1; rd <= 28; ++rd)
     {
         const uint32_t value = rng();
@@ -348,6 +367,8 @@ Trace reference(const std::vector<Instruction> &program, const Memory &initial)
             value = next;
             next = pc + immediate;
             break;
+        case Op::CsrWrite:
+            break;
         }
         if (rd != 0)
             registers[rd] = value;
@@ -369,8 +390,9 @@ struct Response
 class DifferentialTest
 {
   public:
-    DifferentialTest(VerilatedContext &context, uint32_t seed)
-        : seed(seed), dut(&context), timing(seed ^ 0xab12c78du)
+    DifferentialTest(VerilatedContext &context, uint32_t seed, bool interrupts)
+        : seed(seed), dut(&context), timing(seed ^ 0xab12c78du),
+          irq_timing(seed ^ 0x575f32d1u), interrupts(interrupts)
     {
         std::mt19937 generator(seed);
         for (auto &byte : memory)
@@ -379,16 +401,32 @@ class DifferentialTest
         memory[61] = 0x80;
         memory[62] = 0xff;
         memory[63] = 0x7f;
-        const auto program = make_program(generator);
+        const auto program = make_program(generator, interrupts);
         trace = reference(program, memory);
         for (const auto &instruction : program)
             words.push_back(encode(instruction));
+        if (interrupts)
+        {
+            expect(words.size() <= handler_pc / 4, "handler overlaps program");
+            words.resize(handler_pc / 4);
+            // The handler borrows the foreground's constant SRAM base
+            // register, then restores it before returning.
+            const std::array<uint32_t, handler_steps> handler{
+                read_csr(memory_register, 1), // trap_pc
+                read_csr(memory_register, 2), // trap_cause
+                read_csr(memory_register, 3), // trap_value
+                encode({Op::Sw, 0, 0, 0, ack_address}),
+                encode({Op::Addi, memory_register, 0, 0, memory_base}),
+                0x00002013}; // tret
+            words.insert(words.end(), handler.begin(), handler.end());
+        }
     }
 
     void run()
     {
         dut.clk = 0;
         dut.reset = 1;
+        dut.irq_external = 0;
         dut.imem_req_ready = 0;
         dut.imem_rsp_valid = 0;
         dut.imem_rsp_data = 0;
@@ -402,13 +440,17 @@ class DifferentialTest
         while (retired < trace.retired.size())
         {
             ++cycle;
-            expect(cycle < 40 * trace.retired.size(), "retirement timeout");
+            expect(cycle < (interrupts ? 80 : 40) * trace.retired.size(),
+                   "retirement timeout");
             dut.clk = 0;
+            dut.irq_external = irq_deadline.has_value();
             dut.imem_req_ready = ready();
             dut.dmem_req_ready = ready();
             dut.imem_rsp_valid = reply(instruction_response, dut.imem_rsp_data);
             dut.dmem_rsp_valid = reply(data_response, dut.dmem_rsp_data);
             dut.eval();
+            if (interrupts)
+                maybe_assert_interrupt();
 
             expect(!dut.halted, "unexpected halt");
             service_instruction();
@@ -422,6 +464,13 @@ class DifferentialTest
                 service_data();
             edge();
         }
+        if (interrupts)
+        {
+            expect(instruction_interrupts && data_interrupts,
+                   "interrupts must exercise both instruction and data stalls");
+            expect(!irq_deadline && handler_step == 0,
+                   "interrupt still active after foreground completion");
+        }
         expect(memory == trace.memory, "final data memory differs");
         dut.final();
     }
@@ -431,6 +480,8 @@ class DifferentialTest
     {
         std::cerr << "seed 0x" << std::hex << seed << std::dec << ", cycle "
                   << cycle << ", retirement " << retired;
+        if (interrupts)
+            std::cerr << ", IRQ run, handler step " << handler_step;
         if (retired < trace.retired.size())
         {
             const uint32_t pc = trace.retired[retired].pc;
@@ -488,6 +539,33 @@ class DifferentialTest
         return {cycle + delay, data};
     }
 
+    void maybe_assert_interrupt()
+    {
+        if (irq_deadline)
+        {
+            expect(cycle < *irq_deadline, "interrupt acknowledgement timeout");
+            return;
+        }
+        if (handler_step != 0 || retired < interrupt_setup.size() ||
+            retired + 4 >= trace.retired.size())
+            return;
+
+        const bool instruction_stall =
+            (dut.imem_req_valid && !dut.imem_req_ready) ||
+            (instruction_response && !dut.imem_rsp_valid);
+        const bool data_stall = (dut.dmem_req_valid && !dut.dmem_req_ready) ||
+                                (data_response && !dut.dmem_rsp_valid);
+        if (!(instruction_stall || data_stall) || irq_timing() % 24 != 0)
+            return;
+        if (data_stall)
+            ++data_interrupts;
+        else
+            ++instruction_interrupts;
+        irq_deadline = cycle + 256;
+        dut.irq_external = 1;
+        dut.eval();
+    }
+
     void service_instruction()
     {
         if (dut.imem_rsp_valid)
@@ -505,6 +583,8 @@ class DifferentialTest
 
     void service_data()
     {
+        if (handler_step != 0)
+            return service_ack();
         expect(retired < trace.retired.size(),
                "data request after terminal jump");
         const auto &access = trace.retired[retired].access;
@@ -545,16 +625,58 @@ class DifferentialTest
         data_response = delayed(response);
     }
 
+    void service_ack()
+    {
+        expect(handler_step == ack_step && irq_deadline && !access_accepted,
+               "unexpected handler data request");
+        expect_value(dut.dmem_req_addr, ack_address, "IRQ ACK address");
+        expect_value(dut.dmem_req_write, 1, "IRQ ACK direction");
+        expect_value(dut.dmem_req_mask, 15, "IRQ ACK mask");
+        expect_value(dut.dmem_req_data, 0, "IRQ ACK value");
+        if (!dut.dmem_req_ready)
+            return;
+        expect(!data_response, "overlapping IRQ ACK request");
+        access_accepted = true;
+        data_response = delayed(0);
+        // Drop the level after the ACK store reaches the test device.
+        irq_deadline.reset();
+    }
+
+    void check_writeback(unsigned rd, uint32_t data)
+    {
+        expect_value(dut.wb_write, rd != 0, "writeback enable");
+        if (rd != 0)
+        {
+            expect_value(dut.wb_rd, rd, "destination register");
+            expect_value(dut.wb_data, data, "writeback data");
+        }
+    }
+
+    void check_handler()
+    {
+        if (handler_step == 0)
+            expect(irq_deadline.has_value(),
+                   "handler entered without a pending IRQ");
+        expect_value(dut.retire_pc, handler_pc + 4 * handler_step,
+                     "handler retirement PC");
+        const std::array<uint32_t, handler_steps> data{
+            trace.retired[retired].pc, 0x8000000bu, 0, 0, memory_base, 0};
+        const bool write =
+            handler_step < ack_step || handler_step == ack_step + 1;
+        check_writeback(write ? memory_register : 0, data[handler_step]);
+        expect(access_accepted == (handler_step == ack_step) && !data_response,
+               "handler retired with an incomplete or unexpected data access");
+        access_accepted = false;
+        handler_step = (handler_step + 1) % handler_steps;
+    }
+
     void check_retirement()
     {
+        if (interrupts && (handler_step != 0 || dut.retire_pc == handler_pc))
+            return check_handler();
         const Retirement &effect = trace.retired[retired];
         expect_value(dut.retire_pc, effect.pc, "retirement PC");
-        expect_value(dut.wb_write, effect.rd != 0, "writeback enable");
-        if (effect.rd != 0)
-        {
-            expect_value(dut.wb_rd, effect.rd, "destination register");
-            expect_value(dut.wb_data, effect.data, "writeback data");
-        }
+        check_writeback(effect.rd, effect.data);
         expect(
             access_accepted == effect.access.has_value() && !data_response,
             "instruction retired without completing its expected data access");
@@ -564,14 +686,18 @@ class DifferentialTest
 
     uint32_t seed;
     Vrisc_doom_core dut;
-    std::mt19937 timing;
+    std::mt19937 timing, irq_timing;
+    bool interrupts;
     Memory memory{};
     Trace trace;
     std::vector<uint32_t> words;
     std::optional<Response> instruction_response;
     std::optional<Response> data_response;
+    std::optional<unsigned> irq_deadline;
     unsigned cycle = 0;
     unsigned retired = 0;
+    unsigned handler_step = 0;
+    unsigned instruction_interrupts = 0, data_interrupts = 0;
     bool access_accepted = false;
 };
 } // namespace
@@ -584,9 +710,10 @@ int main(int argc, char **argv)
     context.threads(1);
     for (const uint32_t seed :
          {0xa8c715u, 0x9e3779b9u, 0x740ce12au, 0x1836e77bu})
-    {
-        DifferentialTest test(context, seed);
-        test.run();
-    }
+        for (bool interrupts : {false, true})
+        {
+            DifferentialTest test(context, seed, interrupts);
+            test.run();
+        }
     context.coveragep()->write(argv[1]);
 }

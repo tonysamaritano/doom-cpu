@@ -66,9 +66,9 @@ Instruction decode(uint32_t word, bool multiply)
             return {Jalr, rd, rs1, 0, imm};
         break;
     case 0x13:
-        if (fn == 0 && !rs1 && imm < 4)
+        if (fn == 0 && !rs1 && imm < 5)
             return {Csrr, rd, 0, 0, imm};
-        if (fn == 1 && !rd && imm < 2)
+        if (fn == 1 && !rd && (imm < 2 || imm == 4))
             return {Csrw, 0, rs1, 0, imm};
         if (word == 0x2013)
             return {Tret, 0, 0, 0, word};

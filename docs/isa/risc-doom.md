@@ -44,7 +44,7 @@ Family numbers below are decimal values of `[6:1]`. The seven-bit major opcode i
 | 8 | `jalr` requires `[14:12]=0`. | Same fields as `addi`. |
 | 9 | `[14:12]` values 0, 1, 2 select `csrr csrw tret`. | CSR address in `[31:20]`. For `csrr`, `rs1=0`; for `csrw`, `rd=0`; for `tret`, CSR, `rs1`, and `rd` all equal zero. |
 
-CSR addresses 0–3 select `trap_vector`, `trap_pc`, `trap_cause`, and `trap_value`, respectively. Unknown CSR addresses, writes to read-only CSRs, and unspecified function encodings are illegal. Families 10–47 are reserved; 48–63 are reserved for optional 32-bit extensions. All are illegal on a base-only CPU.
+CSR addresses 0–4 select `trap_vector`, `trap_pc`, `trap_cause`, `trap_value`, and `interrupt_enable`, respectively. Unknown CSR addresses, writes to read-only CSRs, and unspecified function encodings are illegal. Families 10–47 are reserved; 48–63 are reserved for optional 32-bit extensions. All are illegal on a base-only CPU.
 
 ## Base instructions
 
@@ -93,7 +93,7 @@ Division by zero returns `0xffffffff` for a quotient and the dividend for a rema
 
 ## Reset and precise traps
 
-The base runs in one privileged mode. Reset clears halt and `trap_active`, starts the PC at the SoC’s reset address, and initializes `trap_vector` to a known boot handler. Both addresses are four-byte aligned. Startup software initializes the stack pointer. Hardware interrupts, if supported, start disabled.
+The base runs in one privileged mode. Reset clears halt and `trap_active`, starts the PC at the SoC’s reset address, and initializes `trap_vector` to a known boot handler. Both addresses are four-byte aligned. Startup software initializes the stack pointer. Reset disables external interrupts.
 
 | CSR | Firmware access | Contents |
 |---|---|---|
@@ -101,8 +101,19 @@ The base runs in one privileged mode. Reset clears halt and `trap_active`, start
 | `trap_pc` | Read/write | Faulting instruction address, or next instruction to execute for an interrupt. |
 | `trap_cause` | Read | Reason for trap entry. |
 | `trap_value` | Read | Cause-specific detail, including the offending address for a misaligned access. |
+| `interrupt_enable` | Read/write | Bit 0 enables the external interrupt. Other bits read as zero and ignore writes. |
 
 On a synchronous fault, earlier instructions have completed and the faulting instruction has no partial effects. Hardware records the trap state, sets `trap_active`, and jumps to `trap_vector`. A synchronous fault while active **halts the CPU until reset**, preserving the original trap registers. Maskable interrupts are deferred while active. After return, a pending interrupt is eligible only if enabled.
+
+### External interrupt
+
+The core samples a synchronous, level-sensitive external interrupt line. A SoC with no interrupt source ties it low. Firmware installs a handler in `trap_vector` before enabling delivery with `csrw interrupt_enable, rs`. Writing the enable takes effect at an instruction boundary. A source that is already pending can enter the handler before the following instruction executes.
+
+On entry the core sets `trap_active`, records `trap_cause = 0x8000000b` and `trap_value = 0`, and saves the address of the next instruction to execute in `trap_pc`. For a completed taken branch or jump this is its target. Earlier register writes and memory operations are preserved. Interrupt entry itself retires no instruction. A synchronous fault in the retiring instruction takes priority. The core defers delivery while an irrevocable operation completes and while a trap handler is active.
+
+The enable bit keeps its value across entry and return. The handler preserves any registers it uses and acknowledges the source at the peripheral. It executes `tret` with the saved `trap_pc` unchanged to resume the interrupted code. If the level is still asserted and enabled on return, the core enters the handler again before executing the resumed instruction. Clearing the enable bit inside the handler keeps delivery masked after return. See the [TX DMA interrupt contract](../architecture/spi-dma.md) for the Doom SoC source.
+
+### Synchronous faults
 
 | Synchronous cause | `trap_cause` | `trap_value` |
 |---|---|---|

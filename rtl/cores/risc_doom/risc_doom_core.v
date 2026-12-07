@@ -3,7 +3,7 @@
 module risc_doom_core
     #(parameter [31 : 0] RESET_PC = 0, RESET_TRAP_VECTOR = 32'h100,
                          ICACHE_INDEX_BITS = 0)
-    (input wire clk, reset,
+    (input wire clk, reset, irq_external,
      output wire imem_req_valid,
      input wire imem_req_ready,
      output wire [31 : 0] imem_req_addr,
@@ -133,7 +133,7 @@ module risc_doom_core
 
     reg [31 : 0] m_pc, m_value, m_store_data;
     reg [3 : 0] m_class, m_op;
-    reg [1 : 0] m_csr;
+    reg [2 : 0] m_csr;
     reg m_taken, m_issued;
     wire m_store = m_class == `RD_CLASS_STORE;
     wire m_memory = m_store || m_class == `RD_CLASS_LOAD;
@@ -264,13 +264,16 @@ module risc_doom_core
 
     reg [31 : 0] w_pc, w_value;
     reg [3 : 0] w_class, w_op;
-    reg [1 : 0] w_csr;
+    reg [2 : 0] w_csr;
     reg w_taken, w_misaligned;
     assign wb_rd = w_rd;
     assign retire_pc = w_pc;
+    wire [31 : 0] sequential_pc;
     risc_doom_commit #(.RESET_TRAP_VECTOR(RESET_TRAP_VECTOR))
         commit(.clk(clk),
                .reset(reset),
+               .irq_external(irq_external),
+               .irq_defer(m_issued),
                .valid(w_valid),
                .unit_class(w_class),
                .operation(w_op),
@@ -286,6 +289,7 @@ module risc_doom_core
                .flush(flush),
                .redirect_valid(redirect_valid),
                .redirect_pc(redirect_pc),
+               .sequential_pc(sequential_pc),
                .halted(halted));
 
     // Clear validity on reset/flush. A stalled stage retains its whole packet.
@@ -297,6 +301,10 @@ module risc_doom_core
             m_valid <= 0;
             w_valid <= 0;
             m_issued <= 0;
+            if (reset)
+                w_pc <= RESET_PC;
+            else if (redirect_valid)
+                w_pc <= redirect_pc;
         end
         else
         begin
@@ -327,7 +335,7 @@ module risc_doom_core
                     m_value <= x_to_m_value;
                     m_taken <= x_taken;
                     m_store_data <= x_rhs;
-                    m_csr <= x_immediate[1 : 0];
+                    m_csr <= x_immediate[2 : 0];
                 end
             end
             else if (m_accepted)
@@ -346,6 +354,10 @@ module risc_doom_core
                 w_value <= (m_memory && !lsu_misaligned) ? load_result
                                                          : m_integer_value;
             end
+            // An empty WB retains the next architectural PC so interrupt
+            // entry is independent of speculative or stalled instruction fetch.
+            else if (retire_valid)
+                w_pc <= sequential_pc;
         end
     end
 `ifdef RISC_DOOM_CORE_FORMAL

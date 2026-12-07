@@ -9,6 +9,7 @@ module tx_dma
      input wire [31 : 0] req_data,
      output reg [31 : 0] rsp_data,
      output wire rsp_valid,
+     output wire irq,
      output wire read_valid,
      output wire [31 : 0] read_address,
      input wire read_ready, read_rsp_valid,
@@ -39,6 +40,7 @@ module tx_dma
     assign tx_valid = !reset && state == SEND;
     assign tx_data = buffer_word[8 * lane +: 8];
     assign rsp_valid = !reset && pending;
+    assign irq = !reset && (done || error);
     always @(posedge clk)
     begin
         if (reset)
@@ -88,13 +90,21 @@ module tx_dma
                                 ;
                         endcase
                     end
-                    if (req_word == COMMAND && req_mask[0] && req_data[0])
+                    if (req_word == COMMAND && req_mask[0])
                     begin
-                        done <= remaining == 0 && !rejected;
-                        error <= rejected;
-                        swap_pairs <= req_data[1];
-                        if (remaining != 0 && !rejected)
-                            state <= READ;
+                        if (req_data[0])
+                        begin
+                            done <= remaining == 0 && !rejected;
+                            error <= rejected;
+                            swap_pairs <= req_data[1];
+                            if (remaining != 0 && !rejected)
+                                state <= READ;
+                        end
+                        else if (req_data[7 : 0] == 8'h04)
+                        begin
+                            done <= 0;
+                            error <= 0;
+                        end
                     end
                 end
             end

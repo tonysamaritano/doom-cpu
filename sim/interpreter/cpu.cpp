@@ -16,6 +16,14 @@ void Cpu::trap(uint32_t cause, uint32_t value)
     pc = csr[TrapVector];
 }
 
+bool Cpu::take_interrupt(const Bus &bus)
+{
+    if (!csr[InterruptEnable] || active || !bus.interrupt_pending())
+        return false;
+    trap(0x8000000b, 0);
+    return true;
+}
+
 [[gnu::always_inline]] inline void Cpu::execute(Bus &bus,
                                                 const Instruction &ins)
 {
@@ -153,7 +161,11 @@ void Cpu::trap(uint32_t cause, uint32_t value)
         result = csr[imm];
         break;
     case Csrw:
-        csr[imm] = imm == TrapVector ? a & ~3u : a;
+        csr[imm] = a;
+        if (imm == TrapVector)
+            csr[imm] &= ~3u;
+        else if (imm == InterruptEnable)
+            csr[imm] &= 1;
         break;
     case Tret:
         if (!active)
@@ -196,13 +208,23 @@ void Cpu::trap(uint32_t cause, uint32_t value)
     pc = next;
 }
 
+[[gnu::always_inline]] inline const Instruction *Cpu::execute_step(Bus &bus)
+{
+    bus.begin_cpu_step();
+    const Instruction *ins = nullptr;
+    if (!take_interrupt(bus))
+    {
+        ins = &bus.instruction(pc);
+        execute(bus, *ins);
+    }
+    bus.end_cpu_step();
+    return ins;
+}
+
 void Cpu::step(Bus &bus)
 {
     if (!halted)
-    {
-        bus.tick();
-        execute(bus, bus.instruction(pc));
-    }
+        execute_step(bus);
 }
 
 uint64_t Cpu::run(Bus &bus, uint64_t budget)
@@ -211,10 +233,11 @@ uint64_t Cpu::run(Bus &bus, uint64_t budget)
     uint64_t steps = 0;
     while (steps < budget && !halted && !bus.yield_requested)
     {
-        bus.tick();
-        const auto &ins = bus.instruction(pc);
-        execute(bus, ins);
+        const auto *executed = execute_step(bus);
         ++steps;
+        if (!executed)
+            continue;
+        const auto &ins = *executed;
         if (ins.op != Op::Beq || ins.immediate != uint32_t(-4) ||
             bus.yield_requested || budget - steps < 2 || !bus.can_skip_poll())
             continue;

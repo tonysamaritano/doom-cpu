@@ -103,6 +103,10 @@ endforeach()
 
 doom_cpu_add_firmware_image(spi-dma-rom
     PROFILE rd32im-doom STARTUP OWN SOURCES spi_dma/transfer.S)
+doom_cpu_add_firmware_image(dma-interrupt-rom
+    PROFILE rd32im-doom STARTUP OWN CONSOLE UART_TX
+    SOURCES spi_dma/interrupt.S ASM_INCLUDES report_ok.inc
+    TEST_CASE firmware.dma-interrupt)
 doom_cpu_add_firmware_image(serial-contention-rom
     PROFILE rd32im-doom STARTUP OWN SOURCES spi_dma/contention.S
     TEST_CASE firmware.serial-contention EXPECTED_LINE "ABDC")

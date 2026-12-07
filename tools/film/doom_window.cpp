@@ -107,6 +107,7 @@ int main(int argc, char **argv)
     context.threads(1);
     context.traceEverOn(true);
     Vrisc_doom_core dut(&context);
+    dut.irq_external = 0;
     VerilatedVcdC trace;
     dut.trace(&trace, 1);
     trace.set_time_resolution("1ns");

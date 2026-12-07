@@ -34,7 +34,7 @@ module risc_doom_soc
     wire spi_selected = ENABLE_SPI0 != 0 && (address & SPI0_MASK) == SPI0_BASE;
     wire dma_selected = ENABLE_DMA0 != 0 && (address & DMA0_MASK) == DMA0_BASE;
     wire cpu_io = uart_selected || spi_selected;
-    wire spi_ready, spi_response, dma_response;
+    wire spi_ready, spi_response, dma_response, dma_irq;
     wire [31 : 0] spi_data, dma_data;
     wire io_valid, io_cpu_ready, io_cpu_response, io_dma;
     wire [31 : 0] dma_destination, dma_read_address;
@@ -84,6 +84,7 @@ module risc_doom_soc
     risc_doom_core #(.RESET_PC(ROM0_BASE))
         core(.clk(clk),
              .reset(reset),
+             .irq_external(dma_irq),
              .imem_req_valid(fetch),
              .imem_req_ready(fetch_ready),
              .imem_req_addr(fetch_address),
@@ -130,6 +131,7 @@ module risc_doom_soc
                     .req_data(store_data),
                     .rsp_valid(dma_response),
                     .rsp_data(dma_data),
+                    .irq(dma_irq),
                     .read_valid(dma_read),
                     .read_ready(dma_read_ready),
                     .read_address(dma_read_address),
@@ -162,6 +164,7 @@ module risc_doom_soc
             assign io_cpu_response = uart_response || spi_response;
             assign dma_response = 0;
             assign dma_data = 0;
+            assign dma_irq = 0;
             assign dma_read = 0;
             assign dma_read_address = 0;
             assign dma_destination = 0;

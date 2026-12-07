@@ -7,9 +7,13 @@ begin
     if (started)
     begin
         if ($past(reset))
-            assert (!halted && !trap_active);
+            assert (!halted && !trap_active && !interrupt_enable);
         if ($past(halted && !reset))
             assert (halted);
+        if ($past(!reset))
+            assert (
+                interrupt_enable ==
+                $past(csr_write && csr == 3'd4 ? value[0] : interrupt_enable));
         if ($past(valid && fault && trap_active && !halted && !reset))
         begin
             assert (halted);
@@ -24,6 +28,28 @@ begin
             assert (trap_pc == $past(pc));
         end
         if (live && fault)
-            assert (!retire_valid && !wb_write && flush);
+            assert (!retire_valid && !wb_write && !irq_take && flush);
+        if (reset || halted || trap_active || irq_defer || !irq_external ||
+            !irq_enabled)
+            assert (!irq_take);
+        else if (!valid || !fault)
+        begin
+            assert (irq_take && flush && redirect_valid);
+            assert (redirect_pc == (csr_write && csr == 3'd0
+                                        ? {value[31 : 2], 2'b00}
+                                        : trap_vector));
+            assert (retire_valid == valid);
+        end
+        if ($past(irq_take))
+        begin
+            assert (trap_active && !halted);
+            assert (trap_cause == 32'h8000000b && trap_value == 0);
+            assert (trap_pc == $past(!valid ? pc : taken ? value : pc + 32'd4));
+        end
+        if ($past(retire_valid && returning))
+            assert (!trap_active);
+        if (retire_valid && system_op && operation == `RD_OP_CSRR &&
+            csr == 3'd4)
+            assert (wb_data == {31'b0, interrupt_enable});
     end
 end

@@ -114,10 +114,12 @@ module risc_doom_base_decode
                 {unit_class, operation} = {`RD_CLASS_JUMP, `RD_OP_JAL}; // jal
             32'b???????_?????_?????_000_?????_0010001:
                 {unit_class, operation} = {`RD_CLASS_JUMP, `RD_OP_JALR}; // jalr
-            32'b0000000_000??_00000_000_?????_0010011:
+            32'b0000000_000??_00000_000_?????_0010011,
+                32'b0000000_00100_00000_000_?????_0010011:
                 {unit_class, operation} = {`RD_CLASS_SYSTEM,
                                            `RD_OP_CSRR}; // csrr
-            32'b0000000_0000?_?????_001_00000_0010011:
+            32'b0000000_0000?_?????_001_00000_0010011,
+                32'b0000000_00100_?????_001_00000_0010011:
                 {unit_class, operation} = {`RD_CLASS_SYSTEM,
                                            `RD_OP_CSRW}; // csrw
             32'b0000000_00000_00000_010_00000_0010011:
