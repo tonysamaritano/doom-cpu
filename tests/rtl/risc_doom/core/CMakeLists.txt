@@ -6,12 +6,13 @@ target_link_libraries(risc_doom_core_random_test PRIVATE risc_doom_core_model)
 
 target_compile_definitions(risc_doom_core_test PRIVATE TEST_ICACHE=$<STREQUAL:${DOOM_CPU_SIM_CONFIG},rd32im-icache>)
 set(test_prefix risc_doom.core)
-if(DOOM_CPU_SIM_CONFIG MATCHES "^rd32im($|-)")
+if(NOT DOOM_CPU_SIM_CONFIG STREQUAL default)
     set(test_prefix risc_doom.core.${DOOM_CPU_SIM_CONFIG})
-    target_compile_definitions(risc_doom_core_test PRIVATE TEST_RD32IM=1)
-else()
-    target_compile_definitions(risc_doom_core_test PRIVATE TEST_RD32IM=0)
 endif()
+foreach(feature IN ITEMS MULDIV DFIX DSPOT DLBUX)
+    target_compile_definitions(risc_doom_core_test PRIVATE
+        "TEST_${feature}=$<IN_LIST:RISC_DOOM_ENABLE_${feature},${design_DEFINES}>")
+endforeach()
 set(coverage_dir "${CMAKE_CURRENT_BINARY_DIR}/coverage")
 file(MAKE_DIRECTORY "${coverage_dir}")
 add_test(NAME ${test_prefix}.programs

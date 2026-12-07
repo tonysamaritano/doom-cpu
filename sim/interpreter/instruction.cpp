@@ -8,7 +8,7 @@ static uint32_t extend(uint32_t value, unsigned bits)
     return (value ^ sign) - sign;
 }
 
-Instruction decode(uint32_t word, bool multiply)
+Instruction decode(uint32_t word, Features features)
 {
     const auto rd = static_cast<uint8_t>((word >> 7) & 31);
     const auto rs1 = static_cast<uint8_t>((word >> 15) & 31);
@@ -73,10 +73,21 @@ Instruction decode(uint32_t word, bool multiply)
         if (word == 0x2013)
             return {Tret, 0, 0, 0, word};
         break;
+    case 0x63:
+        if (!upper)
+        {
+            if (fn < 2 && features.dfix)
+                return {fn == 0 ? Fixmul : Fixdiv, rd, rs1, rs2, 0};
+            if (fn == 2 && !rs2 && features.dspot)
+                return {Spot, rd, rs1, 0, 0};
+            if (fn == 3 && features.dlbux)
+                return {Lbux, rd, rs1, rs2, 0};
+        }
+        break;
     case 0x61:
     {
         constexpr Op ops[] = {Mul, Mulh, Mulhsu, Mulhu, Div, Divu, Rem, Remu};
-        if (multiply && !upper)
+        if (features.multiply && !upper)
             return {ops[fn], rd, rs1, rs2, 0};
         break;
     }

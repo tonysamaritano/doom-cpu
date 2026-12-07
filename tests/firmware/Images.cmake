@@ -55,9 +55,9 @@ add_custom_target(varargs-rom)
 add_custom_target(llvm-calls-rom)
 add_custom_target(sram-sum-rom)
 foreach(opt IN ITEMS O0 O2)
-    foreach(core IN ITEMS rd32i rd32im)
+    foreach(core IN ITEMS rd32i rd32im rd32imd)
         set(image integer-arithmetic-${opt})
-        if(core STREQUAL "rd32im")
+        if(NOT core STREQUAL "rd32i")
             string(APPEND image "-${core}")
         endif()
         doom_cpu_add_firmware_image(${image}-rom
@@ -100,6 +100,11 @@ foreach(opt IN ITEMS O0 O2)
         add_dependencies(sram-sum-rom sram-sum-${lang}-${opt}-rom)
     endforeach()
 endforeach()
+
+doom_cpu_add_firmware_image(d-tier1-rom
+    PROFILE rd32imd-base STARTUP CRT0 CONSOLE UART_STDIO
+    SOURCES d_tier1.c LIBRARIES libc builtins C_HEADERS stdio.h
+    TEST_CASE firmware.d-tier1 EXPECTED_LINE "D Tier 1 OK")
 
 doom_cpu_add_firmware_image(spi-dma-rom
     PROFILE rd32im-doom STARTUP OWN SOURCES spi_dma/transfer.S)

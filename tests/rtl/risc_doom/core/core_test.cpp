@@ -53,6 +53,11 @@ uint32_t muldiv(unsigned op, unsigned rd, unsigned lhs, unsigned rhs)
     return (rhs << 20) | (lhs << 15) | (op << 12) | (rd << 7) | 0x61u;
 }
 
+uint32_t doom(unsigned op, unsigned rd, unsigned lhs, unsigned rhs)
+{
+    return (rhs << 20) | (lhs << 15) | (op << 12) | (rd << 7) | 0x63u;
+}
+
 uint32_t lui(unsigned rd, uint32_t value)
 {
     return (value & 0xfffff000u) | (rd << 7) | 5u;
@@ -213,6 +218,7 @@ class CoreTest
         redirects();
 
         m_extension();
+        d_extension();
         trap("invalid length tag", 0xcafebabeu, 2, 0xcafebabeu);
         trap("write to a read-only CSR", csrw(trap_cause, 2), 2,
              csrw(trap_cause, 2));
@@ -453,7 +459,7 @@ class CoreTest
 
     void interrupt_muldiv()
     {
-        if (!TEST_RD32IM)
+        if (!TEST_MULDIV)
             return;
 
         boot(
@@ -511,7 +517,7 @@ class CoreTest
         for (unsigned op = 0; op < 8; ++op)
         {
             const uint32_t word = muldiv(op, 3, 3, 4);
-            if (TEST_RD32IM)
+            if (TEST_MULDIV)
             {
                 boot("M instruction with an overlapping destination",
                      {addi(3, 0, -7), addi(4, 0, -3), word, add(5, 3, 3),
@@ -533,14 +539,14 @@ class CoreTest
                 trap("reserved M upper function", word | (1u << bit), 2,
                      word | (1u << bit));
             trap("invalid M length", word - 1, 2, word - 1);
-            for (unsigned family = 49; family <= 63; ++family)
+            for (unsigned family = 50; family <= 63; ++family)
             {
                 const uint32_t other = (word & ~0x7fu) | (family << 1) | 1u;
                 trap("unclaimed extension family", other, 2, other);
             }
         }
 
-        if (TEST_RD32IM)
+        if (TEST_MULDIV)
         {
             io_data = 35;
             boot("load to divide to multiply to store, flush wrong-path divide",
@@ -591,6 +597,123 @@ class CoreTest
                  {{0, 3, 11}, {4, 5, 121}, {8}, {8}});
             finish();
         }
+        fast_fetch = false;
+    }
+
+    void d_extension()
+    {
+        constexpr bool enabled[] = {TEST_DFIX, TEST_DFIX, TEST_DSPOT,
+                                    TEST_DLBUX};
+        for (unsigned op = 0; op < 8; ++op)
+        {
+            const uint32_t word = doom(op, 3, 1, op == 2 ? 0 : 3);
+            if (op >= 4 || !enabled[op])
+                trap("disabled or reserved D operation", word, 2, word);
+            for (unsigned bit = 25; bit < 32; ++bit)
+                trap("reserved D upper function", word | (1u << bit), 2,
+                     word | (1u << bit));
+            trap("invalid D length", word - 1, 2, word - 1);
+        }
+        const uint32_t bad_spot = doom(2, 3, 1, 1);
+        trap("D spot requires rs2 to be zero", bad_spot, 2, bad_spot);
+
+        if (TEST_DFIX)
+        {
+            fast_fetch = true;
+            boot("fixed-point operations share operands and bypass results",
+                 {lui(3, 0xfffe8000), lui(4, 0x18000), doom(0, 3, 3, 4),
+                  doom(1, 4, 3, 4), add(5, 4, 4), doom(0, 0, 3, 4),
+                  doom(1, 6, 0, 0), doom(1, 7, 3, 4), jal(0, 0)},
+                 {{0, 3, 0xfffe8000u},
+                  {4, 4, 0x18000},
+                  {8, 3, 0xfffdc000u},
+                  {12, 4, 0xfffe8000u},
+                  {16, 5, 0xfffd0000u},
+                  {20},
+                  {24, 6, 0x7fffffffu},
+                  {28, 7, 0x18000},
+                  {32},
+                  {32}});
+            finish();
+            fast_fetch = false;
+        }
+
+        if (TEST_DSPOT)
+        {
+            fast_fetch = true;
+            boot("spot selects two fields in row-major order and forwards",
+                 {lui(3, 0xa800d000), addi(3, 3, 0x400), doom(2, 3, 3, 0),
+                  addi(4, 3, 1), doom(2, 0, 3, 0), jal(0, 0)},
+                 {{0, 3, 0xa800d000u},
+                  {4, 3, 0xa800d400u},
+                  {8, 3, 0xd6a},
+                  {12, 4, 0xd6b},
+                  {16},
+                  {20},
+                  {20}});
+            finish();
+            fast_fetch = false;
+        }
+
+        if (TEST_DLBUX)
+            indexed_byte_loads();
+    }
+
+    void indexed_byte_loads()
+    {
+        io_data = 0xa0785634u;
+        fast_fetch = true;
+        boot("indexed byte lanes, wrapped address, aliases, and r0 MMIO",
+             {addi(1, 0, -1), lui(2, io_word), addi(2, 2, 1), doom(3, 2, 1, 2),
+              lui(3, io_word), addi(4, 0, 1), doom(3, 4, 3, 4), addi(4, 0, 2),
+              doom(3, 0, 3, 4), addi(4, 4, 1), doom(3, 3, 3, 4), add(5, 3, 3),
+              jal(0, 0)},
+             {{0, 1, 0xffffffffu},
+              {4, 2, io_word},
+              {8, 2, io_word + 1},
+              {12, 2, 0x34},
+              {16, 3, io_word},
+              {20, 4, 1},
+              {24, 4, 0x56},
+              {28, 4, 2},
+              {32},
+              {36, 4, 3},
+              {40, 3, 0xa0},
+              {44, 5, 0x140},
+              {48},
+              {48}},
+             {{12, false, 1}, {24, false, 2}, {32, false, 4}, {40, false, 8}});
+        finish();
+
+        boot("older illegal instruction suppresses indexed MMIO load",
+             {lui(1, io_word), 0, doom(3, 0, 1, 0)},
+             {{0, 1, io_word}, {0x100, 3, 4}, {0x104, 4, 2}, {0x108}, {0x108}});
+        program(0x100, {csrr(3, trap_pc), csrr(4, trap_cause), jal(0, 0)});
+        finish();
+
+        boot("interrupt waits for the indexed MMIO read to r0",
+             {lui(1, io_word), addi(2, 0, 1), csrw(interrupt_enable, 2),
+              doom(3, 0, 1, 2), jal(0, 0)},
+             {{0, 1, io_word},
+              {4, 2, 1},
+              {8},
+              {12},
+              {0x100, 3, 16},
+              {0x104},
+              {16},
+              {16}},
+             {{12, false, 2}});
+        program(0x100, {csrr(3, trap_pc), tret});
+        wait_until(
+            [this]
+            {
+                return held_data.has_value();
+            },
+            "waiting for the indexed load offer");
+        irq_external = true;
+        wait_for_retirements(5);
+        irq_external = false;
+        finish();
         fast_fetch = false;
     }
 

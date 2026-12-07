@@ -103,7 +103,7 @@ void arithmetic(const rd::Profile &p)
     for (unsigned fn = 0; fn < 8; ++fn)
     {
         const auto word = reg(0x61, fn);
-        if (p.multiply)
+        if (p.features.multiply)
         {
             result(p, word, -7, -3, product_division[fn]);
             result(p, reg(0x61, fn, 2), -7, -3, product_division[fn], 2);
@@ -122,11 +122,50 @@ void arithmetic(const rd::Profile &p)
                       "disabled M modified SRAM");
         }
     }
-    if (p.multiply)
+    if (p.features.multiply)
     {
         result(p, reg(0x61, 4), 0x80000000, UINT32_MAX, 0x80000000);
         result(p, reg(0x61, 6), 0x80000000, UINT32_MAX, 0);
     }
+}
+
+void doom_instructions(const rd::Profile &p)
+{
+    constexpr uint32_t mul = reg(0x63, 0), div = reg(0x63, 1);
+    constexpr uint32_t spot = imm(0x63, 2, 0), lbux = reg(0x63, 3);
+    if (p.features.dfix)
+    {
+        result(p, mul, 0xffffffff, 1, 0xffffffff);
+        result(p, mul, 0x80000000, 0x80000000, 0);
+        result(p, div, -1, 3, uint32_t(-21845));
+        result(p, div, 0, 0, INT32_MAX);
+        result(p, div, -1, 0, uint32_t(INT32_MIN));
+        result(p, div, 16384, 1, INT32_MAX);
+        result(p, div, 16383, 1, 16383u << 16);
+        result(p, div, 0x80000000, 0x80000000, 65536);
+    }
+    else
+    {
+        Case(p, mul).fault(2, mul);
+        Case(p, div).fault(2, div);
+    }
+    if (p.features.dspot)
+        result(p, spot, (9u << 26) | (23u << 10) | 1023u, 0, 23 * 64 + 9);
+    else
+        Case(p, spot).fault(2, spot);
+    if (p.features.dlbux && p.ram.size >= 4)
+    {
+        Case c(p, lbux, p.ram.base + 6, uint32_t(-3));
+        c.bus.store(p.ram.base, 4, 0xfa123456);
+        c.step();
+        check(!c.cpu.active && c.cpu.regs[3] == 0xfa, "indexed byte load");
+    }
+    else if (!p.features.dlbux)
+        Case(p, lbux).fault(2, lbux);
+
+    for (const uint32_t reserved :
+         {reg(0x63, 2), reg(0x63, 4), mul | (1u << 25), lbux & ~1u})
+        Case(p, reserved).fault(2, reserved);
 }
 
 void memory(const rd::Profile &p)
@@ -657,10 +696,11 @@ int main(int argc, char **argv)
     check(p != nullptr, "unknown profile");
     const std::string_view expected_m = argv[2];
     check(expected_m == "on" || expected_m == "off", "invalid M setting");
-    check(p->multiply == (expected_m == "on"), "profile M gate");
+    check(p->features.multiply == (expected_m == "on"), "profile M gate");
     if (p->rom.size >= 8)
     {
         arithmetic(*p);
+        doom_instructions(*p);
         if (p->ram.size >= 4)
             memory(*p);
         control(*p);

@@ -3,10 +3,11 @@
 // The RD32IM integer unit accepts one request and pulses done with its result.
 // Shared reset cancels pending work. Inputs may change after acceptance.
 module risc_doom_muldiv
+    #(parameter ENABLE_DFIX = 0)
     (input wire clk, reset,
      input wire req_valid,
      output wire req_ready,
-     input wire [2 : 0] op,
+     input wire [3 : 0] op,
      input wire [31 : 0] lhs, rhs,
      output wire done,
      output reg [31 : 0] result);
@@ -22,17 +23,18 @@ module risc_doom_muldiv
     assign req_ready = !reset && idle;
     assign done = !reset && completed;
 
-    // Internal op bits select divide, remainder and unsigned division.
+    // Low op bits select divide, remainder and unsigned division.
     wire request_divide = op[2];
     wire request_remainder = op[1];
     wire signed_division = !op[0];
     wire negative_lhs = signed_division && lhs[31];
     wire negative_rhs = signed_division && rhs[31];
+    wire [31 : 0] lhs_magnitude = negative_lhs ? -lhs : lhs;
     wire [31 : 0] rhs_magnitude = negative_rhs ? -rhs : rhs;
-
-    wire signed_lhs =
+    wire negative_quotient = negative_lhs ^ negative_rhs;
+    wire signed_m_lhs =
              op == `RISC_DOOM_MULDIV_MULH || op == `RISC_DOOM_MULDIV_MULHSU;
-    wire signed_rhs = op == `RISC_DOOM_MULDIV_MULH;
+    wire signed_m_rhs = op == `RISC_DOOM_MULDIV_MULH;
 
     // A Booth digit uses two new multiplier bits and the previous pair's
     // upper bit. The sign-extended final pair handles unsigned multipliers
@@ -60,6 +62,65 @@ module risc_doom_muldiv
     wire [31 : 0] division_magnitude =
                       select_high ? work_high[31 : 0] : work_low[31 : 0];
 
+    wire signed_lhs, signed_rhs;
+    wire [34 : 0] division_high;
+    wire [33 : 0] division_low;
+    wire [31 : 0] product, next_result;
+    wire [5 : 0] request_cycles;
+    wire next_completed;
+    wire finishing = cycles_remaining == 6'd1;
+    wire [5 : 0] iteration_cycles = request_divide ? 6'd33 : 6'd18;
+    wire [31 : 0] integer_product = select_high
+                                        ? {work_high[29 : 0], work_low[33 : 32]}
+                                        : work_low[31 : 0];
+    wire [31 : 0] quotient_or_remainder = negate_division ? -division_magnitude
+                                                          : division_magnitude;
+    wire [31 : 0] iteration_result = divide ? quotient_or_remainder : product;
+    wire [31 : 0] held_result = finishing ? iteration_result : result;
+
+    generate
+        if (ENABLE_DFIX != 0)
+        begin : with_fixed
+            wire request_fixed = op[3];
+            wire saturate = request_fixed && request_divide &&
+                            {14'b0, lhs_magnitude[31 : 14]} >= rhs_magnitude;
+            wire early_complete = idle && req_valid && saturate;
+            wire [31 : 0] clamped =
+                              negative_quotient ? 32'h80000000 : 32'h7fffffff;
+            reg fixed_product;
+
+            assign signed_lhs = signed_m_lhs || request_fixed;
+            assign signed_rhs = signed_m_rhs || request_fixed;
+            // Split |lhs| << 16 across remainder and dividend. The saturation
+            // guard puts the initial remainder below the divisor.
+            assign division_high =
+                       request_fixed ? {19'b0, lhs_magnitude[31 : 16]} : 35'b0;
+            assign division_low = request_fixed
+                                      ? {2'b0, lhs_magnitude[15 : 0], 16'b0}
+                                      : {2'b0, lhs_magnitude};
+            assign request_cycles = saturate ? 6'd0 : iteration_cycles;
+            assign product = fixed_product
+                                 ? {work_high[13 : 0], work_low[33 : 16]}
+                                 : integer_product;
+            assign next_completed = finishing || early_complete;
+            assign next_result = early_complete ? clamped : held_result;
+            always @(posedge clk)
+                if (req_ready && req_valid)
+                    fixed_product <= request_fixed;
+        end
+        else
+        begin : without_fixed
+            assign signed_lhs = signed_m_lhs;
+            assign signed_rhs = signed_m_rhs;
+            assign division_high = 0;
+            assign division_low = {2'b0, lhs_magnitude};
+            assign request_cycles = iteration_cycles;
+            assign product = integer_product;
+            assign next_completed = finishing;
+            assign next_result = held_result;
+        end
+    endgenerate
+
     always @(posedge clk)
     begin
         if (reset)
@@ -70,59 +131,52 @@ module risc_doom_muldiv
         end
         else
         begin
-            completed <= 1'b0;
+            completed <= next_completed;
+            result <= next_result;
             if (idle)
             begin
                 if (req_valid)
                 begin
                     divide <= request_divide;
-                    work_high <= 35'b0;
+                    cycles_remaining <= request_cycles;
                     if (request_divide)
                     begin
                         select_high <= request_remainder;
                         negate_division <=
                             request_remainder
                                 ? negative_lhs
-                                : (negative_lhs ^ negative_rhs) && rhs != 32'b0;
+                                : negative_quotient && rhs != 32'b0;
                         operand <= {1'b0, ~rhs_magnitude};
-                        work_low <= {2'b0, (negative_lhs ? -lhs : lhs)};
-                        cycles_remaining <= 6'd33;
+                        work_high <= division_high;
+                        work_low <= division_low;
                     end
                     else
                     begin
                         select_high <= op != `RISC_DOOM_MULDIV_MUL;
                         operand <= {signed_lhs && lhs[31], lhs};
+                        work_high <= 35'b0;
                         work_low <= {{2{signed_rhs && rhs[31]}}, rhs};
                         previous_multiplier_bit <= 1'b0;
-                        cycles_remaining <= 6'd18;
                     end
                 end
             end
             else
             begin
                 cycles_remaining <= cycles_remaining - 1'b1;
-                if (cycles_remaining == 6'd1)
+                if (!finishing)
                 begin
                     if (divide)
-                        result <= negate_division ? -division_magnitude
-                                                  : division_magnitude;
+                    begin
+                        work_high <=
+                            quotient_bit ? {3'b0, step_sum[31 : 0]} : partial;
+                        work_low <= {2'b0, work_low[30 : 0], quotient_bit};
+                    end
                     else
-                        result <= select_high
-                                      ? {work_high[29 : 0], work_low[33 : 32]}
-                                      : work_low[31 : 0];
-                    completed <= 1'b1;
-                end
-                else if (divide)
-                begin
-                    work_high <=
-                        quotient_bit ? {3'b0, step_sum[31 : 0]} : partial;
-                    work_low <= {2'b0, work_low[30 : 0], quotient_bit};
-                end
-                else
-                begin
-                    work_high <= {{2{step_sum[34]}}, step_sum[34 : 2]};
-                    work_low <= {step_sum[1 : 0], work_low[33 : 2]};
-                    previous_multiplier_bit <= work_low[1];
+                    begin
+                        work_high <= {{2{step_sum[34]}}, step_sum[34 : 2]};
+                        work_low <= {step_sum[1 : 0], work_low[33 : 2]};
+                        previous_multiplier_bit <= work_low[1];
+                    end
                 end
             end
         end

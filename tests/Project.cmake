@@ -21,7 +21,8 @@ foreach(profile IN LISTS interpreter_profiles)
     get_property(core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
     get_property(features GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.MATTR")
     set(expected_m off)
-    if(features STREQUAL "+m")
+    doom_cpu_enabled_features(enabled "${features}")
+    if("m" IN_LIST enabled)
         set(expected_m on)
     endif()
     add_test(NAME interpreter.isa.${profile} COMMAND rd32-interpreter-test ${profile} ${expected_m})
@@ -45,7 +46,7 @@ add_custom_target(check-project
     USES_TERMINAL VERBATIM)
 add_dependencies(check-project interpreter-test-inputs ${simulations} rtl-firmware-test-inputs doom-test-inputs doom-poc-test spi-lcd-test
     check-rd32i-mc check-rd32i-link check-rd32i-codegen check-rd32i-clang
-    risc-doom-core-proof risc-doom-core-rd32im-proof risc-doom-fetch-proof)
+    risc-doom-core-proof risc-doom-core-rd32im-proof risc-doom-core-rd32imd-proof risc-doom-fetch-proof)
 
 include("${CMAKE_CURRENT_LIST_DIR}/physical/Tests.cmake")
 add_test(NAME viewer.def-lef

@@ -18,7 +18,12 @@ function(doom_cpu_add_core_proof target config)
         string(APPEND options " -I${include_dir}")
     endforeach()
     if(config STREQUAL "rd32im")
-        set(prove_decode "script tests/rtl/risc_doom/core/prove_m_decode.ys\n")
+        set(decode_proof m)
+    elseif(config STREQUAL "rd32imd")
+        set(decode_proof d)
+    endif()
+    if(decode_proof)
+        set(prove_decode "design -push-copy\nread_verilog -formal -sv ${options} tests/rtl/risc_doom/core/${decode_proof}_decode_properties.v\nscript tests/rtl/risc_doom/core/prove_${decode_proof}_decode.ys\ndesign -pop\n")
     endif()
     file(CONFIGURE OUTPUT "${proof_dir}/run.ys" CONTENT
         "read_verilog -formal -sv -DRISC_DOOM_CORE_FORMAL -Itests/rtl/risc_doom/core @options@ @sources@
@@ -34,3 +39,4 @@ endfunction()
 
 doom_cpu_add_core_proof(risc-doom-core-proof default)
 doom_cpu_add_core_proof(risc-doom-core-rd32im-proof rd32im)
+doom_cpu_add_core_proof(risc-doom-core-rd32imd-proof rd32imd)

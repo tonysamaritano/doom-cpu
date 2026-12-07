@@ -38,13 +38,13 @@ cmake --build --preset default --target check-doom-index benchmark-doom-index
 cmake --build --preset default --target check-doom-index-rd32i benchmark-doom-index-rd32i
 ```
 
-Both simulation profiles use 8 MiB of ROM for firmware and the original shareware IWAD, and 8 MiB of SRAM for engine data and the 320×200 indexed framebuffer. Set `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad` at configure time to use a local Doom v1.9 shareware IWAD. The build checks the asset against its SHA-256 digest.
+The indexed simulation profiles use 8 MiB of ROM for firmware and the original shareware IWAD, and 8 MiB of SRAM for engine data and the 320×200 indexed framebuffer. Set `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad` at configure time to use a local Doom v1.9 shareware IWAD. The build checks the asset against its SHA-256 digest.
 
-CMake applies the [renderer loop patch](firmware/examples/doomgeneric/patches/renderer-loop-inputs.patch) under `build/targets/doomgeneric-source/`. The native reference and both guest images compile that copy of `r_draw.c`. The firmware plays DEMO1 and renders one byte per pixel. A native build supplies reference frames and checks their combined SHA-256 against the recorded DEMO1 digest. The quick checks cover eight frames. The benchmark measures 39 intervals across 40 frames, excluding startup and level loading. Divide CPU frequency in hertz by mean Verilator clocks per frame to estimate throughput for this memory model. Each run writes per-frame counts to `build/targets/<profile>-sim/benchmark/intervals.csv`. Board DDR3 latency and LCD scanout require separate measurements.
+CMake applies the [renderer loop patch](firmware/examples/doomgeneric/patches/renderer-loop-inputs.patch) under `build/targets/doomgeneric-source/`. The native reference and guest builds use those loop optimizations. The RD32IMD benchmark also checks the D instructions emitted for the renderer and fixed-point routines. The firmware plays DEMO1 and renders one byte per pixel. A native build supplies reference frames and checks their combined SHA-256 against the recorded DEMO1 digest. The quick checks cover eight frames. The benchmark measures 39 intervals across 40 frames, excluding startup and level loading. Divide CPU frequency in hertz by mean Verilator clocks per frame to estimate throughput for this memory model. Each run writes per-frame counts to `build/targets/<profile>-sim/benchmark/intervals.csv`. Board DDR3 latency and LCD scanout require separate measurements.
 
 ## Iterate on firmware with the interpreter
 
-The interpreter runs the same raw ROM as Verilator. Select the firmware's SoC profile to use its memory map, devices, and M feature setting.
+The interpreter runs the same raw ROM as Verilator. Select the firmware's SoC profile to use its memory map, devices, and ISA features.
 
 ```sh
 cmake --build --preset default --target rd32-interpreter wall-poc
@@ -55,7 +55,7 @@ UART TX goes to stdout. The LCD consumes the SPI master’s transmitted bytes af
 
 ## Verify the project
 
-With both submodules initialized and the default preset configured, run `cmake --build --preset verify`. This builds the test inputs, runs the four LLVM target suites and both core proofs, then runs CTest across RTL, firmware, Doom, and host tools. The DEF/LEF viewer regression requires Node.js. The physical recovery tests use local fixtures. Build `pong-nangate45` separately for a live route.
+With both submodules initialized and the default preset configured, run `cmake --build --preset verify`. This builds the test inputs, runs the four LLVM target suites and the RD32I, RD32IM, and RD32IMD core proofs, then runs CTest across RTL, firmware, Doom, and host tools. The DEF/LEF viewer regression requires Node.js. The physical recovery tests use local fixtures. Build `pong-nangate45` separately for a live route.
 
 ## Check firmware
 
@@ -77,6 +77,17 @@ ctest --preset default -R '^risc_doom\.(core|muldiv)\.'
 ```
 
 Select `PROFILE rd32im-base` in a firmware image to compile for M and run its tests on the matching SoC. Clang accepts `--target=rd32i-unknown-none-elf -march=rd32im`. To compare wall rendering on both cores, build `benchmark-wall-poc` and `benchmark-wall-poc-rd32im`.
+
+## Select the Tier 1 D instructions
+
+The `rd32imd-base` and `rd32imd-index-bench` profiles enable M and the three Tier 1 features. Clang accepts `-march=rd32imd` for the full profile and individual features such as `-march=rd32im+dspot+dlbux`. A custom SoC core declares its features once in `MATTR`. The build derives the Clang architecture from that list and passes the list directly to LLVM MC and llc. The instruction [encodings and edge cases](docs/isa/risc-doom.md#d-extension-tier-1) are specified per feature.
+
+The Clang builtins are `__builtin_rd32i_d_fixmul(a, b)`, `__builtin_rd32i_d_fixdiv(a, b)`, `__builtin_rd32i_d_spot(position)`, and `__builtin_rd32i_d_lbux(base, byte_offset)`. The indexed-load builtin reads ordinary memory and the optimizer may eliminate an unused result. Use a volatile byte access in C for MMIO. An executed `d.lbux` always issues its read, including when its destination is r0.
+
+```sh
+cmake --build --preset default --target risc-doom-core-rd32imd-sim risc-doom-muldiv-dfix-sim risc-doom-core-rd32imd-proof
+cmake --build --preset default --target benchmark-doom-index-rd32imd
+```
 
 ## Explore the hardware
 

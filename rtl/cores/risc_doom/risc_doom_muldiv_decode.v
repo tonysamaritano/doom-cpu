@@ -3,7 +3,7 @@
 module risc_doom_muldiv_decode
     (input wire [31 : 0] instruction,
      output wire claim,
-     output reg [2 : 0] operation);
+     output reg [3 : 0] operation);
     assign claim =
                instruction[6 : 0] == 7'b1100001 && instruction[31 : 25] == 0;
     always @*

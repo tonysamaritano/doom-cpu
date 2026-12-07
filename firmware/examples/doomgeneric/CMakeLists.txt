@@ -5,6 +5,7 @@ if(NOT EXISTS "${engine}/doomgeneric.c")
         COMMAND "${CMAKE_COMMAND}" -E false VERBATIM)
     add_custom_target(doom-index-uncompressed DEPENDS doomgeneric-source)
     add_custom_target(doom-index-uncompressed-rd32i DEPENDS doomgeneric-source)
+    add_custom_target(doom-index-uncompressed-rd32imd DEPENDS doomgeneric-source)
     return()
 endif()
 
@@ -25,14 +26,19 @@ function(add_doomgeneric_image arch image)
     set(output "${PROJECT_BINARY_DIR}/targets/${image}")
     file(MAKE_DIRECTORY "${output}")
     set(objects "")
-    set(options "-march=${arch}" ${doomgeneric_header_options} "-I${engine}"
+    get_property(march GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${arch}.MARCH")
+    set(options "-march=${march}" ${doomgeneric_header_options} "-I${engine}"
         -ffunction-sections -fdata-sections
         ${doomgeneric_compile_options} ${doomgeneric_guest_warnings})
     set(defines "")
     foreach(define IN LISTS doomgeneric_defines)
         list(APPEND defines "-D${define}")
     endforeach()
-    foreach(source IN LISTS doomgeneric_sources doomgeneric_guest_sources)
+    set(sources ${doomgeneric_sources})
+    if(arch STREQUAL "rd32imd")
+        set(sources ${doomgeneric_d_sources})
+    endif()
+    foreach(source IN LISTS sources doomgeneric_guest_sources)
         cmake_path(GET source STEM name)
         doom_cpu_compile_source("${name}" "${source}" "${output}" O2
             OPTIONS ${options} ${defines}
@@ -60,3 +66,4 @@ endfunction()
 
 add_doomgeneric_image(rd32im doom-index-uncompressed)
 add_doomgeneric_image(rd32i doom-index-uncompressed-rd32i)
+add_doomgeneric_image(rd32imd doom-index-uncompressed-rd32imd)

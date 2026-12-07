@@ -7,6 +7,9 @@ include("${CMAKE_CURRENT_LIST_DIR}/../Soc.cmake")
 
 doom_cpu_add_soc_core(rd32i BLOCKS risc_doom_core)
 doom_cpu_add_soc_core(rd32im MATTR +m BLOCKS risc_doom_core ${risc_doom_m_blocks} DEFINES ${risc_doom_m_defines})
+doom_cpu_add_soc_core(rd32imd MATTR +m,+dfix,+dspot,+dlbux
+    BLOCKS risc_doom_core ${risc_doom_m_blocks} ${risc_doom_d_blocks}
+    DEFINES ${risc_doom_m_defines} ${risc_doom_d_defines})
 doom_cpu_add_rtl_block(NAME risc_doom_soc SOURCES "../../rtl/soc/risc_doom_soc.v")
 doom_cpu_add_design(NAME risc_doom_soc ROOT risc_doom_soc TOP risc_doom_soc HDL verilog-2005)
 
@@ -16,7 +19,7 @@ doom_cpu_add_mmio_instance(rom0 external_rom 0 16384)
 doom_cpu_add_mmio_instance(sram0 sram 0x10000000 16384)
 doom_cpu_add_mmio_instance(uart0 uart 0x40000000 8 PARAMETERS CLKS_PER_BIT=16)
 set(base_peripherals uart0)
-foreach(core IN ITEMS rd32i rd32im)
+foreach(core IN ITEMS rd32i rd32im rd32imd)
     doom_cpu_add_soc_config(${core}-base CORE ${core} BSP rd32i-base
         ROM_REGION rom0 MEMORIES rom0 sram0 STACK_REGION sram0 PERIPHERALS ${base_peripherals})
 endforeach()
@@ -29,7 +32,7 @@ doom_cpu_add_soc_config(rd32im-doom CORE rd32im BSP rd32i-base
     ROM_REGION doom_rom MEMORIES doom_rom doom_sram STACK_REGION doom_sram PERIPHERALS ${base_peripherals} spi0 dma0)
 doom_cpu_add_mmio_instance(index_rom external_rom 0 8388608 RTL_INSTANCE rom0)
 doom_cpu_add_mmio_instance(index_sram sram 0x10000000 8388608 RTL_INSTANCE sram0)
-foreach(core IN ITEMS rd32i rd32im)
+foreach(core IN ITEMS rd32i rd32im rd32imd)
     doom_cpu_add_soc_config(${core}-index-bench CORE ${core} BSP headless
         ROM_REGION index_rom MEMORIES index_rom index_sram STACK_REGION index_sram)
 endforeach()

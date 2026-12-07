@@ -4,20 +4,20 @@
 module m_decode_properties
     (input [31 : 0] word);
     wire claim;
-    wire [2 : 0] op;
+    wire [3 : 0] op;
     wire [3 : 0] base_class, base_op, m_class, m_op;
     risc_doom_muldiv_decode ext(word,
                                 claim,
                                 op);
     risc_doom_decode base(.instruction(word),
                           .extension_claim(claim),
-                          .extension_operation({1'b0, op}),
+                          .extension_operation(op),
                           .unit_class(base_class),
                           .operation(base_op));
     risc_doom_decode #(.ENABLE_EXTENSION(1))
         m(.instruction(word),
           .extension_claim(claim),
-          .extension_operation({1'b0, op}),
+          .extension_operation(op),
           .unit_class(m_class),
           .operation(m_op));
     always @*

@@ -1,4 +1,5 @@
 `include "risc_doom_decode.vh"
+`include "risc_doom_lsu_ops.vh"
 
 module risc_doom_core
     #(parameter [31 : 0] RESET_PC = 0, RESET_TRAP_VECTOR = 32'h100,
@@ -25,6 +26,23 @@ module risc_doom_core
 `else
     localparam ENABLE_MULDIV = 0;
 `endif
+`ifdef RISC_DOOM_ENABLE_DFIX
+    localparam ENABLE_DFIX = 1;
+`else
+    localparam ENABLE_DFIX = 0;
+`endif
+`ifdef RISC_DOOM_ENABLE_DSPOT
+    localparam ENABLE_DSPOT = 1;
+`else
+    localparam ENABLE_DSPOT = 0;
+`endif
+`ifdef RISC_DOOM_ENABLE_DLBUX
+    localparam ENABLE_DLBUX = 1;
+`else
+    localparam ENABLE_DLBUX = 0;
+`endif
+    localparam ENABLE_MULTICYCLE = ENABLE_MULDIV || ENABLE_DFIX;
+
     wire flush, redirect_valid;
     wire [31 : 0] redirect_pc;
 
@@ -76,11 +94,14 @@ module risc_doom_core
     wire [3 : 0] d_class, d_op;
     wire [4 : 0] d_rd, d_rs1, d_rs2;
     wire extension_claim;
-    wire [2 : 0] extension_operation;
-    risc_doom_decode #(.ENABLE_EXTENSION(ENABLE_MULDIV))
+    wire [3 : 0] extension_operation;
+    risc_doom_decode #(.ENABLE_EXTENSION(ENABLE_MULDIV),
+                       .ENABLE_DFIX(ENABLE_DFIX),
+                       .ENABLE_DSPOT(ENABLE_DSPOT),
+                       .ENABLE_DLBUX(ENABLE_DLBUX))
         decode(.instruction(d_instruction),
                .extension_claim(extension_claim),
-               .extension_operation({1'b0, extension_operation}),
+               .extension_operation(extension_operation),
                .unit_class(d_class),
                .operation(d_op),
                .rd(d_rd),
@@ -99,6 +120,7 @@ module risc_doom_core
 
     wire d_csr_write = d_class == `RD_CLASS_SYSTEM && d_op == `RD_OP_CSRW;
     wire d_uses_a, d_uses_b, d_writes;
+    wire regular_uses_a, regular_uses_b, regular_writes;
     wire base_uses_a =
              d_class == `RD_CLASS_ALU || d_class == `RD_CLASS_ALUI ||
              d_class == `RD_CLASS_BRANCH || d_class == `RD_CLASS_LOAD ||
@@ -122,14 +144,16 @@ module risc_doom_core
     reg [3 : 0] x_class, x_op;
     wire [31 : 0] x_value;
     wire x_taken;
-    risc_doom_core_ex execute(.unit_class(x_class),
-                              .operation(x_op),
-                              .pc(x_pc),
-                              .lhs(x_lhs),
-                              .rhs(x_rhs),
-                              .immediate(x_immediate),
-                              .value(x_value),
-                              .taken(x_taken));
+    risc_doom_core_ex #(.ENABLE_DSPOT(ENABLE_DSPOT),
+                        .ENABLE_DLBUX(ENABLE_DLBUX))
+        execute(.unit_class(x_class),
+                .operation(x_op),
+                .pc(x_pc),
+                .lhs(x_lhs),
+                .rhs(x_rhs),
+                .immediate(x_immediate),
+                .value(x_value),
+                .taken(x_taken));
 
     reg [31 : 0] m_pc, m_value, m_store_data;
     reg [3 : 0] m_class, m_op;
@@ -165,20 +189,73 @@ module risc_doom_core
                          .out_illegal(),
                          .out_misaligned(lsu_misaligned));
 
-    // Both multicycle units issue from MEM, where any older redirect or trap
-    // suppresses the request. The held MEM packet supplies pending operands.
+    // The LSU and arithmetic unit issue from MEM, where any older redirect or
+    // trap suppresses the request. The held MEM packet supplies pending
+    // operands.
     wire m_extension, ext_valid, ext_ready, ext_done;
     wire [31 : 0] ext_result;
     wire m_done, m_accepted, m_integer_ready;
+    wire d_indexed_load, x_indexed_load, x_early_result, m_early_result;
+    wire [3 : 0] x_to_m_op;
     wire [31 : 0] x_to_m_value, m_integer_value;
     wire lsu_accepted = issue_valid && issue_ready;
     generate
+        if (ENABLE_DSPOT != 0)
+        begin : with_spot
+            wire d_spot = d_class == `RD_CLASS_SPOT;
+            assign regular_uses_a = base_uses_a || d_spot;
+            assign regular_writes = base_writes || d_spot;
+            assign x_early_result =
+                       early_result(x_class) || x_class == `RD_CLASS_SPOT;
+            assign m_early_result =
+                       early_result(m_class) || m_class == `RD_CLASS_SPOT;
+        end
+        else
+        begin : without_spot
+            assign regular_uses_a = base_uses_a;
+            assign regular_writes = base_writes;
+            assign x_early_result = early_result(x_class);
+            assign m_early_result = early_result(m_class);
+        end
+
+        if (ENABLE_DLBUX != 0)
+        begin : with_indexed_load
+            assign d_indexed_load =
+                       d_class == `RD_CLASS_LOAD && d_op == `RD_OP_LBUX;
+            assign x_indexed_load =
+                       x_class == `RD_CLASS_LOAD && x_op == `RD_OP_LBUX;
+            assign regular_uses_b = base_uses_b || d_indexed_load;
+            // Resolve addressing in EX. MEM issues an ordinary LBU.
+            assign x_to_m_op =
+                       x_indexed_load ? `RISC_DOOM_LSU_BYTE_UNSIGNED : x_op;
+        end
+        else
+        begin : without_indexed_load
+            assign d_indexed_load = 1'b0;
+            assign x_indexed_load = 1'b0;
+            assign regular_uses_b = base_uses_b;
+            assign x_to_m_op = x_op;
+        end
+
         if (ENABLE_MULDIV != 0)
+        begin : with_m_decode
+            risc_doom_muldiv_decode muldiv_decode(.instruction(d_instruction),
+                                                  .claim(extension_claim),
+                                                  .operation(
+                                                      extension_operation));
+        end
+        else
+        begin : without_m_decode
+            assign extension_claim = 1'b0;
+            assign extension_operation = 4'b0;
+        end
+
+        if (ENABLE_MULTICYCLE)
         begin : with_muldiv
             wire d_extension = d_class == `RD_CLASS_EXT;
-            assign d_uses_a = base_uses_a || d_extension;
-            assign d_uses_b = base_uses_b || d_extension;
-            assign d_writes = base_writes || d_extension;
+            assign d_uses_a = regular_uses_a || d_extension;
+            assign d_uses_b = regular_uses_b || d_extension;
+            assign d_writes = regular_writes || d_extension;
             assign x_to_m_value = x_class == `RD_CLASS_EXT ? x_lhs : x_value;
             assign m_extension = m_class == `RD_CLASS_EXT;
             assign ext_valid = m_can_issue && m_extension;
@@ -187,35 +264,30 @@ module risc_doom_core
             assign m_done = m_valid &&
                             (m_memory ? lsu_done : !m_extension || ext_done);
             assign m_integer_ready =
-                       early_result(m_class) || (m_extension && ext_done);
+                       m_early_result || (m_extension && ext_done);
             assign m_integer_value = m_extension ? ext_result : m_value;
-            risc_doom_muldiv_decode muldiv_decode(.instruction(d_instruction),
-                                                  .claim(extension_claim),
-                                                  .operation(
-                                                      extension_operation));
-            risc_doom_muldiv muldiv(.clk(clk),
-                                    .reset(reset),
-                                    .req_valid(ext_valid),
-                                    .req_ready(ext_ready),
-                                    .op(m_op[2 : 0]),
-                                    .lhs(m_value),
-                                    .rhs(m_store_data),
-                                    .done(ext_done),
-                                    .result(ext_result));
+            risc_doom_muldiv #(.ENABLE_DFIX(ENABLE_DFIX))
+                muldiv(.clk(clk),
+                       .reset(reset),
+                       .req_valid(ext_valid),
+                       .req_ready(ext_ready),
+                       .op(m_op),
+                       .lhs(m_value),
+                       .rhs(m_store_data),
+                       .done(ext_done),
+                       .result(ext_result));
         end
         else
         begin : without_muldiv
-            assign d_uses_a = base_uses_a;
-            assign d_uses_b = base_uses_b;
-            assign d_writes = base_writes;
+            assign d_uses_a = regular_uses_a;
+            assign d_uses_b = regular_uses_b;
+            assign d_writes = regular_writes;
             assign x_to_m_value = x_value;
             assign m_accepted = lsu_accepted;
             assign m_done = m_valid && (!m_memory || lsu_done);
-            assign m_integer_ready = early_result(m_class);
+            assign m_integer_ready = m_early_result;
             assign m_integer_value = m_value;
             assign m_extension = 1'b0;
-            assign extension_claim = 1'b0;
-            assign extension_operation = 3'b0;
             assign ext_valid = 1'b0;
             assign ext_ready = 1'b0;
             assign ext_done = 1'b0;
@@ -248,7 +320,7 @@ module risc_doom_core
         input [31 : 0] stored;
         begin
             if (source != 0 && x_valid && x_rd == source)
-                operand = {!early_result(x_class), x_value};
+                operand = {!x_early_result, x_value};
             else if (source != 0 && m_valid && m_rd == source)
                 operand = {!m_result_ready, m_operand};
             else if (wb_write && wb_rd == source)
@@ -331,7 +403,7 @@ module risc_doom_core
                     m_pc <= x_pc;
                     m_rd <= x_rd;
                     m_class <= x_class;
-                    m_op <= x_op;
+                    m_op <= x_to_m_op;
                     m_value <= x_to_m_value;
                     m_taken <= x_taken;
                     m_store_data <= x_rhs;

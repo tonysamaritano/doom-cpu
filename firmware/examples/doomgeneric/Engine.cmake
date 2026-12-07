@@ -26,20 +26,31 @@ foreach(name IN ITEMS d_main.c doomgeneric.c i_video.c m_misc.c)
     list(REMOVE_ITEM doomgeneric_sources "${source}")
     list(APPEND doomgeneric_sources "${patched}")
 endforeach()
-# Compile the same patched renderer for the native reference and both guests.
+# Share the renderer loop preparation across the native reference and guests.
 find_program(DOOM_CPU_PATCH patch REQUIRED)
+function(doomgeneric_patch_source source patch output)
+    add_custom_command(OUTPUT "${output}"
+        COMMAND "${DOOM_CPU_PATCH}" -f -F 0 -r "${output}.rej"
+            -o "${output}.tmp" -i "${patch}" "${source}"
+        COMMAND "${CMAKE_COMMAND}" -E rename "${output}.tmp" "${output}"
+        DEPENDS "${source}" "${patch}"
+        VERBATIM)
+endfunction()
+
 set(renderer_source "${engine}/r_draw.c")
-set(renderer_patch "${CMAKE_CURRENT_LIST_DIR}/patches/renderer-loop-inputs.patch")
 set(renderer_output "${prepared}/r_draw.c")
-add_custom_command(OUTPUT "${renderer_output}"
-    COMMAND "${DOOM_CPU_PATCH}" -f -F 0 -r "${renderer_output}.rej"
-        -o "${renderer_output}.tmp" -i "${renderer_patch}" "${renderer_source}"
-    COMMAND "${CMAKE_COMMAND}" -E rename "${renderer_output}.tmp" "${renderer_output}"
-    DEPENDS "${renderer_source}" "${renderer_patch}"
-    VERBATIM)
+set(patches "${CMAKE_CURRENT_LIST_DIR}/patches")
+doomgeneric_patch_source("${renderer_source}" "${patches}/renderer-loop-inputs.patch" "${renderer_output}")
 list(REMOVE_ITEM doomgeneric_sources "${renderer_source}")
 list(APPEND doomgeneric_sources "${renderer_output}" "${CMAKE_CURRENT_LIST_DIR}/wad_memory.c")
 set(doomgeneric_guest_sources "${CMAKE_CURRENT_LIST_DIR}/libc_port.c")
+
+set(d_prepared "${prepared}/rd32imd")
+file(MAKE_DIRECTORY "${d_prepared}")
+doomgeneric_patch_source("${engine}/m_fixed.c" "${patches}/tier1-fixed.patch" "${d_prepared}/m_fixed.c")
+doomgeneric_patch_source("${renderer_output}" "${patches}/tier1-renderer.patch" "${d_prepared}/r_draw.c")
+set(doomgeneric_d_sources ${doomgeneric_sources})
+list(TRANSFORM doomgeneric_d_sources REPLACE "^.*/(m_fixed|r_draw)[.]c$" "${d_prepared}/\\1.c")
 
 set(doomgeneric_defines CMAP256 DOOMGENERIC_RESX=320 DOOMGENERIC_RESY=200 NDEBUG)
 set(doomgeneric_compile_options -fwrapv -fno-strict-aliasing)

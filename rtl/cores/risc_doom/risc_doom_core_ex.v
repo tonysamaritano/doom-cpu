@@ -5,23 +5,49 @@
 // transfer this is the target, for memory the effective address, for CSRW
 // the new CSR value, and for an illegal word the trap detail.
 module risc_doom_core_ex
+    #(parameter ENABLE_DSPOT = 0, ENABLE_DLBUX = 0)
     (input wire [3 : 0] unit_class, operation,
      input wire [31 : 0] pc, lhs, rhs, immediate,
-     output reg [31 : 0] value,
+     output wire [31 : 0] value,
      output wire taken);
     reg [31 : 0] a, b;
     reg [3 : 0] alu_op;
-    wire [31 : 0] result;
+    wire [31 : 0] result, offset;
+    reg [31 : 0] base_value;
     risc_doom_alu alu(.lhs(a),
                       .rhs(b),
                       .operation(alu_op),
                       .result(result),
                       .supported());
 
+    generate
+        if (ENABLE_DLBUX != 0)
+        begin : with_indexed_load
+            assign offset = (unit_class == `RD_CLASS_LOAD &&
+                             operation == `RD_OP_LBUX)
+                                ? rhs
+                                : immediate;
+        end
+        else
+        begin : without_indexed_load
+            assign offset = immediate;
+        end
+        if (ENABLE_DSPOT != 0)
+        begin : with_spot
+            assign value = unit_class == `RD_CLASS_SPOT
+                               ? {20'b0, lhs[15 : 10], lhs[31 : 26]}
+                               : base_value;
+        end
+        else
+        begin : without_spot
+            assign value = base_value;
+        end
+    endgenerate
+
     always @*
     begin
         a = lhs;
-        b = immediate;
+        b = offset;
         alu_op = `RISC_DOOM_ALU_ADD;
         case (unit_class)
             `RD_CLASS_ALU: begin
@@ -64,11 +90,11 @@ module risc_doom_core_ex
         endcase
         case (unit_class)
             `RD_CLASS_BRANCH:
-                value = pc + immediate;
+                base_value = pc + immediate;
             `RD_CLASS_SYSTEM, `RD_CLASS_ILLEGAL:
-                value = lhs;
+                base_value = lhs;
             default:
-                value = result;
+                base_value = result;
         endcase
     end
     assign taken = unit_class == `RD_CLASS_JUMP ||

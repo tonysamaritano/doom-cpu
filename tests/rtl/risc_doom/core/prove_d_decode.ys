@@ -1,0 +1,5 @@
+prep -top d_decode_properties -flatten
+memory_map
+chformal -lower
+opt
+sat -verify -prove-asserts

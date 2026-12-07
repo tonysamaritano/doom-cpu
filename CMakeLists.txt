@@ -38,10 +38,14 @@ doom_cpu_add_simulation(risc-doom-decode-extension-port-sim DESIGN risc_doom_dec
 doom_cpu_add_simulation(risc-doom-execute-sim DESIGN risc_doom_execute CONFIG default)
 doom_cpu_add_simulation(risc-doom-alu-sim DESIGN risc_doom_alu CONFIG default)
 doom_cpu_add_simulation(risc-doom-muldiv-sim DESIGN risc_doom_muldiv CONFIG default)
+doom_cpu_add_simulation(risc-doom-muldiv-dfix-sim DESIGN risc_doom_muldiv CONFIG dfix)
 doom_cpu_add_simulation(risc-doom-core-sim DESIGN risc_doom_core CONFIG default)
 doom_cpu_add_simulation(risc-doom-core-rd32im-sim DESIGN risc_doom_core CONFIG rd32im)
+foreach(config IN ITEMS rd32imd rd32im-dfix rd32im-dspot rd32im-dlbux)
+    doom_cpu_add_simulation(risc-doom-core-${config}-sim DESIGN risc_doom_core CONFIG ${config})
+endforeach()
 doom_cpu_add_simulation(rd32i-base-sim DESIGN risc_doom_soc CONFIG rd32i-base)
-foreach(core IN ITEMS rd32i rd32im)
+foreach(core IN ITEMS rd32i rd32im rd32imd)
     doom_cpu_add_simulation(${core}-index-bench-sim DESIGN risc_doom_soc CONFIG ${core}-index-bench
         APP sim/doom-index-bench)
     set_property(TARGET ${core}-index-bench-sim PROPERTY DOOM_CPU_RUNNER_EXECUTABLE
@@ -96,6 +100,7 @@ doom_cpu_add_physical(pong-nangate45
 
 doom_cpu_add_synthesis(risc-doom-core-nangate45-synth DESIGN risc_doom_core CONFIG default PLATFORM nangate45)
 doom_cpu_add_synthesis(risc-doom-core-rd32im-nangate45-synth DESIGN risc_doom_core CONFIG rd32im PLATFORM nangate45)
+doom_cpu_add_synthesis(risc-doom-core-rd32imd-nangate45-synth DESIGN risc_doom_core CONFIG rd32imd PLATFORM nangate45)
 doom_cpu_add_physical(risc-doom-core-nangate45
     SYNTHESIS risc-doom-core-nangate45-synth
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-physical.cmake"

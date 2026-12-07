@@ -24,7 +24,7 @@ struct Window
 struct Profile
 {
     std::string_view name;
-    bool multiply;
+    Features features;
     Window rom, ram, uart, spi, dma;
     uint32_t clocks_per_bit, half_period;
 };

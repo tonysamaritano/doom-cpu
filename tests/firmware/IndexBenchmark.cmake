@@ -24,6 +24,9 @@ function(doom_cpu_add_index_benchmark core suffix watchdog_scale)
         --objdump "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
         --reference "$<TARGET_FILE:doomgeneric_index_reference>" --wad "${doomgeneric_wad}"
         --cycle-limit-scale "${watchdog_scale}")
+    if(core STREQUAL "rd32imd")
+        list(APPEND command --require-tier1)
+    endif()
     set(inputs ${image} ${runner} doomgeneric_index_reference doomgeneric-wad llvm-objdump)
     add_custom_target(benchmark-doom-index${suffix}
         COMMAND ${command} --frames 40 --output "${directory}/benchmark"
@@ -45,3 +48,4 @@ endfunction()
 doom_cpu_add_index_benchmark(rd32im "" 1)
 # Software multiply and divide add cycles without changing frame contents.
 doom_cpu_add_index_benchmark(rd32i "-rd32i" 4)
+doom_cpu_add_index_benchmark(rd32imd "-rd32imd" 1)

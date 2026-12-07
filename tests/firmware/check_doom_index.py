@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 from pathlib import Path
+import re
 import statistics
 import subprocess
 import tempfile
@@ -34,6 +35,25 @@ def symbol_addresses(objdump, elf):
         raise ValueError(f"{elf} reserves {reserved:,} stack bytes above the libc heap, "
                          f"expected {STACK_BYTES:,}")
     return [str(addresses[name]) for name in SYMBOLS]
+
+
+def check_tier1_opcodes(objdump, elf):
+    required = {
+        "FixedMul": {"d.fixmul": 1},
+        "FixedDiv": {"d.fixdiv": 1},
+        "R_DrawColumn": {"d.lbux": 2},
+        "R_DrawSpan": {"d.spot": 1, "d.lbux": 2},
+    }
+    for symbol, expected in required.items():
+        listing = subprocess.check_output(
+            [objdump, "--mattr=+m,+dfix,+dspot,+dlbux", "--no-show-raw-insn",
+             f"--disassemble-symbols={symbol}", elf], text=True,
+        )
+        opcodes = re.findall(r"^\s*[0-9a-f]+:\s+([\w.]+)", listing, re.MULTILINE)
+        for opcode, count in expected.items():
+            if opcodes.count(opcode) < count:
+                raise ValueError(f"Expected at least {count} {opcode} instruction(s) "
+                                 f"in {symbol} in {elf}")
 
 
 def frame_hashes(directory, frames):
@@ -74,6 +94,8 @@ def main():
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--cycle-limit-scale", type=int, default=1,
                         help="multiply the simulated-cycle watchdog for a slower CPU")
+    parser.add_argument("--require-tier1", action="store_true",
+                        help="check for Tier 1 instructions in the intended Doom routines")
     args = parser.parse_args()
 
     if not 1 <= args.warmup < args.frames <= FRAME_COUNT:
@@ -84,6 +106,9 @@ def main():
     try:
         args.output.mkdir(parents=True, exist_ok=True)
         addresses = symbol_addresses(args.objdump, args.elf)
+        if args.require_tier1:
+            check_tier1_opcodes(args.objdump, args.elf)
+            print("Verified Tier 1 instructions in Doom fixed-point and renderer routines")
         # Allow room for initialization and a slower implementation of each frame.
         cycle_limit = args.cycle_limit_scale * (100_000_000 + (args.frames - 1) * 50_000_000)
         completion = ["--require-completion"] if args.frames == FRAME_COUNT else []

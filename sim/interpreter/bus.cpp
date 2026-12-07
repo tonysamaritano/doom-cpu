@@ -17,7 +17,7 @@ Bus::Bus(Profile config, std::vector<uint32_t> image, SpiLcd *panel)
         rom.resize(config.rom.size / 4);
     code.reserve(rom.size());
     for (uint32_t word : rom)
-        code.push_back(decode(word, config.multiply));
+        code.push_back(decode(word, config.features));
 }
 
 static uint32_t slice(uint32_t word, uint32_t address, unsigned width)

@@ -12,7 +12,9 @@
 `define RD_CLASS_JUMP 4'd7
 `define RD_CLASS_SYSTEM 4'd8
 `define RD_CLASS_EXT 4'd9
+`define RD_CLASS_SPOT 4'd10
 
+`define RD_OP_LBUX 4'd5
 `define RD_OP_LUI 4'd0
 `define RD_OP_AUIPC 4'd1
 `define RD_OP_BEQ 4'd0

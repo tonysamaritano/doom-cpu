@@ -12,4 +12,5 @@ doom_cpu_add_rtl_block(NAME risc_doom_muldiv_decode
 doom_cpu_add_design(NAME risc_doom_muldiv ROOT risc_doom_muldiv TOP risc_doom_muldiv
     HDL verilog-2005 SIM_TESTS "../../tests/rtl/risc_doom/muldiv")
 doom_cpu_add_design_config(DESIGN risc_doom_muldiv NAME default)
+doom_cpu_add_design_config(DESIGN risc_doom_muldiv NAME dfix PARAMETERS ENABLE_DFIX=1)
 unset(muldiv_rtl_dir)

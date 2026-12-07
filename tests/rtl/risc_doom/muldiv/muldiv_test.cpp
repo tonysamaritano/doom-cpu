@@ -21,6 +21,8 @@ enum Operation : unsigned
     Divu,
     Rem,
     Remu,
+    FixMul = 8,
+    FixDiv = 12,
 };
 
 constexpr std::array<std::string_view, 8> names = {
@@ -36,16 +38,25 @@ struct Request
 constexpr unsigned multiply_latency = 18;
 constexpr unsigned divide_latency = 33;
 
-unsigned latency(Request request)
-{
-    return request.op < Div ? multiply_latency : divide_latency;
-}
-
 int64_t signed_word(uint32_t value)
 {
     if (value & 0x80000000u)
         return static_cast<int64_t>(value) - (int64_t{1} << 32);
     return value;
+}
+
+bool saturates(Request request)
+{
+    return (std::abs(signed_word(request.lhs)) >> 14) >=
+           std::abs(signed_word(request.rhs));
+}
+
+unsigned latency(Request request)
+{
+    if (request.op == FixDiv && saturates(request))
+        return 0;
+    return request.op == FixMul || request.op < Div ? multiply_latency
+                                                    : divide_latency;
 }
 
 uint32_t reference(Request request)
@@ -75,6 +86,13 @@ uint32_t reference(Request request)
         return rhs ? static_cast<uint32_t>(signed_lhs % signed_rhs) : lhs;
     case Remu:
         return rhs ? lhs % rhs : lhs;
+    case FixMul:
+        return static_cast<uint64_t>(signed_lhs * signed_rhs) >> 16;
+    case FixDiv:
+        if (saturates(request))
+            return (signed_lhs < 0) != (signed_rhs < 0) ? 0x80000000u
+                                                        : 0x7fffffffu;
+        return static_cast<uint32_t>((signed_lhs * 65536) / signed_rhs);
     }
     std::abort();
 }
@@ -126,9 +144,12 @@ void await_result(Vrisc_doom_muldiv &dut, Request request)
     const auto expected = reference(request);
     if (dut.result != expected)
     {
-        std::cerr << names[request.op] << " lhs=0x" << std::hex << request.lhs
-                  << " rhs=0x" << request.rhs << ": expected 0x" << expected
-                  << ", got 0x" << dut.result << '\n';
+        const auto name = request.op == FixMul   ? "D.FIXMUL"
+                          : request.op == FixDiv ? "D.FIXDIV"
+                                                 : names[request.op];
+        std::cerr << name << " lhs=0x" << std::hex << request.lhs << " rhs=0x"
+                  << request.rhs << ": expected 0x" << expected << ", got 0x"
+                  << dut.result << '\n';
         std::exit(1);
     }
 }
@@ -149,6 +170,11 @@ void check_all(Vrisc_doom_muldiv &dut, uint32_t lhs, uint32_t rhs)
 {
     for (unsigned op = 0; op < names.size(); ++op)
         check(dut, {static_cast<Operation>(op), lhs, rhs});
+    if (TEST_DFIX)
+    {
+        check(dut, {FixMul, lhs, rhs});
+        check(dut, {FixDiv, lhs, rhs});
+    }
 }
 
 void edges(Vrisc_doom_muldiv &dut)
@@ -187,6 +213,18 @@ void random(Vrisc_doom_muldiv &dut)
         check(dut, {Divu, lhs, small_rhs});
         check(dut, {Rem, lhs, signed_rhs});
         check(dut, {Remu, lhs, small_rhs});
+        if (TEST_DFIX)
+        {
+            check(dut, {FixDiv, lhs, signed_rhs});
+            const auto guard =
+                static_cast<uint32_t>(std::abs(signed_word(lhs)) >> 14);
+            // Check either side of the conservative saturation boundary,
+            // including quotients that fit but still must clamp.
+            check(dut, {FixDiv, lhs, guard});
+            check(dut, {FixDiv, lhs, 0u - guard});
+            check(dut, {FixDiv, lhs, guard + 1u});
+            check(dut, {FixDiv, lhs, 0u - (guard + 1u)});
+        }
     }
 }
 
@@ -205,8 +243,8 @@ void reset(Vrisc_doom_muldiv &dut)
 
 void protocol(Vrisc_doom_muldiv &dut)
 {
-    const Request mul{Mulhsu, 0x87654321, 0xfedcba98};
-    const Request div{Div, 0x81234567, 101};
+    const Request mul{TEST_DFIX ? FixMul : Mulhsu, 0x87654321, 0xfedcba98};
+    const Request div{TEST_DFIX ? FixDiv : Div, 0x81234567, 0x40000000};
     accept(dut, mul);
     // Hold the next request valid across backpressure and accept it as soon
     // as the unit raises ready alongside the previous completion.

@@ -1,0 +1,18 @@
+--- a/r_draw.c
++++ b/r_draw.c
+@@ -599,6 +599,4 @@
+     byte *dest;
+     int count;
+-    int spot;
+-    unsigned int xtemp, ytemp;
+
+ #ifdef RANGECHECK
+@@ -638,7 +636,5 @@
+     {
+ 	// Calculate current texture index in u,v.
+-        ytemp = (position >> 4) & 0x0fc0;
+-        xtemp = (position >> 26);
+-        spot = xtemp | ytemp;
++        unsigned int spot = __builtin_rd32i_d_spot(position);
+
+ 	// Lookup pixel from flat texture tile,

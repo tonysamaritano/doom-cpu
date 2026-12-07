@@ -94,8 +94,7 @@ Division by zero returns `0xffffffff` for a quotient and the dividend for a rema
 ## D extension, Tier 1
 
 Family 49 (major opcode `0x63`) uses the register format with bits 31:25 zero.
-Each feature has its own enable. The initial RD32IM profile can select all
-three. An unselected function, any other funct3 or nonzero upper function is
+Each feature has its own enable. The RD32IMD profile enables M and all three D features. An unselected function, any other funct3 or nonzero upper function is
 illegal. Families 50 and 51 are set aside for possible gather and raster
 extensions respectively and have no assigned instructions.
 
@@ -107,7 +106,7 @@ extensions respectively and have no assigned instructions.
 | 3 | `dlbux` | `d.lbux rd, rs1, rs2` | Zero-extend one byte loaded at (rs1 + rs2) modulo 2³². |
 
 For `d.fixdiv`, form the mathematical unsigned magnitudes of both signed
-inputs, including magnitude 2³¹ for INT_MIN. If (|a| >> 14) >= |b|, return
+inputs, including magnitude 2³¹ for INT_MIN. If `(|a| >> 14) >= |b|`, return
 INT_MIN when the input signs differ and INT_MAX otherwise. This conservative
 guard is observable even when the quotient would fit. It applies to a zero
 denominator, including 0/0. Otherwise divide (a × 65536) by b, truncating

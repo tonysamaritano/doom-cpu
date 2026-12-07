@@ -52,7 +52,11 @@ enum class Op : uint8_t
     Div,
     Divu,
     Rem,
-    Remu
+    Remu,
+    Fixmul,
+    Fixdiv,
+    Spot,
+    Lbux
 };
 
 struct Instruction
@@ -61,5 +65,9 @@ struct Instruction
     uint8_t rd, rs1, rs2;
     uint32_t immediate;
 };
-Instruction decode(uint32_t word, bool multiply);
+struct Features
+{
+    bool multiply, dfix, dspot, dlbux;
+};
+Instruction decode(uint32_t word, Features features);
 } // namespace rd

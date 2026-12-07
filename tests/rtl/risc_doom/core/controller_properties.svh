@@ -1,4 +1,5 @@
 `include "risc_doom_lsu_ops.vh"
+`include "risc_doom_muldiv_ops.vh"
 
 // Reference FIFO of accepted decode PCs. Track a symbolic PC predicate,
 // sufficient for order for every possible PC, without a wide FIFO mux.
@@ -107,12 +108,12 @@ begin
         end
         if (ext_done)
             assert (m_valid && m_extension && m_issued && !w_valid);
-        if (ENABLE_MULDIV && !reset)
+        if (ENABLE_MULTICYCLE && !reset)
             assert (ext_ready == (!(m_extension && m_issued) || ext_done));
         if (!reset)
             assert (issue_ready == !(m_memory && m_issued));
         if (x_valid && x_class == `RD_CLASS_LOAD)
-            assert (x_op < 5);
+            assert (x_op < 5 || x_indexed_load);
         if (x_valid && x_class == `RD_CLASS_STORE)
             assert (x_op < 3);
         if (m_valid && m_class == `RD_CLASS_LOAD)
@@ -120,9 +121,23 @@ begin
         if (m_valid && m_class == `RD_CLASS_STORE)
             assert (m_op < 3);
         if (x_valid && x_class == `RD_CLASS_EXT)
-            assert (x_op < 8);
+            assert ((ENABLE_MULDIV && x_op < 8) ||
+                    (ENABLE_DFIX && (x_op == `RISC_DOOM_MULDIV_FIXMUL ||
+                                     x_op == `RISC_DOOM_MULDIV_FIXDIV)));
         if (m_valid && m_extension)
-            assert (m_op < 8);
+            assert ((ENABLE_MULDIV && m_op < 8) ||
+                    (ENABLE_DFIX && (m_op == `RISC_DOOM_MULDIV_FIXMUL ||
+                                     m_op == `RISC_DOOM_MULDIV_FIXDIV)));
+        if (d_indexed_load)
+            assert (source_a == d_rs1 && source_b == d_rs2);
+        if (x_valid && x_indexed_load)
+            assert (x_value == x_lhs + x_rhs);
+        if ($past(live && x_valid && m_ready && x_indexed_load))
+            assert (m_valid && m_class == `RD_CLASS_LOAD &&
+                    m_op == `RISC_DOOM_LSU_BYTE_UNSIGNED);
+        if (x_valid && x_class == `RD_CLASS_SPOT)
+            assert (ENABLE_DSPOT &&
+                    x_value == {20'b0, x_lhs[15 : 10], x_lhs[31 : 26]});
         if (m_issued)
         begin
             assert (m_valid && (m_memory || m_extension) && !w_valid);
@@ -165,12 +180,12 @@ begin
             assert (count < 3 || pop);
             if (watched_src != 0 && x_valid && watched_src == x_rd)
             begin
-                assert (early_result(x_class));
+                assert (x_early_result);
                 assert (watched_value == x_value);
             end
             else if (watched_src != 0 && m_valid && watched_src == m_rd)
             begin
-                assert (early_result(m_class) || m_load_ready ||
+                assert (m_early_result || m_load_ready ||
                         (m_extension && ext_done));
                 assert (watched_value == (m_class == `RD_CLASS_LOAD
                                               ? load_result

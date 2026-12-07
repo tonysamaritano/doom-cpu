@@ -1,8 +1,5 @@
-design -push-copy
-read_verilog -formal -sv -Irtl/cores/risc_doom tests/rtl/risc_doom/core/m_decode_properties.v
 prep -top m_decode_properties -flatten
 memory_map
 chformal -lower
 opt
 sat -verify -prove-asserts
-design -pop

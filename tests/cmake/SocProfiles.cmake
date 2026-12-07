@@ -104,7 +104,7 @@ endif()
 
 set(index_bench_memory_parameters ENABLE_ROM0=1 ROM0_BASE=0 ROM0_MASK=4286578688
     ENABLE_SRAM0=1 SRAM0_BASE=268435456 SRAM0_MASK=4286578688)
-foreach(core IN ITEMS rd32i rd32im)
+foreach(core IN ITEMS rd32i rd32im rd32imd)
     set(profile "${core}-index-bench")
     doom_cpu_resolve_design(risc_doom_soc "${profile}" index_bench)
     get_property(index_bench_core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")

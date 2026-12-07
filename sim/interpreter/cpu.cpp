@@ -99,6 +99,9 @@ bool Cpu::take_interrupt(const Bus &bus)
     case Lbu:
         result = bus.load(addr, 1);
         break;
+    case Lbux:
+        result = bus.load(a + b, 1);
+        break;
     case Lh:
     case Lhu:
         if (addr & 1)
@@ -175,6 +178,22 @@ bool Cpu::take_interrupt(const Bus &bus)
             return trap(0, next);
         active = false;
         break;
+    case Spot:
+        result = ((a >> 4) & 0xfc0u) | (a >> 26);
+        break;
+    case Fixmul:
+        result = static_cast<uint64_t>(int64_t{sa} * sb) >> 16;
+        break;
+    case Fixdiv:
+    {
+        const uint32_t magnitude_a = sa < 0 ? 0u - a : a;
+        const uint32_t magnitude_b = sb < 0 ? 0u - b : b;
+        if ((magnitude_a >> 14) >= magnitude_b)
+            result = (sa < 0) != (sb < 0) ? INT32_MIN : INT32_MAX;
+        else
+            result = (int64_t{sa} * 65536) / sb;
+        break;
+    }
     case Mul:
         result = a * b;
         break;
