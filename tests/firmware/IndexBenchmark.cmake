@@ -1,21 +1,36 @@
-set(doom_index_test_inputs llvm-objdump)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+if(BUILD_TESTING)
+    add_custom_target(doom-test-inputs)
+endif()
 
 function(doom_cpu_add_index_benchmark core suffix watchdog_scale)
-    set(image "doom-index-bench${suffix}")
+    set(image "doom-index-uncompressed${suffix}")
+    if(NOT TARGET doomgeneric_index_reference)
+        # The image target explains how to initialize the missing source.
+        add_custom_target(benchmark-doom-index${suffix} DEPENDS ${image})
+        if(BUILD_TESTING)
+            add_custom_target(check-doom-index${suffix} DEPENDS ${image})
+            add_dependencies(doom-test-inputs ${image})
+        endif()
+        return()
+    endif()
     set(runner "${core}-index-bench-sim")
+    get_target_property(simulator ${runner} DOOM_CPU_RUNNER_EXECUTABLE)
     set(directory "${PROJECT_BINARY_DIR}/targets/${runner}")
     set(rom "${PROJECT_BINARY_DIR}/targets/${image}/${image}")
     set(command "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_doom_index.py"
-        --sim "${directory}/app/doom_index_bench" --rom "${rom}.bin" --elf "${rom}.elf"
+        --sim "${simulator}" --rom "${rom}.bin" --elf "${rom}.elf"
         --objdump "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+        --reference "$<TARGET_FILE:doomgeneric_index_reference>" --wad "${doomgeneric_wad}"
         --cycle-limit-scale "${watchdog_scale}")
-    set(inputs ${image} ${runner} llvm-objdump)
-    set(doom_index_test_inputs ${doom_index_test_inputs} ${image} ${runner} PARENT_SCOPE)
+    set(inputs ${image} ${runner} doomgeneric_index_reference doomgeneric-wad llvm-objdump)
     add_custom_target(benchmark-doom-index${suffix}
         COMMAND ${command} --frames 40 --output "${directory}/benchmark"
         DEPENDS ${inputs} USES_TERMINAL VERBATIM)
 
     if(BUILD_TESTING)
+        add_dependencies(doom-test-inputs ${inputs})
         set(test "doom.index.gameplay${suffix}")
         math(EXPR timeout "240 * ${watchdog_scale}")
         add_test(NAME "${test}" COMMAND ${command} --frames 8 --output "${directory}/tests/gameplay")

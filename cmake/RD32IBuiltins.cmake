@@ -1,6 +1,6 @@
 include_guard(GLOBAL)
 
-# Match the integer libcalls in the pinned fork's RD32ISystemLibrary.
+# Freestanding integer and software floating-point helpers for both core profiles.
 set(rd32i_builtins_dir "${DOOM_CPU_TOOLCHAIN_DIR}/rd32i-builtins")
 set(rd32i_builtins_archive "${rd32i_builtins_dir}/libclang_rt.builtins.a")
 block()
@@ -20,6 +20,7 @@ block()
         divsi3 udivsi3 modsi3 umodsi3
         muldi3 divdi3 udivdi3 moddi3 umoddi3 udivmoddi4
         ashldi3 lshrdi3 ashrdi3
+        addsf3 divsf3 mulsf3 extendsfdf2 truncdfsf2 fixsfsi floatsisf comparedf2 fp_mode
     )
         doom_cpu_compile_source(${builtin} "${source}/${builtin}.c" "${rd32i_builtins_dir}" O2)
         list(APPEND objects "${rd32i_builtins_dir}/${builtin}.o")

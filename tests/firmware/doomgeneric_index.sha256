@@ -1,0 +1,7 @@
+# SHA-256 of the 40 raw native DEMO1 framebuffer payloads in frame order.
+# DoomGeneric source e257a09527062bfb986b6e5e0780839b6cbd5b71
+# doom1.wad SHA-256 1d7d43be501e67d927e415e0b8f3e29c3bf33075e859721816f652a526cac771
+# Run doomgeneric_index_reference WAD CAPTURE_DIR with the pinned WAD.
+# In CAPTURE_DIR, run: cat frame-{1..40}.idx | shasum -a 256
+# Verify each frame is 64000 bytes before updating this digest.
+fd16448267e51b630a1d029b3f44727269c460609c7d28f87dfab62fc1deb8f9

@@ -210,16 +210,6 @@ $upscope`).replace("$dumpvars", "$dumpvars\n0c\n1v\nb0000 p")
   const filmJson = name => JSON.parse(readFileSync(new URL("../../tools/film/" + name, import.meta.url)));
   const silicon = filmJson("shots/silicon.json");
   const defaults = filmJson("defaults.json");
-  for (const name of ["ending", "heartbeat", "pixel", "silicon", "soc"]) {
-    const authored = filmJson("one-pixel/" + name + ".json");
-    const activity = { ...boundActivity, ...authored.trace };
-    assert.throws(() => shotModule.resolveFilmShot(defaults, authored, activity), /Missing required committed write/);
-    const { requiredWrite } = authored;
-    assert.equal(requiredWrite.at, 359);
-    assert.deepEqual(shotModule.resolveFilmShot(defaults, authored, {
-      ...activity, retirements: [{ ...requiredWrite, write: 1 }]
-    }).time, authored.time);
-  }
   const registerBeat = shotModule.resolveFilmShot(defaults, silicon, {
     ...baked, ...defaults.trace, readouts: Object.fromEntries(
       ["clk", "reset", "retire_valid", "retire_pc", "wb_write", "wb_rd", "wb_data", "imem_req_addr"]

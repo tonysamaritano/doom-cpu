@@ -3,20 +3,28 @@ include("${LIBC_SOURCE_DIR}/config/baremetal/rd32i/entrypoints.txt")
 list(APPEND TARGET_LIBC_ENTRYPOINTS
     libc.src.ctype.tolower
     libc.src.ctype.toupper
+    libc.src.stdio.fprintf
+    libc.src.stdio.putchar
     libc.src.stdio.puts
     libc.src.stdio.snprintf
     libc.src.stdio.sscanf
+    libc.src.stdio.stderr
+    libc.src.stdio.vfprintf
     libc.src.stdio.vsnprintf
     libc.src.stdlib.abort
     libc.src.stdlib.abs
+    libc.src.stdlib.atoi
+    libc.src.stdlib.calloc
     libc.src.stdlib.free
     libc.src.stdlib.malloc
     libc.src.stdlib.realloc
     libc.src.string.memcmp
+    libc.src.string.strchr
     libc.src.string.strcmp
     libc.src.string.strdup
     libc.src.string.strncmp
     libc.src.string.strncpy
+    libc.src.string.strrchr
     libc.src.string.strstr
     libc.src.strings.strcasecmp
     libc.src.strings.strncasecmp

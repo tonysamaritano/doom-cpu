@@ -27,60 +27,31 @@ ctest --preset default -R '^(doom_poc\.wall_column|firmware\.wall-poc)$'
 
 Run `cmake --build --preset default --target benchmark-wall-poc` to measure simulated cycles and retired instructions for the background fill, wall projection, and textured column draws. The simulator times the interval between two linked instruction addresses. Texture initialization and checksum reporting run outside it.
 
-## Boot Doom on RD32IM
-
-```sh
-git submodule update --init toolchain/llvm-project third_party/doom_tiny
-cmake --preset default
-cmake --build --preset default --target check-doom-e1m1
-```
-
-Run `cmake --build --preset default --target view-doom-demo` on macOS to watch the shareware DEMO1 recording play on the SPI LCD. The functional emulator runs the recorded inputs from the unchanged RD32IM firmware image and presents each completed LCD transaction at Doom’s 35 tics per second. Close the window to stop early. For a headless eight-frame playback regression, build `check-doom-demo`.
-
-The firmware renders the first frame of E1M1 using the pinned compact engine and its shareware WHX. The simulated SoC provides 4 MiB of flash and 512 KiB of SRAM. DMA streams the 320×200 RGB565 frame to a simulated SPI LCD. CTest compares the LCD pixels with both the SRAM image and the recorded E1M1 digest. The capture is `build/targets/doom-e1m1/e1m1.ppm`.
-
-On macOS, run `cmake --build --preset default --target view-doom-e1m1` to watch the simulated LCD. Its pixels come from MOSI, sampled on rising SCLK edges while CS is active.
-
-```sh
-build/targets/rd32im-doom-sim/app/rd32i_sim --cycles 40000000 \
-  --spi-lcd --framebuffer-window \
-  --stop-on-line 'DOOM E1M1 FRAME READY' build/targets/doom-e1m1/doom-e1m1.bin
-```
-
-For headless capture, use `--framebuffer-out frame.ppm` in place of `--framebuffer-window`. The `check-doom-rd32im` target tests the standalone engine archive and its M instructions.
-
-During demo playback the CPU renders the next indexed frame while DMA streams the current RGB565 buffer. An interrupt handler saves the DMA result. Before reusing the buffer, firmware issues one blocking DMA read and releases SPI chip select after the final bit.
-
-The Doom SoC also supports SRAM-to-SPI and SRAM-to-UART transmit DMA, including high-byte-first RGB565 output. [Register map and firmware sequence](docs/architecture/spi-dma.md)
-
 ## Benchmark Doom drawing directly to SRAM
 
-The `rd32i-index-bench` and `rd32im-index-bench` test SoCs use the same memory timing, 4 MiB of ROM for code and game assets, and 512 KiB of work SRAM. The linker reserves 64,000 bytes at `0x10060000` for a 320×200 framebuffer with one palette index per pixel. Tiny Doom retains its two 320×168 work planes in SRAM. Gameplay draws the view and overlays directly into the single output framebuffer. Both profiles omit UART, SPI and DMA. RD32I uses software multiply and divide. RD32IM enables the M execution unit.
+Initialize the pinned DoomGeneric engine and RD32 toolchain, then build the benchmark for either core.
 
 ```sh
-# RD32I
-cmake --build --preset default --target check-doom-index-rd32i benchmark-doom-index-rd32i
-
-# RD32IM
+git submodule update --init toolchain/llvm-project third_party/doomgeneric
+cmake --preset default
 cmake --build --preset default --target check-doom-index benchmark-doom-index
+cmake --build --preset default --target check-doom-index-rd32i benchmark-doom-index-rd32i
 ```
 
-The quick check validates eight frames. The full benchmark checks all 40 frames against reference pixel hashes and writes 39 frame intervals to `build/targets/<profile>-sim/benchmark/intervals.csv`. Verilator counts core clocks and retired instructions between completed gameplay frames, including game logic, rendering and overlays. The first frame establishes the starting point, excluding boot and level loading. To estimate frames per second at a given CPU frequency, divide clock frequency in hertz by mean cycles per frame. This measures execution with the simulated SRAM and ROM timing.
+Both simulation profiles use 8 MiB of ROM for firmware and the original shareware IWAD, and 8 MiB of SRAM for engine data and the 320×200 indexed framebuffer. Set `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad` at configure time to use a local Doom v1.9 shareware IWAD. The build checks the asset against its SHA-256 digest.
+
+The firmware plays DEMO1 and renders one byte per pixel. A native build supplies reference frames and checks their combined SHA-256 against the recorded DEMO1 digest. The quick checks cover eight frames. The benchmark measures 39 intervals across 40 frames, excluding startup and level loading. Divide CPU frequency in hertz by mean Verilator clocks per frame to estimate throughput for this memory model. Each run writes per-frame counts to `build/targets/<profile>-sim/benchmark/intervals.csv`. Board DDR3 latency and LCD scanout require separate measurements.
 
 ## Iterate on firmware with the interpreter
 
-The interpreter runs the same raw ROM as Verilator. Select `rd32i-base`, `rd32im-base`, `rd32im-doom`, `rd32i-index-bench`, or `rd32im-index-bench` to use that SoC's memory map, devices, and M feature setting.
+The interpreter runs the same raw ROM as Verilator. Select the firmware's SoC profile to use its memory map, devices, and M feature setting.
 
 ```sh
-cmake --build --preset default --target rd32-interpreter doom-demo
-build/targets/rd32-interpreter/rd32-interpreter --profile rd32im-doom \
-  --stop-on-line 'DEMO1 FRAME 8' --frame-out build/targets/rd32-interpreter/frame8.ppm \
-  build/targets/doom-demo/doom-demo.bin
+cmake --build --preset default --target rd32-interpreter wall-poc
+build/targets/rd32-interpreter/rd32-interpreter --profile rd32i-base --stop-on-line 'Wall POC checksum: 3d73ec9c' build/targets/wall-poc/wall-poc.bin
 ```
 
 UART TX goes to stdout. The LCD consumes the SPI master’s transmitted bytes after DMA reads SRAM. The Verilator LCD reconstructs those bytes from pin transitions. UART RX stays idle and SPI MISO is tied low, as in the headless RTL runner. The interpreter caches decoded ROM instructions. During a stable DMA-status polling loop it advances through SPI byte completions, accounting for the guest instructions skipped. Use Verilator for pipeline timing, arbitration, and cycle benchmarks. Build `check-rd32-interpreter` for the ISA, firmware, DMA, and LCD regressions. The Doom SoC delivers DMA completion and error through its external interrupt.
-
-To time recorded playback without dumping frames, run the same command with `--spi-lcd --max-steps 60000000000 --stop-on-line 'DEMO1 COMPLETE'` in place of the frame-8 options. The runner reports complete LCD frames. The recording advances one game tic per frame at 35 tics per game second. For a live macOS window, use `--lcd-window --frame-rate 35` in place of `--spi-lcd`. The demo supplies the player input.
 
 ## Verify the project
 
@@ -94,7 +65,7 @@ cmake --build --preset default --target check-firmware
 
 This is the default headless firmware gate. Building it uses the RD32 LLVM tools to produce the guest ROMs and the host C++ compiler to build the interpreter. Once those artifacts exist, rerun the suite with `ctest --preset default -L '^firmware$'`. Execution needs only the interpreter, the ROMs, and CMake/CTest.
 
-For a single driver regression, run `ctest --preset default -R '^firmware[.]dma-lcd$'`. It checks a patterned 128,000-byte DMA transfer through the SPI LCD and the driver's completion message through UART DMA. Build `check-rtl-firmware` for the Verilator firmware, cycle, and pin tests. Build `check-doom-demo` to compare both runners' frame-8 captures against the same reference.
+For a single driver regression, run `ctest --preset default -R '^firmware[.]dma-lcd$'`. It checks a patterned 128,000-byte DMA transfer through the SPI LCD and the driver's completion message through UART DMA. Build `check-rtl-firmware` for the Verilator firmware, cycle, and pin tests.
 
 ## Select RD32IM
 

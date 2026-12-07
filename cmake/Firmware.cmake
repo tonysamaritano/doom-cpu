@@ -91,10 +91,11 @@ function(doom_cpu_link_rom name output script)
     foreach(section IN ITEMS .text .rodata .data ${LINK_SECTIONS})
         list(APPEND sections "--only-section=${section}")
     endforeach()
+    # Apply --defsym before the script evaluates defaults and derived symbols.
     add_custom_command(
         OUTPUT "${output}/${name}.elf"
-        COMMAND "${tools}/lld" -flavor gnu -L "${output}" -T "${script}" --print-memory-usage
-            ${LINK_OPTIONS} ${LINK_INPUTS} -o "${output}/${name}.elf"
+        COMMAND "${tools}/lld" -flavor gnu -L "${output}" ${LINK_OPTIONS}
+            -T "${script}" --print-memory-usage ${LINK_INPUTS} -o "${output}/${name}.elf"
         DEPENDS "${tools}/lld" "${script}" "${output}/memory.ld" ${LINK_INPUTS}
         VERBATIM
     )

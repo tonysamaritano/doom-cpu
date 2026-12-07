@@ -102,19 +102,22 @@ if(NOT "SPI0_BASE=1073741840" IN_LIST doom_PARAMETERS OR NOT "DMA0_BASE=10737418
     message(FATAL_ERROR "Doom profile must select the RD32IM core and the expected ROM0, SRAM0, SPI0 and DMA0 windows")
 endif()
 
-set(index_bench_memory_parameters "${doom_PARAMETERS}")
-list(FILTER index_bench_memory_parameters EXCLUDE REGEX "^(ENABLE_)?(UART0|SPI0|DMA0)[_=]")
+set(index_bench_memory_parameters ENABLE_ROM0=1 ROM0_BASE=0 ROM0_MASK=4286578688
+    ENABLE_SRAM0=1 SRAM0_BASE=268435456 SRAM0_MASK=4286578688)
 foreach(core IN ITEMS rd32i rd32im)
     set(profile "${core}-index-bench")
     doom_cpu_resolve_design(risc_doom_soc "${profile}" index_bench)
     get_property(index_bench_core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
     get_property(index_bench_bsp GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.BSP")
     get_property(index_bench_instances GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.INSTANCES")
+    get_property(index_bench_rom_bytes GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.ROM_SIZE")
+    get_property(index_bench_sram_bytes GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.STACK_SIZE")
     get_property(core_defines GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.DEFINES")
     if(NOT index_bench_core STREQUAL core OR NOT index_bench_DEFINES STREQUAL core_defines
         OR NOT index_bench_instances STREQUAL "rom0;sram0" OR NOT index_bench_bsp STREQUAL "headless"
+        OR NOT index_bench_rom_bytes EQUAL 8388608 OR NOT index_bench_sram_bytes EQUAL 8388608
         OR NOT index_bench_PARAMETERS STREQUAL index_bench_memory_parameters)
-        message(FATAL_ERROR "${profile} must select ${core} and the Doom memory windows with no peripherals")
+        message(FATAL_ERROR "${profile} must select ${core}, 8 MiB each of ROM and SRAM, and no peripherals")
     endif()
     foreach(ip IN ITEMS uart/uart spi/spi dma/tx_dma dma/tx_mmio_arbiter)
         file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../rtl/peripherals/${ip}.v" path)

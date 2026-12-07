@@ -33,7 +33,7 @@ add_test(NAME interpreter.profile-configuration COMMAND "${CMAKE_COMMAND}"
     "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/profiles"
     -P "${CMAKE_CURRENT_LIST_DIR}/cmake/InterpreterProfiles.cmake")
 set_tests_properties(interpreter.profile-configuration PROPERTIES LABELS interpreter)
-add_dependencies(interpreter-test-inputs rd32-interpreter-test doom-demo)
+add_dependencies(interpreter-test-inputs rd32-interpreter-test)
 add_custom_target(check-rd32-interpreter
     COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" -L "^interpreter$"
         --no-tests=error --output-on-failure
