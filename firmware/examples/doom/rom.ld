@@ -58,5 +58,6 @@ ASSERT(_end + 8K <= __llvm_libc_heap_limit,
        "Doom static RAM overlaps the reserved heap or stack")
 ASSERT(__stack_top == ADDR(.doom_framebuffer) && (__stack_top % 16) == 0,
        "Doom needs a 16-byte aligned stack ending at the framebuffer")
-ASSERT(SIZEOF(.doom_framebuffer) == 320 * 200 * 2,
-       "Doom framebuffer must be 320 by 200 RGB565 pixels")
+ASSERT(SIZEOF(.doom_framebuffer) ==
+       (DEFINED(__doom_framebuffer_bytes) ? __doom_framebuffer_bytes : 320 * 200 * 2),
+       "Doom framebuffer size does not match the image format")

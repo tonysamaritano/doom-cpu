@@ -71,6 +71,11 @@ extern "C"
     void doom_video_acquire_frame(void);
     void doom_video_submit_frame(void);
 
+#ifdef DOOM_INDEXED_BENCH
+    extern uint8_t doom_framebuffer[DOOM_VIDEO_HEIGHT * DOOM_VIDEO_WIDTH];
+    void benchmark_frame_ready(void);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

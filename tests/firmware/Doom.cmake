@@ -50,7 +50,8 @@ add_custom_target(check-doom-demo
     DEPENDS ${doom_demo_test_inputs} USES_TERMINAL VERBATIM)
 
 add_custom_target(doom-test-inputs
-    DEPENDS ${doom_engine_test_inputs} ${doom_e1m1_test_inputs} ${doom_demo_test_inputs})
+    DEPENDS ${doom_engine_test_inputs} ${doom_e1m1_test_inputs} ${doom_demo_test_inputs}
+        ${doom_index_test_inputs})
 
 # Frame 8 takes about 46M steps with the DMA interrupt and 75M with polling.
 add_test(NAME interpreter.doom.demo.playback COMMAND "${CMAKE_COMMAND}"

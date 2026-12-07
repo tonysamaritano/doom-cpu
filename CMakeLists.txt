@@ -40,6 +40,10 @@ doom_cpu_add_simulation(risc-doom-muldiv-sim DESIGN risc_doom_muldiv CONFIG defa
 doom_cpu_add_simulation(risc-doom-core-sim DESIGN risc_doom_core CONFIG default)
 doom_cpu_add_simulation(risc-doom-core-rd32im-sim DESIGN risc_doom_core CONFIG rd32im)
 doom_cpu_add_simulation(rd32i-base-sim DESIGN risc_doom_soc CONFIG rd32i-base)
+foreach(core IN ITEMS rd32i rd32im)
+    doom_cpu_add_simulation(${core}-index-bench-sim DESIGN risc_doom_soc CONFIG ${core}-index-bench
+        APP sim/doom-index-bench)
+endforeach()
 include(sim/rd32i/Runner.cmake)
 include(cmake/Firmware.cmake)
 include(cmake/RD32IBuiltins.cmake)

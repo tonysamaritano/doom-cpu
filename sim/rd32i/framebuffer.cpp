@@ -1,7 +1,5 @@
 #include "framebuffer.h"
-#include "Vrisc_doom_soc.h"
-#include "Vrisc_doom_soc___024root.h"
-#include <array>
+#include "verilated_sram.h"
 
 bool SramFramebuffer::in_sram() const
 {
@@ -19,21 +17,7 @@ bool SramFramebuffer::in_sram() const
 std::vector<uint8_t> SramFramebuffer::snapshot(const Vrisc_doom_soc &soc) const
 {
     // Read the simulated byte lanes after the clock edge that commits stores.
-    const auto &ram = *soc.rootp;
-    const std::array lanes = {
-        &ram.risc_doom_soc__DOT__with_sram0__DOT__ram__DOT__byte_lane__BRA__0__KET____DOT__mem
-             [0],
-        &ram.risc_doom_soc__DOT__with_sram0__DOT__ram__DOT__byte_lane__BRA__1__KET____DOT__mem
-             [0],
-        &ram.risc_doom_soc__DOT__with_sram0__DOT__ram__DOT__byte_lane__BRA__2__KET____DOT__mem
-             [0],
-        &ram.risc_doom_soc__DOT__with_sram0__DOT__ram__DOT__byte_lane__BRA__3__KET____DOT__mem
-             [0],
-    };
-    auto byte_at = [&lanes](size_t offset)
-    {
-        return lanes[offset % 4][offset / 4];
-    };
+    const VerilatedSram sram(soc);
 
     std::vector<uint8_t> pixels(size_t{size.width} * size.height * 3);
     auto output = pixels.begin();
@@ -42,7 +26,7 @@ std::vector<uint8_t> SramFramebuffer::snapshot(const Vrisc_doom_soc &soc) const
         size_t offset = size_t{address - RD32I_SRAM_BASE} + size_t{y} * stride;
         for (uint32_t x = 0; x < size.width; ++x, offset += 2)
         {
-            const unsigned pixel = byte_at(offset) | byte_at(offset + 1) << 8;
+            const unsigned pixel = sram[offset] | sram[offset + 1] << 8;
             const unsigned r = pixel >> 11;
             const unsigned g = (pixel >> 5) & 63;
             const unsigned b = pixel & 31;

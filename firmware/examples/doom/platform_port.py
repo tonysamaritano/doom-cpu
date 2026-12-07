@@ -66,7 +66,13 @@ void I_InitGraphics(void)
 
 """)
     end = source.index("#if PICO_ON_DEVICE\nbool video_doom_adapt_for_mode")
-    path.write_text(source[:end] + '#include "video_rows.inc"\n#endif\n')
+    path.write_text(source[:end] + '''#ifdef DOOM_INDEXED_BENCH
+#include "video_indexed.inc"
+#else
+#include "video_rows.inc"
+#endif
+#endif
+''')
 
 
 def prepare_wad(path: Path) -> None:

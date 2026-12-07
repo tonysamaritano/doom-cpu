@@ -203,6 +203,18 @@ static uint32_t reciprocal_scale(fixed_t scale) {
         ("USE_PICO_NET", False, 1),
     ):
         source = select_branch(source, condition, take_true, count)
+    # The headless benchmark hands the full indexed gameplay image to the host.
+    replace(
+        "    render_frame_buffer = frame_buffer[render_frame_index];\n\n"
+        "    DEBUG_PINS_SET(full_render, 1);",
+        """#ifdef DOOM_INDEXED_BENCH
+    render_frame_buffer = doom_framebuffer;
+#else
+    render_frame_buffer = frame_buffer[render_frame_index];
+#endif
+
+    DEBUG_PINS_SET(full_render, 1);""",
+    )
     replace("                    base = 0;\n")
     replace("base + screen_front", "screen_front")
     replace("base + (screen_front", "(screen_front")

@@ -27,3 +27,7 @@ doom_cpu_add_mmio_instance(spi0 spi 0x40000010 16 PARAMETERS HALF_PERIOD=2)
 doom_cpu_add_mmio_instance(dma0 dma_controller 0x40000020 32)
 doom_cpu_add_soc_config(rd32im-doom CORE rd32im BSP rd32i-base
     ROM_REGION doom_rom MEMORIES doom_rom doom_sram STACK_REGION doom_sram PERIPHERALS ${base_peripherals} spi0 dma0)
+foreach(core IN ITEMS rd32i rd32im)
+    doom_cpu_add_soc_config(${core}-index-bench CORE ${core} BSP headless
+        ROM_REGION doom_rom MEMORIES doom_rom doom_sram STACK_REGION doom_sram)
+endforeach()

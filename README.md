@@ -53,9 +53,23 @@ During demo playback the CPU renders the next indexed frame while DMA streams th
 
 The Doom SoC also supports SRAM-to-SPI and SRAM-to-UART transmit DMA, including high-byte-first RGB565 output. [Register map and firmware sequence](docs/architecture/spi-dma.md)
 
+## Benchmark Doom drawing directly to SRAM
+
+The `rd32i-index-bench` and `rd32im-index-bench` test SoCs use the same memory timing, 4 MiB of ROM for code and game assets, and 512 KiB of work SRAM. The linker reserves 64,000 bytes at `0x10060000` for a 320×200 framebuffer with one palette index per pixel. Tiny Doom retains its two 320×168 work planes in SRAM. Gameplay draws the view and overlays directly into the single output framebuffer. Both profiles omit UART, SPI and DMA. RD32I uses software multiply and divide. RD32IM enables the M execution unit.
+
+```sh
+# RD32I
+cmake --build --preset default --target check-doom-index-rd32i benchmark-doom-index-rd32i
+
+# RD32IM
+cmake --build --preset default --target check-doom-index benchmark-doom-index
+```
+
+The quick check validates eight frames. The full benchmark checks all 40 frames against reference pixel hashes and writes 39 frame intervals to `build/targets/<profile>-sim/benchmark/intervals.csv`. Verilator counts core clocks and retired instructions between completed gameplay frames, including game logic, rendering and overlays. The first frame establishes the starting point, excluding boot and level loading. To estimate frames per second at a given CPU frequency, divide clock frequency in hertz by mean cycles per frame. This measures execution with the simulated SRAM and ROM timing.
+
 ## Iterate on firmware with the interpreter
 
-The interpreter runs the same raw ROM as Verilator. Select `rd32i-base`, `rd32im-base`, or `rd32im-doom` to use that SoC's memory map, devices, and M feature setting.
+The interpreter runs the same raw ROM as Verilator. Select `rd32i-base`, `rd32im-base`, `rd32im-doom`, `rd32i-index-bench`, or `rd32im-index-bench` to use that SoC's memory map, devices, and M feature setting.
 
 ```sh
 cmake --build --preset default --target rd32-interpreter doom-demo
