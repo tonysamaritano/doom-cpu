@@ -336,6 +336,7 @@ class CoreTest
         }
         fast_data = false;
 
+        interrupt_fetch();
         interrupt_memory();
         interrupt_muldiv();
 
@@ -363,6 +364,39 @@ class CoreTest
         finish();
         irq_external = false;
         fast_fetch = false;
+    }
+
+    void interrupt_fetch()
+    {
+        constexpr uint32_t target = 0x80;
+        boot("interrupt drains the held branch target before handler fetch",
+             {addi(2, 0, 1), csrw(interrupt_enable, 2), jal(0, target - 8)},
+             {{0, 2, 1},
+              {4},
+              {8},
+              {0x100, 6, target},
+              {0x104, 7, external_interrupt},
+              {0x108},
+              {target, 3, 99},
+              {target + 4},
+              {target + 4}});
+        program(target, {addi(3, 0, 99), jal(0, 0)});
+        program(0x100, {csrr(6, trap_pc), csrr(7, trap_cause), tret});
+        blocked_instruction = target;
+        wait_until(
+            [this, target]
+            {
+                return retired == 3 && held_instruction == target;
+            },
+            "waiting for the retired branch and stalled target");
+        irq_external = true;
+        tick();
+        irq_external = false;
+        expect_value(retired, 3,
+                     "retirements while the target remains stalled");
+        expect(held_instruction == target, "interrupt lost the old bus offer");
+        blocked_instruction.reset();
+        finish();
     }
 
     void interrupt_memory()
@@ -970,6 +1004,12 @@ class CoreTest
             !reset && data_response && cycle == data_response->cycle;
         dut.dmem_rsp_data = dut.dmem_rsp_valid ? data_response->data : 0;
         dut.eval();
+        if (!reset && dut.imem_req_valid &&
+            blocked_instruction == dut.imem_req_addr)
+        {
+            dut.imem_req_ready = false;
+            dut.eval();
+        }
 
 #if CORE_CAPTURE_VCD
         trace.dump(trace_tick++);
@@ -1017,6 +1057,7 @@ class CoreTest
     std::vector<Retirement> retirements;
     std::vector<DataAccess> data_accesses;
     std::optional<uint32_t> held_instruction;
+    std::optional<uint32_t> blocked_instruction;
     std::optional<BusRequest> held_data;
     std::optional<Response> instruction_response;
     std::optional<Response> data_response;

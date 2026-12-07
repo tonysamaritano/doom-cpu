@@ -108,9 +108,28 @@ class FetchTest
         wait_for_output(0, 0x99aabbccu);
         tick({false, true});
 
+        scenario = "redirect replaces a buffered word while decode is stalled";
+        reset({});
+        take_request(0);
+        tick({false, false, {}, 0xdeadbeefu});
+        wait_for_output(0, 0xdeadbeefu);
+        tick({false, false, 0x100u});
+        wait_for_request(0x100u);
+        tick();
+        // Two redirects leave the same address as the held request. That
+        // request is still stale and cannot satisfy the latest redirect.
+        tick({false, true, 0x200u});
+        tick({false, false, 0x100u});
+        tick({true, false});
+        tick({false, false, {}, 0xabcdef01u});
+        take_request(0x100u);
+        tick({false, false, {}, 0x12345678u});
+        wait_for_output(0x100u, 0x12345678u);
+        tick({false, true});
+
         scenario = "reset cancels a stalled request, an outstanding read, and "
                    "buffered output";
-        wait_for_request(4);
+        wait_for_request(0x104u);
         tick();
         reset({true, true});
         take_request(0);

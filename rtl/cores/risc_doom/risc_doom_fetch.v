@@ -71,4 +71,8 @@ module risc_doom_fetch
                 buffered_instruction <= rsp_data;
         end
     end
+`ifdef RISC_DOOM_FETCH_FORMAL
+    localparam FORMAL_REDIRECT_BYPASS = 0;
+`include "fetch_properties.svh"
+`endif
 endmodule

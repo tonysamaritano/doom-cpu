@@ -45,7 +45,7 @@ add_custom_target(check-project
     USES_TERMINAL VERBATIM)
 add_dependencies(check-project interpreter-test-inputs ${simulations} rtl-firmware-test-inputs doom-test-inputs doom-poc-test spi-lcd-test
     check-rd32i-mc check-rd32i-link check-rd32i-codegen check-rd32i-clang
-    risc-doom-core-proof risc-doom-core-rd32im-proof)
+    risc-doom-core-proof risc-doom-core-rd32im-proof risc-doom-fetch-proof)
 
 include("${CMAKE_CURRENT_LIST_DIR}/physical/Tests.cmake")
 add_test(NAME viewer.def-lef

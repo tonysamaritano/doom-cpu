@@ -28,6 +28,7 @@ include(cmake/designs/RiscDoomCore.cmake)
 include(cmake/designs/RiscDoomSoc.cmake)
 include(cmake/flows/Simulation.cmake)
 include(tests/rtl/risc_doom/core/Proof.cmake)
+include(tests/rtl/risc_doom/fetch/Proof.cmake)
 
 doom_cpu_add_simulation(risc-doom-lsu-sim DESIGN risc_doom_lsu CONFIG default)
 doom_cpu_add_simulation(risc-doom-fetch-sim DESIGN risc_doom_fetch CONFIG default)
