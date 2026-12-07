@@ -31,6 +31,8 @@ The controller issues a load or store only once it can commit the memory access.
 
 The LSU checks the operation first, then its natural alignment. A fault completes locally before any bus request. Byte accesses permit every address, halfwords require bit 0 clear, and words require bits 1 and 0 clear. For example, `sh` of `0x1234` at `0x1002` issues address `0x1000`, mask `1100`, and bytes `0x34` and `0x12` in lanes 2 and 3.
 
+For a legal, aligned access, an idle LSU offers the bus request during the first eligible MEM cycle. A ready adapter can accept it on the same edge that transfers the operation from MEM to the LSU. If the adapter stalls, the LSU still takes ownership on that edge and holds the request unchanged until acceptance or reset. With a ready synchronous SRAM, the next edge delivers the response to MEM and the following edge retires the instruction. Independent accesses can reach SRAM every two clocks.
+
 For a successful access, the LSU offers completion on the response edge. MEM can consume the extended load value or store acknowledgement immediately. If MEM stalls, the LSU captures the payload and holds it until transfer. One issue remains active through completion. Shared synchronous reset suppresses issue acceptance, bus requests, and output transfers, and both endpoints discard pending replies. An accepted store is irrevocable across reset. The adapter must preserve its side effect and suppress its canceled acknowledgement. The data port currently assumes successful memory responses.
 
 ## Pipeline ordering

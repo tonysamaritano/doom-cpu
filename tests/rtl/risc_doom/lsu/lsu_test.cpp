@@ -72,7 +72,7 @@ class LsuTest
         scenario = "initial reset with issue asserted";
         reset();
 
-        scenario = "all encodings and address lanes at the top of memory";
+        scenario = "first-cycle acceptance and faults at the top of memory";
         for (bool store : {false, true})
             for (unsigned code = 0; code < 16; ++code)
                 for (unsigned lane = 0; lane < 4; ++lane)
@@ -96,7 +96,6 @@ class LsuTest
         scenario = "MMIO masks, stalled handshakes, and competing issue";
         const Operation next{false, 4, io_word + 2};
         launch({false, 0, io_word + 1});
-        wait_for_request();
         accept_request(5, next);
         respond(6, next);
         finish(7, next);
@@ -116,7 +115,6 @@ class LsuTest
         scenario = "reset wins over a stalled store offer";
         seed_word(io_word, 0xa0785634u);
         launch({true, 2, io_word, 0xfedcba98u});
-        wait_for_request();
         reset();
         expect_word(io_word, 0xa0785634u);
         expect(io_writes == std::array<unsigned, 4>{1, 1, 0, 1},
@@ -124,8 +122,7 @@ class LsuTest
         execute({false, 2, io_word});
 
         scenario = "reset cancels acknowledgment and preserves store bytes";
-        launch({true, 1, io_word + 2, 0x0000d1e2u});
-        accept_request(0);
+        launch({true, 1, io_word + 2, 0x0000d1e2u}, true);
         reset(true);
         expect_word(io_word, 0xd1e25634u);
         expect(io_writes == std::array<unsigned, 4>{1, 1, 1, 2},
@@ -133,8 +130,7 @@ class LsuTest
         execute({false, 1, io_word + 2});
 
         scenario = "reset cancels a pending read with no response on the edge";
-        launch({false, 2, io_word});
-        accept_request(0);
+        launch({false, 2, io_word}, true);
         reset();
         execute({false, 2, 0u});
 
@@ -241,8 +237,6 @@ class LsuTest
 
     void check_request(BusRequest bus) const
     {
-        expect(pending && pending->phase == Phase::Request,
-               "request without a legal aligned operation awaiting acceptance");
         const auto &operation = pending->operation;
         expect_value(bus.address, operation.address & ~3u, "bus address");
         expect_value(bus.write, operation.store, "bus write flag");
@@ -342,11 +336,17 @@ class LsuTest
     {
         expect(!pending || !dut.issue_ready,
                "issue ready with an unfinished operation");
+        const bool completion_held =
+            pending && pending->phase == Phase::Completion;
+        if (inputs.respond)
+            expect(pending && pending->phase == Phase::Response,
+                   "test supplied a response before request acceptance");
+
         if (inputs.issue && dut.issue_ready)
             pending = predict(*inputs.issue);
 
-        if (held_request)
-            expect(dut.req_valid, "stalled request lost valid");
+        expect_value(dut.req_valid, pending && pending->phase == Phase::Request,
+                     "bus offer on issue or while stalled");
         if (dut.req_valid)
         {
             const BusRequest request{dut.req_addr, dut.req_mask, dut.req_data,
@@ -364,16 +364,10 @@ class LsuTest
             }
         }
         if (inputs.respond)
-        {
-            expect(pending && pending->phase == Phase::Response,
-                   "test supplied an unsolicited response");
-            expect(dut.out_valid,
-                   "response was not offered on its arrival edge");
             pending->phase = Phase::Completion;
-        }
 
-        if (held_output)
-            expect(dut.out_valid, "stalled completion lost valid");
+        expect_value(dut.out_valid, completion_held || inputs.respond,
+                     "completion on response or while buffered");
         if (dut.out_valid)
         {
             expect(pending && pending->phase == Phase::Completion,
@@ -398,31 +392,21 @@ class LsuTest
         expect(dut.issue_ready, "issue did not recover after reset");
     }
 
-    void launch(Operation operation)
+    void launch(Operation operation, bool ready = false)
     {
         expect(!pending, "test attempted to issue with work outstanding");
-        tick({operation});
+        tick({operation, ready});
         expect(pending.has_value(), "idle unit did not accept issue");
-    }
-
-    void wait_for_request()
-    {
-        for (unsigned cycle = 0; !held_request && cycle < wait_limit; ++cycle)
-            tick();
-        expect(held_request.has_value(), "timed out waiting for request offer");
     }
 
     void accept_request(unsigned delay, std::optional<Operation> next = {})
     {
-        if (delay)
-            wait_for_request();
+        expect(held_request.has_value(), "first offer was not held");
         for (unsigned cycle = 0; cycle < delay; ++cycle)
             tick({next});
-        for (unsigned cycle = 0;
-             pending->phase == Phase::Request && cycle < wait_limit; ++cycle)
-            tick({next, true});
+        tick({next, true});
         expect(pending->phase == Phase::Response,
-               "timed out waiting for request acceptance");
+               "stalled request was not accepted when ready");
     }
 
     void respond(unsigned delay, std::optional<Operation> next = {},
@@ -453,12 +437,11 @@ class LsuTest
 
     void execute(Operation operation, Delays delays = {})
     {
-        launch(operation);
+        launch(operation, delays.request == 0);
         if (pending->phase == Phase::Request)
-        {
             accept_request(delays.request);
+        if (pending->phase == Phase::Response)
             respond(delays.response, {}, delays.completion == 0);
-        }
         finish(delays.completion);
     }
 

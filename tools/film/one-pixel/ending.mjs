@@ -49,8 +49,8 @@ camera.push({ ...camera.at(-1), t: DURATION });
 const shot = {
   title: SOC ? 'One pixel: metal to die, the SoC zoom' : 'One pixel: transistor to die, one continuous pull-back',
   duration: DURATION, titles: [],
-  // The same capture window as before, about 30 ticks a second.
-  time: SOC ? [[0, 300], [DURATION, 480]] : [[0, 180], [DURATION, 514]],
+  // Activity keys follow the captured palette-loop timing.
+  time: SOC ? [[0, 274.5], [DURATION, 426.5]] : [[0, 172], [DURATION, 454]],
   camera, captions: [], width: 960, height: 540,
   trace: { from: 4, to: 518 },
 };

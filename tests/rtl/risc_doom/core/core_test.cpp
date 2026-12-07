@@ -200,13 +200,15 @@ class CoreTest
             },
             "dependent store offered");
         // tick() advances past the sampled edge. On the reply edge decode
-        // takes the forwarded byte; EX, LSU issue and the bus offer follow.
+        // takes the forwarded byte. The store passes through EX, then MEM
+        // issues to the LSU and the bus on the same edge.
         if (!TEST_ICACHE)
-            expect_value(cycle - 1, response_cycle + 3,
+            expect_value(cycle - 1, response_cycle + 2,
                          "load response to store offer");
         expect_value(held_data->data, 0xffffff80u, "forwarded signed byte");
         finish();
         fast_fetch = false;
+        fast_memory();
         memory_accesses();
         redirects();
 
@@ -302,6 +304,7 @@ class CoreTest
         finish();
         irq_external = false;
 
+        fast_data = true;
         for (const bool link : {false, true})
         {
             boot(link ? "interrupt preserves a retiring JAL link"
@@ -326,6 +329,7 @@ class CoreTest
             irq_external = false;
             finish();
         }
+        fast_data = false;
 
         interrupt_memory();
         interrupt_muldiv();
@@ -548,6 +552,38 @@ class CoreTest
                  {{0, 3, 11}, {4, 5, 121}, {8}, {8}});
             finish();
         }
+        fast_fetch = false;
+    }
+
+    void fast_memory()
+    {
+        fast_fetch = true;
+        fast_data = true;
+        io_data = 0x80;
+        boot("ready bus, next-cycle responses, and load-to-store forwarding",
+             {lui(1, io_word), load(0, 2, 1, 0), store(2, 1, 2, 0), jal(0, 0)},
+             {{0, 1, io_word}, {4, 2, 0xffffff80u}, {8}, {12}, {12}},
+             {{4, false, 1}, {8, true, 15, 0xffffff80u}});
+        wait_for_retirements(1);
+        if (!TEST_ICACHE)
+            expect(data_response.has_value(),
+                   "load did not accept on the preceding retirement edge");
+        for (unsigned count : {2u, 3u})
+        {
+            wait_until(
+                [this]
+                {
+                    return data_response.has_value();
+                },
+                "waiting for the accepted access");
+            expect_value(data_response->cycle, cycle, "next-cycle response");
+            tick();
+            expect_value(retired, count - 1, "retirements on response edge");
+            tick();
+            expect_value(retired, count, "retirements after response edge");
+        }
+        finish();
+        fast_data = false;
         fast_fetch = false;
     }
 
@@ -900,7 +936,7 @@ class CoreTest
             if (request.write)
                 io_data = (io_data & ~lanes) | (request.data & lanes);
             data_response = Response{
-                cycle + 7,
+                cycle + (fast_data ? 1 : 7),
                 request.write ? poison : (io_data & lanes) | (poison & ~lanes)};
             ++accepted_data;
             held_data.reset();
@@ -918,10 +954,10 @@ class CoreTest
         dut.clk = 0;
         dut.reset = reset;
         dut.irq_external = irq_external;
-        // Ready is withheld until an offer has remained stable for several
-        // edges. The two ports have independent stalls and response latencies.
+        // Unless fast memory is selected, ready waits for a stable offer.
+        // The two ports have independent stalls and response latencies.
         dut.imem_req_ready = reset || fast_fetch || instruction_stalls >= 2;
-        dut.dmem_req_ready = reset || data_stalls >= 5;
+        dut.dmem_req_ready = reset || fast_data || data_stalls >= 5;
         dut.imem_rsp_valid = !reset && instruction_response &&
                              cycle == instruction_response->cycle;
         dut.imem_rsp_data = dut.imem_rsp_valid ? instruction_response->data : 0;
@@ -983,6 +1019,7 @@ class CoreTest
     unsigned reset_address_reads = 0;
     unsigned cycle = 0;
     bool fast_fetch = false;
+    bool fast_data = false;
     bool irq_external = false;
     unsigned instruction_stalls = 0;
     unsigned data_stalls = 0;

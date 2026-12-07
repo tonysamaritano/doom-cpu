@@ -1,3 +1,5 @@
+`include "rtl/cores/risc_doom/risc_doom_lsu_ops.vh"
+
 // Reference FIFO of accepted decode PCs. Track a symbolic PC predicate,
 // sufficient for order for every possible PC, without a wide FIFO mux.
 (* anyconst *) reg [31 : 0] watched_pc;
@@ -10,12 +12,25 @@ wire [2 : 0] shifted = pop ? (entries >> 1) : entries;
 (* anyconst *) reg watch_rhs;
 wire [4 : 0] watched_src = watch_rhs ? source_b : source_a;
 wire [31 : 0] watched_value = watch_rhs ? rhs[31 : 0] : lhs[31 : 0];
+wire mem_word = m_op == `RISC_DOOM_LSU_WORD;
+wire mem_half =
+         m_op == `RISC_DOOM_LSU_HALF || m_op == `RISC_DOOM_LSU_HALF_UNSIGNED;
+wire mem_fault = (mem_word && |m_value[1 : 0]) || (mem_half && m_value[0]);
+wire [3 : 0] mem_lanes = mem_word ? 4'b1111 : mem_half ? 4'b0011 : 4'b0001;
+wire held_memory = m_valid && m_memory && m_issued;
+wire bus_accept = dmem_req_valid && dmem_req_ready;
+// Track bus acceptance separately from the core-to-LSU issue handshake.
+reg bus_pending;
 reg past_valid = 0;
 always @(posedge clk)
 begin
     past_valid <= 1;
     if (!past_valid)
         assume (reset);
+    if (reset || lsu_done)
+        bus_pending <= 0;
+    else if (bus_accept)
+        bus_pending <= 1;
     if (reset || flush || halted)
     begin
         count <= 0;
@@ -47,8 +62,49 @@ begin
             assert (!wb_write && !retire_valid);
         if (wb_write)
             assert (w_valid && wb_rd != 0 && retire_valid);
-        if (dmem_req_valid || lsu_done)
-            assert (m_valid && m_memory && m_issued && !w_valid);
+        if (!reset)
+        begin
+            assert (lsu_accepted == (live && m_valid && m_memory && !m_issued));
+            if (bus_pending)
+                assert (held_memory && !mem_fault && !dmem_req_valid);
+            assert (dmem_req_valid ==
+                    (!mem_fault &&
+                     (lsu_accepted || (held_memory && !bus_pending))));
+            assert (lsu_done ==
+                    (held_memory &&
+                     (mem_fault || (bus_pending && dmem_rsp_valid))));
+            if (held_memory)
+                assert (lsu_misaligned == mem_fault);
+        end
+        if (dmem_req_valid)
+            assert (live && m_valid && m_memory);
+        if (dmem_req_valid || (!reset && held_memory))
+        begin
+            assert (dmem_req_write == m_store);
+            assert (dmem_req_addr == {m_value[31 : 2], 2'b00});
+            assert (dmem_req_mask == (mem_lanes << m_value[1 : 0]));
+            assert (dmem_req_data == (m_store_data << {m_value[1 : 0], 3'b0}));
+        end
+        if (!reset && $past(dmem_req_valid && !dmem_req_ready))
+        begin
+            assert (dmem_req_valid && m_issued);
+            assert ({dmem_req_addr, dmem_req_write, dmem_req_mask,
+                     dmem_req_data} == $past({dmem_req_addr, dmem_req_write,
+                                              dmem_req_mask, dmem_req_data}));
+        end
+        if (lsu_done)
+        begin
+            assert (held_memory && !w_valid);
+            if (m_store || mem_fault)
+                assert (load_result == 0);
+        end
+        if ($past(live && lsu_done))
+        begin
+            assert (w_valid && w_misaligned == $past(mem_fault));
+            assert ({w_pc, w_rd, w_class} == $past({m_pc, m_rd, m_class}));
+            if (!w_misaligned)
+                assert (w_value == $past(load_result));
+        end
         if (ext_done)
             assert (m_valid && m_extension && m_issued && !w_valid);
         if (ENABLE_MULDIV && !reset)

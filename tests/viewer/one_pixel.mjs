@@ -14,6 +14,7 @@ const snapshotStep = 893117952;
 const storeStep = 893118024;
 const displayStep = 897589879;
 const frameIndex = 174;
+const replayCycles = [198, 200];
 const resumePc = 0x1674;
 const storePc = 0x16a0;
 const address = 0x1005fe1c;
@@ -40,7 +41,7 @@ async function verifyReplay() {
   assert.equal(Number(retirements[last][2]), storePc, "next retirement after store");
   assert.equal(last - first + 1, storeStep - snapshotStep, "retirements from the snapshot through the store");
   const retireCycle = Number(retirements[last][1]);
-  assert.deepEqual([storeCycle, retireCycle], [223, 225], "archived replay cycles");
+  assert.deepEqual([storeCycle, retireCycle], replayCycles, "replay cycles");
 
   const request = {
     clk: 0, reset: 0, dmem_req_valid: 1, dmem_req_ready: 1, dmem_req_write: 1,
@@ -113,4 +114,4 @@ try {
 } finally {
   await rm(temp, { recursive: true, force: true });
 }
-console.log(`Verified snapshot step ${snapshotStep}, store step ${storeStep} at ${hex(storePc)}, mapped cycles 223/225, and frame ${frameIndex} pixels (${x},${y}) and (${x + 1},${y})`);
+console.log(`Verified snapshot step ${snapshotStep}, store step ${storeStep} at ${hex(storePc)}, mapped cycles ${replayCycles.join("/")}, and frame ${frameIndex} pixels (${x},${y}) and (${x + 1},${y})`);
