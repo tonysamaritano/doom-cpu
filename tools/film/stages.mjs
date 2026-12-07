@@ -70,25 +70,23 @@ export function pipelineStages(layout) {
     for (const [net, pin] of inputs.get(cell) ?? []) if (!clockPin(pin)) seeds.push([net, rule[2]]);
   });
   // Breadth-first from every register input back through combinational logic.
-  const claim = new Map(), depth = new Map();
-  let frontier = seeds, level = 0;
+  const visited = new Set();
+  let frontier = seeds.map(([net, stage]) => [net, 1 << stage]);
   while (frontier.length) {
-    const next = [];
-    for (const [net, stage] of frontier) {
+    const claims = new Map();
+    for (const [net, stages] of frontier) {
       const cell = driver.get(net);
-      if (cell === undefined || isFlop(master(cell)) || /^CLKBUF/.test(master(cell))) continue;
-      if (claim.has(cell)) {
-        if (depth.get(cell) === level && claim.get(cell) !== stage) claim.set(cell, OTHER);
-        continue;
-      }
-      claim.set(cell, stage);
-      depth.set(cell, level);
-      for (const [input] of inputs.get(cell) ?? []) next.push([input, stage]);
+      if (cell === undefined || visited.has(cell) || isFlop(master(cell)) || /^CLKBUF/.test(master(cell))) continue;
+      claims.set(cell, (claims.get(cell) ?? 0) | stages);
+    }
+    const next = [];
+    for (const [cell, stages] of claims) {
+      visited.add(cell);
+      if ((stages & (stages - 1)) === 0) cells[cell] = Math.log2(stages);
+      for (const [input] of inputs.get(cell) ?? []) next.push([input, stages]);
     }
     frontier = next;
-    level++;
   }
-  for (const [cell, stage] of claim) cells[cell] = stage;
 
   // A net belongs to its driver; an undriven input to its loads if they agree.
   const nets = new Int8Array(layout.nets.length).fill(OTHER);

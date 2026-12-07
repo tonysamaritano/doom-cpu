@@ -14,14 +14,22 @@ function resolveFilmShot(defaults, shot, activity) {
     if (!Number.isSafeInteger(edit[key]) || edit[key] <= 0) throw Error("Invalid shot " + key);
   if (!Number.isFinite(edit.duration) || Math.round(edit.duration * edit.fps) < 1)
     throw Error("Invalid shot duration");
+  const validWrite = write => write && [write.pc, write.rd, write.data].every(Number.isSafeInteger);
+  const matchesWrite = (r, write) => r.write === 1 &&
+    r.pc === write.pc && r.rd === write.rd && r.data === write.data;
+  if (Object.hasOwn(edit, "requiredWrite")) {
+    const write = edit.requiredWrite;
+    if (!validWrite(write) || !Number.isSafeInteger(write.at) || write.at < 0 || write.at > activity.to - activity.from)
+      throw Error("Invalid requiredWrite for this bake");
+    if (!activity.retirements.some(r => r.at === write.at && matchesWrite(r, write)))
+      throw Error("Missing required committed write at trace tick " + write.at);
+  }
   if (!Array.isArray(edit.time) || !edit.time.length) throw Error("Missing time keys");
   edit.time = edit.time.map(([second, cue]) => {
     if (typeof cue === "number") return [second, cue];
     const write = cue?.firstWrite;
-    if (!write || ![write.pc, write.rd, write.data].every(Number.isSafeInteger))
-      throw Error("Invalid firstWrite cue at " + second + " s");
-    const match = activity.retirements.find(r => r.at >= 0 && r.write === 1 &&
-      r.pc === write.pc && r.rd === write.rd && r.data === write.data);
+    if (!validWrite(write)) throw Error("Invalid firstWrite cue at " + second + " s");
+    const match = activity.retirements.find(r => r.at >= 0 && matchesWrite(r, write));
     if (!match) throw Error("Missing committed write for film cue at " + second + " s");
     return [second, match.at];
   });

@@ -111,7 +111,7 @@ doom_cpu_add_physical(${cache_target} SYNTHESIS ${cache_target}-synth
 set(DOOM_CPU_LAYOUT_PYTHON "python3" CACHE STRING "Python with KLayout for signed layout export")
 set(signed_dir "${PROJECT_BINARY_DIR}/targets/${cache_target}-signed")
 set(die_artwork "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/artwork/doom.svg")
-set(routed_bundle "${PROJECT_BINARY_DIR}/targets/${cache_target}/${cache_target}-viewer.zip")
+get_target_property(routed_bundle ${cache_target} DOOM_CPU_VIEWER_BUNDLE)
 add_custom_command(OUTPUT "${signed_dir}/signed-viewer.zip" "${signed_dir}/risc_doom_core.def" "${signed_dir}/signature.gds"
     COMMAND "${DOOM_CPU_LAYOUT_PYTHON}" "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py" "${routed_bundle}" "${signed_dir}" "${die_artwork}"
     DEPENDS "${routed_bundle}" "${die_artwork}" "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py" VERBATIM)

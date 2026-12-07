@@ -66,7 +66,8 @@ if (receiptFile) {
   for (const key of ["bundle", "vcd"]) {
     if (receipt[key] !== data.sources[key]) throw Error("Capture provenance mismatch: " + key);
   }
-  data.capture = { mapped: receipt.mapped, liberty: receipt.liberty };
+  const { mapped, liberty, harness, run, log } = receipt;
+  data.capture = { mapped, liberty, harness, run, log };
 }
 for (const [key, expected] of Object.entries(edit.sha256 ?? {})) {
   if (data.sources[key] !== expected) throw Error("Input digest mismatch: " + key);

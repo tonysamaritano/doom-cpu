@@ -199,13 +199,13 @@
     const list = edit.camera.filter(k => name in k);
     if (!list.length) return fallback;
     const [i, j, u] = segment(list, t);
-    return THREE.MathUtils.lerp(list[i][name], list[j][name], smooth(clamp01(u)));
+    return THREE.MathUtils.lerp(list[i][name], list[j][name], list[i].ease === false ? clamp01(u) : smooth(clamp01(u)));
   }
   // Per-stage arrays interpolate element by element.
   function vector(name, t, fallback) {
     const list = edit.camera.filter(k => name in k);
     if (!list.length) return fallback;
-    const [i, j, u] = segment(list, t), e = smooth(clamp01(u));
+    const [i, j, u] = segment(list, t), e = list[i].ease === false ? clamp01(u) : smooth(clamp01(u));
     return list[i][name].map((v, k) => THREE.MathUtils.lerp(v, list[j][name][k], e));
   }
   // Catmull-Rom through the keys that set this property, eased per span so

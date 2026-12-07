@@ -30,9 +30,15 @@ assert.ok(Math.abs((front.poly[0][0] + front.poly[0][2]) / 2 - 0.34) < 1e-9);
   // g1 feeds ID/EX, so it is decode logic; g2 feeds EX/MEM and, through g1, ID/EX.
   assert.deepEqual([...stages.cells], [1, 1, 2, 2, 3]);
   assert.deepEqual([...stages.nets], [1, 1, 2, 2, 3]);
-  const shared = pipelineStages({ cells, nets: [...nets, ["_3_", false, [], []]], terminals: new Map([...terminals,
-    ["_1_", [["g2/ZN", "source"], ["f1/D", "cell"], ["f2/D", "cell"]].map(([t, r]) => [t, 0, 0, r])]]) });
+  const sharedCells = [...cells, ["g3", "INV_X1", 5, 0, 1, 1.4]];
+  const sharedNets = [...nets, ["_3_", false, [], []]];
+  const sharedTerminals = new Map([...terminals,
+    ["_1_", [["g2/ZN", 0, 0, "source"], ["f1/D", 0, 0, "cell"], ["f2/D", 0, 0, "cell"]]],
+    ["_3_", [["g3/ZN", 0, 0, "source"], ["g2/A", 0, 0, "cell"]]]]);
+  const shared = pipelineStages({ cells: sharedCells, nets: sharedNets, terminals: sharedTerminals });
   assert.equal(shared.cells[3], OTHER);
+  assert.equal(shared.cells[5], OTHER);
+  assert.equal(shared.nets.at(-1), OTHER);
   // Occupancy: a fetch at 0, its response, then EX, MEM and WB on later edges.
   // A second response that never reaches EX was stale and is not shown in ID.
   const table = {
@@ -165,6 +171,37 @@ $upscope`).replace("$dumpvars", "$dumpvars\n0c\n1v\nb0000 p")
     const edit = shotModule.resolveFilmShot({ width: 16, height: 16, fps: 30 }, cueShot, { ...baked, retirements });
     assert.deepEqual(edit.time, [[0, 0], [0.5, at]]);
   }
+  const sidecar = [tool("sidecar.mjs"), "activity.json", "shot.json", "sidecar.json"];
+  const programs = [
+    { from: 2, to: 6, asm: { 4: "addi r2, r0, 7", 8: "jal r0, 0" } },
+    { from: 6, to: 12, asm: { 4: "add r2, r3, r5", 8: "jal r0, 0" } }
+  ];
+  const boundShot = { ...shot, fps: 24, programs, requiredWrite: { at: 4, ...write } };
+  writeFileSync(join(root, "shot.json"), JSON.stringify(boundShot));
+  const boundActivity = { ...baked, pipeline: [[4, -1, -1, -1, -1, 4]],
+    retirements: [{ ...write, at: 4, write: 1 }], readouts: {
+      clk: { initial: 0 }, reset: { initial: 0 }, retire_valid: { initial: 0 }, retire_pc: { initial: 0 },
+      wb_write: { initial: 0 }, wb_rd: { initial: 0 }, wb_data: { initial: 0 }, imem_req_addr: { initial: 0 }
+    } };
+  writeFileSync(join(root, "activity.json"), JSON.stringify(boundActivity));
+  execFileSync(process.execPath, sidecar, { cwd: root });
+  const previousSidecar = readFileSync(join(root, "sidecar.json"), "utf8");
+  const evidence = JSON.parse(previousSidecar);
+  assert.equal(evidence.fps, 24);
+  assert.deepEqual(evidence.retire, [{ t: 0.4, pc: 4, rd: 2, value: 14, traceTick: 6 }]);
+  assert.deepEqual(evidence.cycles, [{ t: 0.4, slots: [-1, -1, -1, -1, 4], traceTick: 6 }]);
+  assert.deepEqual(evidence.programs, programs);
+  assert.deepEqual(evidence.asm, { 8: "jal r0, 0" });
+  writeFileSync(join(root, "activity.json"), JSON.stringify({ ...boundActivity,
+    retirements: [{ ...boundActivity.retirements[0], data: 15 }] }));
+  for (const args of [pack, sidecar]) {
+    const failed = invocation(args);
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, /Missing required committed write/);
+  }
+  assert.deepEqual(readFileSync(join(root, "film.html")), original);
+  assert.equal(readFileSync(join(root, "sidecar.json"), "utf8"), previousSidecar);
+  writeFileSync(join(root, "activity.json"), JSON.stringify(baked));
   const badFocus = { ...shot, camera: [{ ...shot.camera[0], focus: [1, 1] }] };
   assert.throws(() => shotModule.resolveFilmShot({ width: 16, height: 16, fps: 30 }, badFocus, baked), /seven stage values/);
   assert.throws(() => shotModule.resolveFilmShot({ width: 16, height: 16, fps: 30 },
@@ -173,6 +210,16 @@ $upscope`).replace("$dumpvars", "$dumpvars\n0c\n1v\nb0000 p")
   const filmJson = name => JSON.parse(readFileSync(new URL("../../tools/film/" + name, import.meta.url)));
   const silicon = filmJson("shots/silicon.json");
   const defaults = filmJson("defaults.json");
+  for (const name of ["ending", "heartbeat", "pixel", "silicon", "soc"]) {
+    const authored = filmJson("one-pixel/" + name + ".json");
+    const activity = { ...boundActivity, ...authored.trace };
+    assert.throws(() => shotModule.resolveFilmShot(defaults, authored, activity), /Missing required committed write/);
+    const { requiredWrite } = authored;
+    assert.equal(requiredWrite.at, 411);
+    assert.deepEqual(shotModule.resolveFilmShot(defaults, authored, {
+      ...activity, retirements: [{ ...requiredWrite, write: 1 }]
+    }).time, authored.time);
+  }
   const registerBeat = shotModule.resolveFilmShot(defaults, silicon, {
     ...baked, ...defaults.trace, readouts: Object.fromEntries(
       ["clk", "reset", "retire_valid", "retire_pc", "wb_write", "wb_rd", "wb_data", "imem_req_addr"]

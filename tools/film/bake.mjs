@@ -21,6 +21,8 @@ const sources = { bundle: await digest(bundle), vcd: await digest(vcd), scope };
 if (receiptFile) {
   const receipt = JSON.parse(await readFile(receiptFile, "utf8"));
   if (receipt.bundle !== sources.bundle || receipt.vcd !== sources.vcd) throw Error("Capture provenance mismatch");
+  const { mapped, liberty, harness, run, log } = receipt;
+  sources.capture = { mapped, liberty, harness, run, log };
 }
 const { def, libraries } = readBundle(bundle);
 const layout = layoutModule.parseLayout(def, libraries, true);
