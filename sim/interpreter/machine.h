@@ -1,8 +1,10 @@
 #pragma once
 #include "instruction.h"
+
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -68,6 +70,11 @@ class Bus
     [[gnu::always_inline]] void store(uint32_t address, unsigned width,
                                       uint32_t value)
     {
+        if (address < watch_end && uint64_t{address} + width > watch_begin)
+        {
+            watch_hit = {address, width, value};
+            yield_requested = true;
+        }
         if (profile.ram.contains(address))
         {
             const auto offset = address - profile.ram.base;
@@ -84,6 +91,18 @@ class Bus
     }
     uint64_t skip_poll(uint32_t address, uint32_t expected, uint64_t budget);
     bool yield_requested = false;
+    // Debug watchpoint: a store overlapping [begin, end) yields to the host.
+    struct WatchHit
+    {
+        uint32_t address = 0, width = 0, value = 0;
+    };
+    uint32_t watch_begin = 0;
+    uint64_t watch_end = 0;
+    const std::vector<uint8_t> &memory() const
+    {
+        return ram;
+    }
+    std::optional<WatchHit> watch_hit;
     const Profile profile;
     // TX bytes become visible after the character has finished shifting.
     std::function<void(uint8_t)> uart_output;

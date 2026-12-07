@@ -7,8 +7,10 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <fstream>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -19,6 +21,10 @@ struct Options
     const rd::Profile *profile = nullptr;
     const char *rom = nullptr;
     const char *output = nullptr;
+    const char *frames = nullptr;
+    const char *snapshot = nullptr;
+    uint32_t watch_begin = 0;
+    uint64_t watch_end = 0;
     bool observe_lcd = false, window = false;
     unsigned frame_rate = 0;
     std::optional<std::string_view> marker;
@@ -55,6 +61,30 @@ bool parse(int argc, char **argv, Options &options)
             options.output = arg.data();
             options.observe_lcd = true;
         }
+        else if (flag == "--frames-out" && !arg.empty())
+        {
+            options.frames = arg.data();
+            options.observe_lcd = true;
+        }
+        else if (flag == "--snapshot" && !arg.empty())
+            options.snapshot = arg.data();
+        else if (flag == "--watch")
+        {
+            const auto end = arg.data() + arg.size();
+            const auto colon = std::find(arg.data(), end, ':');
+            if (colon == end)
+                return false;
+            const auto address =
+                std::from_chars(arg.data(), colon, options.watch_begin, 16);
+            uint64_t bytes = 0;
+            const auto count = std::from_chars(colon + 1, end, bytes);
+            constexpr uint64_t address_space = uint64_t{1} << 32;
+            if (address.ec != std::errc{} || address.ptr != colon ||
+                count.ec != std::errc{} || count.ptr != end || !bytes ||
+                bytes > address_space - options.watch_begin)
+                return false;
+            options.watch_end = options.watch_begin + bytes;
+        }
         else if (flag == "--frame-rate")
         {
             const auto end = arg.data() + arg.size();
@@ -81,6 +111,32 @@ bool parse(int argc, char **argv, Options &options)
     options.rom = argv[i];
     return true;
 }
+
+bool write_snapshot(const char *path, const rd::Cpu &cpu, const rd::Bus &bus)
+{
+    std::ofstream output(path, std::ios::binary);
+    const auto write_word = [&](uint32_t value)
+    {
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            output.put(static_cast<char>(value >> shift));
+    };
+    // PC, x0-x31, SRAM base and size, then the SRAM bytes. Words are
+    // little-endian.
+    output.write("RDSNAP1", 8);
+    write_word(cpu.pc);
+    for (const uint32_t reg : cpu.regs)
+        write_word(reg);
+    const auto &ram = bus.memory();
+    write_word(bus.profile.ram.base);
+    write_word(uint32_t(ram.size()));
+    output.write(reinterpret_cast<const char *>(ram.data()), ram.size());
+    output.close();
+    if (output)
+        return true;
+    std::fprintf(stderr, "Cannot write snapshot %s\n", path);
+    return false;
+}
+
 #ifdef RD32I_FRAMEBUFFER_WINDOW
 class LcdPlayback
 {
@@ -150,6 +206,8 @@ int main(int argc, char **argv)
         std::fprintf(stderr,
                      "Usage: rd32-interpreter --profile NAME [--max-steps N] "
                      "[--stop-on-line TEXT] [--spi-lcd] [--frame-out LCD.ppm] "
+                     "[--frames-out DIR] [--watch HEXADDR:BYTES] "
+                     "[--snapshot STATE.bin] "
 #ifdef RD32I_FRAMEBUFFER_WINDOW
                      "[--lcd-window [--frame-rate HZ]] "
 #endif
@@ -189,7 +247,9 @@ int main(int argc, char **argv)
         }
     }
 #endif
-    uint64_t steps = 0;
+    bus.watch_begin = options.watch_begin;
+    bus.watch_end = options.watch_end;
+    uint64_t steps = 0, saved = 0, reported = 0;
     try
     {
         while (steps < options.limit && !stopped && !cpu.halted)
@@ -198,14 +258,52 @@ int main(int argc, char **argv)
             steps += cpu.run(bus, options.window
                                       ? std::min<uint64_t>(remaining, 262144)
                                       : remaining);
+            if (const auto hit = bus.watch_hit)
+            {
+                // The store has executed; stores never change the PC.
+                std::fprintf(stderr,
+                             "WATCH frame=%llu step=%llu pc=0x%08x "
+                             "address=0x%08x width=%u value=0x%08x\n",
+                             static_cast<unsigned long long>(
+                                 lcd ? lcd->frame_count() : 0),
+                             static_cast<unsigned long long>(steps), cpu.pc - 4,
+                             hit->address, hit->width, hit->value);
+                for (unsigned r = 1; r < 32; ++r)
+                    std::fprintf(stderr, "%sr%u=0x%08x",
+                                 r == 1 ? "WATCH regs " : " ", r, cpu.regs[r]);
+                std::fputc('\n', stderr);
+                bus.watch_hit.reset();
+            }
+            // Releasing chip select yields, so this is the exact step that
+            // completed the frame.
+            if (lcd && options.watch_end && lcd->frame_count() != reported)
+            {
+                reported = lcd->frame_count();
+                std::fprintf(stderr, "FRAME %llu step=%llu\n",
+                             static_cast<unsigned long long>(reported),
+                             static_cast<unsigned long long>(steps));
+            }
+            if (options.frames && saved < lcd->frame_count())
+            {
+                char name[32];
+                std::snprintf(name, sizeof(name), "/frame-%05llu.ppm",
+                              static_cast<unsigned long long>(saved++));
+                const auto path = std::string(options.frames) + name;
+                if (!write_ppm(path.c_str(), SpiLcd::size, *lcd->frame()))
+                    return 1;
+            }
 #ifdef RD32I_FRAMEBUFFER_WINDOW
             if (window && !window->update(*lcd))
             {
-                if (!options.output)
-                    return 0;
-                std::fputs("Window closed before LCD capture completed\n",
-                           stderr);
-                return 2;
+                if (options.output || (options.marker && !stopped))
+                {
+                    std::fputs("Capture interrupted by window close\n", stderr);
+                    return 2;
+                }
+                return options.snapshot &&
+                               !write_snapshot(options.snapshot, cpu, bus)
+                           ? 1
+                           : 0;
             }
 #endif
         }
@@ -247,5 +345,7 @@ int main(int argc, char **argv)
         if (!write_ppm(options.output, SpiLcd::size, *lcd->frame()))
             return 1;
     }
+    if (options.snapshot && !write_snapshot(options.snapshot, cpu, bus))
+        return 1;
     return std::fflush(stdout) == 0 ? 0 : 1;
 }
