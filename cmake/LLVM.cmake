@@ -56,6 +56,7 @@ block()
         COMMAND "${binary_dir}/bin/llvm-lit" -sv
             "${source_dir}/../clang/test/CodeGen/rd32i-freestanding.c"
             "${source_dir}/../clang/test/CodeGen/rd32i-m.c"
+            "${source_dir}/../clang/test/CodeGen/rd32i-d.c"
             "${source_dir}/../clang/test/Driver/rd32i-march.s"
         USES_TERMINAL
         VERBATIM
