@@ -25,7 +25,6 @@ enum Operation : unsigned
 
 constexpr std::array<std::string_view, 8> names = {
     "MUL", "MULH", "MULHSU", "MULHU", "DIV", "DIVU", "REM", "REMU"};
-constexpr unsigned latency = 33;
 
 struct Request
 {
@@ -33,6 +32,14 @@ struct Request
     uint32_t lhs;
     uint32_t rhs;
 };
+
+constexpr unsigned multiply_latency = 18;
+constexpr unsigned divide_latency = 33;
+
+unsigned latency(Request request)
+{
+    return request.op < Div ? multiply_latency : divide_latency;
+}
 
 int64_t signed_word(uint32_t value)
 {
@@ -108,7 +115,7 @@ void accept(Vrisc_doom_muldiv &dut, Request request)
 
 void await_result(Vrisc_doom_muldiv &dut, Request request)
 {
-    for (unsigned cycle = 0; cycle < latency; ++cycle)
+    for (unsigned cycle = 0; cycle < latency(request); ++cycle)
     {
         require(!dut.req_ready && !dut.done,
                 "Unit must backpressure requests throughout execution");
@@ -213,14 +220,15 @@ void protocol(Vrisc_doom_muldiv &dut)
     require(!dut.done && dut.req_ready, "Queued request must complete once");
 
     for (const Request request : {mul, div})
-        for (const unsigned elapsed : {0u, latency / 2, latency - 1, latency})
+        for (const unsigned elapsed :
+             {0u, latency(request) / 2, latency(request) - 1, latency(request)})
         {
             accept(dut, request);
             for (unsigned cycle = 0; cycle < elapsed; ++cycle)
                 tick(dut);
             // The still-valid request must not be accepted on the reset edge.
             reset(dut);
-            for (unsigned cycle = 0; cycle <= latency; ++cycle)
+            for (unsigned cycle = 0; cycle <= divide_latency; ++cycle)
             {
                 require(!dut.done && dut.req_ready,
                         "Canceled request must stay canceled");
