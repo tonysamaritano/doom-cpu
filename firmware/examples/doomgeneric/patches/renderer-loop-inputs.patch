@@ -1,0 +1,43 @@
+--- a/r_draw.c
++++ b/r_draw.c
+@@ -130,12 +130,18 @@
+     frac = dc_texturemid + (dc_yl-centery)*fracstep; 
+ 
++    const byte *source = dc_source;
++    const lighttable_t *colormap = dc_colormap;
++
+     // Inner loop that does the actual texture mapping,
+     //  e.g. a DDA-lile scaling.
+     // This is as fast as it gets.
++#ifdef __clang__
++#pragma clang loop unroll_count(4)
++#endif
+     do 
+     {
+ 	// Re-map color indices from wall texture column
+ 	//  using a lighting/special effects LUT.
+-	*dest = dc_colormap[dc_source[(frac>>FRACBITS)&127]];
++	*dest = colormap[source[(frac>>FRACBITS)&127]];
+ 	
+ 	dest += SCREENWIDTH; 
+@@ -620,7 +626,13 @@
+     dest = ylookup[ds_y] + columnofs[ds_x1];
+ 
++    const byte *source = ds_source;
++    const lighttable_t *colormap = ds_colormap;
++
+     // We do not check for zero spans here?
+     count = ds_x2 - ds_x1;
+ 
++#ifdef __clang__
++#pragma clang loop unroll_count(4)
++#endif
+     do
+     {
+@@ -632,5 +644,5 @@
+ 	// Lookup pixel from flat texture tile,
+ 	//  re-index using light/colormap.
+-	*dest++ = ds_colormap[ds_source[spot]];
++	*dest++ = colormap[source[spot]];
+ 
+         position += step;

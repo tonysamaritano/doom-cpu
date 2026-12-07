@@ -1,0 +1,2 @@
+# Unified diff context preserves the upstream source's whitespace.
+*.patch whitespace=-blank-at-eol,-space-before-tab

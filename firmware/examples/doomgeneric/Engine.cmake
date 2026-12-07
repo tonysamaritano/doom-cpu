@@ -26,7 +26,19 @@ foreach(name IN ITEMS d_main.c doomgeneric.c i_video.c m_misc.c)
     list(REMOVE_ITEM doomgeneric_sources "${source}")
     list(APPEND doomgeneric_sources "${patched}")
 endforeach()
-list(APPEND doomgeneric_sources "${CMAKE_CURRENT_LIST_DIR}/wad_memory.c")
+# Compile the same patched renderer for the native reference and both guests.
+find_program(DOOM_CPU_PATCH patch REQUIRED)
+set(renderer_source "${engine}/r_draw.c")
+set(renderer_patch "${CMAKE_CURRENT_LIST_DIR}/patches/renderer-loop-inputs.patch")
+set(renderer_output "${prepared}/r_draw.c")
+add_custom_command(OUTPUT "${renderer_output}"
+    COMMAND "${DOOM_CPU_PATCH}" -f -F 0 -r "${renderer_output}.rej"
+        -o "${renderer_output}.tmp" -i "${renderer_patch}" "${renderer_source}"
+    COMMAND "${CMAKE_COMMAND}" -E rename "${renderer_output}.tmp" "${renderer_output}"
+    DEPENDS "${renderer_source}" "${renderer_patch}"
+    VERBATIM)
+list(REMOVE_ITEM doomgeneric_sources "${renderer_source}")
+list(APPEND doomgeneric_sources "${renderer_output}" "${CMAKE_CURRENT_LIST_DIR}/wad_memory.c")
 set(doomgeneric_guest_sources "${CMAKE_CURRENT_LIST_DIR}/libc_port.c")
 
 set(doomgeneric_defines CMAP256 DOOMGENERIC_RESX=320 DOOMGENERIC_RESY=200 NDEBUG)
