@@ -1,4 +1,4 @@
-`include "rtl/cores/risc_doom/risc_doom_lsu_ops.vh"
+`include "risc_doom_lsu_ops.vh"
 
 // Reference FIFO of accepted decode PCs. Track a symbolic PC predicate,
 // sufficient for order for every possible PC, without a wide FIFO mux.

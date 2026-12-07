@@ -12,7 +12,10 @@ function(doom_cpu_add_core_proof target config)
         string(APPEND options " -D${define}")
     endforeach()
     foreach(dir IN LISTS core_INCLUDE_DIRS)
-        string(APPEND options " -I\"${dir}\"")
+        # Yosys keeps quotes in -I values. Resolve from the proof's working
+        # directory so spaces in the checkout path never enter the argument.
+        file(RELATIVE_PATH include_dir "${PROJECT_SOURCE_DIR}" "${dir}")
+        string(APPEND options " -I${include_dir}")
     endforeach()
     if(config STREQUAL "rd32im")
         set(prove_decode "script tests/rtl/risc_doom/core/prove_m_decode.ys\n")

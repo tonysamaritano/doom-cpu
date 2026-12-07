@@ -304,30 +304,35 @@ class CoreTest
         finish();
         irq_external = false;
 
-        fast_data = true;
-        for (const bool link : {false, true})
+        for (const bool ready_bus : {false, true})
         {
-            boot(link ? "interrupt preserves a retiring JAL link"
-                      : "interrupt resumes at a retiring taken branch target",
-                 {lui(1, io_word), addi(2, 0, 1), csrw(interrupt_enable, 2),
-                  link ? jal(4, 12) : branch(0, 0, 0, 12), store(2, 1, 0, 0), 0,
-                  store(2, 1, 2, 0), jal(0, 0)},
-                 {{0, 1, io_word},
-                  {4, 2, 1},
-                  {8},
-                  link ? Retirement{12, 4, 16} : Retirement{12},
-                  {0x100, 6, 24},
-                  {0x104},
-                  {24},
-                  {28},
-                  {28}},
-                 {{24, true, 15, 1}});
-            program(0x100, {csrr(6, trap_pc), tret});
-            wait_for_wb(12);
-            irq_external = true;
-            tick();
-            irq_external = false;
-            finish();
+            fast_data = ready_bus;
+            for (const bool link : {false, true})
+            {
+                boot(
+                    link
+                        ? "interrupt preserves a retiring JAL link"
+                        : "interrupt resumes at a retiring taken branch target",
+                    {lui(1, io_word), addi(2, 0, 1), csrw(interrupt_enable, 2),
+                     link ? jal(4, 12) : branch(0, 0, 0, 12), store(2, 1, 0, 0),
+                     0, store(2, 1, 2, 0), jal(0, 0)},
+                    {{0, 1, io_word},
+                     {4, 2, 1},
+                     {8},
+                     link ? Retirement{12, 4, 16} : Retirement{12},
+                     {0x100, 6, 24},
+                     {0x104},
+                     {24},
+                     {28},
+                     {28}},
+                    {{24, true, 15, 1}});
+                program(0x100, {csrr(6, trap_pc), tret});
+                wait_for_wb(12);
+                irq_external = true;
+                tick();
+                irq_external = false;
+                finish();
+            }
         }
         fast_data = false;
 
