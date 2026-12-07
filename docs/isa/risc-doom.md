@@ -101,7 +101,7 @@ extensions respectively and have no assigned instructions.
 | funct3 | Feature | Assembly | Result |
 |---:|---|---|---|
 | 0 | `dfix` | `d.fixmul rd, rs1, rs2` | Bits 47:16 of the full signed 32 × 32 product. The result wraps. |
-| 1 | `dfix` | `d.fixdiv rd, rs1, rs2` | Doom signed 16.16 division as defined below. |
+| 1 | `dfix` | `d.fixdiv rd, rs1, rs2` | Guarded signed 16.16 division as defined below. |
 | 2 | `dspot` | `d.spot rd, rs1` | Zero-extend the concatenation of rs1[15:10] and rs1[31:26] to 32 bits. The encoded rs2 must be zero. |
 | 3 | `dlbux` | `d.lbux rd, rs1, rs2` | Zero-extend one byte loaded at (rs1 + rs2) modulo 2³². |
 
@@ -111,6 +111,21 @@ INT_MIN when the input signs differ and INT_MAX otherwise. This conservative
 guard is observable even when the quotient would fit. It applies to a zero
 denominator, including 0/0. Otherwise divide (a × 65536) by b, truncating
 toward zero. Neither fixed-point operation raises an arithmetic exception.
+
+The unsigned magnitude rule is deliberate. DoomGeneric's C `FixedDiv` calls
+`abs(int)`, whose result is undefined for INT_MIN. The RD32IMD port uses
+the ISA result for every input, so demo playback can differ from a native
+build if either argument reaches INT_MIN. For example,
+`d.fixdiv(0, INT_MIN)` returns 0, `d.fixdiv(INT_MIN, -1)` returns INT_MAX,
+and `d.fixdiv(INT_MIN, INT_MIN)` returns 65536.
+
+Clang provides the builtins `__builtin_rd32i_d_fixmul`,
+`__builtin_rd32i_d_fixdiv`, `__builtin_rd32i_d_spot` and
+`__builtin_rd32i_d_lbux` when their respective features are enabled. In the
+DoomGeneric benchmark, ordinary C selects `d.fixmul` and `d.lbux`. The port
+uses builtins for guarded division and the renderer's packed span index.
+LLVM also recognizes the isolated shift-and-mask expression for `d.spot`;
+optimization of the surrounding renderer can change that expression.
 
 Source values precede destination writeback, including register aliases.
 Writing r0 discards the result. An enabled indexed load to r0 still performs

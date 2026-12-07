@@ -22,7 +22,11 @@ static int check_fixed(void)
         {INT32_MAX, INT32_MAX, 0xffff0000U, 65536},
         {INT32_MIN, INT32_MIN, 0, 65536},
         {0, INT32_MIN, 0, 0},
+        {INT32_MAX, INT32_MIN, 32768, -65535},
         {INT32_MIN, -1, 32768, INT32_MAX},
+        {INT32_MIN, 1, 0xffff8000U, INT32_MIN},
+        {INT32_MIN, 131072, 0, INT32_MIN},
+        {INT32_MIN, 131073, 0xffff8000U, -1073733632},
         {INT32_MIN, -131073, 32768, 1073733632},
     };
     for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
