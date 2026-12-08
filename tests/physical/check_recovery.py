@@ -1,7 +1,9 @@
 """Exercise physical build recovery without a network, Docker, or an OpenROAD installation."""
 
 import hashlib
+import json
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -45,6 +47,18 @@ class RecoveryTests(unittest.TestCase):
             'set(constraints "${CMAKE_CURRENT_LIST_DIR}/constraints.sdc")\n'
             'set(die_area "0 0 20 20")\nset(core_area "2 2 18 18")\nset(placement_density 0.4)\n'
         )
+        (self.root / "timing-settings.cmake").write_text(
+            'include("${CMAKE_CURRENT_LIST_DIR}/settings.cmake")\n'
+            'set(macro_lib "${CMAKE_CURRENT_LIST_DIR}/macro.lib")\n'
+            'set(extraction_rules "${CMAKE_CURRENT_LIST_DIR}/rcx.rules")\n'
+        )
+        (self.root / "macro.lib").write_text("fixture macro Liberty\n")
+        self.rcx = self.root / "rcx.rules"
+        self.rcx.write_text("fixture extraction rules\n")
+        self.timing_control = self.root / "timing-control"
+        self.timing_control.write_text("ok\n")
+        self.timing_report = self.root / "timing-report"
+        self.set_timing_report()
         stub = self.root / "openroad"
         stub.write_text(
             '#!/bin/sh\n'
@@ -57,6 +71,13 @@ class RecoveryTests(unittest.TestCase):
             '        ;;\n'
             '    verify-route.tcl)\n'
             '        test -f viewer/fixture.def && echo "OpenROAD fixture verify"\n'
+            '        ;;\n'
+            '    closure.tcl)\n'
+            '        test -f layout.odb && test -f macro.lib && test -f rcx_patterns.rules || exit 2\n'
+            '        echo "OpenROAD fixture extraction"\n'
+            '        printf \'*SPEF "ieee 1481-1999"\\n*DESIGN "fixture"\\n\' > design.spef\n'
+            f'        test "$(cat {shlex.quote(str(self.timing_control))})" = ok || exit 2\n'
+            f'        cat {shlex.quote(str(self.timing_report))}\n'
             '        ;;\n'
             '    *) exit 1 ;;\n'
             'esac\n'
@@ -127,6 +148,103 @@ class RecoveryTests(unittest.TestCase):
 
         warm_build = self.build_target("fixture-route")
         self.assertNotIn("OpenROAD fixture", warm_build)
+
+    def set_timing_report(self, **overrides):
+        fields = {"clock_count": 1, "constraints_ok": 1, "constrained_endpoints_ok": 1,
+                  "setup_worst_slack": 0.1, "setup_total_negative_slack": 0, "setup_violating_endpoints": 0,
+                  "hold_worst_slack": 0.05, "hold_total_negative_slack": 0, "hold_violating_endpoints": 0,
+                  "max_slew_violations": 0, "max_capacitance_violations": 0}
+        fields.update(overrides)
+        groups = ("reg_reg", "input_reg", "reg_output", "macro_read", "macro_write", "overall")
+        self.timing_report.write_text(
+            "[INFO RCX-0434] Defined process_corner MinMax0\n time 1ns\n"
+            + "".join(f"CHAR {group} period 2.2 slack 0.1 achieved 2.1\n" for group in groups)
+            + f"worst slack min {float(fields['hold_worst_slack']):.2f}\n"
+            + "".join(f"CLOSURE {name} {value}\n" for name, value in fields.items())
+        )
+
+    def test_timing_receipt(self):
+        output = self.build / "targets" / "fixture-timing"
+        receipt_path = output / "timing-receipt.json"
+        self.build_target("fixture-timing")
+        receipt = json.loads(receipt_path.read_text())
+        self.assertTrue(receipt["closed"])
+        self.assertEqual(receipt["corner"]["extraction"], "MinMax0")
+        self.assertEqual(receipt["clock"], {"name": "core_clock", "count": 1, "period_ns": 2.2})
+        self.assertEqual(receipt["sha256"]["inputs"]["layout.odb"], self.hash(output / "fixture.odb"))
+        self.assertEqual(receipt["sha256"]["inputs"]["library.lib"], self.hash(self.cache / "typical.lib"))
+        self.assertEqual(receipt["sha256"]["inputs"]["macro.lib"], self.hash(self.root / "macro.lib"))
+        self.assertEqual(receipt["geometry"]["provenance_sha256"], self.hash(output / "physical-provenance.txt"))
+        for name, digest in receipt["sha256"]["outputs"].items():
+            self.assertEqual(digest, self.hash(output / name))
+
+        for metrics in ({"constraints_ok": 0, "constrained_endpoints_ok": 0},
+                        {"hold_worst_slack": -0.06, "hold_total_negative_slack": -0.09,
+                         "hold_violating_endpoints": 2}, {"max_capacitance_violations": 3}):
+            with self.subTest(metrics=metrics):
+                self.set_timing_report(**metrics)
+                receipt_path.unlink()
+                self.assert_extracted_only(self.build_target("fixture-timing"))
+                result = json.loads(receipt_path.read_text())
+                self.assertFalse(result["closed"])
+                self.assertTrue(result["geometry"]["verified"])
+
+    def test_timing_retry(self):
+        output = self.build / "targets" / "fixture-timing"
+        receipt = output / "timing-receipt.json"
+        spef = output / "work/design.spef"
+        log = output / "timing.log"
+        bundle = output / "fixture-timing-viewer.zip"
+        self.build_target("fixture-timing")
+
+        spef.unlink()
+        self.assert_extracted_only(self.build_target("fixture-timing"))
+        self.assertNotIn("OpenROAD fixture", self.build_target("fixture-timing"))
+        previous = {path: path.read_bytes() for path in (receipt, spef, log, bundle)}
+
+        self.rcx.write_text("updated extraction rules\n")
+        self.timing_control.write_text("fail after staging SPEF\n")
+        self.assert_extracted_only(self.build_target("fixture-timing", succeeds=False))
+        self.assertEqual(previous, {path: path.read_bytes() for path in previous})
+        self.timing_control.write_text("ok\n")
+        self.set_timing_report(hold_worst_slack="NaN")
+        malformed = self.build_target("fixture-timing", succeeds=False)
+        self.assert_extracted_only(malformed)
+        self.assertIn("Timing values must be finite", malformed)
+        self.assertEqual(previous, {path: path.read_bytes() for path in previous})
+
+        self.set_timing_report()
+        self.timing_report.write_text(self.timing_report.read_text().replace("CLOSURE hold_worst_slack 0.05\n", ""))
+        missing_hold = self.build_target("fixture-timing", succeeds=False)
+        self.assert_extracted_only(missing_hold)
+        self.assertIn("Missing or unexpected timing metrics", missing_hold)
+        self.assertEqual(previous, {path: path.read_bytes() for path in previous})
+
+        self.set_timing_report()
+        self.timing_report.write_text(self.timing_report.read_text().replace(
+            "CHAR overall period 2.2 slack 0.1 achieved 2.1",
+            "CHAR overall period 2.2 slack -0.34 achieved 2.54",
+        ))
+        contradictory = self.build_target("fixture-timing", succeeds=False)
+        self.assert_extracted_only(contradictory)
+        self.assertIn("Setup worst slack disagrees with the overall path", contradictory)
+        self.assertEqual(previous, {path: path.read_bytes() for path in previous})
+
+        self.set_timing_report()
+        self.assert_extracted_only(self.build_target("fixture-timing"))
+        self.assertEqual(bundle.read_bytes(), previous[bundle])
+        updated = json.loads(receipt.read_text())
+        self.assertEqual(updated["sha256"]["inputs"]["rcx_patterns.rules"], self.hash(self.rcx))
+        self.assertNotIn("OpenROAD fixture", self.build_target("fixture-timing"))
+
+    def assert_extracted_only(self, output):
+        self.assertIn("OpenROAD fixture extraction", output)
+        self.assertNotIn("OpenROAD fixture route", output)
+        self.assertNotIn("OpenROAD fixture verify", output)
+
+    @staticmethod
+    def hash(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
 
     def assert_bundle(self, bundle):
         with ZipFile(bundle) as archive:

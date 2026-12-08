@@ -119,17 +119,28 @@ function(doom_cpu_add_physical target)
     )
     if(extraction_rules)
         set(timing_log "${output_dir}/timing.log")
+        set(timing_spef "${work_dir}/design.spef")
+        set(timing_receipt "${output_dir}/timing-receipt.json")
+        set(timing_stamp "${work_dir}/timing.stamp")
         set(timing_script "${scripts}/core-characterization.tcl")
-        add_custom_command(OUTPUT "${timing_log}"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${extraction_rules}" "${work_dir}/rcx_patterns.rules"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${timing_script}" "${work_dir}/timing.tcl"
-            COMMAND "${Python3_EXECUTABLE}" -B "${scripts}/run.py" ${runner_args}
-                --work-dir "${work_dir}" --script "${work_dir}/timing.tcl" --threads 2 --log "${timing_log}"
-            DEPENDS "${package_stamp}" "${extraction_rules}" "${timing_script}" ${runner_dependencies}
+        set(closure_script "${scripts}/timing-closure.tcl")
+        add_custom_command(
+            OUTPUT "${timing_stamp}" "${timing_log}" "${timing_spef}" "${timing_receipt}"
+            BYPRODUCTS "${work_dir}/rcx_patterns.rules" "${work_dir}/timing.tcl"
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "${timing_stamp}"
+            COMMAND "${Python3_EXECUTABLE}" -B "${scripts}/timing.py" ${runner_args}
+                --target "${target}" --top "${TOP}" --output-dir "${output_dir}"
+                --liberty "${liberty}" --macro-liberty "${macro_lib}" --constraints "${constraints}"
+                --rcx-rules "${extraction_rules}" --script "${timing_script}" --checks "${closure_script}"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${timing_stamp}"
+            DEPENDS "${package_stamp}" "${provenance}" "${output_dir}/${TOP}.def" "${output_dir}/${TOP}.odb"
+                "${output_dir}/drc.rpt" "${verify_log}" "${liberty}" "${macro_lib}" "${constraints}"
+                "${extraction_rules}" "${timing_script}" "${closure_script}" "${scripts}/timing.py" ${runner_dependencies}
+            JOB_POOL doom_cpu_routing
             COMMENT "Extracting routed core and SRAM interface timing for ${target}"
             VERBATIM)
     endif()
-    add_custom_target("${target}" DEPENDS "${package_stamp}" ${timing_log})
+    add_custom_target("${target}" DEPENDS "${package_stamp}" ${timing_stamp})
     set_target_properties("${target}" PROPERTIES
         DOOM_CPU_VIEWER_BUNDLE "${viewer_zip}" DOOM_CPU_PHYSICAL_PROVENANCE "${provenance}")
 endfunction()

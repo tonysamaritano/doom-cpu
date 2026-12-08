@@ -19,3 +19,4 @@ set_target_properties(fixture-synth PROPERTIES
     DOOM_CPU_OPENROAD_LINK_REPORT "${FIXTURES}/link.log"
 )
 doom_cpu_add_physical(fixture-route SYNTHESIS fixture-synth SETTINGS "${FIXTURES}/settings.cmake")
+doom_cpu_add_physical(fixture-timing SYNTHESIS fixture-synth SETTINGS "${FIXTURES}/timing-settings.cmake")
