@@ -192,7 +192,8 @@ include(tests/firmware/MicroarchSweep.cmake)
 doom_cpu_add_microarch_sweep(history doom-index-uncompressed-rd32imd benchmark-doom-index-rd32imd
     TABLE_SHA256 1665026ec9eb1aec026ec1bf8b6e3d0abb8101614dc45e78129855c509343d8c)
 doom_cpu_add_microarch_sweep(history doom-index-uncompressed-rd32imd-tp benchmark-doom-index-rd32imd-tp
-    VARIANT tp VARIANT_SYNTHESIS texel-pipeline-nangate45-synth)
+    VARIANT tp VARIANT_SYNTHESIS texel-pipeline-nangate45-synth
+    TABLE_SHA256 64ce64cef0765f4923fc05b9426e05f00444ecaf8268bf28e5feb9e7c32245a1)
 
 doom_cpu_add_physical(${cache_target} SYNTHESIS ${cache_target}-synth
     SETTINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/designs/risc-doom-cache-physical.cmake")
