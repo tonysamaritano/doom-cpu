@@ -128,4 +128,7 @@ module texel_colormap_cache
             endcase
         end
     end
+`ifdef TEXEL_PIPELINE_FORMAL
+`include "texel_cache_ownership.svh"
+`endif
 endmodule
