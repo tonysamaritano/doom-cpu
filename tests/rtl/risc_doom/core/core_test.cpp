@@ -349,6 +349,8 @@ class CoreTest
         fast_data = false;
 
         interrupt_fetch();
+        if (!TEST_ICACHE)
+            interrupt_prediction();
         interrupt_memory();
         interrupt_muldiv();
 
@@ -407,6 +409,45 @@ class CoreTest
         expect_value(retired, 3,
                      "retirements while the target remains stalled");
         expect(held_instruction == target, "interrupt lost the old bus offer");
+        blocked_instruction.reset();
+        finish();
+    }
+
+    void interrupt_prediction()
+    {
+        constexpr uint32_t target = 16;
+        boot("interrupt discards a held fetch from a younger prediction",
+             {lui(1, io_word), addi(2, 0, 1), csrw(interrupt_enable, 2),
+              jal(0, 12), store(2, 1, 0, 0), jal(0, 0), addi(3, 0, 9),
+              addi(5, 3, 1), branch(1, 0, 0, -16), store(2, 1, 5, 0),
+              jal(0, 0)},
+             {{0, 1, io_word},
+              {4, 2, 1},
+              {8},
+              {12},
+              {24, 3, 9},
+              {0x100, 6, 28},
+              {0x104, 7, external_interrupt},
+              {0x108},
+              {28, 5, 10},
+              {32},
+              {36},
+              {40},
+              {40}},
+             {{36, true, 15, 10}});
+        program(0x100, {csrr(6, trap_pc), csrr(7, trap_cause), tret});
+        wait_for_wb(24);
+        // PC 32 is predicting PC 16 from EX while the IRQ flushes WB.
+        blocked_instruction = target;
+        irq_external = true;
+        tick();
+        irq_external = false;
+        expect(held_instruction == target,
+               "prediction did not offer its target");
+        tick();
+        expect(held_instruction == target,
+               "handler redirect lost the held offer");
+        expect_value(retired, 5, "retirements while the stale fetch is held");
         blocked_instruction.reset();
         finish();
     }
