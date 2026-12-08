@@ -45,7 +45,8 @@ module risc_doom_core
     localparam ENABLE_MULTICYCLE = ENABLE_MULDIV || ENABLE_DFIX;
 
     wire flush, redirect_valid, irq_waiting;
-    wire [31 : 0] redirect_pc;
+    wire fetch_redirect;
+    wire [31 : 0] redirect_pc, fetch_target;
 
     // The fetch unit's held packet is the IF/ID register.
     wire d_valid, d_ready;
@@ -81,8 +82,8 @@ module risc_doom_core
     risc_doom_fetch #(.RESET_PC(RESET_PC))
         fetch(.clk(clk),
               .reset(reset),
-              .redirect_valid(redirect_valid),
-              .redirect_pc(redirect_pc),
+              .redirect_valid(fetch_redirect),
+              .redirect_pc(fetch_target),
               .req_valid(fetch_req),
               .req_ready(fetch_ready),
               .req_addr(fetch_addr),
@@ -410,6 +411,8 @@ module risc_doom_core
                .irq_external(irq_external),
                .irq_defer(m_issued || m_offer_held || lsu_busy),
                .irq_waiting(irq_waiting),
+               .fetch_redirect(fetch_redirect),
+               .fetch_target(fetch_target),
                .valid(w_valid),
                .unit_class(w_class),
                .operation(w_op),

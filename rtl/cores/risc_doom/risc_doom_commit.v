@@ -13,8 +13,8 @@ module risc_doom_commit
      input wire [31 : 0] pc, value,
      output wire retire_valid, wb_write,
      output reg [31 : 0] wb_data,
-     output wire flush, redirect_valid, irq_waiting,
-     output wire [31 : 0] redirect_pc, sequential_pc,
+     output wire flush, redirect_valid, irq_waiting, fetch_redirect,
+     output wire [31 : 0] redirect_pc, sequential_pc, fetch_target,
      output reg halted);
     reg trap_active, interrupt_enable;
     reg [31 : 0] trap_vector, trap_pc, trap_cause, trap_value;
@@ -47,6 +47,18 @@ module risc_doom_commit
     assign flush = (live && (fault || transfer)) || irq_take;
     assign redirect_valid = flush && !(live && fault && trap_active);
     assign redirect_pc = (live && fault) || irq_take ? handler_pc : target;
+
+    // Instruction reads are speculative. When a taken transfer coincides
+    // with IRQ entry, the registered handler redirect supersedes that offer.
+    // The architectural flush and resume PC still take effect on the WB edge.
+    reg deferred_redirect;
+    wire direct_transfer = live && taken && value[1 : 0] == 0;
+    assign fetch_redirect = deferred_redirect || direct_transfer;
+    assign fetch_target = deferred_redirect ? pc : value;
+    // The core saves redirect_pc in its WB PC register on every redirect.
+    always @(posedge clk)
+        deferred_redirect <=
+            !reset && redirect_valid && (irq_take || fault || returning);
 
     always @*
     begin

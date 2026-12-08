@@ -8,6 +8,8 @@ block()
 prep -top risc_doom_fetch
 async2sync
 chformal -lower
+memory_map
+opt_clean
 sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 45
 " @ONLY)
     add_custom_target(risc-doom-fetch-proof

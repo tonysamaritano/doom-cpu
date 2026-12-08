@@ -62,6 +62,7 @@ begin
     if (started)
     begin
         assert ({1'b0, pending} + {1'b0, buffered} <= 3'd2 && stale <= pending);
+        assert ((head ^ tail) == buffered[0]);
         assert (!stale_offer || held_offer);
         assert (!held_offer || reserved < 2);
         assert (!held_offer || stale_offer || held_pc == next_pc);
@@ -80,7 +81,7 @@ begin
         begin
             assert (ahead < buffered);
             assert (wanted_pc == delivery_pc + {28'd0, ahead, 2'b00});
-            assert (wanted_word == (ahead == 0 ? first_word : second_word));
+            assert (wanted_word == words[head ^ ahead[0]]);
         end
         if (!reset && $past(req_valid && !req_ready))
             assert (req_valid && req_addr == $past(req_addr));

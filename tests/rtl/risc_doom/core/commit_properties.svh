@@ -7,6 +7,15 @@ begin
     if (started)
     begin
         if ($past(reset))
+            assert (!deferred_redirect);
+        if ($past(irq_take || (live && fault && !trap_active) ||
+                  (retire_valid && returning)))
+            assert (deferred_redirect && fetch_redirect && fetch_target == pc);
+        if (!deferred_redirect && retire_valid && taken && !returning)
+            assert (fetch_redirect && fetch_target == value);
+        if (!deferred_redirect && !taken)
+            assert (!fetch_redirect);
+        if ($past(reset))
             assert (!halted && !trap_active && !interrupt_enable);
         if ($past(halted && !reset))
             assert (halted);

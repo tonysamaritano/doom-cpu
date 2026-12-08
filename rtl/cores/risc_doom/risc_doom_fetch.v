@@ -18,7 +18,8 @@ module risc_doom_fetch
     reg [31 : 0] next_pc, delivery_pc, held_pc;
     reg held_offer, stale_offer;
     reg [1 : 0] pending, stale, buffered;
-    reg [31 : 0] first_word, second_word;
+    reg [31 : 0] words[0 : 1];
+    reg head, tail;
 
     // Only registered occupancy grants new offers. In particular, neither
     // decode readiness nor a returning instruction is on the request path.
@@ -32,7 +33,7 @@ module risc_doom_fetch
     wire response = pending != 0 && rsp_valid;
     wire fresh = response && stale == 0;
     assign out_valid = !reset && !redirect_valid && (buffered != 0 || fresh);
-    assign out_instruction = buffered != 0 ? first_word : rsp_data;
+    assign out_instruction = buffered != 0 ? words[head] : rsp_data;
     assign out_pc = delivery_pc;
     wire consume = out_valid && out_ready;
     wire pop = buffered != 0 && consume;
@@ -49,6 +50,8 @@ module risc_doom_fetch
             pending <= 0;
             stale <= 0;
             buffered <= 0;
+            head <= 0;
+            tail <= 0;
         end
         else
         begin
@@ -79,12 +82,22 @@ module risc_doom_fetch
                 buffered <= 0;
             else
                 buffered <= buffered + push - pop;
-            if (pop && buffered == 2)
-                first_word <= second_word;
-            else if (push && (buffered == 0 || pop))
-                first_word <= rsp_data;
-            if (push && buffered != 0 && !pop)
-                second_word <= rsp_data;
+            // Every response is captured independently of decode readiness.
+            // Bypassed words advance both pointers, leaving the FIFO empty.
+            if (fresh)
+                words[tail] <= rsp_data;
+            if (redirect_valid)
+            begin
+                head <= 0;
+                tail <= 0;
+            end
+            else
+            begin
+                if (consume)
+                    head <= !head;
+                if (fresh)
+                    tail <= !tail;
+            end
         end
     end
 `ifdef RISC_DOOM_FETCH_FORMAL
