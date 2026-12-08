@@ -1,6 +1,5 @@
 block()
     doom_cpu_resolve_design(texel_pipeline default pipeline)
-    ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(proof_dir "${PROJECT_BINARY_DIR}/targets/texel-pipeline-proof")
     set(options "")
     foreach(directory IN LISTS pipeline_INCLUDE_DIRS)
@@ -37,14 +36,10 @@ design -load unit
 chparam -set SRAM_BASE @ram_base@ -set SRAM_MASK @ram_mask@ texel_pipeline
 @checks@
 " @ONLY)
-    set(proof_command "${INSTALL_DIR}/bin/yosys" -Q -T -q
-        -l "${proof_dir}/proof.log" "${proof_dir}/run.ys")
-    add_custom_target(texel-pipeline-proof
-        COMMAND ${proof_command}
-        DEPENDS yosys ${pipeline_SOURCES} ${pipeline_HEADERS} ${properties}
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        VERBATIM)
-    add_test(NAME texel_pipeline.proof COMMAND ${proof_command})
-    set_tests_properties(texel_pipeline.proof PROPERTIES FIXTURES_SETUP texel_pipeline_proven_coverage
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    doom_cpu_add_yosys_proof(texel-pipeline-proof texel_pipeline.proof "${proof_dir}/run.ys"
+        DEPENDS ${pipeline_SOURCES} ${pipeline_HEADERS} ${properties}
+        COMMENT "Proving texel command ordering and data retention")
+    if(BUILD_TESTING)
+        set_tests_properties(texel_pipeline.proof PROPERTIES FIXTURES_SETUP texel_pipeline_proven_coverage)
+    endif()
 endblock()

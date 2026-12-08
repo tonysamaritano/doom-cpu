@@ -48,7 +48,7 @@ add_custom_target(check-project
 get_property(rtl_proofs GLOBAL PROPERTY DOOM_CPU_RTL_PROOFS)
 add_dependencies(check-project interpreter-test-inputs ${simulations} rtl-firmware-test-inputs doom-test-inputs doom-poc-test spi-lcd-test
     check-rd32i-mc check-rd32i-link check-rd32i-codegen check-rd32i-clang
-    ${rtl_proofs} verilator yosys)
+    ${rtl_proofs} verilator)
 
 add_test(NAME texel_pipeline.register_map COMMAND "${CMAKE_COMMAND}"
     "-DREGISTERS=${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}"

@@ -1,6 +1,5 @@
 block()
     doom_cpu_resolve_design(sram_arbiter default arbiter)
-    ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(proof_dir "${PROJECT_BINARY_DIR}/targets/sram-arbiter-proof")
     set(properties "${CMAKE_CURRENT_LIST_DIR}/sram_arbiter_properties.sv")
     string(JOIN "\" \"" sources ${arbiter_SOURCES})
@@ -19,12 +18,7 @@ sat -verify -prove-asserts -seq 2 -tempinduct -maxsteps 5 -timeout 45
 design -save unelaborated
 @prove@" @ONLY)
 
-    set(proof_command "${INSTALL_DIR}/bin/yosys" -Q -T -q
-        -l "${proof_dir}/proof.log" "${proof_dir}/run.ys")
-    add_custom_target(sram-arbiter-proof
-        COMMAND ${proof_command}
-        DEPENDS yosys ${arbiter_SOURCES} "${properties}"
-        COMMENT "Proving SRAM priority, grant independence and response ownership"
-        VERBATIM)
-    add_test(NAME sram_arbiter.proof COMMAND ${proof_command})
+    doom_cpu_add_yosys_proof(sram-arbiter-proof sram_arbiter.proof "${proof_dir}/run.ys"
+        DEPENDS ${arbiter_SOURCES} ${arbiter_HEADERS} "${properties}"
+        COMMENT "Proving SRAM priority, grant independence and response ownership")
 endblock()
