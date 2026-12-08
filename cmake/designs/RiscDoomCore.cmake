@@ -44,11 +44,10 @@ doom_cpu_add_core_microarch(multiplier DEFINE RISC_DOOM_UARCH_MULTIPLIER VALUES 
 doom_cpu_add_core_microarch(branch_predict DEFINE RISC_DOOM_UARCH_BRANCH_PREDICT
     VALUES none backward DEFAULT backward)
 
-# Keep passing these through the SoC top parameters until the texel branch merges.
 doom_cpu_add_core_microarch(data_outstanding DEFINE RISC_DOOM_UARCH_DATA_OUTSTANDING
-    VALUES 1 2 DEFAULT 2 PARAMETER DATA_OUTSTANDING)
+    VALUES 1 2 DEFAULT 2)
 doom_cpu_add_core_microarch(icache_index_bits DEFINE RISC_DOOM_UARCH_ICACHE_INDEX_BITS
-    VALUES 0 9 DEFAULT 0 BLOCKS 9=instruction_cache PARAMETER ICACHE_INDEX_BITS)
+    VALUES 0 9 DEFAULT 0 BLOCKS 9=instruction_cache)
 
 doom_cpu_add_core_profile(rd32i CONFIG_ALIASES default)
 doom_cpu_add_core_profile(rd32im EXTENSIONS m)

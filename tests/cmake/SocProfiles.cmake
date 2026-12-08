@@ -127,7 +127,7 @@ doom_cpu_add_soc_config(bare CORE rd32i)
 doom_cpu_resolve_design(risc_doom_soc bare bare)
 doom_cpu_resolve_design(risc_doom_soc rd32i-base base)
 file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../rtl/peripherals/uart/uart.v" uart)
-if(uart IN_LIST bare_SOURCES OR NOT bare_PARAMETERS STREQUAL "CORE_DATA_OUTSTANDING=2;CORE_ICACHE_INDEX_BITS=0"
+if(uart IN_LIST bare_SOURCES OR bare_PARAMETERS
     OR NOT uart IN_LIST base_SOURCES
     OR NOT "UART0_BASE=1073741824" IN_LIST base_PARAMETERS)
     message(FATAL_ERROR "SoC profile resolved incorrect RTL or address parameters")
@@ -135,15 +135,11 @@ endif()
 
 doom_cpu_resolve_design(risc_doom_core rd32im-icache cache_core)
 doom_cpu_resolve_design(risc_doom_soc rd32im-icache-base cache_soc)
-set(cache_parameters "${cache_core_PARAMETERS}")
-list(TRANSFORM cache_parameters PREPEND "CORE_")
-set(cache_board_parameters "${base_PARAMETERS}")
-list(REMOVE_ITEM cache_board_parameters ${bare_PARAMETERS})
 file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../rtl/memory/instruction_cache.v" cache_source)
-if(NOT cache_core_PARAMETERS STREQUAL "DATA_OUTSTANDING=2;ICACHE_INDEX_BITS=9"
+if(cache_core_PARAMETERS
     OR NOT "RISC_DOOM_UARCH_ICACHE_INDEX_BITS=9" IN_LIST cache_core_DEFINES
     OR NOT cache_core_DEFINES STREQUAL cache_soc_DEFINES
-    OR NOT cache_soc_PARAMETERS STREQUAL "${cache_parameters};${cache_board_parameters}"
+    OR NOT cache_soc_PARAMETERS STREQUAL base_PARAMETERS
     OR NOT cache_source IN_LIST cache_core_SOURCES OR NOT cache_source IN_LIST cache_soc_SOURCES
     OR cache_source IN_LIST base_SOURCES)
     message(FATAL_ERROR "I-cache source and parameters must reach the selected core and SoC")
@@ -307,7 +303,6 @@ set(expected_defines RISC_DOOM_ENABLE_MULDIV RISC_DOOM_UARCH_FETCH=0
     RISC_DOOM_UARCH_REDIRECT_OFFER=1 RISC_DOOM_UARCH_MULTIPLIER=1 RISC_DOOM_UARCH_BRANCH_PREDICT=1
     RISC_DOOM_UARCH_DATA_OUTSTANDING=1 RISC_DOOM_UARCH_ICACHE_INDEX_BITS=0)
 if(NOT slow_core_DEFINES STREQUAL expected_defines OR NOT slow_soc_DEFINES STREQUAL expected_defines
-    OR NOT slow_core_PARAMETERS STREQUAL "DATA_OUTSTANDING=1;ICACHE_INDEX_BITS=0"
-    OR NOT "CORE_DATA_OUTSTANDING=1" IN_LIST slow_soc_PARAMETERS)
+    OR slow_core_PARAMETERS OR NOT slow_soc_PARAMETERS STREQUAL base_PARAMETERS)
     message(FATAL_ERROR "Microarchitecture defaults and overrides must reach both RTL designs")
 endif()

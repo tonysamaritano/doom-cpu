@@ -111,16 +111,16 @@ cmake --build --preset default --target sweep-microarch-history
 
 | Step | Commit | Clocks/frame | CPI | Nangate45 µm² | xc7 LUT / FF (Yosys estimate) |
 |---|---|---:|---:|---:|---:|
-| Base core | 1698018 | 3,794,138 | 4.486 | 21,064 | 3,493 / 1,980 |
-| + Pipelined fetch | 880d1d6 | 3,258,562 | 3.853 | 20,953 | 3,491 / 1,979 |
-| + Operand forwarding | 82ea364 | 2,294,463 | 2.713 | 21,975 | 3,864 / 1,982 |
-| + Load completion on the response edge | 0cddf29 | 1,938,774 | 2.292 | 22,055 | 3,887 / 1,982 |
-| + LSU offer on the issue edge | ed54da0 | 1,583,086 | 1.872 | 21,656 | 3,886 / 1,914 |
-| + Redirect target on the WB edge | 3a9d71e | 1,524,151 | 1.802 | 21,562 | 3,888 / 1,914 |
-| + Radix-4 Booth multiply | 47c8648 | 1,473,393 | 1.742 | 21,618 | 3,948 / 1,916 |
-| + Two data accesses in flight | 1cf33f8 | 1,193,690 | 1.411 | 23,520 | 4,223 / 2,088 |
-| + Backward branch prediction | cb89aaf | 1,145,009 | 1.354 | 23,669 | 4,268 / 2,091 |
-| Final + 2 KiB I-cache | 255dd16 | 1,934,348 | 2.287 | 46,385 | 5,184 / 2,706 + 32 Kbit RAM |
+| Base core | 1698018 | 3,794,138 | 4.486 | 21,071 | 3,494 / 1,980 |
+| + Pipelined fetch | 880d1d6 | 3,258,562 | 3.853 | 20,961 | 3,492 / 1,979 |
+| + Operand forwarding | 82ea364 | 2,294,463 | 2.713 | 22,063 | 3,844 / 1,982 |
+| + Load completion on the response edge | 0cddf29 | 1,938,774 | 2.292 | 22,100 | 3,867 / 1,982 |
+| + LSU offer on the issue edge | ed54da0 | 1,583,086 | 1.872 | 21,548 | 3,866 / 1,914 |
+| + Redirect target on the WB edge | 3a9d71e | 1,524,151 | 1.802 | 21,546 | 3,869 / 1,914 |
+| + Radix-4 Booth multiply | 47c8648 | 1,473,393 | 1.742 | 21,657 | 3,929 / 1,916 |
+| + Two data accesses in flight | 1cf33f8 | 1,193,690 | 1.411 | 23,526 | 4,336 / 2,088 |
+| + Backward branch prediction | cb89aaf | 1,145,009 | 1.354 | 23,621 | 4,246 / 2,091 |
+| Final + 2 KiB I-cache | 255dd16 | 1,934,348 | 2.287 | 46,446 | 5,207 / 2,706 + 32 Kbit RAM |
 
 Clocks are means over frames 3–10 with one-cycle ROM and SRAM. Each step is measured on top of the steps above it, so its saving depends on the order. Forwarding saves most here because the base core stalls every dependent instruction until writeback. The two LSU steps each remove exactly one clock from every data access. The I-cache is direct mapped with one-word lines. About 21% of Doom's instruction fetches miss, and each miss costs about four clocks, so it can only lose against a ROM that already answers in one cycle. Nangate45 area includes the cache's SRAM macro. The xc7 counts exclude it and list its size instead. They come from Yosys `synth_xilinx` without DSP, block RAM or LUT RAM, not from Vivado.
 

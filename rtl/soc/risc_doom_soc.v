@@ -11,9 +11,7 @@ module risc_doom_soc
       parameter [31 : 0] SRAM0_BASE = 0, SRAM0_MASK = 0,
       parameter integer UART0_CLKS_PER_BIT = 16,
       parameter [31 : 0] CORE_RESET_PC = ROM0_BASE,
-                         CORE_RESET_TRAP_VECTOR = 32'h100,
-                         CORE_ICACHE_INDEX_BITS = 0,
-      parameter integer CORE_DATA_OUTSTANDING = 2)
+                         CORE_RESET_TRAP_VECTOR = 32'h100)
     (input wire clk, reset, rx, spi_miso,
      output wire spi_sclk, spi_mosi, spi_cs_n, spi_dc,
 `ifdef VERILATOR
@@ -119,9 +117,7 @@ module risc_doom_soc
         fault_response <= request && ready && !mapped;
     end
     risc_doom_core #(.RESET_PC(CORE_RESET_PC),
-                     .RESET_TRAP_VECTOR(CORE_RESET_TRAP_VECTOR),
-                     .ICACHE_INDEX_BITS(CORE_ICACHE_INDEX_BITS),
-                     .DATA_OUTSTANDING(CORE_DATA_OUTSTANDING))
+                     .RESET_TRAP_VECTOR(CORE_RESET_TRAP_VECTOR))
         core(.clk(clk),
              .reset(reset),
              .irq_external(dma_irq),

@@ -1,4 +1,8 @@
 function(doom_cpu_add_microarch_sweep ladder image benchmark)
+    cmake_parse_arguments(PARSE_ARGV 3 SWEEP "" "TABLE_SHA256" "")
+    if(SWEEP_UNPARSED_ARGUMENTS OR SWEEP_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "Invalid arguments for the ${ladder} sweep")
+    endif()
     set(target "sweep-microarch-${ladder}")
     if(NOT TARGET doomgeneric_index_reference)
         # The normal image target reports a missing DoomGeneric submodule.
@@ -58,8 +62,13 @@ function(doom_cpu_add_microarch_sweep ladder image benchmark)
     doom_cpu_index_benchmark_flags("${base_PROFILE}" base_flags)
     list(JOIN base_flags " " base_flags)
     set(firmware_inputs ${image} doomgeneric_index_reference doomgeneric-wad llvm-objdump)
+    if(SWEEP_TABLE_SHA256)
+        set(pin --expect-table-sha256 "${SWEEP_TABLE_SHA256}")
+    else()
+        set(pin "")
+    endif()
     add_custom_target("${target}"
-        COMMAND ${common_command} --output "${directory}"
+        COMMAND ${common_command} ${pin} --output "${directory}"
             --base-receipt "${base_RECEIPT}" --base-sim "${base_SIMULATOR}"
             "--base-flags=${base_flags}" --base-profile "${base_PROFILE}" --base-frames "${base_FRAMES}" --base-watchdog "${base_WATCHDOG}"
         DEPENDS ${sweep_inputs} ${firmware_inputs} "${benchmark}"

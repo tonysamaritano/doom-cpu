@@ -217,6 +217,11 @@ def publish(args, rows, reference_receipt):
             writer.writerow(headings)
             writer.writerows([row[field] for field, _, _ in COLUMNS] for row in rows)
 
+        if args.expect_table_sha256:
+            digest = benchmark.file_digest(temporary / "table.csv")
+            if digest != args.expect_table_sha256:
+                raise ValueError(f"table.csv SHA-256 is {digest}, expected {args.expect_table_sha256}")
+
         def markdown_cells(row):
             for field, _, style in COLUMNS:
                 value = row[field]
@@ -256,6 +261,7 @@ def main():
         parser.add_argument(f"--{option}", type=Path, required=not option.startswith("base-"))
     for option in ("final", "march", "mattr"):
         parser.add_argument(f"--{option}", required=True)
+    parser.add_argument("--expect-table-sha256")
     parser.add_argument("--base-profile")
     parser.add_argument("--base-frames", type=int)
     parser.add_argument("--base-watchdog", type=int)

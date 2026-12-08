@@ -2,9 +2,7 @@
 `include "risc_doom_lsu_ops.vh"
 
 module risc_doom_core
-    #(parameter [31 : 0] RESET_PC = 0, RESET_TRAP_VECTOR = 32'h100,
-                         ICACHE_INDEX_BITS = `RISC_DOOM_UARCH_ICACHE_INDEX_BITS,
-      parameter integer DATA_OUTSTANDING = `RISC_DOOM_UARCH_DATA_OUTSTANDING)
+    #(parameter [31 : 0] RESET_PC = 0, RESET_TRAP_VECTOR = 32'h100)
     (input wire clk, reset, irq_external,
      output wire imem_req_valid,
      input wire imem_req_ready,
@@ -22,6 +20,8 @@ module risc_doom_core
      output wire retire_valid, wb_write, halted,
      output wire [31 : 0] retire_pc, wb_data,
      output wire [4 : 0] wb_rd);
+    localparam integer ICACHE_INDEX_BITS = `RISC_DOOM_UARCH_ICACHE_INDEX_BITS;
+    localparam integer DATA_OUTSTANDING = `RISC_DOOM_UARCH_DATA_OUTSTANDING;
 `ifdef RISC_DOOM_ENABLE_MULDIV
     localparam ENABLE_MULDIV = 1;
 `else
