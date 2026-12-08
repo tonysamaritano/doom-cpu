@@ -67,44 +67,52 @@ class LsuTest
         }
         execute({false, 2, io_word});
 
-        scenario = "one request per clock with one-cycle memory";
+        scenario = "LSU offer timing on a ready bus";
+        const Operation timing_load{false, 2, io_word};
+        expect(tick(timing_load, true, false, true) == TEST_UARCH_LSU_OFFER,
+               "first opportunity to offer the request");
+        if (!TEST_UARCH_LSU_OFFER)
+            expect(tick(timing_load, true, false, true),
+                   "registered request did not offer on the next cycle");
+        scenario = "LSU completion timing on the response edge";
+        tick({}, true, true, true);
+        expect(queue.empty() == TEST_UARCH_LOAD_BYPASS,
+               "response edge completion");
+        drain();
+
+        scenario = "streaming requests with one-cycle memory";
         for (unsigned lane = 0; lane < 32; ++lane)
         {
             const Operation op{lane % 2 == 0, 0, io_word + lane % 4, lane};
-            expect(tick(op, true, lane != 0, true),
-                   "request inserted a bubble");
+            accept(op, true);
         }
-        tick({}, true, true, true);
-        expect(queue.empty(), "stream did not drain");
+        drain();
 
         scenario = "full credits, registered return, and ordered completions";
         const Operation first{true, 0, io_word, 0x45};
         const Operation second{false, 0, io_word};
         const Operation third{false, 3, io_word + 2};
-        expect(tick(first, true, false, false), "first credit");
-        expect(tick(second, true, false, false), "second credit");
+        accept(first, false, false);
+        accept(second, false, false);
         expect(!tick(third, true, false, false), "offer exceeded capacity");
         expect(!tick(third, true, true, false), "response reopened credit");
         expect(!tick(third, true, true, true),
                "pop reopened credit on its edge");
-        expect(tick(third, true, false, false), "credit did not return");
-        tick({}, true, true, true);
-        tick({}, true, false, true);
-        expect(queue.empty(), "held completions did not drain");
+        accept(third, false, false);
+        drain();
 
         scenario = "access fault after an older load serializes younger stores";
         const Operation failing{false, 1, io_word + 2, 0, true, true};
-        expect(tick(second, true, false, true), "older guaranteed access");
-        expect(tick(failing, true, false, true), "faultable access");
+        accept(second, false, true);
+        accept(failing, false, true);
         expect(!tick(first, true, true, true),
                "faultable access did not serialize");
         expect(!tick(first, true, true, false),
                "buffered fault did not serialize");
         expect(!tick(first, true, false, true),
                "serialization released on pop edge");
-        expect(tick(first, true, false, true),
-               "serialization persisted after pop");
-        tick({}, true, true, true);
+        accept(first, false);
+        drain();
 
         scenario = "reset cancels offers, queued replies and buffered results";
         seed_word(io_word, 0xa0785634u);
@@ -112,8 +120,15 @@ class LsuTest
                "stalled bus accepted a store");
         tick(first, true, false, true, true);
         expect_word(io_word, 0xa0785634u);
-        expect(tick(first, true, false, false), "store acceptance");
-        expect(tick(second, true, false, false), "load acceptance");
+        if (!TEST_UARCH_LSU_OFFER)
+        {
+            expect(!tick(first, false, false, false),
+                   "unregistered offer transferred");
+            tick({}, true, false, false);
+            expect_word(io_word, 0xa0785634u);
+        }
+        accept(first, false, false);
+        accept(second, false, false);
         tick({}, true, true, false);
         tick({}, true, true, true, true);
         expect_word(io_word, 0xa0785645u);
@@ -299,6 +314,7 @@ class LsuTest
             expect(!dut.issue_ready && !dut.req_valid && !dut.out_valid,
                    "reset left a handshake enabled");
             queue.clear();
+            staged = false;
         }
         else
         {
@@ -311,16 +327,19 @@ class LsuTest
                             });
             const bool eligible = !serialized && queue.size() < capacity &&
                                   (!incoming.complete || queue.empty());
-            expect_value(dut.req_valid, issue && eligible && !incoming.complete,
-                         "bus request valid");
+            const bool candidate = issue && eligible && !incoming.complete;
+            const bool offer_ready = TEST_UARCH_LSU_OFFER || staged;
+            expect_value(dut.req_valid, candidate && offer_ready,
+                         "bus request valid on the selected offer edge");
             if (dut.req_valid)
                 check_bus(incoming);
             if (issue)
                 expect_value(dut.issue_ready,
-                             eligible && (incoming.complete || request_ready),
+                             eligible && (incoming.complete ||
+                                          (offer_ready && request_ready)),
                              "issue ready");
 
-            if (reply)
+            if (reply && TEST_UARCH_LOAD_BYPASS)
                 reply->complete = true;
             expect_value(dut.out_valid,
                          !queue.empty() && queue.front().complete,
@@ -343,6 +362,10 @@ class LsuTest
                     queue.pop_front();
             }
 
+            if (reply && !TEST_UARCH_LOAD_BYPASS)
+                reply->complete = true;
+            staged = candidate && !(staged && request_ready);
+
             accepted = issue && dut.issue_ready;
             if (accepted)
             {
@@ -360,15 +383,23 @@ class LsuTest
 
     void drain()
     {
-        for (unsigned step = 0; step < capacity && !queue.empty(); ++step)
+        for (unsigned step = 0; step <= capacity && !queue.empty(); ++step)
             tick({}, true, pending_response() != nullptr, true);
         expect(queue.empty(), "completion queue did not drain");
+    }
+
+    void accept(Operation op, bool respond, bool consumer_ready = true)
+    {
+        for (unsigned edge = 0; edge <= capacity + 1; ++edge)
+            if (tick(op, true, respond && pending_response(), consumer_ready))
+                return;
+        expect(false, "operation was not accepted");
     }
 
     void execute(Operation op)
     {
         expect(queue.empty(), "directed operation did not start empty");
-        expect(tick(op, true, false, true), "operation was not accepted");
+        accept(op, false);
         drain();
     }
 
@@ -376,6 +407,7 @@ class LsuTest
     std::mt19937 noise{0x12345678u};
     std::unordered_map<uint32_t, uint8_t> bytes;
     std::deque<Transaction> queue;
+    bool staged = false;
     unsigned cycle = 0;
     std::string_view scenario;
 };

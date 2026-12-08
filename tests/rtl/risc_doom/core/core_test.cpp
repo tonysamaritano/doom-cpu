@@ -212,8 +212,10 @@ class CoreTest
         // The store waits in EX for the byte and offers its registered
         // MEM address and data on the edge after the response.
         if (!TEST_UARCH_ICACHE_INDEX_BITS)
-            expect_value(cycle - 1, response_cycle + 1,
-                         "load response to store offer");
+            expect_value(cycle - 1,
+                         response_cycle + 1 + !TEST_UARCH_LOAD_BYPASS +
+                             !TEST_UARCH_LSU_OFFER,
+                         "load response to dependent store offer");
         expect_value(held_data->data, 0xffffff80u, "forwarded signed byte");
         finish();
         fast_fetch = false;
@@ -776,8 +778,8 @@ class CoreTest
              {{4, false, 1}, {8, true, 15, 0xffffff80u}});
         wait_for_retirements(1);
         if (!TEST_UARCH_ICACHE_INDEX_BITS)
-            expect(!data_responses.empty(),
-                   "load did not accept on the preceding retirement edge");
+            expect(data_responses.empty() != TEST_UARCH_LSU_OFFER,
+                   "LSU offer timing at the preceding instruction retirement");
         for (unsigned count : {2u, 3u})
         {
             wait_until(
@@ -790,8 +792,14 @@ class CoreTest
                          "next-cycle response");
             tick();
             expect_value(retired, count - 1, "retirements on response edge");
+            if (!TEST_UARCH_LOAD_BYPASS)
+            {
+                tick();
+                expect_value(retired, count - 1,
+                             "retirement with a registered completion");
+            }
             tick();
-            expect_value(retired, count, "retirements after response edge");
+            expect_value(retired, count, "LSU completion to retirement timing");
         }
         finish();
         fast_data = false;
@@ -832,7 +840,8 @@ class CoreTest
               {28, false, 15, 0, sram_word},
               {32, true, 1, 0x34, sram_word}});
         finish();
-        if (!TEST_UARCH_ICACHE_INDEX_BITS)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_LOAD_BYPASS &&
+            TEST_UARCH_LSU_OFFER)
         {
             const unsigned spacing = TEST_UARCH_DATA_OUTSTANDING == 1 ? 2 : 1;
             for (unsigned index = 1; index < 5; ++index)

@@ -28,12 +28,16 @@ include(cmake/designs/RiscDoomCore.cmake)
 include(cmake/designs/RiscDoomSoc.cmake)
 include(cmake/flows/Simulation.cmake)
 include(tests/rtl/risc_doom/core/Proof.cmake)
-foreach(config IN ITEMS rd32imd-no-predict rd32imd-redirect-next-cycle rd32imd-data-one)
+foreach(config IN ITEMS rd32imd-no-predict rd32imd-redirect-next-cycle rd32imd-data-one
+    rd32imd-load-registered rd32imd-lsu-registered rd32imd-load-lsu-registered)
     doom_cpu_add_core_proof(risc-doom-core-${config}-proof ${config})
 endforeach()
 include(tests/rtl/risc_doom/fetch/Proof.cmake)
 
 doom_cpu_add_simulation(risc-doom-lsu-sim DESIGN risc_doom_lsu CONFIG default)
+foreach(config IN ITEMS registered-load registered-offer registered-load-offer)
+    doom_cpu_add_simulation(risc-doom-lsu-${config}-sim DESIGN risc_doom_lsu CONFIG ${config})
+endforeach()
 doom_cpu_add_simulation(risc-doom-fetch-sim DESIGN risc_doom_fetch CONFIG default)
 doom_cpu_add_simulation(risc-doom-fetch-redirect-next-cycle-sim
     DESIGN risc_doom_fetch CONFIG redirect-next-cycle)
@@ -47,7 +51,8 @@ doom_cpu_add_simulation(risc-doom-muldiv-dfix-sim DESIGN risc_doom_muldiv CONFIG
 doom_cpu_add_simulation(risc-doom-core-sim DESIGN risc_doom_core CONFIG default)
 doom_cpu_add_simulation(risc-doom-core-rd32im-sim DESIGN risc_doom_core CONFIG rd32im)
 foreach(config IN ITEMS rd32imd rd32im-dfix rd32im-dspot rd32im-dlbux
-    rd32imd-no-predict rd32imd-redirect-next-cycle rd32imd-data-one)
+    rd32imd-no-predict rd32imd-redirect-next-cycle rd32imd-data-one
+    rd32imd-load-registered rd32imd-lsu-registered rd32imd-load-lsu-registered)
     doom_cpu_add_simulation(risc-doom-core-${config}-sim DESIGN risc_doom_core CONFIG ${config})
 endforeach()
 include(sim/rd32i/Runner.cmake)

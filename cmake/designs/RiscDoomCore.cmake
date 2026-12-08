@@ -63,3 +63,9 @@ doom_cpu_add_core_profile(rd32imd-redirect-next-cycle EXTENSIONS m dfix dspot dl
     MICROARCH redirect_offer=next-cycle)
 doom_cpu_add_core_profile(rd32imd-data-one EXTENSIONS m dfix dspot dlbux
     MICROARCH data_outstanding=1)
+doom_cpu_add_core_profile(rd32imd-load-registered EXTENSIONS m dfix dspot dlbux
+    MICROARCH load_bypass=registered)
+doom_cpu_add_core_profile(rd32imd-lsu-registered EXTENSIONS m dfix dspot dlbux
+    MICROARCH lsu_offer=registered)
+doom_cpu_add_core_profile(rd32imd-load-lsu-registered EXTENSIONS m dfix dspot dlbux
+    MICROARCH load_bypass=registered lsu_offer=registered)

@@ -47,7 +47,9 @@ add_dependencies(check-project interpreter-test-inputs ${simulations} rtl-firmwa
     check-rd32i-mc check-rd32i-link check-rd32i-codegen check-rd32i-clang
     risc-doom-core-proof risc-doom-core-rd32im-proof risc-doom-core-rd32imd-proof
     risc-doom-core-rd32imd-no-predict-proof risc-doom-core-rd32imd-redirect-next-cycle-proof
-    risc-doom-core-rd32imd-data-one-proof risc-doom-fetch-proof
+    risc-doom-core-rd32imd-data-one-proof
+    risc-doom-core-rd32imd-load-registered-proof risc-doom-core-rd32imd-lsu-registered-proof
+    risc-doom-core-rd32imd-load-lsu-registered-proof risc-doom-fetch-proof
     risc-doom-fetch-redirect-next-cycle-proof verilator)
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")

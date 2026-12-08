@@ -225,7 +225,11 @@ module risc_doom_core
     // already visible to memory.
     wire issue_valid = m_can_issue && m_memory && !q_full && !q_blocks_issue &&
                        (!irq_waiting || m_offer_held);
-    risc_doom_lsu #(.OUTSTANDING(DATA_OUTSTANDING))
+    localparam LOAD_BYPASS = `RISC_DOOM_UARCH_LOAD_BYPASS;
+    localparam LSU_OFFER = `RISC_DOOM_UARCH_LSU_OFFER;
+    risc_doom_lsu #(.OUTSTANDING(DATA_OUTSTANDING),
+                    .LOAD_BYPASS(LOAD_BYPASS),
+                    .LSU_OFFER(LSU_OFFER))
         memory(.clk(clk),
                .reset(reset),
                .issue_valid(issue_valid),

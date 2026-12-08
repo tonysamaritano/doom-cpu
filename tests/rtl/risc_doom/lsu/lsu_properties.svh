@@ -18,9 +18,14 @@ wire f_bad_align =
           (issue_operation == 2 && |issue_addr[1 : 0]));
 wire f_local = f_bad_op || f_bad_align;
 wire f_space = !reset && f_count < OUTSTANDING && !(|f_serial);
-wire f_issue_ready = f_space && (f_local ? f_count == 0 : req_ready);
+wire f_bus_candidate = issue_valid && f_space && !f_local;
+reg f_staged;
+wire f_offer_ready = LSU_OFFER != 0 || f_staged;
+wire f_issue_ready =
+         f_space && (f_local ? f_count == 0 : f_offer_ready && req_ready);
 wire f_push = issue_valid && f_issue_ready;
-wire f_out = !reset && f_count != 0 && (!f_waiting[0] || f_response[0]);
+wire f_bypass = LOAD_BYPASS != 0 && f_response[0];
+wire f_out = !reset && f_count != 0 && (!f_waiting[0] || f_bypass);
 wire f_pop = f_out && out_ready;
 wire [FORMAL_COUNT_BITS - 1 : 0] f_remaining = f_count - f_pop;
 localparam FORMAL_RING_BITS = INDEX_BITS + 1;
@@ -32,9 +37,10 @@ function [INDEX_BITS - 1 : 0] f_slot;
         f_slot = sum >= OUTSTANDING ? sum - OUTSTANDING : sum;
     end
 endfunction
-wire [7 : 0] f_byte = f_next_word[0][8 * f_address[0][1 : 0] +: 8];
-wire [15 : 0] f_half = f_address[0][1] ? f_next_word[0][31 : 16]
-                                       : f_next_word[0][15 : 0];
+wire [31 : 0] f_out_word = f_bypass ? rsp_data : f_word[0];
+wire [7 : 0] f_byte = f_out_word[8 * f_address[0][1 : 0] +: 8];
+wire [15 : 0] f_half =
+                  f_address[0][1] ? f_out_word[31 : 16] : f_out_word[15 : 0];
 reg [31 : 0] f_result;
 always @*
 begin
@@ -48,7 +54,7 @@ begin
         4:
             f_result = {16'b0, f_half};
         default:
-            f_result = f_next_word[0];
+            f_result = f_out_word;
     endcase
 end
 
@@ -164,6 +170,13 @@ begin
     else
         f_count <= f_remaining + f_push;
 
+    f_staged <= f_bus_candidate && !(f_staged && req_ready);
+    if (f_started && !reset && LSU_OFFER == 0 && f_staged && issue_valid)
+        assume ({issue_store, issue_can_fault, issue_operation, issue_addr,
+                 issue_data} ==
+                $past({issue_store, issue_can_fault, issue_operation,
+                       issue_addr, issue_data}));
+
     if (f_started)
     begin
         assert (f_count <= OUTSTANDING);
@@ -175,7 +188,14 @@ begin
         assert (serializing == (|f_serial));
         assert (busy == (f_count != 0));
         assert (issue_ready == f_issue_ready);
-        assert (req_valid == (issue_valid && f_space && !f_local));
+        assert (req_valid == (f_bus_candidate && f_offer_ready));
+        if (req_valid)
+        begin
+            assert (req_addr == {issue_addr[31 : 2], 2'b0});
+            assert (req_write == issue_store);
+            assert (req_mask == (access_mask << issue_addr[1 : 0]));
+            assert (req_data == (issue_data << {issue_addr[1 : 0], 3'b0}));
+        end
         assert ((req_valid && req_ready) == (f_push && !f_local));
         assert (out_valid == f_out);
         assert (response_arrived == (|f_response));

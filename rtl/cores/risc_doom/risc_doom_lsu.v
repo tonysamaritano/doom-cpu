@@ -4,7 +4,7 @@
 // The source retains its issue packet while issue_ready is low. A completion
 // credit returns at the edge that consumes the result.
 module risc_doom_lsu
-    #(parameter integer OUTSTANDING = 2)
+    #(parameter integer OUTSTANDING = 2, LOAD_BYPASS = 1, LSU_OFFER = 1)
     (input wire clk, reset,
      input wire issue_valid, issue_store, issue_can_fault,
      input wire [3 : 0] issue_operation,
@@ -77,25 +77,77 @@ module risc_doom_lsu
     // until its own completion transfers.
     assign busy = |pending;
     wire can_issue = !reset && !(&pending) && !serializing;
-    assign issue_ready = can_issue && (issue_fault ? !busy : req_ready);
-    assign req_valid = can_issue && issue_valid && !issue_fault;
-    assign req_addr = {issue_addr[31 : 2], 2'b00};
-    assign req_write = issue_store;
-    assign req_mask = access_mask << issue_addr[1 : 0];
-    assign req_data = issue_data << {issue_addr[1 : 0], 3'b000};
+    wire bus_candidate = can_issue && issue_valid && !issue_fault;
+    wire [29 : 0] aligned_word = issue_addr[31 : 2];
+    wire [3 : 0] shifted_mask = access_mask << issue_addr[1 : 0];
+    wire [31 : 0] shifted_data = issue_data << {issue_addr[1 : 0], 3'b000};
+    wire bus_ready;
+
+    generate
+        if (LSU_OFFER != 0)
+        begin : issue_edge
+            assign bus_ready = req_ready;
+            assign req_valid = bus_candidate;
+            assign req_addr = {aligned_word, 2'b00};
+            assign req_write = issue_store;
+            assign req_mask = shifted_mask;
+            assign req_data = shifted_data;
+        end
+        else
+        begin : registered_offer
+            reg staged;
+            reg [66 : 0] request;
+            assign bus_ready = staged && req_ready;
+            assign req_valid = bus_candidate && staged;
+            assign {req_addr[31 : 2], req_write, req_mask, req_data} = request;
+            assign req_addr[1 : 0] = 2'b00;
+            always @(posedge clk)
+            begin
+                if (reset || !bus_candidate)
+                    staged <= 0;
+                else if (!staged)
+                begin
+                    staged <= 1;
+                    request <=
+                        {aligned_word, issue_store, shifted_mask, shifted_data};
+                end
+                else if (req_ready)
+                    staged <= 0;
+            end
+        end
+    endgenerate
+
+    // Issue acknowledgement still coincides with bus acceptance. Until
+    // the offer is visible, the core can withdraw issue_valid for an IRQ.
+    assign issue_ready = can_issue && (issue_fault ? !busy : bus_ready);
 
     wire push = issue_valid && issue_ready;
     wire response_arrived = !reset && rsp_valid && waiting[response_slot];
-    wire direct_response = response_arrived && response_slot == head;
-    assign out_valid =
-               !reset && pending[head] && (!waiting[head] || direct_response);
+    wire completion_ready;
+    wire [31 : 0] word;
+    generate
+        if (LOAD_BYPASS != 0)
+        begin : response_edge
+            wire direct_response = response_arrived && response_slot == head;
+            assign completion_ready = !waiting[head] || direct_response;
+            assign out_access_fault =
+                       direct_response ? rsp_fault : access_faults[head];
+            assign word = direct_response ? rsp_data : responses[head];
+        end
+        else
+        begin : registered_response
+            assign completion_ready = !waiting[head];
+            assign out_access_fault = access_faults[head];
+            assign word = responses[head];
+        end
+    endgenerate
+
+    assign out_valid = !reset && pending[head] && completion_ready;
     wire pop = out_valid && out_ready;
     assign out_addr = addresses[head];
     assign out_illegal = illegal_ops[head];
     assign out_misaligned = misaligned_ops[head];
-    assign out_access_fault = direct_response ? rsp_fault : access_faults[head];
 
-    wire [31 : 0] word = direct_response ? rsp_data : responses[head];
     wire [31 : 0] load_data = word >> {out_addr[1 : 0], 3'b000};
     reg [31 : 0] extended_load;
     always @*
