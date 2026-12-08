@@ -96,7 +96,3 @@ function(doom_cpu_add_core_proof target config)
         DEPENDS "${controller_template}" ${core_SOURCES} ${core_HEADERS} ${formal_inputs}
         COMMENT "Proving in-order pipeline control and trap invariants")
 endfunction()
-
-doom_cpu_add_core_proof(risc-doom-core-proof default)
-doom_cpu_add_core_proof(risc-doom-core-rd32im-proof rd32im)
-doom_cpu_add_core_proof(risc-doom-core-rd32imd-proof rd32imd)

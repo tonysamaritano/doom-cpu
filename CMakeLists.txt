@@ -28,12 +28,6 @@ include(cmake/designs/RiscDoomCore.cmake)
 include(cmake/designs/RiscDoomSoc.cmake)
 include(cmake/flows/Simulation.cmake)
 include(tests/rtl/risc_doom/core/Proof.cmake)
-foreach(config IN ITEMS rd32imd-no-predict rd32imd-redirect-next-cycle rd32imd-data-one
-    rd32imd-load-registered rd32imd-lsu-registered rd32imd-load-lsu-registered
-    rd32imd-no-forwarding rd32imd-serial-fetch rd32imd-radix2
-    rd32imd-all-oldest rd32imd-fetch-only rd32imd-icache)
-    doom_cpu_add_core_proof(risc-doom-core-${config}-proof ${config})
-endforeach()
 include(tests/rtl/risc_doom/fetch/Proof.cmake)
 include(tests/rtl/risc_doom/muldiv/Proof.cmake)
 
@@ -56,14 +50,20 @@ doom_cpu_add_simulation(risc-doom-muldiv-sim DESIGN risc_doom_muldiv CONFIG defa
 doom_cpu_add_simulation(risc-doom-muldiv-dfix-sim DESIGN risc_doom_muldiv CONFIG dfix)
 doom_cpu_add_simulation(risc-doom-muldiv-radix2-sim DESIGN risc_doom_muldiv CONFIG radix2)
 doom_cpu_add_simulation(risc-doom-muldiv-radix2-dfix-sim DESIGN risc_doom_muldiv CONFIG radix2-dfix)
-doom_cpu_add_simulation(risc-doom-core-sim DESIGN risc_doom_core CONFIG default)
-doom_cpu_add_simulation(risc-doom-core-rd32im-sim DESIGN risc_doom_core CONFIG rd32im)
-foreach(config IN ITEMS rd32imd rd32im-dfix rd32im-dspot rd32im-dlbux
-    rd32imd-no-predict rd32imd-redirect-next-cycle rd32imd-data-one
-    rd32imd-load-registered rd32imd-lsu-registered rd32imd-load-lsu-registered
-    rd32imd-no-forwarding rd32imd-serial-fetch rd32imd-radix2
-    rd32imd-all-oldest rd32imd-fetch-only rd32imd-icache)
-    doom_cpu_add_simulation(risc-doom-core-${config}-sim DESIGN risc_doom_core CONFIG ${config})
+# Every distinct core configuration, including ablations and ladder rungs,
+# runs the base core regressions and the induction proofs once.
+doom_cpu_core_regression_profiles(core_configs)
+foreach(profile IN LISTS core_configs)
+    get_property(aliases GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${profile}.CONFIG_ALIASES")
+    if("default" IN_LIST aliases)
+        set(config default)
+        set(name risc-doom-core)
+    else()
+        set(config "${profile}")
+        set(name "risc-doom-core-${profile}")
+    endif()
+    doom_cpu_add_simulation(${name}-sim DESIGN risc_doom_core CONFIG ${config})
+    doom_cpu_add_core_proof(${name}-proof ${config})
 endforeach()
 include(sim/rd32i/Runner.cmake)
 add_custom_target(rd32i-base-sim)
@@ -76,7 +76,6 @@ get_property(ladders GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS)
 foreach(ladder IN LISTS ladders)
     get_property(rungs GLOBAL PROPERTY "DOOM_CPU_CORE_LADDERS.${ladder}.RUNGS")
     foreach(rung IN LISTS rungs)
-        doom_cpu_add_simulation(risc-doom-core-${rung}-sim DESIGN risc_doom_core CONFIG ${rung} NO_TESTS)
         doom_cpu_add_firmware_runner(${rung}-index-bench-sim ${rung}-index-bench
             APP sim/doom-index-bench EXECUTABLE doom_index_bench)
     endforeach()
@@ -159,7 +158,6 @@ foreach(config IN ITEMS rd32i rd32imd)
 endforeach()
 
 doom_cpu_add_simulation(instruction-cache-sim DESIGN instruction_cache CONFIG four-lines)
-doom_cpu_add_simulation(risc-doom-core-rd32im-icache-sim DESIGN risc_doom_core CONFIG rd32im-icache)
 doom_cpu_add_platform(cache45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-assets.cmake"
     FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
 doom_cpu_bind_memory_macro(nangate45 instruction_cache_bank
