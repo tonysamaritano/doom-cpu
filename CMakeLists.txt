@@ -51,8 +51,8 @@ endforeach()
 include(sim/rd32i/Runner.cmake)
 add_custom_target(rd32i-base-sim)
 add_dependencies(rd32i-base-sim rd32i-sim)
-foreach(core IN ITEMS rd32i rd32im rd32imd)
-    doom_cpu_add_firmware_runner(${core}-index-bench-sim ${core}-index-bench
+foreach(profile IN ITEMS rd32i-index-bench rd32im-index-bench rd32imd-index-bench rd32imd-tp-index-bench)
+    doom_cpu_add_firmware_runner(${profile}-sim ${profile}
         APP sim/doom-index-bench EXECUTABLE doom_index_bench)
 endforeach()
 include(cmake/Firmware.cmake)

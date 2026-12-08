@@ -4,19 +4,29 @@ block()
     set(proof_dir "${PROJECT_BINARY_DIR}/targets/texel-pipeline-proof")
     set(options "")
     foreach(directory IN LISTS pipeline_INCLUDE_DIRS)
-        string(APPEND options " -I${directory}")
+        file(RELATIVE_PATH include_dir "${PROJECT_SOURCE_DIR}" "${directory}")
+        string(APPEND options " -I${include_dir}")
     endforeach()
     string(JOIN "\" \"" sources ${pipeline_SOURCES})
     set(properties "${CMAKE_CURRENT_LIST_DIR}/texel_pipeline_properties.svh"
         "${CMAKE_CURRENT_LIST_DIR}/texel_cache_ownership.svh")
-    file(CONFIGURE OUTPUT "${proof_dir}/run.ys" CONTENT
-        "read_verilog -formal -sv -DTEXEL_PIPELINE_FORMAL -Itests/rtl/texel_pipeline @options@ \"@sources@\"
-prep -top texel_pipeline -flatten
+    set(checks "prep -top texel_pipeline -flatten
 async2sync
 chformal -lower
 memory_map
 opt -full
-sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout 90
+sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout 90")
+    # The unit test and the indexed Doom runner use different SRAM sizes.
+    get_property(ram_base GLOBAL PROPERTY "DOOM_CPU_SOC.rd32imd-tp-index-bench.WINDOW.SRAM0.BASE")
+    get_property(ram_size GLOBAL PROPERTY "DOOM_CPU_SOC.rd32imd-tp-index-bench.WINDOW.SRAM0.SIZE")
+    math(EXPR ram_mask "0xffffffff ^ (${ram_size} - 1)")
+    file(CONFIGURE OUTPUT "${proof_dir}/run.ys" CONTENT
+        "read_verilog -formal -sv -DTEXEL_PIPELINE_FORMAL -Itests/rtl/texel_pipeline @options@ \"@sources@\"
+design -save unit
+@checks@
+design -load unit
+chparam -set SRAM_BASE @ram_base@ -set SRAM_MASK @ram_mask@ texel_pipeline
+@checks@
 " @ONLY)
     set(proof_command "${INSTALL_DIR}/bin/yosys" -Q -T -q
         -l "${proof_dir}/proof.log" "${proof_dir}/run.ys")

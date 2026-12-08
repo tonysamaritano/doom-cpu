@@ -19,6 +19,8 @@ module risc_doom_soc
 `ifdef VERILATOR
      output wire retire_valid,
      output wire [31 : 0] retire_pc,
+     output wire sim_texel_busy, sim_texel_status_poll,
+     output wire [2 : 0] sim_sram_grants,
 `endif
      output wire tx, halted,
      output wire [31 : 0] rom_address,
@@ -72,6 +74,15 @@ module risc_doom_soc
                               : tp0_selected  ? tp0_ready
                               : sram_selected ? sram_ready
                                               : 1'b1);
+`ifdef VERILATOR
+    // Count accepted requests at the same edge as the SRAM arbiter.
+    assign sim_sram_grants = {tp0_sram_request && tp0_sram_ready,
+                              dma_read && dma_read_ready,
+                              request && sram_selected && sram_ready};
+    // STATUS is the only legal texel register read.
+    assign sim_texel_status_poll =
+               request && ready && tp0_selected && !write && !tp0_can_fault;
+`endif
     wire [31 : 0] sram_data;
     wire [31 : 0] fetch_address;
     wire rom_selected = ENABLE_ROM0 != 0 && (address & ROM0_MASK) == ROM0_BASE;
@@ -256,32 +267,39 @@ module risc_doom_soc
                                                     : 32'hffffffff;
             texel_pipeline #(.SRAM_BASE(SRAM0_BASE),
                              .SRAM_MASK(TP0_SRAM_MASK))
-                tp0(.clk(clk),
-                    .reset(reset),
-                    .mmio_req_valid(request && tp0_selected),
-                    .mmio_req_write(write),
-                    .mmio_req_addr(address[4 : 0]),
-                    .mmio_req_mask(mask),
-                    .mmio_req_data(store_data),
-                    .mmio_req_ready(tp0_ready),
-                    .mmio_req_can_fault(tp0_can_fault),
-                    .mmio_rsp_valid(tp0_response),
-                    .mmio_rsp_fault(tp0_fault),
-                    .mmio_rsp_data(tp0_data),
-                    .sram_req_valid(tp0_sram_request),
-                    .sram_req_ready(tp0_sram_ready),
-                    .sram_req_write(tp0_sram_write),
-                    .sram_req_addr(tp0_sram_address),
-                    .sram_req_mask(tp0_sram_mask),
-                    .sram_req_data(tp0_sram_data),
-                    .sram_rsp_valid(tp0_sram_response),
-                    .sram_rsp_data(sram_data),
-                    .sram_snoop_valid(sram_snoop_valid),
-                    .sram_snoop_base(sram_snoop_base),
-                    .sram_snoop_mask(sram_snoop_mask));
+                tp0(
+`ifdef VERILATOR
+                        .sim_busy(sim_texel_busy),
+`endif
+                        .clk(clk),
+                        .reset(reset),
+                        .mmio_req_valid(request && tp0_selected),
+                        .mmio_req_write(write),
+                        .mmio_req_addr(address[4 : 0]),
+                        .mmio_req_mask(mask),
+                        .mmio_req_data(store_data),
+                        .mmio_req_ready(tp0_ready),
+                        .mmio_req_can_fault(tp0_can_fault),
+                        .mmio_rsp_valid(tp0_response),
+                        .mmio_rsp_fault(tp0_fault),
+                        .mmio_rsp_data(tp0_data),
+                        .sram_req_valid(tp0_sram_request),
+                        .sram_req_ready(tp0_sram_ready),
+                        .sram_req_write(tp0_sram_write),
+                        .sram_req_addr(tp0_sram_address),
+                        .sram_req_mask(tp0_sram_mask),
+                        .sram_req_data(tp0_sram_data),
+                        .sram_rsp_valid(tp0_sram_response),
+                        .sram_rsp_data(sram_data),
+                        .sram_snoop_valid(sram_snoop_valid),
+                        .sram_snoop_base(sram_snoop_base),
+                        .sram_snoop_mask(sram_snoop_mask));
         end
         else
         begin : without_tp0
+`ifdef VERILATOR
+            assign sim_texel_busy = 1'b0;
+`endif
             assign tp0_ready = 1'b0;
             assign tp0_can_fault = 1'b0;
             assign tp0_response = 1'b0;

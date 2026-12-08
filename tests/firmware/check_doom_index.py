@@ -23,6 +23,8 @@ SYMBOLS = ("benchmark_frame_ready", "benchmark_complete", "benchmark_failed", "d
 STACK_SYMBOLS = ("__stack_top", "__llvm_libc_heap_limit")
 INPUTS = ("sim", "rom", "elf", "objdump", "reference", "wad")
 RESULTS = ("intervals.csv", "frames.sha256")
+TEXEL_COUNTERS = ("engine_busy_clocks", "fence_wait_clocks",
+                  "cpu_sram_grants", "dma_sram_grants", "tp0_sram_grants")
 RECEIPT = "receipt.json"
 CURRENT = ".current"
 GENERATIONS = ".generations"
@@ -71,7 +73,7 @@ def invocation_sources():
 
 
 def benchmark_request(args):
-    return {
+    request = {
         "profile": args.profile,
         "memory_model": args.memory_model,
         "frames": args.frames,
@@ -80,6 +82,9 @@ def benchmark_request(args):
         "require_tier1": args.require_tier1,
         "input_sha256": benchmark_inputs(args),
     }
+    if args.texel_metrics:
+        request["texel_metrics"] = True
+    return request
 
 
 def sync_path(path):
@@ -197,13 +202,13 @@ def symbol_addresses(objdump, elf):
     return [str(addresses[name]) for name in SYMBOLS]
 
 
-def check_tier1_opcodes(objdump, elf):
-    required = {
-        "FixedMul": {"d.fixmul": 1},
-        "FixedDiv": {"d.fixdiv": 1},
-        "R_DrawColumn": {"d.lbux": 2},
-        "R_DrawSpan": {"d.spot": 1, "d.lbux": 2},
-    }
+def check_tier1_opcodes(objdump, elf, texel_metrics):
+    required = {"FixedMul": {"d.fixmul": 1}, "FixedDiv": {"d.fixdiv": 1}}
+    if not texel_metrics:
+        required.update({
+            "R_DrawColumn": {"d.lbux": 2},
+            "R_DrawSpan": {"d.spot": 1, "d.lbux": 2},
+        })
     for symbol, expected in required.items():
         listing = subprocess.check_output(
             [objdump, "--mattr=+m,+dfix,+dspot,+dlbux", "--no-show-raw-insn",
@@ -229,20 +234,35 @@ def frame_hashes(directory, frames):
     return hashes, aggregate.hexdigest()
 
 
-def frame_intervals(totals, frames, warmup):
+def validate_timing_counters(counters, frame):
+    cycles, instructions, *texel = counters
+    if not 0 < instructions <= cycles:
+        raise ValueError(f"Invalid timing counters at frame {frame}")
+    if texel:
+        busy, fence_wait, cpu, dma, tp0 = texel
+        if (not 0 <= busy <= cycles or not 0 <= fence_wait <= cycles
+                or min(cpu, dma, tp0) < 0 or cpu + dma + tp0 > cycles
+                or tp0 > busy):
+            raise ValueError(f"Invalid texel timing counters at frame {frame}")
+
+
+def frame_intervals(totals, frames, warmup, texel_metrics=False):
     markers = [tuple(map(int, line.split(","))) for line in totals.splitlines()]
     if len(markers) != frames:
         raise ValueError(f"Recorded {len(markers)} frame markers, expected {frames}")
-    if any(len(marker) != 2 for marker in markers):
+    width = 2 + (len(TEXEL_COUNTERS) if texel_metrics else 0)
+    if any(len(marker) != width for marker in markers):
+        if texel_metrics:
+            raise ValueError(f"Each texel frame marker must give {width} counter totals")
         raise ValueError("Each frame marker must give cycle and retired instruction totals")
+    if texel_metrics:
+        validate_timing_counters(markers[0], 1)
     intervals = []
     for frame, (before, after) in enumerate(zip(markers, markers[1:]), start=2):
-        cycles = after[0] - before[0]
-        instructions = after[1] - before[1]
-        if not 0 < instructions <= cycles:
-            raise ValueError(f"Invalid timing counters at frame {frame}")
+        counters = tuple(end - start for start, end in zip(before, after))
+        validate_timing_counters(counters, frame)
         if frame > warmup:
-            intervals.append((frame, cycles, instructions))
+            intervals.append((frame, *counters))
     return intervals
 
 
@@ -259,6 +279,8 @@ def main():
                         help="multiply the simulated-cycle watchdog for a slower CPU")
     parser.add_argument("--require-tier1", action="store_true",
                         help="check for Tier 1 instructions in the intended Doom routines")
+    parser.add_argument("--texel-metrics", action="store_true",
+                        help="record the TP0 runner’s per-frame busy, fence and SRAM grant counters")
     parser.add_argument("--verify-receipt", action="store_true",
                         help="verify published outputs; repeat the run arguments to also check their identity")
     parser.add_argument("--expect-output-sha256", nargs=2, metavar=("INTERVALS", "FRAMES"),
@@ -266,9 +288,8 @@ def main():
     args = parser.parse_args()
 
     request_fields = (*INPUTS, "frames", "warmup", "cycle_limit_scale", "profile", "memory_model")
-    wants_request = not args.verify_receipt or args.require_tier1 or any(
-        getattr(args, name) is not None for name in request_fields
-    )
+    wants_request = (not args.verify_receipt or args.require_tier1 or args.texel_metrics
+                     or any(getattr(args, name) is not None for name in request_fields))
 
     try:
         request = None
@@ -299,8 +320,9 @@ def main():
         args.output.mkdir(parents=True, exist_ok=True)
         addresses = symbol_addresses(args.objdump, args.elf)
         if args.require_tier1:
-            check_tier1_opcodes(args.objdump, args.elf)
-            print("Verified Tier 1 instructions in Doom fixed-point and renderer routines")
+            check_tier1_opcodes(args.objdump, args.elf, args.texel_metrics)
+            routines = "fixed-point" if args.texel_metrics else "fixed-point and renderer"
+            print(f"Verified Tier 1 instructions in Doom {routines} routines")
         completed = args.frames == FRAME_COUNT
         completion = ["--require-completion"] if completed else []
         report, manifest = (args.output / name for name in RESULTS)
@@ -327,13 +349,15 @@ def main():
                 if digest != reference:
                     raise ValueError(f"Frame {frame} SHA-256 is {digest}, "
                                      f"native Doom rendered {reference}")
-            intervals = frame_intervals(totals, args.frames, args.warmup)
+            intervals = frame_intervals(totals, args.frames, args.warmup, args.texel_metrics)
             result = staging / "results"
             result.mkdir()
             staged_report = result / report.name
             with staged_report.open("w", newline="") as csvfile:
                 writer = csv.writer(csvfile)
-                writer.writerow(("frame", "cycles", "retired_instructions"))
+                columns = (("frame", "cpu_clocks", "retired_instructions", *TEXEL_COUNTERS)
+                           if args.texel_metrics else ("frame", "cycles", "retired_instructions"))
+                writer.writerow(columns)
                 writer.writerows(intervals)
             staged_manifest = result / manifest.name
             hash_lines = (f"{digest}  frame-{frame}.idx\n"
@@ -353,6 +377,11 @@ def main():
           f"{statistics.mean(cycles):,.1f} cycles and "
           f"{statistics.mean(instructions):,.1f} retired instructions per frame")
     print(f"Cycle range {min(cycles):,}–{max(cycles):,}")
+    if args.texel_metrics:
+        means = [statistics.mean(values) for values in zip(*(row[3:] for row in intervals))]
+        busy, fence, cpu, dma, tp0 = means
+        print(f"Per frame, TP0 was busy for {busy:,.1f} clocks and fences waited {fence:,.1f} clocks")
+        print(f"Mean SRAM grants per frame were {cpu:,.1f} CPU, {dma:,.1f} DMA and {tp0:,.1f} TP0")
     print(f"Per-frame measurements in {report}")
     print(f"Verified frame hashes in {manifest}")
     print(f"Benchmark receipt in {args.output / RECEIPT}")

@@ -21,6 +21,9 @@ module texel_pipeline
      input wire [31 : 0] sram_rsp_data,
      input wire sram_snoop_valid,
      input wire [31 : 8] sram_snoop_base,
+`ifdef VERILATOR
+     output wire sim_busy,
+`endif
      input wire [3 : 0] sram_snoop_mask);
     localparam [2 : 0] IDLE = 3'd0, TEXEL_REQUEST = 3'd1, TEXEL_RESPONSE = 3'd2,
                        MAP_REQUEST = 3'd3, MAP_RESPONSE = 3'd4,
@@ -51,6 +54,9 @@ module texel_pipeline
 
     wire full = queue_level == QUEUE_DEPTH;
     wire busy = state != IDLE || queue_level != 0;
+`ifdef VERILATOR
+    assign sim_busy = busy;
+`endif
     wire [31 : 0] status =
                       (busy ? `TEXEL_PIPELINE_STATUS_BUSY : 32'b0) |
                       ({28'b0, queue_level}

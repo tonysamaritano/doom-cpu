@@ -1,0 +1,183 @@
+--- a/r_data.c
++++ b/r_data.c
+@@ -17,6 +17,7 @@
+ //	generation of lookups, caching, retrieval by name.
+ //
+ 
++#include <stdint.h>
+ #include <stdio.h>
+ 
+ #include "deh_main.h"
+@@ -686,10 +687,11 @@
+ {
+     int	lump;
+ 
+-    // Load in the light tables, 
+-    //  256 byte align tables.
+     lump = W_GetNumForName(DEH_String("COLORMAP"));
+-    colormaps = W_CacheLumpNum(lump, PU_STATIC);
++    // Load into SRAM on a 256-byte boundary for the texel pipeline.
++    byte *storage = Z_Malloc(W_LumpLength(lump) + 255, PU_STATIC, NULL);
++    colormaps = (lighttable_t *)(((uintptr_t)storage + 255u) & ~(uintptr_t)255u);
++    W_ReadLump(lump, colormaps);
+ }
+ 
+ 
+--- a/r_draw.c
++++ b/r_draw.c
+@@ -35,6 +35,10 @@
+ 
+ // State.
+ #include "doomstat.h"
++#include "texel_pipeline.h"
++
++_Static_assert(SCREENWIDTH == 320 && FRACBITS == 16,
++               "texel pipeline requires a 320-byte stride and 16-bit fraction");
+ 
+ 
+ // ?
+@@ -99,20 +103,7 @@
+ // Thus a special case loop for very fast rendering can
+ //  be used. It has also been used with Wolfenstein 3D.
+ // 
+-// Only the framebuffer is written; texture and lighting data live separately.
+-static inline void draw_column_pixels(byte *restrict dest, const byte *source,
+-                                      const lighttable_t *colormap, int count,
+-                                      fixed_t frac, fixed_t fracstep)
+-{
+-    do
+-    {
+-        *dest = colormap[source[(frac >> FRACBITS) & 127]];
+-        dest += SCREENWIDTH;
+-        frac += fracstep;
+-    } while (count--);
+-}
+-
+-void R_DrawColumn (void) 
++void R_EngineColumn(void) 
+ { 
+     int			count; 
+     byte*		dest; 
+@@ -145,10 +136,7 @@
+     const byte *source = dc_source;
+     const lighttable_t *colormap = dc_colormap;
+ 
+-    // Inner loop that does the actual texture mapping,
+-    //  e.g. a DDA-lile scaling.
+-    // This is as fast as it gets.
+-    draw_column_pixels(dest, source, colormap, count, frac, fracstep);
++    tp_column(dest, count, frac, fracstep, source, colormap);
+ } 
+ 
+ 
+@@ -323,6 +311,9 @@
+     fracstep = dc_iscale; 
+     frac = dc_texturemid + (dc_yl-centery)*fracstep; 
+ 
++    // The fuzz loop reads pixels written by earlier draw commands.
++    tp_fence();
++
+     // Looks like an attempt at dithering,
+     //  using the colormap #6 (of 0-31, a bit
+     //  brighter than average).
+@@ -456,6 +447,9 @@
+     // Looks familiar.
+     fracstep = dc_iscale; 
+     frac = dc_texturemid + (dc_yl-centery)*fracstep; 
++
++    // Keep CPU sprite writes in painter order with earlier commands.
++    tp_fence();
+ 
+     // Here we do an additional index re-mapping.
+     do 
+@@ -594,20 +588,7 @@
+ 
+ //
+ // Draws the actual span.
+-// Only the framebuffer is written; texture and lighting data live separately.
+-static inline void draw_span_pixels(byte *restrict dest, const byte *source,
+-                                    const lighttable_t *colormap, int count,
+-                                    unsigned position, unsigned step)
+-{
+-    do
+-    {
+-        unsigned spot = __builtin_rd32i_d_spot(position);
+-        *dest++ = colormap[source[spot]];
+-        position += step;
+-    } while (count--);
+-}
+-
+-void R_DrawSpan (void) 
++void R_EngineSpan(void) 
+ { 
+     unsigned int position, step;
+     byte *dest;
+@@ -643,7 +624,7 @@
+     // We do not check for zero spans here?
+     count = ds_x2 - ds_x1;
+ 
+-    draw_span_pixels(dest, source, colormap, count, position, step);
++    tp_span(dest, count, position, step, source, colormap);
+ }
+ 
+ 
+--- a/r_main.c
++++ b/r_main.c
+@@ -34,6 +34,10 @@
+ 
+ #include "r_local.h"
+ #include "r_sky.h"
++#include "texel_pipeline.h"
++
++void R_EngineColumn(void);
++void R_EngineSpan(void);
+ 
+ 
+ 
+@@ -697,10 +701,10 @@
+ 
+     if (!detailshift)
+     {
+-	colfunc = basecolfunc = R_DrawColumn;
++	colfunc = basecolfunc = R_EngineColumn;
+ 	fuzzcolfunc = R_DrawFuzzColumn;
+ 	transcolfunc = R_DrawTranslatedColumn;
+-	spanfunc = R_DrawSpan;
++	spanfunc = R_EngineSpan;
+     }
+     else
+     {
+@@ -887,5 +891,8 @@
+     R_DrawMasked ();
+ 
+     // Check for new console commands.
+-    NetUpdate ();				
+-}
++    NetUpdate ();
++
++    // The display and status bar now use the completed framebuffer.
++    tp_fence();
++}
+--- a/z_zone.c
++++ b/z_zone.c
+@@ -20,6 +20,7 @@
+ #include "z_zone.h"
+ #include "i_system.h"
+ #include "doomtype.h"
++#include "texel_pipeline.h"
+ 
+ 
+ //
+@@ -132,7 +133,11 @@
+ 
+     if (block->id != ZONEID)
+ 	I_Error ("Z_Free: freed a pointer without ZONEID");
+-		
++
++    // Queued draws may still be reading texture data from the lump cache.
++    if (block->tag >= PU_PURGELEVEL)
++        tp_fence();
++
+     if (block->tag != PU_FREE && block->user != NULL)
+     {
+     	// clear the user's mark

@@ -41,3 +41,5 @@ foreach(core IN ITEMS rd32i rd32im rd32imd)
     doom_cpu_add_soc_config(${core}-index-bench CORE ${core} BSP headless
         ROM_REGION index_rom MEMORIES index_rom index_sram STACK_REGION index_sram)
 endforeach()
+doom_cpu_add_soc_config(rd32imd-tp-index-bench CORE rd32imd BSP headless
+    ROM_REGION index_rom MEMORIES index_rom index_sram STACK_REGION index_sram PERIPHERALS tp0)

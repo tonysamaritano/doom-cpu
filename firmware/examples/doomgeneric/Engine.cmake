@@ -52,6 +52,31 @@ doomgeneric_patch_source("${renderer_output}" "${patches}/tier1-renderer.patch" 
 set(doomgeneric_d_sources ${doomgeneric_sources})
 list(TRANSFORM doomgeneric_d_sources REPLACE "^.*/(m_fixed|r_draw)[.]c$" "${d_prepared}/\\1.c")
 
+# Apply the hardware renderer only to the tp0 image. Stage the patched inputs
+# outside the pinned engine and share the Tier 1 fixed-point implementation.
+set(tp_prepared "${prepared}/rd32imd-tp")
+set(tp_staging "${tp_prepared}/patch-input")
+set(tp_patch "${patches}/texel-pipeline.patch")
+set(tp_inputs
+    "${engine}/r_data.c" "${d_prepared}/r_draw.c" "${engine}/r_main.c" "${engine}/z_zone.c")
+set(doomgeneric_tp_sources ${doomgeneric_d_sources})
+set(tp_outputs "")
+set(tp_staged_sources "")
+foreach(input IN LISTS tp_inputs)
+    cmake_path(GET input FILENAME name)
+    list(REMOVE_ITEM doomgeneric_tp_sources "${input}")
+    list(APPEND tp_outputs "${tp_prepared}/${name}")
+    list(APPEND tp_staged_sources "${tp_staging}/${name}")
+endforeach()
+add_custom_command(OUTPUT ${tp_outputs}
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${tp_staging}"
+    COMMAND "${CMAKE_COMMAND}" -E copy ${tp_inputs} "${tp_staging}"
+    COMMAND "${DOOM_CPU_PATCH}" -d "${tp_staging}" -f -F 0 -p1 -i "${tp_patch}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${tp_staged_sources} "${tp_prepared}"
+    DEPENDS ${tp_inputs} "${tp_patch}"
+    VERBATIM)
+list(APPEND doomgeneric_tp_sources ${tp_outputs})
+
 set(doomgeneric_defines CMAP256 DOOMGENERIC_RESX=320 DOOMGENERIC_RESY=200 NDEBUG)
 set(doomgeneric_compile_options -fwrapv -fno-strict-aliasing)
 # Upstream uses compatibility hooks, partial initializers, and signed indices.

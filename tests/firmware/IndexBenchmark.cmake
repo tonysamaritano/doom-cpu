@@ -7,7 +7,7 @@ if(BUILD_TESTING)
     set_tests_properties(doom.index.receipt PROPERTIES LABELS doom)
 endif()
 
-function(doom_cpu_add_index_benchmark core suffix watchdog_scale)
+function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
     cmake_parse_arguments(PARSE_ARGV 3 benchmark "" "BASELINE_INTERVALS_SHA256" "")
     set(image "doom-index-uncompressed${suffix}")
     if(NOT TARGET doomgeneric_index_reference)
@@ -19,7 +19,7 @@ function(doom_cpu_add_index_benchmark core suffix watchdog_scale)
         endif()
         return()
     endif()
-    set(runner "${core}-index-bench-sim")
+    set(runner "${profile}-sim")
     get_target_property(simulator ${runner} DOOM_CPU_RUNNER_EXECUTABLE)
     set(directory "${PROJECT_BINARY_DIR}/targets/${runner}")
     set(rom "${PROJECT_BINARY_DIR}/targets/${image}/${image}")
@@ -27,8 +27,13 @@ function(doom_cpu_add_index_benchmark core suffix watchdog_scale)
         --sim "${simulator}" --rom "${rom}.bin" --elf "${rom}.elf"
         --objdump "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
         --reference "$<TARGET_FILE:doomgeneric_index_reference>" --wad "${doomgeneric_wad}"
-        --profile "${core}-index-bench" --memory-model one-cycle-rom-sram
+        --profile "${profile}" --memory-model one-cycle-rom-sram
         --cycle-limit-scale "${watchdog_scale}")
+    get_property(core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
+    get_property(instances GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.INSTANCES")
+    if("tp0" IN_LIST instances)
+        list(APPEND command --texel-metrics)
+    endif()
     if(core STREQUAL "rd32imd")
         list(APPEND command --require-tier1)
     endif()
@@ -43,6 +48,12 @@ function(doom_cpu_add_index_benchmark core suffix watchdog_scale)
         math(EXPR timeout "240 * ${watchdog_scale}")
         add_test(NAME "${test}" COMMAND ${command} --frames 8 --output "${directory}/tests/gameplay")
         set_tests_properties("${test}" PROPERTIES LABELS doom TIMEOUT ${timeout})
+        if("tp0" IN_LIST instances)
+            set(acceptance_test "doom.index.acceptance${suffix}")
+            add_test(NAME "${acceptance_test}" COMMAND ${command} --frames 40
+                --output "${directory}/tests/acceptance")
+            set_tests_properties("${acceptance_test}" PROPERTIES LABELS doom TIMEOUT ${timeout})
+        endif()
         if(benchmark_BASELINE_INTERVALS_SHA256)
             set(parity_test "doom.index.receipt-parity${suffix}")
             set(frame_manifest_sha256 0a97e24628fbd788a55b3d3fce80babac210e468579ee2d4d9c9455de2fbf462)
@@ -59,10 +70,11 @@ function(doom_cpu_add_index_benchmark core suffix watchdog_scale)
 endfunction()
 
 # Pin frames 2–40 timing and all 40 frame hashes from d6c6eb3 with LLVM c11305f23.
-doom_cpu_add_index_benchmark(rd32im "" 1
+doom_cpu_add_index_benchmark(rd32im-index-bench "" 1
     BASELINE_INTERVALS_SHA256 b5eeaff07a9d4c661423847d88ee2bc1616b82f2f87d8591e9838dbff9f31d60)
 # Software multiply and divide add cycles without changing frame contents.
-doom_cpu_add_index_benchmark(rd32i "-rd32i" 4
+doom_cpu_add_index_benchmark(rd32i-index-bench "-rd32i" 4
     BASELINE_INTERVALS_SHA256 c200bf33feea12e4cc3930ea84f687008b1ef403932f3f1a5f4a73dd44c3cc94)
-doom_cpu_add_index_benchmark(rd32imd "-rd32imd" 1
+doom_cpu_add_index_benchmark(rd32imd-index-bench "-rd32imd" 1
     BASELINE_INTERVALS_SHA256 338b006d3ff7493a026f5c2383e00efdb1d9ea0bd529fd00515f6b1162ab9283)
+doom_cpu_add_index_benchmark(rd32imd-tp-index-bench "-rd32imd-tp" 1)
