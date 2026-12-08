@@ -11,6 +11,10 @@ flatten
 # Allow back-to-back arbitrary decode packets and arbitrary operand data.
 # The full fetch, register file and instruction semantics run in Verilator.
 cutpoint risc_doom_core/w:d_valid risc_doom_core/w:d_pc risc_doom_core/w:d_instruction risc_doom_core/w:d_lhs risc_doom_core/w:d_rhs
+# The controller properties do not observe the external instruction requests.
+# Keep cache RAM out of the SAT model once decode is already unconstrained.
+cutpoint risc_doom_core/w:imem_req_valid risc_doom_core/w:imem_req_addr
+opt_clean
 async2sync
 chformal -lower
 memory_map

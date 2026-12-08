@@ -1,6 +1,7 @@
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../cmake/flows/Proof.cmake")
+
 function(doom_cpu_add_fetch_proof target config)
     doom_cpu_resolve_design(risc_doom_fetch "${config}" fetch)
-    ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(proof_dir "${PROJECT_BINARY_DIR}/targets/${target}")
     string(JOIN "\" \"" sources ${fetch_SOURCES})
     set(configure_fetch "")
@@ -18,12 +19,10 @@ memory_map
 opt_clean
 sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 45
 " @ONLY)
-    add_custom_target("${target}"
-        COMMAND "${INSTALL_DIR}/bin/yosys" -Q -T -q -l "${proof_dir}/proof.log" "${proof_dir}/run.ys"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        DEPENDS yosys ${fetch_SOURCES} "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/fetch_properties.svh"
-        COMMENT "Proving fetch ordering and redirect handling"
-        VERBATIM)
+    doom_cpu_add_yosys_proof("${target}" "risc_doom.fetch.${config}.proof" "${proof_dir}/run.ys"
+        DEPENDS ${fetch_SOURCES} ${fetch_HEADERS}
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/fetch_properties.svh"
+        COMMENT "Proving fetch ordering and redirect handling")
 endfunction()
 
 doom_cpu_add_fetch_proof(risc-doom-fetch-proof default)

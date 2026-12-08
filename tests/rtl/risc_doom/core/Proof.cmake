@@ -1,7 +1,8 @@
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../cmake/flows/Proof.cmake")
+
 # Use the same core configuration as simulation. The proofs run on demand.
 function(doom_cpu_add_core_proof target config)
     doom_cpu_resolve_design(risc_doom_core "${config}" core)
-    ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(proof_dir "${PROJECT_BINARY_DIR}/targets/${target}")
     set(sources "")
     foreach(source IN LISTS core_SOURCES)
@@ -21,6 +22,10 @@ function(doom_cpu_add_core_proof target config)
         file(RELATIVE_PATH include_dir "${PROJECT_SOURCE_DIR}" "${dir}")
         string(APPEND options " -I${include_dir}")
     endforeach()
+    set(formal_inputs "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/commit_properties.svh"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/controller_properties.svh"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../lsu/lsu_properties.svh"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../lsu/prove.ys")
     set(prove_decode "")
     set(decode_proofs "")
     if(RISC_DOOM_ENABLE_MULDIV IN_LIST core_DEFINES)
@@ -32,12 +37,15 @@ function(doom_cpu_add_core_proof target config)
         list(APPEND decode_proofs d)
     endif()
     foreach(family IN LISTS decode_proofs)
+        list(APPEND formal_inputs "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${family}_decode_properties.v"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/prove_${family}_decode.ys")
         string(APPEND prove_decode "design -push-copy\n")
         if(family STREQUAL "d" AND NOT RISC_DOOM_ENABLE_MULDIV IN_LIST core_DEFINES)
             # The D properties use the M decoder as a reference even if the core omits M.
             get_property(reference_sources GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_muldiv_decode.SOURCES)
             foreach(source IN LISTS reference_sources)
                 if(NOT source IN_LIST core_SOURCES)
+                    list(APPEND formal_inputs "${source}")
                     string(APPEND prove_decode "read_verilog -formal -sv ${options} \"${source}\"\n")
                 endif()
             endforeach()
@@ -84,12 +92,9 @@ function(doom_cpu_add_core_proof target config)
     file(CONFIGURE OUTPUT "${proof_dir}/run.ys" CONTENT
         "read_verilog -formal -sv -DRISC_DOOM_CORE_FORMAL -Itests/rtl/risc_doom/core @options@ @sources@
 @configure_core@@prove_decode@@prove_lsu@@prove_controller@" @ONLY)
-    add_custom_target("${target}"
-        COMMAND "${INSTALL_DIR}/bin/yosys" -Q -T -q -l "${proof_dir}/proof.log" "${proof_dir}/run.ys"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        DEPENDS yosys
-        COMMENT "Proving in-order pipeline control and trap invariants"
-        VERBATIM)
+    doom_cpu_add_yosys_proof("${target}" "risc_doom.core.${config}.proof" "${proof_dir}/run.ys"
+        DEPENDS "${controller_template}" ${core_SOURCES} ${core_HEADERS} ${formal_inputs}
+        COMMENT "Proving in-order pipeline control and trap invariants")
 endfunction()
 
 doom_cpu_add_core_proof(risc-doom-core-proof default)

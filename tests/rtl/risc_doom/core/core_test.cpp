@@ -157,6 +157,16 @@ class CoreTest
 
     void run()
     {
+        boot("hot jump loop fetches from ROM according to cache mode",
+             {jal(0, 0)}, {{0}, {0}, {0}, {0}, {0}});
+        finish();
+        if (TEST_UARCH_ICACHE_INDEX_BITS)
+            expect_value(reset_address_reads, 1,
+                         "hot loop must hit after one refill");
+        else
+            expect(reset_address_reads >= 5,
+                   "uncached hot loop must read ROM for each retirement");
+
         boot("adjacent register dependency and r0",
              {addi(1, 0, 7), add(2, 1, 1), addi(0, 2, 1), jalr(0, 0, 16),
               jal(0, 0)},
@@ -248,10 +258,6 @@ class CoreTest
         interrupts();
         if (TEST_UARCH_ICACHE_INDEX_BITS)
         {
-            boot("hot jump loop", {jal(0, 0)}, {{0}, {0}, {0}, {0}, {0}});
-            finish();
-            expect_value(reset_address_reads, 1,
-                         "loop must hit after one refill");
             boot("upper half of the cache holds independent lines",
                  {jal(0, 1024)}, {{0}, {1024}, {0}, {1024}, {0}});
             program(1024, {jal(0, -1024)});

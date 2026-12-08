@@ -2,7 +2,7 @@ include_guard(GLOBAL)
 include(ExternalProject)
 
 function(doom_cpu_add_simulation target)
-    cmake_parse_arguments(PARSE_ARGV 1 SIM "" "DESIGN;CONFIG;APP" "")
+    cmake_parse_arguments(PARSE_ARGV 1 SIM "NO_TESTS" "DESIGN;CONFIG;APP" "")
     if(DEFINED SIM_UNPARSED_ARGUMENTS OR DEFINED SIM_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid simulation target declaration for '${target}'")
     endif()
@@ -17,6 +17,10 @@ function(doom_cpu_add_simulation target)
             "-DCMAKE_OBJCXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}"
             "-DCMAKE_OSX_SYSROOT:STRING=${CMAKE_OSX_SYSROOT}"
         )
+    endif()
+    set(sim_tests "${BUILD_TESTING}")
+    if(SIM_NO_TESTS)
+        set(sim_tests OFF)
     endif()
     ExternalProject_Get_Property(verilator INSTALL_DIR)
     # verilate() runs at configure time, after the pinned Verilator is installed.
@@ -34,7 +38,7 @@ function(doom_cpu_add_simulation target)
             "-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}"
             ${native_viewer_args}
             "-DCMAKE_BUILD_TYPE:STRING=Release"
-            "-DBUILD_TESTING:BOOL=${BUILD_TESTING}"
+            "-DBUILD_TESTING:BOOL=${sim_tests}"
         BUILD_ALWAYS TRUE
         INSTALL_COMMAND ""
     )
@@ -50,7 +54,7 @@ function(doom_cpu_add_simulation target)
     file(CONFIGURE OUTPUT "${model_inputs}" CONTENT "@resolved@" @ONLY)
     ExternalProject_Add_StepDependencies(${target} configure "${model_inputs}")
 
-    if(BUILD_TESTING)
+    if(sim_tests)
         if(design_SIM_TESTS OR (APPLE AND design_SIM_VIEWER))
             set_property(GLOBAL APPEND PROPERTY DOOM_CPU_TEST_SIMULATIONS "${target}")
         endif()

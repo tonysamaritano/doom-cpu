@@ -28,13 +28,21 @@ function(doom_cpu_add_index_benchmark core suffix watchdog_scale)
         --reference "$<TARGET_FILE:doomgeneric_index_reference>" --wad "${doomgeneric_wad}"
         --profile "${core}-index-bench" --memory-model one-cycle-rom-sram
         --cycle-limit-scale "${watchdog_scale}")
+    set(require_tier1 FALSE)
     if(core STREQUAL "rd32imd")
+        set(require_tier1 TRUE)
         list(APPEND command --require-tier1)
     endif()
     set(inputs ${image} ${runner} doomgeneric_index_reference doomgeneric-wad llvm-objdump)
     add_custom_target(benchmark-doom-index${suffix}
         COMMAND ${command} --frames 40 --output "${directory}/benchmark"
         DEPENDS ${inputs} USES_TERMINAL VERBATIM)
+    set_target_properties(benchmark-doom-index${suffix} PROPERTIES
+        DOOM_CPU_BENCHMARK_RECEIPT "${directory}/benchmark"
+        DOOM_CPU_BENCHMARK_SIMULATOR "${simulator}"
+        DOOM_CPU_BENCHMARK_PROFILE "${core}-index-bench"
+        DOOM_CPU_BENCHMARK_FRAMES 40 DOOM_CPU_BENCHMARK_WATCHDOG "${watchdog_scale}"
+        DOOM_CPU_BENCHMARK_TIER1 "${require_tier1}")
 
     if(BUILD_TESTING)
         add_dependencies(doom-test-inputs ${inputs})

@@ -57,27 +57,31 @@ doom_cpu_add_core_profile(rd32im-dfix EXTENSIONS m dfix)
 doom_cpu_add_core_profile(rd32im-dspot EXTENSIONS m dspot)
 doom_cpu_add_core_profile(rd32im-dlbux EXTENSIONS m dlbux)
 doom_cpu_add_core_profile(rd32im-icache EXTENSIONS m BLOCKS instruction_cache MICROARCH icache_index_bits=9)
-doom_cpu_add_core_profile(rd32imd-no-predict EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-no-predict RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH branch_predict=none)
-doom_cpu_add_core_profile(rd32imd-redirect-next-cycle EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-redirect-next-cycle RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH redirect_offer=next-cycle)
-doom_cpu_add_core_profile(rd32imd-data-one EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-data-one RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH data_outstanding=1)
-doom_cpu_add_core_profile(rd32imd-load-registered EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-load-registered RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH load_bypass=registered)
-doom_cpu_add_core_profile(rd32imd-lsu-registered EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-lsu-registered RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH lsu_offer=registered)
-doom_cpu_add_core_profile(rd32imd-load-lsu-registered EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-load-lsu-registered RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH load_bypass=registered lsu_offer=registered)
-doom_cpu_add_core_profile(rd32imd-no-forwarding EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-no-forwarding RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH forwarding=none)
-doom_cpu_add_core_profile(rd32imd-serial-fetch EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-serial-fetch RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH fetch=serial)
-doom_cpu_add_core_profile(rd32imd-all-oldest EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-all-oldest RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH fetch=serial forwarding=none load_bypass=registered lsu_offer=registered
         redirect_offer=next-cycle multiplier=radix2 data_outstanding=1 branch_predict=none icache_index_bits=0)
-doom_cpu_add_core_profile(rd32imd-fetch-only EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-fetch-only RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH fetch=pipelined forwarding=none load_bypass=registered lsu_offer=registered
         redirect_offer=next-cycle multiplier=radix2 data_outstanding=1 branch_predict=none icache_index_bits=0)
-doom_cpu_add_core_profile(rd32imd-radix2 EXTENSIONS m dfix dspot dlbux
+doom_cpu_add_core_profile(rd32imd-radix2 RTL_ONLY EXTENSIONS m dfix dspot dlbux
     MICROARCH multiplier=radix2)
+doom_cpu_add_core_profile(rd32imd-icache RTL_ONLY EXTENSIONS m dfix dspot dlbux
+    BLOCKS instruction_cache MICROARCH icache_index_bits=9)
+
+include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomLadders.cmake")

@@ -31,7 +31,7 @@ include(tests/rtl/risc_doom/core/Proof.cmake)
 foreach(config IN ITEMS rd32imd-no-predict rd32imd-redirect-next-cycle rd32imd-data-one
     rd32imd-load-registered rd32imd-lsu-registered rd32imd-load-lsu-registered
     rd32imd-no-forwarding rd32imd-serial-fetch rd32imd-radix2
-    rd32imd-all-oldest rd32imd-fetch-only)
+    rd32imd-all-oldest rd32imd-fetch-only rd32imd-icache)
     doom_cpu_add_core_proof(risc-doom-core-${config}-proof ${config})
 endforeach()
 include(tests/rtl/risc_doom/fetch/Proof.cmake)
@@ -62,7 +62,7 @@ foreach(config IN ITEMS rd32imd rd32im-dfix rd32im-dspot rd32im-dlbux
     rd32imd-no-predict rd32imd-redirect-next-cycle rd32imd-data-one
     rd32imd-load-registered rd32imd-lsu-registered rd32imd-load-lsu-registered
     rd32imd-no-forwarding rd32imd-serial-fetch rd32imd-radix2
-    rd32imd-all-oldest rd32imd-fetch-only)
+    rd32imd-all-oldest rd32imd-fetch-only rd32imd-icache)
     doom_cpu_add_simulation(risc-doom-core-${config}-sim DESIGN risc_doom_core CONFIG ${config})
 endforeach()
 include(sim/rd32i/Runner.cmake)
@@ -72,6 +72,15 @@ foreach(core IN ITEMS rd32i rd32im rd32imd)
     doom_cpu_add_firmware_runner(${core}-index-bench-sim ${core}-index-bench
         APP sim/doom-index-bench EXECUTABLE doom_index_bench)
 endforeach()
+get_property(ladders GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS)
+foreach(ladder IN LISTS ladders)
+    get_property(rungs GLOBAL PROPERTY "DOOM_CPU_CORE_LADDERS.${ladder}.RUNGS")
+    foreach(rung IN LISTS rungs)
+        doom_cpu_add_simulation(risc-doom-core-${rung}-sim DESIGN risc_doom_core CONFIG ${rung} NO_TESTS)
+        doom_cpu_add_firmware_runner(${rung}-index-bench-sim ${rung}-index-bench
+            APP sim/doom-index-bench EXECUTABLE doom_index_bench)
+    endforeach()
+endforeach()
 include(cmake/Firmware.cmake)
 include(cmake/RD32IBuiltins.cmake)
 add_subdirectory(sim/common "${PROJECT_BINARY_DIR}/targets/rd32-sim-common")
@@ -79,7 +88,10 @@ add_subdirectory(sim/interpreter)
 add_subdirectory(src/doom-poc)
 get_property(core_architectures GLOBAL PROPERTY DOOM_CPU_SOC_CORES)
 foreach(arch IN LISTS core_architectures)
-    doom_cpu_add_firmware_library(doom-poc ${arch})
+    get_property(rtl_only GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${arch}.RTL_ONLY")
+    if(NOT rtl_only)
+        doom_cpu_add_firmware_library(doom-poc ${arch})
+    endif()
 endforeach()
 if(BUILD_TESTING)
     include(tests/firmware/Tests.cmake)
@@ -151,9 +163,16 @@ doom_cpu_add_simulation(risc-doom-core-rd32im-icache-sim DESIGN risc_doom_core C
 doom_cpu_add_platform(cache45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-assets.cmake"
     FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
 set(cache_target risc-doom-core-rd32im-icache-nangate45)
-doom_cpu_add_synthesis(${cache_target}-synth DESIGN risc_doom_core CONFIG rd32im-icache PLATFORM nangate45
-    MACRO_LIBERTY "${DOOM_CPU_CACHE45_MACRO_LIB}" MACRO_LEF "${DOOM_CPU_CACHE45_MACRO_LEF}"
-    MEMORY_MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-bank.v")
+doom_cpu_add_nangate45_core_synthesis(${cache_target}-synth rd32im-icache)
+foreach(ladder IN LISTS ladders)
+    get_property(rungs GLOBAL PROPERTY "DOOM_CPU_CORE_LADDERS.${ladder}.RUNGS")
+    foreach(rung IN LISTS rungs)
+        doom_cpu_add_nangate45_core_synthesis(risc-doom-core-${rung}-nangate45-synth ${rung})
+    endforeach()
+endforeach()
+include(tests/firmware/MicroarchSweep.cmake)
+doom_cpu_add_microarch_sweep(history doom-index-uncompressed-rd32imd benchmark-doom-index-rd32imd)
+
 doom_cpu_add_physical(${cache_target} SYNTHESIS ${cache_target}-synth
     SETTINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/designs/risc-doom-cache-physical.cmake")
 

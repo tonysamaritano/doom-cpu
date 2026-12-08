@@ -43,19 +43,10 @@ add_custom_target(check-project
     COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}"
         --output-on-failure --no-tests=error
     USES_TERMINAL VERBATIM)
+get_property(rtl_proofs GLOBAL PROPERTY DOOM_CPU_RTL_PROOFS)
 add_dependencies(check-project interpreter-test-inputs ${simulations} rtl-firmware-test-inputs doom-test-inputs doom-poc-test spi-lcd-test
     check-rd32i-mc check-rd32i-link check-rd32i-codegen check-rd32i-clang
-    risc-doom-core-proof risc-doom-core-rd32im-proof risc-doom-core-rd32imd-proof
-    risc-doom-core-rd32imd-no-predict-proof risc-doom-core-rd32imd-redirect-next-cycle-proof
-    risc-doom-core-rd32imd-data-one-proof
-    risc-doom-core-rd32imd-load-registered-proof risc-doom-core-rd32imd-lsu-registered-proof
-    risc-doom-core-rd32imd-load-lsu-registered-proof risc-doom-fetch-proof
-    risc-doom-fetch-redirect-next-cycle-proof risc-doom-fetch-serial-proof
-    risc-doom-fetch-serial-next-cycle-proof risc-doom-core-rd32imd-no-forwarding-proof
-    risc-doom-core-rd32imd-serial-fetch-proof risc-doom-core-rd32imd-radix2-proof
-    risc-doom-core-rd32imd-all-oldest-proof
-    risc-doom-core-rd32imd-fetch-only-proof
-    risc-doom-muldiv-radix2-proof risc-doom-muldiv-radix2-dfix-proof verilator)
+    ${rtl_proofs} verilator)
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 

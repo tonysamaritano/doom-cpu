@@ -442,7 +442,8 @@ module risc_doom_core
         else
         begin : without_forwarding
             wire [DATA_OUTSTANDING - 1 : 0] queued_a, queued_b;
-            for (genvar slot = 0; slot < DATA_OUTSTANDING; slot = slot + 1)
+            genvar slot;
+            for (slot = 0; slot < DATA_OUTSTANDING; slot = slot + 1)
             begin : interlocked_slot
                 assign queued_a[slot] =
                            q_pending[slot] && q_rd[slot] == source_a;

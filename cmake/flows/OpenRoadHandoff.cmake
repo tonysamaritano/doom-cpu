@@ -51,6 +51,7 @@ function(doom_cpu_add_synthesis target)
         DOOM_CPU_PLATFORM "${SYNTH_PLATFORM}"
         DOOM_CPU_TOP "${${target}_TOP}"
         DOOM_CPU_MAPPED_NETLIST "${${target}_NETLIST}"
+        DOOM_CPU_SYNTHESIS_STATS "${${target}_STATS}"
         DOOM_CPU_OPENROAD_LINK_REPORT "${report}"
     )
 endfunction()
