@@ -1,9 +1,13 @@
 function(doom_cpu_add_microarch_sweep ladder image benchmark)
-    cmake_parse_arguments(PARSE_ARGV 3 SWEEP "" "TABLE_SHA256" "")
+    cmake_parse_arguments(PARSE_ARGV 3 SWEEP "" "TABLE_SHA256;VARIANT;VARIANT_SYNTHESIS" "")
     if(SWEEP_UNPARSED_ARGUMENTS OR SWEEP_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid arguments for the ${ladder} sweep")
     endif()
-    set(target "sweep-microarch-${ladder}")
+    set(suffix "")
+    if(SWEEP_VARIANT)
+        set(suffix "-${SWEEP_VARIANT}")
+    endif()
+    set(target "sweep-microarch-${ladder}${suffix}")
     if(NOT TARGET doomgeneric_index_reference)
         # The normal image target reports a missing DoomGeneric submodule.
         add_custom_target("${target}" DEPENDS "${image}")
@@ -25,7 +29,7 @@ function(doom_cpu_add_microarch_sweep ladder image benchmark)
             get_property(${field} GLOBAL PROPERTY "${prefix}.${rung}.${field}")
         endforeach()
         list(JOIN DELTA ", " DELTA)
-        set(profile "${rung}-index-bench")
+        set(profile "${rung}${suffix}-index-bench")
         doom_cpu_index_benchmark_flags("${profile}" flags)
         list(JOIN flags " " flags)
         set(runner "${profile}-sim")
@@ -62,22 +66,29 @@ function(doom_cpu_add_microarch_sweep ladder image benchmark)
     doom_cpu_index_benchmark_flags("${base_PROFILE}" base_flags)
     list(JOIN base_flags " " base_flags)
     set(firmware_inputs ${image} doomgeneric_index_reference doomgeneric-wad llvm-objdump)
+    set(variant_area "")
+    if(SWEEP_VARIANT_SYNTHESIS)
+        get_target_property(stats "${SWEEP_VARIANT_SYNTHESIS}" DOOM_CPU_SYNTHESIS_STATS)
+        get_target_property(top "${SWEEP_VARIANT_SYNTHESIS}" DOOM_CPU_TOP)
+        set(variant_area --variant-stats "${stats}" --variant-top "${top}")
+        list(APPEND sweep_inputs "${SWEEP_VARIANT_SYNTHESIS}")
+    endif()
     if(SWEEP_TABLE_SHA256)
         set(pin --expect-table-sha256 "${SWEEP_TABLE_SHA256}")
     else()
         set(pin "")
     endif()
     add_custom_target("${target}"
-        COMMAND ${common_command} ${pin} --output "${directory}"
+        COMMAND ${common_command} ${pin} ${variant_area} --output "${directory}"
             --base-receipt "${base_RECEIPT}" --base-sim "${base_SIMULATOR}"
             "--base-flags=${base_flags}" --base-profile "${base_PROFILE}" --base-frames "${base_FRAMES}" --base-watchdog "${base_WATCHDOG}"
         DEPENDS ${sweep_inputs} ${firmware_inputs} "${benchmark}"
         USES_TERMINAL VERBATIM)
 
     if(BUILD_TESTING)
-        add_dependencies(doom-test-inputs ${firmware_inputs} "${start}-index-bench-sim" "${final}-index-bench-sim")
-        add_test(NAME "doom.ladder.${ladder}.smoke"
+        add_dependencies(doom-test-inputs ${firmware_inputs} "${start}${suffix}-index-bench-sim" "${final}${suffix}-index-bench-sim")
+        add_test(NAME "doom.ladder.${ladder}${suffix}.smoke"
             COMMAND ${common_command} --output "${directory}/smoke" --smoke)
-        set_tests_properties("doom.ladder.${ladder}.smoke" PROPERTIES LABELS doom TIMEOUT 600)
+        set_tests_properties("doom.ladder.${ladder}${suffix}.smoke" PROPERTIES LABELS doom TIMEOUT 600)
     endif()
 endfunction()

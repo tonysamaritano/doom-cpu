@@ -73,18 +73,12 @@ endforeach()
 include(sim/rd32i/Runner.cmake)
 add_custom_target(rd32i-base-sim)
 add_dependencies(rd32i-base-sim rd32i-sim)
-foreach(profile IN ITEMS rd32i-index-bench rd32im-index-bench rd32imd-index-bench rd32imd-tp-index-bench)
+get_property(bench_profiles GLOBAL PROPERTY DOOM_CPU_INDEX_BENCH_PROFILES)
+foreach(profile IN LISTS bench_profiles)
     doom_cpu_add_firmware_runner(${profile}-sim ${profile}
         APP sim/doom-index-bench EXECUTABLE doom_index_bench)
 endforeach()
 get_property(ladders GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS)
-foreach(ladder IN LISTS ladders)
-    get_property(rungs GLOBAL PROPERTY "DOOM_CPU_CORE_LADDERS.${ladder}.RUNGS")
-    foreach(rung IN LISTS rungs)
-        doom_cpu_add_firmware_runner(${rung}-index-bench-sim ${rung}-index-bench
-            APP sim/doom-index-bench EXECUTABLE doom_index_bench)
-    endforeach()
-endforeach()
 include(cmake/Firmware.cmake)
 include(cmake/RD32IBuiltins.cmake)
 add_subdirectory(sim/common "${PROJECT_BINARY_DIR}/targets/rd32-sim-common")
@@ -186,6 +180,8 @@ endforeach()
 include(tests/firmware/MicroarchSweep.cmake)
 doom_cpu_add_microarch_sweep(history doom-index-uncompressed-rd32imd benchmark-doom-index-rd32imd
     TABLE_SHA256 1665026ec9eb1aec026ec1bf8b6e3d0abb8101614dc45e78129855c509343d8c)
+doom_cpu_add_microarch_sweep(history doom-index-uncompressed-rd32imd-tp benchmark-doom-index-rd32imd-tp
+    VARIANT tp VARIANT_SYNTHESIS texel-pipeline-nangate45-synth)
 
 doom_cpu_add_physical(${cache_target} SYNTHESIS ${cache_target}-synth
     SETTINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/designs/risc-doom-cache-physical.cmake")

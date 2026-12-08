@@ -243,6 +243,10 @@ def publish(args, rows, reference_receipt):
             "| " + " | ".join("---" for _ in headings) + " |",
             *["| " + " | ".join(markdown_cells(row)) + " |" for row in rows],
         ]
+        if args.variant_stats:
+            area = chip_area(args.variant_stats, args.variant_top)
+            table.extend(["", f"The area columns describe the core. The shared "
+                          f"{args.variant_top} peripheral occupies {area:,.2f} µm² on Nangate45."])
         (temporary / "table.md").write_text("\n".join(table) + "\n", encoding="utf-8")
         report = {
             "first_interval": FIRST_INTERVAL, "last_interval": FRAMES,
@@ -262,6 +266,8 @@ def main():
     for option in ("final", "march", "mattr"):
         parser.add_argument(f"--{option}", required=True)
     parser.add_argument("--expect-table-sha256")
+    parser.add_argument("--variant-stats", type=Path)
+    parser.add_argument("--variant-top")
     parser.add_argument("--base-profile")
     parser.add_argument("--base-frames", type=int)
     parser.add_argument("--base-watchdog", type=int)
@@ -302,12 +308,13 @@ def main():
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda rung: run_rung(args, rung, FRAMES, shared_hashes), rungs))
-        for rung, (_, intervals, hashes) in zip(rungs, results):
+        for rung, (receipt, intervals, hashes) in zip(rungs, results):
             compare(rung["rung"], intervals, hashes, reference_intervals, reference_hashes)
             if rung["rung"] == args.final:
-                for frame in range(FIRST_INTERVAL, FRAMES + 1):
-                    if intervals[frame][0] != reference_intervals[frame][0]:
-                        raise ValueError(f"Final rung clock count differs at frame {frame}")
+                measured = receipt.with_name("intervals.csv").read_bytes()
+                reference = reference_path.with_name("intervals.csv").read_bytes()
+                if not reference.startswith(measured):
+                    raise ValueError("Final rung interval counters differ from the independent receipt")
 
         publish(args, measure_rows(rungs, results, args.final), reference_path)
         print(f"Verified {len(rungs)} rungs and wrote {args.output / 'table.md'}")

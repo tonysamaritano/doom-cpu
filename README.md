@@ -126,6 +126,25 @@ Clocks are means over frames 3–10 with one-cycle ROM and SRAM. Each step is me
 
 On the RD32IMD SoC with the `tp0` texel peripheral, the indexed Doom benchmark averages **765,506.4 clocks/frame over frames 2–40** with one-cycle ROM and SRAM.
 
+### History ladder with tp0
+
+Build `sweep-microarch-history-tp` to run the tp0 firmware across the same cores. Each rung matches the native frame hashes. The clock and retirement means and CPI below use frames 3–10 with one-cycle ROM and SRAM.
+
+| Core rung | Clocks/frame | Retired/frame | CPI |
+|---|---:|---:|---:|
+| base | 2,485,345.4 | 527,575.4 | 4.711 |
+| fetch | 2,066,933.6 | 527,575.4 | 3.918 |
+| forwarding | 1,464,300.4 | 527,575.4 | 2.776 |
+| load-bypass | 1,267,857.4 | 527,575.4 | 2.403 |
+| lsu-offer | 1,071,414.4 | 527,575.4 | 2.031 |
+| redirect | 1,021,053.5 | 527,575.4 | 1.935 |
+| booth | 970,295.4 | 527,575.4 | 1.839 |
+| outstanding | 837,744.1 | 527,575.4 | 1.588 |
+| predict | 807,116.4 | 527,575.4 | 1.530 |
+| icache | 1,611,332.8 | 527,575.4 | 3.054 |
+
+The core areas are given in the preceding table. The shared tp0 peripheral occupies 50,442.91 µm² on Nangate45.
+
 ## Explore the hardware
 
 Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45`, `risc-doom-core-nangate45` (RD32I), or `risc-doom-core-rd32im-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle’s extracted files in the [layout viewer](tools/html/index.html).
