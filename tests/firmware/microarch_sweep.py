@@ -108,6 +108,25 @@ def chip_area(path, top):
     return float(match[0])
 
 
+def xc7_estimates(path, top):
+    report = json.loads(Path(path).read_text(encoding="utf-8"))
+    creator = report.get("creator", "")
+    modules = report.get("modules", {})
+    if not creator.startswith("Yosys ") or f"\\{top}" not in modules:
+        raise ValueError(f"Expected Yosys xc7 core statistics in {path}")
+    cells = report.get("design", {}).get("num_cells_by_type", {})
+    if not cells or any(type(count) is not int or count < 0 for count in cells.values()):
+        raise ValueError(f"Invalid Yosys xc7 cell counts in {path}")
+    if any(cell.startswith(("DSP", "RAM")) for cell in cells):
+        raise ValueError(f"Unexpected dedicated arithmetic or memory cell in {path}")
+    lut_types = {f"LUT{width}" for width in range(1, 7)} | {"LUT6_2"}
+    return {
+        "xc7_lut_estimate": sum(count for cell, count in cells.items() if cell in lut_types),
+        "xc7_ff_estimate": sum(count for cell, count in cells.items() if cell.startswith("FD")),
+        "xc7_carry4_estimate": cells.get("CARRY4", 0),
+    }
+
+
 def compare(rung_name, intervals, hashes, reference_intervals, reference_hashes):
     if hashes != reference_hashes[:len(hashes)]:
         raise ValueError(f"Frame hashes differ for {rung_name}")
@@ -132,6 +151,7 @@ def measure_rows(rungs, measurements, final):
             "clocks": cycles, "retired": retired, "cpi": cycles / retired,
             "area": chip_area(rung["stats"], rung["top"]), "hash_match": True,
             "receipt": str(receipt),
+            **xc7_estimates(rung["xc7_stats"], rung["top"]),
         })
     base = rows[0]
     final_row = next(row for row in rows if row["rung"] == final)
@@ -167,6 +187,9 @@ COLUMNS = (
     ("area_pct_previous", "Area Δ % vs prior", "+.2f"),
     ("area_delta_base", "Δ µm² vs base", "+,.2f"),
     ("area_pct_base", "Area Δ % vs base", "+.2f"),
+    ("xc7_lut_estimate", "xc7 LUTs (Yosys estimate)", ",d"),
+    ("xc7_ff_estimate", "xc7 FFs (Yosys estimate)", ",d"),
+    ("xc7_carry4_estimate", "xc7 CARRY4s (Yosys estimate)", ",d"),
     ("hash_match", "Native hashes match", "s"),
 )
 

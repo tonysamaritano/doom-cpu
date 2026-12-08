@@ -1,0 +1,4 @@
+read_verilog -defer@verilog_arguments@
+hierarchy -check -top @design_TOP@@parameter_arguments@
+script platform-estimate.ys
+tee -o estimate.tmp.json stat -json -top @design_TOP@
