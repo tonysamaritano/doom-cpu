@@ -52,6 +52,22 @@ python3 tests/firmware/check_doom_index.py --verify-receipt \
 
 Pass the original run arguments with `--verify-receipt` to also match a result to specific inputs. The verifier prints the path to the receipt for the exact generation it read. Both data files are in that same directory. A failed run preserves the previous generation.
 
+## Watch the RD32IMD + tp0 simulation
+
+After configuring the default preset, open the continuous Doom demo in a macOS framebuffer window. Close the window to stop the simulation.
+
+```sh
+cmake --build --preset default --target view-doom-index-rd32imd-tp
+```
+
+The live ROM starts with DEMO1, then follows Doom’s repeating demo sequence. During playback, the terminal reports interval averages about once per second. **Clocks/frame** measures guest rendering cost. **MHz @ 35 fps** gives the chip clock needed to sustain Doom’s original frame rate for that interval with the simulated memory timing. **CPI** measures clocks per retired instruction, **TP0 busy** measures the fraction of clocks spent processing texels, and **Host fps** measures playback speed on your machine. Timing starts at the first completed frame to exclude boot and level loading.
+
+For a reproducible snapshot, run `cmake --build --preset default --target capture-doom-index-rd32imd-tp`. It uses the 40-frame benchmark ROM and writes `build/targets/rd32imd-tp-index-bench-sim/doom-frame.ppm`. Both ROMs use the same tp0 Verilator model. The [launcher](sim/doom-index-bench/launch.py) resolves the guest symbols and supplies the palette. The runner accepts `--framebuffer-window`, `--framebuffer-out IMAGE.ppm`, or both, along with `--palette PALETTE.rgb` (256 RGB triples).
+
+When the firmware retires its frame-ready marker, the simulator can read the completed 320×200 buffer directly from RTL SRAM. The host maps each byte to an RGB triple using the first palette in the shareware IWAD’s `PLAYPAL` lump. This phase uses a fixed palette. The display issues no guest bus transactions.
+
+All memory is local to the simulation. SRAM lives in the SoC model, and the harness serves the firmware and embedded IWAD through the SoC’s one-cycle ROM interface.
+
 ## Iterate on firmware with the interpreter
 
 The interpreter runs the same raw ROM as Verilator. Select the firmware's SoC profile to use its memory map, devices, and ISA features.

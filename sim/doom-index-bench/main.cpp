@@ -1,7 +1,9 @@
+#include "display.h"
 #include "rom_image.h"
 #include "verilated_sram.h"
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cinttypes>
 #include <cstdio>
 #include <filesystem>
@@ -9,7 +11,65 @@
 #include <string>
 #include <string_view>
 
-static constexpr size_t frame_bytes = 320 * 200;
+static constexpr ImageSize frame_size{320, 200};
+static constexpr size_t frame_bytes = frame_size.width * frame_size.height;
+using IndexedFrame = std::array<uint8_t, frame_bytes>;
+using Palette = std::array<std::array<uint8_t, 3>, 256>;
+
+struct DisplayOptions
+{
+    const char *palette_path = nullptr;
+    const char *image_path = nullptr;
+    bool window = false;
+    bool require_completion = false;
+    bool live_stats = false;
+};
+
+static bool parse_display_options(int argc, char **argv,
+                                  DisplayOptions &options)
+{
+    for (int i = 9; i < argc; ++i)
+    {
+        const std::string_view arg = argv[i];
+        if (arg == "--require-completion" && !options.require_completion)
+            options.require_completion = true;
+        else if (arg == "--live-stats" && !options.live_stats)
+            options.live_stats = true;
+        else if (arg == "--framebuffer-window" && !options.window)
+            options.window = true;
+        else if (arg == "--palette" && !options.palette_path && i + 1 < argc)
+            options.palette_path = argv[++i];
+        else if (arg == "--framebuffer-out" && !options.image_path &&
+                 i + 1 < argc)
+            options.image_path = argv[++i];
+        else
+            return false;
+    }
+    return (options.window || options.image_path) ==
+           (options.palette_path != nullptr);
+}
+
+static bool load_palette(const char *path, Palette &palette)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (file.read(reinterpret_cast<char *>(palette.data()), sizeof(palette)) &&
+        file.peek() == std::char_traits<char>::eof() && !file.bad())
+        return true;
+    std::fprintf(stderr, "Expected a 768-byte RGB palette at %s\n", path);
+    return false;
+}
+
+static void colorize(const IndexedFrame &indices, const Palette &palette,
+                     std::vector<uint8_t> &pixels)
+{
+    pixels.clear();
+    pixels.reserve(frame_bytes * 3);
+    for (uint8_t index : indices)
+    {
+        const auto &color = palette[index];
+        pixels.insert(pixels.end(), color.begin(), color.end());
+    }
+}
 
 #ifdef DOOM_INDEX_TEXEL_METRICS
 struct TexelMetrics
@@ -41,6 +101,60 @@ struct TexelMetrics
 };
 #endif
 
+struct LiveStats
+{
+    using Clock = std::chrono::steady_clock;
+    struct Marker
+    {
+        uint64_t frame, clocks, retired, busy_clocks;
+        Clock::time_point time;
+    };
+
+    bool sample(uint64_t frame, uint64_t clocks, uint64_t retired,
+                uint64_t busy_clocks)
+    {
+        latest = {frame, clocks, retired, busy_clocks, Clock::now()};
+        if (frame == 1)
+            baseline = latest;
+        return latest.time - baseline.time < std::chrono::seconds(1) || flush();
+    }
+
+    bool flush()
+    {
+        if (latest.frame == baseline.frame)
+            return true;
+
+        const double clocks = latest.clocks - baseline.clocks;
+        const double frames = latest.frame - baseline.frame;
+        const double retired = latest.retired - baseline.retired;
+        const double seconds =
+            std::chrono::duration<double>(latest.time - baseline.time).count();
+        const double clocks_per_frame = clocks / frames;
+        if (!printed_header)
+        {
+            std::printf("%8s %14s %8s %14s %10s %10s\n", "Frame",
+                        "Clocks/frame", "CPI", "MHz @ 35 fps", "TP0 busy",
+                        "Host fps");
+            printed_header = true;
+        }
+        std::printf("%8" PRIu64 " %14.0f %8.3f %14.2f", latest.frame,
+                    clocks_per_frame, clocks / retired,
+                    clocks_per_frame * 35 / 1'000'000);
+#ifdef DOOM_INDEX_TEXEL_METRICS
+        const double busy = latest.busy_clocks - baseline.busy_clocks;
+        std::printf(" %9.1f%%", busy / clocks * 100);
+#else
+        std::printf(" %10s", "-");
+#endif
+        std::printf(" %10.2f\n", frames / seconds);
+        baseline = latest;
+        return std::fflush(stdout) == 0;
+    }
+
+    Marker baseline{}, latest{};
+    bool printed_header = false;
+};
+
 template <typename T>
 static bool parse_unsigned(std::string_view argument, T &value)
 {
@@ -49,43 +163,41 @@ static bool parse_unsigned(std::string_view argument, T &value)
     return result.ec == std::errc{} && result.ptr == end;
 }
 
-static bool capture(const VerilatedSram &sram, size_t offset,
-                    const std::filesystem::path &directory, unsigned frame)
+static bool capture(const IndexedFrame &pixels,
+                    const std::filesystem::path &directory, uint64_t frame)
 {
     const auto path = directory / ("frame-" + std::to_string(frame) + ".idx");
-    std::array<uint8_t, frame_bytes> pixels;
-    for (size_t i = 0; i < pixels.size(); ++i)
-        pixels[i] = sram[offset + i];
-
     std::ofstream file(path, std::ios::binary);
     file.write(reinterpret_cast<const char *>(pixels.data()), pixels.size());
     file.close();
     if (!file)
-        std::fprintf(stderr, "Cannot write frame %u to %s\n", frame,
+        std::fprintf(stderr, "Cannot write frame %" PRIu64 " to %s\n", frame,
                      path.string().c_str());
     return static_cast<bool>(file);
 }
 
 int main(int argc, char **argv)
 {
-    unsigned frames;
-    uint64_t cycle_limit;
+    uint64_t frames, cycle_limit;
     uint32_t ready_pc, completed_pc, failed_pc, framebuffer;
-    const bool require_completion =
-        argc == 10 && std::string_view(argv[9]) == "--require-completion";
-    if ((argc != 9 && !require_completion) ||
-        !parse_unsigned(argv[3], frames) || frames == 0 ||
-        !parse_unsigned(argv[4], cycle_limit) || cycle_limit == 0 ||
+    DisplayOptions options;
+    if (argc < 9 || !parse_unsigned(argv[3], frames) ||
+        !parse_unsigned(argv[4], cycle_limit) ||
         !parse_unsigned(argv[5], ready_pc) ||
         !parse_unsigned(argv[6], completed_pc) ||
         !parse_unsigned(argv[7], failed_pc) ||
-        !parse_unsigned(argv[8], framebuffer))
+        !parse_unsigned(argv[8], framebuffer) ||
+        !parse_display_options(argc, argv, options))
     {
-        std::fputs("Usage: doom_index_bench ROM CAPTURE_DIR FRAME_COUNT "
-                   "CYCLE_LIMIT READY_PC COMPLETED_PC FAILED_PC FRAMEBUFFER "
-                   "[--require-completion]\n"
-                   "Pass PC and framebuffer addresses in decimal.\n",
-                   stderr);
+        std::fputs(
+            "Usage: doom_index_bench ROM CAPTURE_DIR FRAME_COUNT "
+            "CYCLE_LIMIT READY_PC COMPLETED_PC FAILED_PC FRAMEBUFFER "
+            "[--require-completion] [--live-stats] [--palette PALETTE.rgb "
+            "[--framebuffer-window] [--framebuffer-out IMAGE.ppm]]\n"
+            "Pass PC and framebuffer addresses in decimal. Use 0 for "
+            "an unlimited frame or cycle count and - for CAPTURE_DIR "
+            "to skip indexed captures.\n",
+            stderr);
         return 1;
     }
     if (framebuffer < RD32I_SRAM_BASE ||
@@ -94,11 +206,35 @@ int main(int argc, char **argv)
         std::fputs("Indexed framebuffer exceeds SRAM\n", stderr);
         return 1;
     }
+#ifndef RD32I_FRAMEBUFFER_WINDOW
+    if (options.window)
+    {
+        std::fputs("Framebuffer window requires macOS\n", stderr);
+        return 1;
+    }
+#endif
+    Palette palette;
+    if (options.palette_path && !load_palette(options.palette_path, palette))
+        return 1;
     const auto rom = load_rom(argv[1], RD32I_ROM_SIZE);
     if (rom.empty())
         return 1;
 
     const std::filesystem::path directory(argv[2]);
+    const bool capture_indexed = directory != "-";
+    std::vector<uint8_t> pixels;
+#ifdef RD32I_FRAMEBUFFER_WINDOW
+    std::unique_ptr<FramebufferWindow> window;
+    if (options.window)
+    {
+        window = std::make_unique<FramebufferWindow>(frame_size, false);
+        if (!window->is_open())
+        {
+            std::fputs("Cannot open framebuffer window\n", stderr);
+            return 1;
+        }
+    }
+#endif
     const size_t frame_offset = framebuffer - RD32I_SRAM_BASE;
     VerilatedContext context;
     context.threads(1);
@@ -110,10 +246,11 @@ int main(int argc, char **argv)
 #ifdef DOOM_INDEX_TEXEL_METRICS
     TexelMetrics texel_metrics;
 #endif
+    LiveStats stats;
     uint64_t retired = 0;
-    unsigned frame = 0;
+    uint64_t frame = 0;
     uint64_t cycle = 0;
-    for (; cycle < cycle_limit; ++cycle)
+    for (; cycle_limit == 0 || cycle < cycle_limit; ++cycle)
     {
         soc.reset = cycle < 2;
         soc.clk = 0;
@@ -133,24 +270,33 @@ int main(int argc, char **argv)
         {
             std::fprintf(stderr,
                          "Doom benchmark failed at cycle %" PRIu64
-                         " after %u frames\n",
+                         " after %" PRIu64 " frames\n",
                          cycle + 1, frame);
             return 1;
         }
+#ifdef RD32I_FRAMEBUFFER_WINDOW
+        if (window && cycle % 4096 == 0 && !window->poll_events())
+        {
+            window.reset();
+            break;
+        }
+#endif
         if (!retiring)
             continue;
         ++retired;
         if (pc == completed_pc)
         {
-            if (frame == frames)
+            if (frames == 0 || frame == frames)
                 break;
-            std::fprintf(stderr, "Doom benchmark ended after %u of %u frames\n",
+            std::fprintf(stderr,
+                         "Doom benchmark ended after %" PRIu64 " of %" PRIu64
+                         " frames\n",
                          frame, frames);
             return 1;
         }
         if (pc != ready_pc)
             continue;
-        if (frame == frames)
+        if (frames != 0 && frame == frames)
         {
             std::fputs("Doom benchmark submitted an extra frame\n", stderr);
             return 1;
@@ -158,25 +304,64 @@ int main(int argc, char **argv)
 
         // The retired marker follows the stores for the completed frame.
         ++frame;
-        if (!capture(sram, frame_offset, directory, frame))
-            return 1;
-        std::printf("%" PRIu64 ",%" PRIu64, cycle + 1, retired);
-#ifdef DOOM_INDEX_TEXEL_METRICS
-        texel_metrics.print_marker_counters();
+        const bool save_image =
+            options.image_path &&
+            (options.window || frames == 0 || frame == frames);
+        bool show_image = false;
+#ifdef RD32I_FRAMEBUFFER_WINDOW
+        show_image = static_cast<bool>(window);
 #endif
-        std::putchar('\n');
-        if (frame == frames && !require_completion)
+        if (capture_indexed || save_image || show_image)
+        {
+            IndexedFrame indices;
+            for (size_t i = 0; i < indices.size(); ++i)
+                indices[i] = sram[frame_offset + i];
+            if (capture_indexed && !capture(indices, directory, frame))
+                return 1;
+            if (save_image || show_image)
+                colorize(indices, palette, pixels);
+#ifdef RD32I_FRAMEBUFFER_WINDOW
+            if (window && !window->show(pixels))
+                return 1;
+#endif
+        }
+        if (options.live_stats)
+        {
+            uint64_t busy_clocks = 0;
+#ifdef DOOM_INDEX_TEXEL_METRICS
+            busy_clocks = texel_metrics.busy_clocks;
+#endif
+            if (!stats.sample(frame, cycle + 1, retired, busy_clocks))
+                return 1;
+        }
+        else
+        {
+            std::printf("%" PRIu64 ",%" PRIu64, cycle + 1, retired);
+#ifdef DOOM_INDEX_TEXEL_METRICS
+            texel_metrics.print_marker_counters();
+#endif
+            std::putchar('\n');
+        }
+        if (frames != 0 && frame == frames && !options.require_completion)
             break;
     }
 
-    if (cycle == cycle_limit)
+    if (cycle_limit != 0 && cycle == cycle_limit)
     {
         std::fprintf(stderr,
                      "Doom benchmark timed out after %" PRIu64
-                     " clocks (%u of %u frames)\n",
-                     cycle_limit, frame, frames);
+                     " clocks after %" PRIu64 " frames\n",
+                     cycle_limit, frame);
         return 1;
     }
     soc.final();
-    return std::fflush(stdout) == 0 ? 0 : 1;
+    if ((options.live_stats && !stats.flush()) || std::fflush(stdout) != 0 ||
+        (options.image_path && !pixels.empty() &&
+         !write_ppm(options.image_path, frame_size, pixels)))
+        return 1;
+#ifdef RD32I_FRAMEBUFFER_WINDOW
+    if (window)
+        window->wait_until_closed();
+#endif
+    return 0;
 }

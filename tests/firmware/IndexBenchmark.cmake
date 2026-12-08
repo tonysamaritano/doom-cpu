@@ -37,7 +37,7 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
     get_target_property(simulator ${runner} DOOM_CPU_RUNNER_EXECUTABLE)
     set(directory "${PROJECT_BINARY_DIR}/targets/${runner}")
     set(rom "${PROJECT_BINARY_DIR}/targets/${image}/${image}")
-    set(command "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_doom_index.py"
+    set(command "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_doom_index.py"
         --sim "${simulator}" --rom "${rom}.bin" --elf "${rom}.elf"
         --objdump "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
         --reference "$<TARGET_FILE:doomgeneric_index_reference>" --wad "${doomgeneric_wad}"
@@ -61,6 +61,28 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
         math(EXPR timeout "240 * ${watchdog_scale}")
         add_test(NAME "${test}" COMMAND ${command} --frames 8 --output "${directory}/tests/gameplay")
         set_tests_properties("${test}" PROPERTIES LABELS doom TIMEOUT ${timeout})
+        if(profile STREQUAL "rd32imd-tp-index-bench")
+            add_test(NAME doom.index.memory-display-rd32imd-tp
+                COMMAND "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_doom_index_display.py"
+                    "${PROJECT_SOURCE_DIR}/sim/doom-index-bench/launch.py"
+                    "${simulator}" "${rom}.bin" "${rom}.elf"
+                    "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                    "${doomgeneric_wad}" "${directory}/tests")
+            set_tests_properties(doom.index.memory-display-rd32imd-tp
+                PROPERTIES LABELS doom TIMEOUT ${timeout})
+            set(live_image doom-index-live-rd32imd-tp)
+            get_target_property(live_rom ${live_image} DOOM_CPU_FIRMWARE_ROM)
+            get_target_property(live_elf ${live_image} DOOM_CPU_FIRMWARE_ELF)
+            add_dependencies(doom-test-inputs ${live_image})
+            add_test(NAME doom.index.live-rd32imd-tp
+                COMMAND "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_doom_index_live.py"
+                    "${simulator}" "${live_rom}" "${live_elf}"
+                    "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                    "${directory}/tests")
+            set_tests_properties(doom.index.live-rd32imd-tp PROPERTIES LABELS doom TIMEOUT 300)
+        endif()
         if(benchmark_BASELINE_INTERVALS_SHA256)
             set(parity_test "doom.index.receipt-parity${suffix}")
             set(frame_manifest_sha256 0a97e24628fbd788a55b3d3fce80babac210e468579ee2d4d9c9455de2fbf462)

@@ -16,12 +16,14 @@ import tempfile
 from uuid import uuid4
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sim" / "doom-index-bench"))
+import benchmark_symbols
+from benchmark_symbols import symbol_addresses
+
+
 FRAME_BYTES = 320 * 200
 FRAME_COUNT = 40
-STACK_BYTES = 64 * 1024
 NATIVE_GOLDEN = Path(__file__).with_name("doomgeneric_index.sha256")
-SYMBOLS = ("benchmark_frame_ready", "benchmark_complete", "benchmark_failed", "doom_framebuffer")
-STACK_SYMBOLS = ("__stack_top", "__llvm_libc_heap_limit")
 INPUTS = ("sim", "rom", "elf", "objdump", "reference", "wad")
 RESULTS = ("intervals.csv", "frames.sha256")
 TEXEL_COUNTERS = ("engine_busy_clocks", "fence_wait_clocks", "submit_stall_clocks",
@@ -60,6 +62,7 @@ def benchmark_inputs(args):
     return {
         **{name: file_digest(getattr(args, name)) for name in INPUTS},
         "checker": file_digest(Path(__file__)),
+        "benchmark_symbols": file_digest(Path(benchmark_symbols.__file__)),
         "native_golden": file_digest(NATIVE_GOLDEN),
     }
 
@@ -182,25 +185,6 @@ def verify_receipt(output, request, expected_outputs=None):
             raise ValueError(f"{name} does not match {path}")
     verify_expected_outputs(receipt["output_sha256"], expected_outputs, path)
     return path
-
-
-def symbol_addresses(objdump, elf):
-    table = subprocess.check_output([objdump, "--syms", elf], text=True)
-    required = set(SYMBOLS + STACK_SYMBOLS)
-    addresses = {}
-    for line in table.splitlines():
-        fields = line.split()
-        if fields and fields[-1] in required:
-            addresses[fields[-1]] = int(fields[0], 16)
-    missing = required - addresses.keys()
-    if missing:
-        raise ValueError(f"Missing symbols in {elf}: {', '.join(sorted(missing))}")
-
-    reserved = addresses["__stack_top"] - addresses["__llvm_libc_heap_limit"]
-    if reserved != STACK_BYTES:
-        raise ValueError(f"{elf} reserves {reserved:,} stack bytes above the libc heap, "
-                         f"expected {STACK_BYTES:,}")
-    return [str(addresses[name]) for name in SYMBOLS]
 
 
 def check_tier1_opcodes(objdump, elf, texel_metrics):

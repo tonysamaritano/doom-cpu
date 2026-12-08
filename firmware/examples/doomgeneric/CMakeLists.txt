@@ -7,6 +7,7 @@ if(NOT EXISTS "${engine}/doomgeneric.c")
     add_custom_target(doom-index-uncompressed-rd32i DEPENDS doomgeneric-source)
     add_custom_target(doom-index-uncompressed-rd32imd DEPENDS doomgeneric-source)
     add_custom_target(doom-index-uncompressed-rd32imd-tp DEPENDS doomgeneric-source)
+    add_custom_target(doom-index-live-rd32imd-tp DEPENDS doomgeneric-source)
     return()
 endif()
 
@@ -80,3 +81,12 @@ add_doomgeneric_image(rd32im-index-bench doom-index-uncompressed)
 add_doomgeneric_image(rd32i-index-bench doom-index-uncompressed-rd32i)
 add_doomgeneric_image(rd32imd-index-bench doom-index-uncompressed-rd32imd)
 add_doomgeneric_image(rd32imd-tp-index-bench doom-index-uncompressed-rd32imd-tp)
+
+doom_cpu_add_firmware_image(doom-index-live-rd32imd-tp
+    PROFILE rd32imd-tp-index-bench STARTUP CRT0 CONSOLE STDIO
+    SOURCES live_platform.c benchmark_markers.S wad.S
+    LIBRARIES doomgeneric-tp libc builtins ASM_INCLUDES "${doomgeneric_wad}"
+    C_HEADERS stdio.h stdlib.h string.h
+    C_OPTIONS -ffunction-sections -fdata-sections
+    LINK_OPTIONS --gc-sections --defsym=__stack_reserve=65536)
+add_dependencies(doom-index-live-rd32imd-tp doomgeneric-headers doomgeneric-wad)
