@@ -275,8 +275,13 @@ bool Bus::store_texel(uint32_t offset, unsigned width, uint32_t value)
 
 void Bus::draw_texels(bool column, uint32_t colormap)
 {
-    // The SoC uses the renderer's default screen stride and texture geometry.
-    constexpr uint32_t column_stride = 320, column_mask = 127, span_last = 4095;
+    // The SoC instantiates the generated default stride and texture geometry.
+    constexpr uint32_t column_stride = TEXEL_PIPELINE_STRIDE;
+    constexpr unsigned tile_bits = TEXEL_PIPELINE_SPAN_TILE_BITS;
+    constexpr uint32_t tile_mask = (1u << tile_bits) - 1;
+    constexpr uint32_t column_mask =
+        (1u << TEXEL_PIPELINE_COLUMN_WRAP_BITS) - 1;
+    constexpr uint32_t span_last = (1u << (2 * tile_bits)) - 1;
     constexpr uint32_t colormap_last_offset = 255;
     const uint32_t stride = column ? column_stride : 1;
     auto command = texel;
@@ -307,9 +312,12 @@ void Bus::draw_texels(bool column, uint32_t colormap)
     uint32_t dest_offset = command.dest - ram_base;
     do
     {
-        const uint32_t index = column ? (command.position >> 16) & column_mask
-                                      : ((command.position >> 4) & 0x0fc0) |
-                                            (command.position >> 26);
+        // Span: y from position bits 15 down, x from bits 31 down.
+        const uint32_t index =
+            column ? (command.position >> 16) & column_mask
+                   : ((command.position >> (16 - 2 * tile_bits)) &
+                      (tile_mask << tile_bits)) |
+                         (command.position >> (32 - tile_bits));
         const uint8_t sample = ram[texture_offset + index];
         ram[dest_offset] = ram[map_offset + sample];
         command.position += command.step;

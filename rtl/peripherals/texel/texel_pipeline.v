@@ -4,8 +4,9 @@
 // the sequencer issues one memory operation at a time.
 module texel_pipeline
     #(parameter [31 : 0] SRAM_BASE = 32'h10000000, SRAM_MASK = 32'hfff80000,
-      parameter [31 : 0] STRIDE = 32'd320,
-      parameter integer SPAN_TILE_BITS = 6, COLUMN_WRAP_BITS = 7,
+      parameter [31 : 0] STRIDE = `TEXEL_PIPELINE_STRIDE,
+      parameter integer SPAN_TILE_BITS = `TEXEL_PIPELINE_SPAN_TILE_BITS,
+      parameter integer COLUMN_WRAP_BITS = `TEXEL_PIPELINE_COLUMN_WRAP_BITS,
       parameter integer COMBINE_SPANS = 1)
     (input wire clk, reset,
      input wire mmio_req_valid, mmio_req_write,

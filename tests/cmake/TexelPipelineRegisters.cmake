@@ -11,3 +11,14 @@ set(expected
 if(NOT c_defines STREQUAL expected OR NOT rtl_defines STREQUAL expected)
     message(FATAL_ERROR "Texel pipeline register ABI mismatch\nExpected: ${expected}\nC: ${c_defines}\nRTL: ${rtl_defines}")
 endif()
+
+file(STRINGS "${REGISTERS}/texel_pipeline_regs.h" c_geometry
+    REGEX "^#define TEXEL_PIPELINE_(STRIDE|SPAN_TILE_BITS|COLUMN_WRAP_BITS) ")
+file(STRINGS "${REGISTERS}/texel_pipeline_regs.vh" rtl_geometry
+    REGEX "^`define TEXEL_PIPELINE_(STRIDE|SPAN_TILE_BITS|COLUMN_WRAP_BITS) ")
+list(TRANSFORM c_geometry REPLACE "^#define TEXEL_PIPELINE_([^ ]+) ([0-9]+)u$" "\\1=\\2")
+list(TRANSFORM rtl_geometry REPLACE "^`define TEXEL_PIPELINE_([^ ]+) ([0-9]+)$" "\\1=\\2")
+set(expected_geometry STRIDE=320 SPAN_TILE_BITS=6 COLUMN_WRAP_BITS=7)
+if(NOT c_geometry STREQUAL expected_geometry OR NOT rtl_geometry STREQUAL expected_geometry)
+    message(FATAL_ERROR "Texel pipeline geometry mismatch\nExpected: ${expected_geometry}\nC: ${c_geometry}\nRTL: ${rtl_geometry}")
+endif()

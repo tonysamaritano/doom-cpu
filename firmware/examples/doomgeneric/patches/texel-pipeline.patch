@@ -25,14 +25,16 @@
  
 --- a/r_draw.c
 +++ b/r_draw.c
-@@ -35,6 +35,10 @@
+@@ -35,6 +35,12 @@
  
  // State.
  #include "doomstat.h"
 +#include "texel_pipeline.h"
++#include "texel_pipeline_regs.h"
 +
-+_Static_assert(SCREENWIDTH == 320 && FRACBITS == 16,
-+               "texel pipeline requires a 320-byte stride and 16-bit fraction");
++_Static_assert(SCREENWIDTH == TEXEL_PIPELINE_STRIDE && FRACBITS == 16 &&
++                   TEXEL_PIPELINE_SPAN_TILE_BITS == 6 && TEXEL_PIPELINE_COLUMN_WRAP_BITS == 7,
++               "texel pipeline geometry must match the 64x64 flats and 128-texel columns");
  
  
  // ?
