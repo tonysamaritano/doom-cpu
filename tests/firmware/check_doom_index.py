@@ -2,12 +2,17 @@
 
 import argparse
 import csv
+import fcntl
 import hashlib
+import json
+import os
 from pathlib import Path
 import re
+import shutil
 import statistics
 import subprocess
 import tempfile
+from uuid import uuid4
 
 
 FRAME_BYTES = 320 * 200
@@ -16,6 +21,146 @@ STACK_BYTES = 64 * 1024
 NATIVE_GOLDEN = Path(__file__).with_name("doomgeneric_index.sha256")
 SYMBOLS = ("benchmark_frame_ready", "benchmark_complete", "benchmark_failed", "doom_framebuffer")
 STACK_SYMBOLS = ("__stack_top", "__llvm_libc_heap_limit")
+INPUTS = ("sim", "rom", "elf", "objdump", "reference", "wad")
+RESULTS = ("intervals.csv", "frames.sha256")
+RECEIPT = "receipt.json"
+CURRENT = ".current"
+GENERATIONS = ".generations"
+
+
+def file_digest(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def source_state(directory):
+    if not (directory / ".git").exists():
+        return None
+    git = ["git", "--no-optional-locks", "-C", directory]
+    try:
+        revision = subprocess.check_output(
+            [*git, "rev-parse", "HEAD"], stderr=subprocess.DEVNULL, text=True,
+        ).strip()
+        status = subprocess.check_output(
+            [*git, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"],
+            stderr=subprocess.DEVNULL, text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return {"revision": revision, "tracked_changes": bool(status)}
+
+
+def benchmark_inputs(args):
+    return {
+        **{name: file_digest(getattr(args, name)) for name in INPUTS},
+        "checker": file_digest(Path(__file__)),
+        "native_golden": file_digest(NATIVE_GOLDEN),
+    }
+
+
+def benchmark_request(args):
+    root = Path(__file__).resolve().parents[2]
+    return {
+        "profile": args.profile,
+        "memory_model": args.memory_model,
+        "frames": args.frames,
+        "warmup": args.warmup,
+        "cycle_limit": args.cycle_limit_scale * (100_000_000 + (args.frames - 1) * 50_000_000),
+        "require_tier1": args.require_tier1,
+        "invocation_sources": {
+            "doom_cpu": source_state(root),
+            "llvm": source_state(root / "toolchain/llvm-project"),
+            "doomgeneric": source_state(root / "third_party/doomgeneric"),
+        },
+        "input_sha256": benchmark_inputs(args),
+    }
+
+
+def sync_path(path):
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def point_to_generation(scratch, output, generation):
+    pending = scratch / CURRENT
+    pending.symlink_to(generation.relative_to(output), target_is_directory=True)
+    pending.replace(output / CURRENT)
+    sync_path(output)
+
+
+def install_result_aliases(scratch, output, generations):
+    filenames = (*RESULTS, RECEIPT)
+    if not (output / CURRENT).is_symlink():
+        existing = [name for name in filenames if (output / name).is_file()]
+        if existing:
+            legacy = generations / f"legacy-{uuid4().hex}"
+            legacy.mkdir()
+            for name in existing:
+                shutil.copyfile(output / name, legacy / name)
+                sync_path(legacy / name)
+            sync_path(legacy)
+            sync_path(generations)
+            # During migration, converted aliases must still expose the old result.
+            point_to_generation(scratch, output, legacy)
+
+    for name in filenames:
+        result = output / name
+        alias = str(Path(CURRENT) / name)
+        if not result.is_symlink() or os.readlink(result) != alias:
+            pending = scratch / name
+            pending.symlink_to(alias)
+            pending.replace(result)
+
+
+def publish_results(staging, output, request, native_digest, completed):
+    receipt = {
+        "version": 1,
+        "request": request,
+        "native_frame_sha256": native_digest,
+        "completion_marker_verified": completed,
+        "output_sha256": {name: file_digest(staging / name) for name in RESULTS},
+    }
+    staged_receipt = staging / RECEIPT
+    staged_receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    for name in (*RESULTS, RECEIPT):
+        sync_path(staging / name)
+    sync_path(staging)
+
+    with (output / ".publish.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        generations = output / GENERATIONS
+        generations.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".publish-", dir=output) as temporary:
+            scratch = Path(temporary)
+            install_result_aliases(scratch, output, generations)
+            generation = generations / f"run-{uuid4().hex}"
+            staging.replace(generation)
+            sync_path(generations)
+            point_to_generation(scratch, output, generation)
+
+
+def verify_receipt(output, request):
+    # Resolve once so a concurrent publication cannot change any path below us.
+    generation = (output / CURRENT).resolve(strict=True)
+    path = generation / RECEIPT
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(receipt, dict) or receipt.get("version") != 1
+            or not isinstance(receipt.get("request"), dict)
+            or not isinstance(receipt.get("output_sha256"), dict)
+            or set(receipt["output_sha256"]) != set(RESULTS)):
+        raise ValueError(f"Invalid benchmark receipt in {path}")
+    if request is not None and receipt["request"] != request:
+        raise ValueError(f"No matching successful benchmark receipt in {path} for the requested inputs")
+    for name, digest in receipt["output_sha256"].items():
+        if file_digest(generation / name) != digest:
+            raise ValueError(f"{name} does not match {path}")
+    return path
 
 
 def symbol_addresses(objdump, elf):
@@ -88,32 +233,58 @@ def frame_intervals(totals, frames, warmup):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("sim", "rom", "elf", "objdump", "reference", "wad", "output"):
-        parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--frames", type=int, required=True)
-    parser.add_argument("--warmup", type=int, default=1)
-    parser.add_argument("--cycle-limit-scale", type=int, default=1,
+    for name in INPUTS:
+        parser.add_argument(f"--{name}", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--profile", help="SoC profile used by the simulation")
+    parser.add_argument("--memory-model", help="timing model used by the simulation")
+    parser.add_argument("--frames", type=int)
+    parser.add_argument("--warmup", type=int)
+    parser.add_argument("--cycle-limit-scale", type=int,
                         help="multiply the simulated-cycle watchdog for a slower CPU")
     parser.add_argument("--require-tier1", action="store_true",
                         help="check for Tier 1 instructions in the intended Doom routines")
+    parser.add_argument("--verify-receipt", action="store_true",
+                        help="verify published outputs; repeat the run arguments to also check their identity")
     args = parser.parse_args()
 
-    if not 1 <= args.warmup < args.frames <= FRAME_COUNT:
-        parser.error(f"Require 1 <= warmup < frames <= {FRAME_COUNT}")
-    if args.cycle_limit_scale < 1:
-        parser.error("Require a positive cycle limit scale")
+    request_fields = (*INPUTS, "frames", "warmup", "cycle_limit_scale", "profile", "memory_model")
+    wants_request = not args.verify_receipt or args.require_tier1 or any(
+        getattr(args, name) is not None for name in request_fields
+    )
 
     try:
+        request = None
+        if wants_request:
+            missing = [f"--{name}" for name in (*INPUTS, "frames") if getattr(args, name) is None]
+            if missing:
+                parser.error(f"Required run arguments: {', '.join(missing)}")
+            if args.warmup is None:
+                args.warmup = 1
+            if args.cycle_limit_scale is None:
+                args.cycle_limit_scale = 1
+            if not 1 <= args.warmup < args.frames <= FRAME_COUNT:
+                parser.error(f"Require 1 <= warmup < frames <= {FRAME_COUNT}")
+            if args.cycle_limit_scale < 1:
+                parser.error("Require a positive cycle limit scale")
+            for name in ("sim", "objdump"):
+                executable = shutil.which(str(getattr(args, name)))
+                if executable:
+                    setattr(args, name, Path(executable).resolve())
+            request = benchmark_request(args)
+
+        if args.verify_receipt:
+            print(f"Verified benchmark receipt {verify_receipt(args.output, request)}")
+            return
+
         args.output.mkdir(parents=True, exist_ok=True)
         addresses = symbol_addresses(args.objdump, args.elf)
         if args.require_tier1:
             check_tier1_opcodes(args.objdump, args.elf)
             print("Verified Tier 1 instructions in Doom fixed-point and renderer routines")
-        # Allow room for initialization and a slower implementation of each frame.
-        cycle_limit = args.cycle_limit_scale * (100_000_000 + (args.frames - 1) * 50_000_000)
-        completion = ["--require-completion"] if args.frames == FRAME_COUNT else []
-        report = args.output / "intervals.csv"
-        manifest = args.output / "frames.sha256"
+        completed = args.frames == FRAME_COUNT
+        completion = ["--require-completion"] if completed else []
+        report, manifest = (args.output / name for name in RESULTS)
         with tempfile.TemporaryDirectory(dir=args.output) as directory:
             staging = Path(directory).resolve()
             native = staging / "native"
@@ -128,7 +299,7 @@ def main():
                 raise ValueError(f"Native DEMO1 SHA-256 is {native_digest}, "
                                  f"expected {golden_digest}")
             totals = subprocess.check_output(
-                [args.sim, args.rom, guest, str(args.frames), str(cycle_limit),
+                [args.sim, args.rom, guest, str(args.frames), str(request["cycle_limit"]),
                  *addresses, *completion],
                 text=True,
             )
@@ -138,17 +309,20 @@ def main():
                     raise ValueError(f"Frame {frame} SHA-256 is {digest}, "
                                      f"native Doom rendered {reference}")
             intervals = frame_intervals(totals, args.frames, args.warmup)
-            staged_report = staging / report.name
+            result = staging / "results"
+            result.mkdir()
+            staged_report = result / report.name
             with staged_report.open("w", newline="") as csvfile:
                 writer = csv.writer(csvfile)
                 writer.writerow(("frame", "cycles", "retired_instructions"))
                 writer.writerows(intervals)
-            staged_manifest = staging / manifest.name
+            staged_manifest = result / manifest.name
             hash_lines = (f"{digest}  frame-{frame}.idx\n"
                           for frame, digest in enumerate(actual, start=1))
             staged_manifest.write_text("".join(hash_lines))
-            staged_report.replace(report)
-            staged_manifest.replace(manifest)
+            if benchmark_inputs(args) != request["input_sha256"]:
+                raise ValueError("Benchmark inputs changed during the run")
+            publish_results(result, args.output, request, native_digest, completed)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 
@@ -161,6 +335,7 @@ def main():
     print(f"Cycle range {min(cycles):,}–{max(cycles):,}")
     print(f"Per-frame measurements in {report}")
     print(f"Verified frame hashes in {manifest}")
+    print(f"Benchmark receipt in {args.output / RECEIPT}")
 
 
 if __name__ == "__main__":

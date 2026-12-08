@@ -2,6 +2,9 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 if(BUILD_TESTING)
     add_custom_target(doom-test-inputs)
+    add_test(NAME doom.index.receipt
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_doom_index_receipt.py")
+    set_tests_properties(doom.index.receipt PROPERTIES LABELS doom)
 endif()
 
 function(doom_cpu_add_index_benchmark core suffix watchdog_scale)
@@ -23,6 +26,7 @@ function(doom_cpu_add_index_benchmark core suffix watchdog_scale)
         --sim "${simulator}" --rom "${rom}.bin" --elf "${rom}.elf"
         --objdump "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
         --reference "$<TARGET_FILE:doomgeneric_index_reference>" --wad "${doomgeneric_wad}"
+        --profile "${core}-index-bench" --memory-model one-cycle-rom-sram
         --cycle-limit-scale "${watchdog_scale}")
     if(core STREQUAL "rd32imd")
         list(APPEND command --require-tier1)

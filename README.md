@@ -29,18 +29,28 @@ Run `cmake --build --preset default --target benchmark-wall-poc` to measure simu
 
 ## Benchmark Doom drawing directly to SRAM
 
-Initialize the pinned DoomGeneric engine and RD32 toolchain, then build the benchmark for either core.
+Initialize the pinned DoomGeneric engine and RD32 toolchain, then select a core configuration.
 
 ```sh
 git submodule update --init toolchain/llvm-project third_party/doomgeneric
 cmake --preset default
 cmake --build --preset default --target check-doom-index benchmark-doom-index
 cmake --build --preset default --target check-doom-index-rd32i benchmark-doom-index-rd32i
+cmake --build --preset default --target check-doom-index-rd32imd benchmark-doom-index-rd32imd
 ```
 
 The indexed simulation profiles use 8 MiB of ROM for firmware and the original shareware IWAD, and 8 MiB of SRAM for engine data and the 320×200 indexed framebuffer. Set `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad` at configure time to use a local Doom v1.9 shareware IWAD. The build checks the asset against its SHA-256 digest.
 
-CMake applies the [renderer loop patch](firmware/examples/doomgeneric/patches/renderer-loop-inputs.patch) under `build/targets/doomgeneric-source/`. The native reference and guest builds use those loop optimizations. The RD32IMD benchmark also checks the D instructions emitted for the renderer and fixed-point routines. The firmware plays DEMO1 and renders one byte per pixel. A native build supplies reference frames and checks their combined SHA-256 against the recorded DEMO1 digest. The quick checks cover eight frames. The benchmark measures 39 intervals across 40 frames, excluding startup and level loading. Divide CPU frequency in hertz by mean Verilator clocks per frame to estimate throughput for this memory model. Each run writes per-frame counts to `build/targets/<profile>-sim/benchmark/intervals.csv`. Board DDR3 latency and LCD scanout require separate measurements.
+CMake applies the [renderer loop patch](firmware/examples/doomgeneric/patches/renderer-loop-inputs.patch) under `build/targets/doomgeneric-source/`. The native reference and guest builds use those loop optimizations. The RD32IMD benchmark also checks the D instructions emitted for the renderer and fixed-point routines. The firmware plays DEMO1 and renders one byte per pixel. A native build supplies reference frames and checks their combined SHA-256 against the recorded DEMO1 digest. The quick checks cover eight frames. The benchmark measures 39 intervals across 40 frames, excluding startup and level loading. Divide CPU frequency in hertz by mean Verilator clocks per frame to estimate throughput for the one-cycle ROM and SRAM model. Board DDR3 latency and LCD scanout require separate measurements.
+
+Each successful benchmark publishes `intervals.csv`, `frames.sha256`, and `receipt.json` under `build/targets/<profile>-sim/benchmark/`. The receipt identifies exact input files by SHA-256 and records the memory model, frame window, output hashes, and source checkout state at invocation. Verify a result pair before using its counts.
+
+```sh
+python3 tests/firmware/check_doom_index.py --verify-receipt \
+  --output build/targets/rd32imd-index-bench-sim/benchmark
+```
+
+Pass the original run arguments with `--verify-receipt` to also match a result to specific inputs. The verifier prints the path to the receipt for the exact generation it read. Both data files are in that same directory. A failed run preserves the previous generation.
 
 ## Iterate on firmware with the interpreter
 
@@ -55,7 +65,7 @@ UART TX goes to stdout. The LCD consumes the SPI master’s transmitted bytes af
 
 ## Verify the project
 
-With both submodules initialized and the default preset configured, run `cmake --build --preset verify`. This builds the test inputs, runs the four LLVM target suites and the RD32I, RD32IM, and RD32IMD core proofs, then runs CTest across RTL, firmware, Doom, and host tools. The DEF/LEF viewer regression requires Node.js. The physical recovery tests use local fixtures. Build `pong-nangate45` separately for a live route.
+With both submodules initialized and the default preset configured, run `cmake --build --preset verify`. This builds the test inputs and simulator test providers, runs the four LLVM target suites and the RD32I, RD32IM, and RD32IMD core proofs, then runs CTest across RTL, firmware, Doom, and host tools. Use `ctest --preset default` to replay built tests. Its RTL discovery depends on which simulator targets have been built. The DEF/LEF viewer regression requires Node.js. The physical recovery tests use local fixtures. Build `pong-nangate45` separately for a live route.
 
 ## Check firmware
 
@@ -63,7 +73,7 @@ With both submodules initialized and the default preset configured, run `cmake -
 cmake --build --preset default --target check-firmware
 ```
 
-This is the default headless firmware gate. Building it uses the RD32 LLVM tools to produce the guest ROMs and the host C++ compiler to build the interpreter. Once those artifacts exist, rerun the suite with `ctest --preset default -L '^firmware$'`. Execution needs only the interpreter, the ROMs, and CMake/CTest.
+This is the default headless firmware gate. Building it uses the RD32 LLVM tools to produce the guest ROMs and the host C++ compiler to build the interpreter. Once those artifacts exist, rerun the suite with `ctest --preset default -L '^firmware(-link)?$'`. The stack reservation test also uses the built RD32I assembler and linker.
 
 For a single driver regression, run `ctest --preset default -R '^firmware[.]dma-lcd$'`. It checks a patterned 128,000-byte DMA transfer through the SPI LCD and the driver's completion message through UART DMA. Build `check-rtl-firmware` for the Verilator firmware, cycle, and pin tests.
 
@@ -89,11 +99,13 @@ cmake --build --preset default --target risc-doom-core-rd32imd-sim risc-doom-mul
 cmake --build --preset default --target benchmark-doom-index-rd32imd
 ```
 
-The LSU throughput baseline uses LLVM `c11305f23` and the RD32IMD renderer patch. With one-cycle ROM and SRAM responses, the Verilator run renders 40 indexed DEMO1 frames matching native Doom. Over intervals 2–40 it averages **1,465,537.3 clocks per frame**. Frame 18 is the slowest at **1,614,647 clocks** and **892,598 retired instructions**. These intervals cover game logic and rendering to the indexed framebuffer. Display scanout is outside the measurement. The benchmark writes the per-frame counts to `build/targets/rd32imd-index-bench-sim/benchmark/intervals.csv`.
+The historical LSU throughput baseline at `221faae` used LLVM `c11305f23` and the RD32IMD renderer patch. With one-cycle ROM and SRAM responses, Verilator rendered 40 indexed DEMO1 frames matching native Doom. Over intervals 2–40 it averaged **1,465,537.3 clocks per frame**. Frame 18 was the slowest at **1,614,647 clocks** and **892,598 retired instructions**. These intervals cover game logic and rendering to the indexed framebuffer. Display scanout is outside the measurement.
 
 ## Explore the hardware
 
 Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45`, `risc-doom-core-nangate45` (RD32I), or `risc-doom-core-rd32im-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle’s extracted files in the [layout viewer](tools/html/index.html).
+
+Build `risc-doom-core-rd32i-nangate45-characterization` or `risc-doom-core-rd32imd-nangate45-characterization` to extract timing with the two-SRAM fixture. Each target publishes `timing-receipt.json` beside the viewer bundle. Its `closed` field reports whether the typical-corner analysis passed its clock, constraint, setup, hold, slew, and capacitance checks. A completed analysis with violations still produces a receipt and detailed logs. The receipt binds the routed database, timing models, constraints, extraction rules, timing report, and SPEF by SHA-256.
 
 Build `core-activity` to follow simulated data through the routed base CPU and compose shots in an offline player. Build `core-activity-clip` for the 1080p MP4. See [circuit activity and clip composition](docs/architecture/circuit-activity.md).
 
