@@ -30,7 +30,8 @@ def read_coverage(path):
     return counts
 
 
-def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(), report_only_toggle=False):
+def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
+         report_only_toggle=False, unreachable_points=()):
     if not input_files:
         raise ValueError("Provide at least one test coverage file")
 
@@ -52,6 +53,15 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(), r
         for direction in ("0->1", "1->0")
     }
     seen_stable = set()
+    unreachable = set()
+    for filename, statement, kind, name in unreachable_points:
+        source = Path(filename).resolve()
+        lines = source.read_text(encoding="utf-8").splitlines()
+        matches = [line for line, text in enumerate(lines, start=1) if statement in text]
+        if len(matches) != 1:
+            raise ValueError(f"{source}: expected one statement matching {statement!r}")
+        unreachable.add((source, matches[0], kind, name))
+    seen_unreachable = set()
     for key, hits in counts.items():
         fields = dict(field.split("\x02", 1) for field in key.split("\x01")[1:])
         source = Path(fields["f"]).resolve()
@@ -66,11 +76,18 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(), r
                 raise ValueError(f"Expected stable bit toggled: {source.name} {point[1]}")
             seen_stable.add(point)
             continue
+        line = int(fields["l"])
+        exception = (source, line, kind, point[1])
+        if exception in unreachable:
+            if hits or exception in seen_unreachable:
+                raise ValueError(f"Expected one unreachable counter: {source.name}:{line} {kind} {point[1]}")
+            seen_unreachable.add(exception)
+            continue
         if hits:
             covered[kind] += 1
         else:
             misses.append(
-                (source.name, int(fields["l"]), int(fields.get("n", 0)), kind, fields.get("o", ""))
+                (source.name, line, int(fields.get("n", 0)), kind, point[1])
             )
 
     merged = [HEADER]
@@ -81,6 +98,10 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(), r
     if seen_stable:
         summary.append(f"Expected stable toggle points: {len(seen_stable)}")
         summary.extend(f"  {source.name} {point}" for source, point in sorted(seen_stable))
+    if seen_unreachable:
+        summary.append(f"Expected unreachable points: {len(seen_unreachable)}")
+        summary.extend(f"  {source.name}:{line} {kind} {name}"
+                       for source, line, kind, name in sorted(seen_unreachable))
     details = [
         f"{source}:{line}:{column} {kind} {point}"
         for source, line, column, kind, point in sorted(misses)
@@ -101,6 +122,8 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(), r
         raise ValueError(f"{len(failures)} uncovered coverage points. See {output_dir / 'report.txt'}")
     if seen_stable != stable_points:
         raise ValueError(f"Expected stable coverage points missing: {sorted(stable_points - seen_stable)}")
+    if seen_unreachable != unreachable:
+        raise ValueError(f"Expected unreachable coverage points missing: {sorted(unreachable - seen_unreachable)}")
 
 
 if __name__ == "__main__":
@@ -113,9 +136,12 @@ if __name__ == "__main__":
                         metavar=("SOURCE", "BIT"), help="Require both toggle counters for this bit to be zero")
     parser.add_argument("--report-only-toggle", action="store_true",
                         help="Report toggle coverage without requiring every data bit to switch")
+    parser.add_argument("--unreachable-point", nargs=4, action="append", default=[],
+                        metavar=("SOURCE", "STATEMENT", "KIND", "NAME"),
+                        help="Require one matching counter to be present and unhit")
     args = parser.parse_args()
     try:
         main(args.output_dir, args.rtl_sources, args.input_files, args.require_kinds, args.stable_bit,
-             args.report_only_toggle)
+             args.report_only_toggle, args.unreachable_point)
     except (KeyError, OSError, ValueError) as error:
         sys.exit(str(error))

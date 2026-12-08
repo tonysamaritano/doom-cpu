@@ -5,6 +5,7 @@
 #endif
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
 #include <initializer_list>
 #include <iostream>
 #include <optional>
@@ -15,6 +16,7 @@
 namespace
 {
 constexpr uint32_t io_word = 0x40000000u;
+constexpr uint32_t sram_word = 0x10000000u;
 constexpr unsigned trap_vector = 0;
 constexpr unsigned trap_pc = 1;
 constexpr unsigned trap_cause = 2;
@@ -116,6 +118,8 @@ struct DataAccess
     bool write;
     unsigned mask;
     uint32_t data = 0;
+    uint32_t address = io_word;
+    bool fault = false;
 };
 
 struct BusRequest
@@ -130,6 +134,7 @@ struct Response
 {
     unsigned cycle;
     uint32_t data;
+    bool fault = false;
 };
 
 class CoreTest
@@ -194,26 +199,27 @@ class CoreTest
         wait_until(
             [&]
             {
-                return data_response.has_value();
+                return !data_responses.empty();
             },
             "signed byte read accepted");
-        const unsigned response_cycle = data_response->cycle;
+        const unsigned response_cycle = data_responses.front().cycle;
         wait_until(
             [&]
             {
                 return held_data.has_value();
             },
             "dependent store offered");
-        // tick() advances past the sampled edge. On the reply edge decode
-        // takes the forwarded byte. The store passes through EX, then MEM
-        // issues to the LSU and the bus on the same edge.
+        // The store waits in EX for the byte and offers its registered
+        // MEM address and data on the edge after the response.
         if (!TEST_ICACHE)
-            expect_value(cycle - 1, response_cycle + 2,
+            expect_value(cycle - 1, response_cycle + 1,
                          "load response to store offer");
         expect_value(held_data->data, 0xffffff80u, "forwarded signed byte");
         finish();
         fast_fetch = false;
         fast_memory();
+        pipelined_memory();
+        data_access_faults();
         memory_accesses();
         redirects();
 
@@ -448,7 +454,7 @@ class CoreTest
         wait_until(
             [this]
             {
-                return data_response.has_value();
+                return !data_responses.empty();
             },
             "waiting for a load response in flight");
         irq_external = true;
@@ -728,17 +734,18 @@ class CoreTest
              {{4, false, 1}, {8, true, 15, 0xffffff80u}});
         wait_for_retirements(1);
         if (!TEST_ICACHE)
-            expect(data_response.has_value(),
+            expect(!data_responses.empty(),
                    "load did not accept on the preceding retirement edge");
         for (unsigned count : {2u, 3u})
         {
             wait_until(
                 [this]
                 {
-                    return data_response.has_value();
+                    return !data_responses.empty();
                 },
                 "waiting for the accepted access");
-            expect_value(data_response->cycle, cycle, "next-cycle response");
+            expect_value(data_responses.front().cycle, cycle,
+                         "next-cycle response");
             tick();
             expect_value(retired, count - 1, "retirements on response edge");
             tick();
@@ -746,6 +753,170 @@ class CoreTest
         }
         finish();
         fast_data = false;
+        fast_fetch = false;
+    }
+
+    void pipelined_memory()
+    {
+        fast_fetch = true;
+        fast_data = true;
+        const auto byte_load = [](unsigned rd, unsigned offset_reg, int offset)
+        {
+            return TEST_DLBUX ? doom(3, rd, 1, offset_reg)
+                              : load(3, rd, 1, offset);
+        };
+        ram_data = 0x807f5634u;
+        boot("consecutive byte loads and byte stores on one-cycle SRAM",
+             {lui(1, sram_word), addi(2, 0, 1), addi(3, 0, 2),
+              byte_load(4, 2, 1), byte_load(5, 3, 2), store(0, 1, 2, 1),
+              store(0, 1, 3, 2), load(2, 6, 1, 0), store(0, 1, 6, 0),
+              add(7, 6, 6), jal(0, 0)},
+             {{0, 1, sram_word},
+              {4, 2, 1},
+              {8, 3, 2},
+              {12, 4, 0x56},
+              {16, 5, 0x7f},
+              {20},
+              {24},
+              {28, 6, 0x80020134u},
+              {32},
+              {36, 7, 0x00040268u},
+              {40},
+              {40}},
+             {{12, false, 2, 0, sram_word},
+              {16, false, 4, 0, sram_word},
+              {20, true, 2, 0x00000100u, sram_word},
+              {24, true, 4, 0x00020000u, sram_word},
+              {28, false, 15, 0, sram_word},
+              {32, true, 1, 0x34, sram_word}});
+        finish();
+        if (!TEST_ICACHE)
+        {
+            for (unsigned index = 1; index < 5; ++index)
+                expect_value(data_accept_cycles[index],
+                             data_accept_cycles[0] + index,
+                             "cycle of consecutive SRAM request");
+            for (unsigned index = 4; index <= 7; ++index)
+                expect_value(retire_cycles[index], retire_cycles[3] + index - 3,
+                             "cycle of consecutive SRAM retirement");
+            expect_value(data_accept_cycles[5], data_accept_cycles[4] + 2,
+                         "cycle of dependent store request");
+            expect_value(retire_cycles[8], retire_cycles[7] + 2,
+                         "cycle of dependent store retirement");
+        }
+
+        block_data_response = true;
+        boot("reset cancels two outstanding SRAM replies, preserving store "
+             "bytes",
+             {lui(1, sram_word), addi(2, 0, 0x45), store(0, 1, 2, 0),
+              load(2, 3, 1, 0), store(0, 1, 2, 1), jal(0, 0)},
+             {{0, 1, sram_word}, {4, 2, 0x45}},
+             {{8, true, 1, 0x45, sram_word}, {12, false, 15, 0, sram_word}});
+        wait_until(
+            [this]
+            {
+                return data_responses.size() == 2;
+            },
+            "waiting for both SRAM credits to be used");
+        for (unsigned i = 0; i < 8; ++i)
+            tick();
+        expect_value(data_responses.size(), 2, "used credits while blocked");
+        expect_value(ram_data, 0x80020145u, "accepted store side effect");
+        block_data_response = false;
+        boot("reset returns both credits without stale load writeback",
+             {lui(1, sram_word), load(2, 3, 1, 0), load(3, 4, 1, 1), jal(0, 0)},
+             {{0, 1, sram_word}, {4, 3, 0x80020145u}, {8, 4, 1}, {12}, {12}},
+             {{4, false, 15, 0, sram_word}, {8, false, 2, 0, sram_word}});
+        finish();
+
+        block_data_response = true;
+        boot("interrupt drains outstanding SRAM accesses before younger MMIO",
+             {lui(1, sram_word), lui(2, io_word), addi(3, 0, 1),
+              csrw(interrupt_enable, 3), store(0, 1, 3, 2), load(2, 4, 1, 0),
+              store(2, 2, 3, 0), jal(0, 0)},
+             {{0, 1, sram_word},
+              {4, 2, io_word},
+              {8, 3, 1},
+              {12},
+              {16},
+              {20, 4, 0x80010145u},
+              {0x100, 5, 24},
+              {0x104, 6, external_interrupt},
+              {0x108},
+              {24},
+              {28},
+              {28}},
+             {{16, true, 4, 0x00010000u, sram_word},
+              {20, false, 15, 0, sram_word},
+              {24, true, 15, 1}});
+        program(0x100, {csrr(5, trap_pc), csrr(6, trap_cause), tret});
+        wait_until(
+            [this]
+            {
+                return data_responses.size() == 2;
+            },
+            "waiting for two accepted accesses before IRQ");
+        irq_external = true;
+        block_data_response = false;
+        wait_for_retirements(8);
+        expect_value(accepted_data, 2,
+                     "younger MMIO accepted before IRQ entry");
+        irq_external = false;
+        finish();
+
+        block_data_response = true;
+        boot("dependent arithmetic waits for a queued CSR read behind SRAM",
+             {lui(1, sram_word), load(2, 2, 1, 0), csrr(3, trap_vector),
+              addi(4, 3, 1), jal(0, 0)},
+             {{0, 1, sram_word},
+              {4, 2, 0x80010145u},
+              {8, 3, 0x100},
+              {12, 4, 0x101},
+              {16},
+              {16}},
+             {{4, false, 15, 0, sram_word}});
+        wait_until(
+            [this]
+            {
+                return !data_responses.empty();
+            },
+            "waiting for SRAM load before the CSR read");
+        for (unsigned i = 0; i < 16; ++i)
+            tick();
+        expect_value(retired, 1, "retirement before older SRAM response");
+        block_data_response = false;
+        finish();
+
+        fast_data = false;
+        fast_fetch = false;
+    }
+
+    void data_access_faults()
+    {
+        fast_fetch = true;
+        io_data = 0x80;
+        for (const bool writing : {false, true})
+        {
+            boot("delayed data access fault squashes younger MMIO and SRAM "
+                 "requests",
+                 {lui(1, io_word), lui(2, sram_word), addi(3, 0, 42),
+                  writing ? store(0, 1, 3, 2) : load(0, 3, 1, 2),
+                  load(2, 0, 1, 0), store(2, 2, 3, 0)},
+                 {{0, 1, io_word},
+                  {4, 2, sram_word},
+                  {8, 3, 42},
+                  {0x100, 4, 12},
+                  {0x104, 5, writing ? 7u : 5u},
+                  {0x108, 6, io_word + 2},
+                  {0x10c, 7, 42},
+                  {0x110},
+                  {0x110}},
+                 {{12, writing, 4, writing ? 42u << 16 : 0u, io_word, true}});
+            program(0x100, {csrr(4, trap_pc), csrr(5, trap_cause),
+                            csrr(6, trap_value), addi(7, 3, 0), jal(0, 0)});
+            finish();
+            expect_value(io_data, 0x80, "faulting store side effect");
+        }
         fast_fetch = false;
     }
 
@@ -892,7 +1063,7 @@ class CoreTest
         wait_until(
             [this]
             {
-                return instruction_response.has_value();
+                return !instruction_responses.empty();
             },
             "waiting for an accepted instruction read");
         boot("fetch uses the reset address and the new instruction word",
@@ -906,7 +1077,7 @@ class CoreTest
         wait_until(
             [this]
             {
-                return data_response.has_value();
+                return !data_responses.empty();
             },
             "waiting for an accepted store");
         expect_value(io_data, 0xa0455634u,
@@ -923,7 +1094,7 @@ class CoreTest
         wait_until(
             [this]
             {
-                return data_response.has_value();
+                return !data_responses.empty();
             },
             "waiting for an accepted load");
         boot("no load writeback survives reset", {addi(3, 0, -1), jal(0, 0)},
@@ -944,6 +1115,8 @@ class CoreTest
         retired = 0;
         accepted_data = 0;
         completed_data = 0;
+        data_accept_cycles.clear();
+        retire_cycles.clear();
         tick(true);
         expect(!dut.halted, "reset left the core halted");
     }
@@ -1022,6 +1195,7 @@ class CoreTest
             expect_value(dut.wb_rd, expected.rd, "writeback register");
             expect_value(dut.wb_data, expected.data, "writeback value");
         }
+        retire_cycles.push_back(cycle);
         ++retired;
     }
 
@@ -1039,14 +1213,15 @@ class CoreTest
 
         const uint32_t address = dut.imem_req_addr;
         expect((address & 3u) == 0, "misaligned instruction request");
-        expect(!instruction_response, "overlapping instruction requests");
         if (dut.imem_req_ready)
         {
             reset_address_reads += address == 0;
             const auto it = instructions.find(address);
-            instruction_response =
-                Response{cycle + (fast_fetch ? 1 : 3),
-                         it != instructions.end() ? it->second : 0u};
+            expect(instruction_responses.size() < 2,
+                   "instruction port exceeded its credits");
+            instruction_responses.push_back(
+                {cycle + (fast_fetch ? 1u : 3u),
+                 it != instructions.end() ? it->second : 0u});
             held_instruction.reset();
             instruction_stalls = 0;
         }
@@ -1073,14 +1248,9 @@ class CoreTest
         if (!dut.dmem_req_valid)
             return;
 
-        expect(!data_response, "overlapping data requests");
-        expect(accepted_data < data_accesses.size(), "unexpected MMIO request");
+        expect(accepted_data < data_accesses.size(), "unexpected data request");
         const auto &expected = data_accesses[accepted_data];
-        expect(retired < retirements.size(),
-               "MMIO request after final retirement");
-        expect_value(retirements[retired].pc, expected.pc,
-                     "oldest unretired instruction during MMIO");
-        expect_value(request.address, io_word, "MMIO bus address");
+        expect_value(request.address, expected.address, "data bus address");
         expect_value(request.write, expected.write, "MMIO write flag");
         expect_value(request.mask, expected.mask, "MMIO byte mask");
 
@@ -1095,11 +1265,15 @@ class CoreTest
         if (dut.dmem_req_ready)
         {
             const uint32_t poison = 0xdeadbeefu;
-            if (request.write)
-                io_data = (io_data & ~lanes) | (request.data & lanes);
-            data_response = Response{
-                cycle + (fast_data ? 1 : 7),
-                request.write ? poison : (io_data & lanes) | (poison & ~lanes)};
+            uint32_t &word = request.address == io_word ? io_data : ram_data;
+            if (request.write && !expected.fault)
+                word = (word & ~lanes) | (request.data & lanes);
+            expect(data_responses.size() < 2, "data port exceeded its credits");
+            data_responses.push_back(
+                {cycle + (fast_data ? 1u : 7u),
+                 request.write ? poison : (word & lanes) | (poison & ~lanes),
+                 expected.fault});
+            data_accept_cycles.push_back(cycle);
             ++accepted_data;
             held_data.reset();
             data_stalls = 0;
@@ -1120,12 +1294,18 @@ class CoreTest
         // The two ports have independent stalls and response latencies.
         dut.imem_req_ready = reset || fast_fetch || instruction_stalls >= 2;
         dut.dmem_req_ready = reset || fast_data || data_stalls >= 5;
-        dut.imem_rsp_valid = !reset && instruction_response &&
-                             cycle == instruction_response->cycle;
-        dut.imem_rsp_data = dut.imem_rsp_valid ? instruction_response->data : 0;
-        dut.dmem_rsp_valid =
-            !reset && data_response && cycle == data_response->cycle;
-        dut.dmem_rsp_data = dut.dmem_rsp_valid ? data_response->data : 0;
+        dut.imem_rsp_valid = !reset && !instruction_responses.empty() &&
+                             cycle >= instruction_responses.front().cycle;
+        dut.imem_rsp_data =
+            dut.imem_rsp_valid ? instruction_responses.front().data : 0;
+        dut.dmem_rsp_valid = !reset && !block_data_response &&
+                             !data_responses.empty() &&
+                             cycle >= data_responses.front().cycle;
+        dut.dmem_rsp_data =
+            dut.dmem_rsp_valid ? data_responses.front().data : 0;
+        dut.dmem_rsp_fault = dut.dmem_rsp_valid && data_responses.front().fault;
+        dut.eval();
+        dut.dmem_req_can_fault = dut.dmem_req_addr != sram_word;
         dut.eval();
         if (!reset && dut.imem_req_valid &&
             blocked_instruction == dut.imem_req_addr)
@@ -1144,18 +1324,18 @@ class CoreTest
                    "reset allowed a request, retirement, or writeback");
             held_instruction.reset();
             held_data.reset();
-            instruction_response.reset();
-            data_response.reset();
+            instruction_responses.clear();
+            data_responses.clear();
             instruction_stalls = 0;
             data_stalls = 0;
         }
         else
         {
             if (dut.imem_rsp_valid)
-                instruction_response.reset();
+                instruction_responses.pop_front();
             if (dut.dmem_rsp_valid)
             {
-                data_response.reset();
+                data_responses.pop_front();
                 ++completed_data;
             }
             check_retirement();
@@ -1182,9 +1362,13 @@ class CoreTest
     std::optional<uint32_t> held_instruction;
     std::optional<uint32_t> blocked_instruction;
     std::optional<BusRequest> held_data;
-    std::optional<Response> instruction_response;
-    std::optional<Response> data_response;
+    std::deque<Response> instruction_responses;
+    std::deque<Response> data_responses;
+    std::vector<unsigned> data_accept_cycles;
+    std::vector<unsigned> retire_cycles;
     uint32_t io_data = 0;
+    uint32_t ram_data = 0;
+    bool block_data_response = false;
     unsigned reset_address_reads = 0;
     unsigned cycle = 0;
     bool fast_fetch = false;

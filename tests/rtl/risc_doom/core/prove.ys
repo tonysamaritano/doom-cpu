@@ -13,7 +13,20 @@ flatten
 cutpoint risc_doom_core/w:d_valid risc_doom_core/w:d_pc risc_doom_core/w:d_instruction risc_doom_core/w:d_lhs risc_doom_core/w:d_rhs
 async2sync
 chformal -lower
-opt
 memory_map
+cd risc_doom_core
+connect -nomap -nounset -set f_lsu_head memory.head
+connect -nomap -nounset -set f_lsu_tail memory.tail
+connect -nomap -nounset -set f_lsu_reply memory.response_slot
+connect -nomap -nounset -set f_lsu_pending memory.pending
+connect -nomap -nounset -set f_lsu_waiting memory.waiting
+connect -nomap -nounset -set f_lsu_misaligned memory.misaligned_ops
+connect -nomap -nounset -set f_lsu_fault memory.access_faults
+connect -nomap -nounset -set f_lsu_serializing memory.serializing
+connect -nomap -nounset -set f_lsu_serial memory.serial_slot
+connect -nomap -nounset -set f_lsu_address[0] memory.addresses[0]
+connect -nomap -nounset -set f_lsu_address[1] memory.addresses[1]
+cd
+opt
 opt_clean
 sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 45

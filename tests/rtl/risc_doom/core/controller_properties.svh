@@ -1,86 +1,173 @@
-`include "risc_doom_lsu_ops.vh"
 `include "risc_doom_muldiv_ops.vh"
 
-// Reference FIFO of accepted decode PCs. Track a symbolic PC predicate,
-// sufficient for order for every possible PC, without a wide FIFO mux.
+// Bind the LSU witnesses after flattening. Core and LSU proofs together
+// track each accepted operation through the physical response and WB queues.
+wire [QUEUE_BITS - 1 : 0] f_lsu_head, f_lsu_tail, f_lsu_reply, f_lsu_serial;
+wire [DATA_OUTSTANDING - 1 : 0] f_lsu_pending, f_lsu_waiting;
+wire [DATA_OUTSTANDING - 1 : 0] f_lsu_misaligned, f_lsu_fault;
+wire f_lsu_serializing;
+wire [31 : 0] f_lsu_address[0 : DATA_OUTSTANDING - 1];
+
+// An independent shift FIFO of decode PCs. The symbolic PC predicate yields
+// order for every PC without replicating the core's full instruction queue.
+localparam STAGES = 3 + DATA_OUTSTANDING;
+localparam COUNT_BITS = $clog2(STAGES + 1);
+reg [STAGES - 1 : 0] f_pcs;
+reg [COUNT_BITS - 1 : 0] f_count;
 (* anyconst *) reg [31 : 0] watched_pc;
-reg [2 : 0] entries;
-reg [1 : 0] count;
-wire pop = w_valid;
 wire push = d_ready && d_valid;
-wire [1 : 0] after_pop = count - pop;
-wire [2 : 0] shifted = pop ? (entries >> 1) : entries;
-(* anyconst *) reg watch_rhs;
-wire [4 : 0] watched_src = watch_rhs ? source_b : source_a;
-wire [31 : 0] watched_value = watch_rhs ? rhs[31 : 0] : lhs[31 : 0];
+wire [COUNT_BITS - 1 : 0] after_pop = f_count - w_valid;
+wire [STAGES - 1 : 0] shifted_pcs = w_valid ? f_pcs >> 1 : f_pcs;
+wire [COUNT_BITS - 1 : 0] q_count = $countones(q_pending);
+
 wire mem_word = m_op == `RISC_DOOM_LSU_WORD;
 wire mem_half =
          m_op == `RISC_DOOM_LSU_HALF || m_op == `RISC_DOOM_LSU_HALF_UNSIGNED;
 wire mem_fault = (mem_word && |m_value[1 : 0]) || (mem_half && m_value[0]);
 wire [3 : 0] mem_lanes = mem_word ? 4'b1111 : mem_half ? 4'b0011 : 4'b0001;
-wire held_memory = m_valid && m_memory && m_issued;
 wire bus_accept = dmem_req_valid && dmem_req_ready;
-// Track bus acceptance separately from the core-to-LSU issue handshake.
-reg bus_pending;
+wire take_lsu = lsu_done && lsu_take;
+wire wb_barrier =
+         w_valid && (w_taken || w_misaligned || w_access_fault ||
+                     w_class == `RD_CLASS_ILLEGAL ||
+                     (w_class == `RD_CLASS_SYSTEM && w_op == `RD_OP_TRET));
 reg past_valid = 0;
+
+wire [QUEUE_BITS - 1 : 0] q_order[0 : DATA_OUTSTANDING];
+wire [QUEUE_BITS - 1 : 0] lsu_order[0 : DATA_OUTSTANDING];
+wire [DATA_OUTSTANDING : 0] older_barrier;
+wire [DATA_OUTSTANDING : 0] older_faultable;
+wire [DATA_OUTSTANDING - 1 : 0] f_memory;
+reg [DATA_OUTSTANDING - 1 : 0] f_faultable;
+reg [31 : 0] f_address[0 : DATA_OUTSTANDING - 1];
+assign q_order[0] = q_head;
+assign lsu_order[0] = f_lsu_head;
+assign older_barrier[0] = wb_barrier;
+assign older_faultable[0] = 0;
+
+for (genvar i = 0; i < DATA_OUTSTANDING; i = i + 1)
+begin : queue_order
+    wire [QUEUE_BITS - 1 : 0] slot = q_order[i];
+    wire [QUEUE_BITS - 1 : 0] lsu_slot = lsu_order[i];
+    assign q_order[i + 1] = next_slot(slot);
+    assign f_memory[i] = q_pending[slot] && q_memory[slot];
+    assign lsu_order[i + 1] = f_memory[i] ? next_slot(lsu_slot) : lsu_slot;
+    assign older_barrier[i + 1] =
+               older_barrier[i] || (q_pending[slot] && q_barrier[slot]);
+    assign older_faultable[i + 1] =
+               older_faultable[i] || (f_memory[i] && f_faultable[slot]);
+
+    always @(posedge clk)
+        if (past_valid)
+        begin
+            assert (q_pending[slot] == (i < q_count));
+            if (q_pending[slot])
+            begin
+                assert (f_pcs[i + w_valid] == (q_pc[slot] == watched_pc));
+                assert (q_memory[slot] == (q_class[slot] == `RD_CLASS_LOAD ||
+                                           q_class[slot] == `RD_CLASS_STORE));
+                assert (q_barrier[slot] ==
+                        (q_taken[slot] || q_class[slot] == `RD_CLASS_ILLEGAL ||
+                         (q_class[slot] == `RD_CLASS_SYSTEM &&
+                          q_op[slot] != `RD_OP_CSRR)));
+            end
+            if (f_memory[i])
+            begin
+                assert (!older_barrier[i] && !older_faultable[i]);
+                assert (f_lsu_pending[lsu_slot]);
+                assert (f_lsu_address[lsu_slot] == f_address[slot]);
+                assert (f_faultable[slot] ==
+                        (f_lsu_serializing && f_lsu_serial == lsu_slot));
+                if (f_lsu_misaligned[lsu_slot] || f_lsu_fault[lsu_slot])
+                    assert (f_faultable[slot]);
+            end
+        end
+end
+
+(* anyconst *) reg watch_rhs;
+wire [4 : 0] watched_src = watch_rhs ? source_b : source_a;
+wire [33 : 0] watched_operand = watch_rhs ? rhs : lhs;
+wire [31 : 0] watched_value = watched_operand[31 : 0];
+reg q_writer_found;
+reg [QUEUE_BITS - 1 : 0] q_writer;
+integer age;
+always @*
+begin
+    q_writer_found = 0;
+    q_writer = 0;
+    for (age = DATA_OUTSTANDING - 1; age >= 0; age = age - 1)
+        if (!q_writer_found && watched_src != 0 && q_pending[q_order[age]] &&
+            q_rd[q_order[age]] == watched_src)
+        begin
+            q_writer_found = 1;
+            q_writer = q_order[age];
+        end
+end
+
 always @(posedge clk)
 begin
     past_valid <= 1;
     if (!past_valid)
         assume (reset);
-    if (reset || lsu_done)
-        bus_pending <= 0;
-    else if (bus_accept)
-        bus_pending <= 1;
+    // Guaranteed-success requests cannot report an access fault. Ignore
+    // unsolicited replies when no memory operation awaits a response.
+    if (past_valid && !reset && dmem_rsp_valid && dmem_rsp_fault &&
+        f_lsu_waiting[f_lsu_reply])
+        assume (f_lsu_serializing && f_lsu_reply == f_lsu_serial);
+
     if (reset || flush || halted)
     begin
-        count <= 0;
-        entries <= 0;
+        f_count <= 0;
+        f_pcs <= 0;
     end
     else
     begin
-        count <= after_pop + push;
-        entries <=
-            shifted |
-            ((push && (d_pc == watched_pc)) ? (3'b001 << after_pop) : 3'b000);
+        f_count <= after_pop + push;
+        f_pcs <=
+            shifted_pcs |
+            ({{STAGES - 1{1'b0}}, (push && d_pc == watched_pc)} << after_pop);
     end
+    if (q_push)
+    begin
+        f_faultable[q_tail] <= mem_fault || dmem_req_can_fault;
+        f_address[q_tail] <= m_value;
+    end
+
     if (past_valid)
     begin
-        assert (count == ({1'b0, x_valid} + {1'b0, m_valid} + {1'b0, w_valid}));
+        assert (f_count == x_valid + m_valid + q_count + w_valid);
+        assert ((f_pcs >> f_count) == 0);
+        assert (q_head < DATA_OUTSTANDING && q_tail == q_order[q_count]);
+        assert (f_lsu_head < DATA_OUTSTANDING && f_lsu_tail < DATA_OUTSTANDING);
+        assert (f_lsu_tail == lsu_order[DATA_OUTSTANDING]);
+        assert ($countones(f_memory) == $countones(f_lsu_pending));
+        assert (!(|(f_lsu_waiting & ~f_lsu_pending)));
+        assert (f_lsu_serializing == older_faultable[DATA_OUTSTANDING]);
+        assert (lsu_busy == (|f_memory));
+        if (!lsu_busy)
+            assert (!lsu_done);
         if (w_valid)
-            assert (entries[0] == (w_pc == watched_pc));
+            assert (f_pcs[0] == (w_pc == watched_pc));
         if (m_valid)
-            assert (entries[w_valid] == (m_pc == watched_pc));
+            assert (f_pcs[q_count + w_valid] == (m_pc == watched_pc));
         if (x_valid)
-            assert (entries[{1'b0, w_valid} + {1'b0, m_valid}] ==
-                    (x_pc == watched_pc));
-        assert ((entries >> count) == 0);
+            assert (f_pcs[q_count + w_valid + m_valid] == (x_pc == watched_pc));
+
         if (reset || halted || flush)
-        begin
             assert (!push && !issue_valid && !ext_valid && !dmem_req_valid);
-        end
         if (reset || halted)
             assert (!wb_write && !retire_valid);
         if (wb_write)
             assert (w_valid && wb_rd != 0 && retire_valid);
-        if (!reset)
-        begin
-            assert (lsu_accepted == (live && m_valid && m_memory && !m_issued));
-            if (bus_pending)
-                assert (held_memory && !mem_fault && !dmem_req_valid);
-            assert (dmem_req_valid ==
-                    (!mem_fault &&
-                     (lsu_accepted || (held_memory && !bus_pending))));
-            assert (lsu_done ==
-                    (held_memory &&
-                     (mem_fault || (bus_pending && dmem_rsp_valid))));
-            if (held_memory)
-                assert (lsu_misaligned == mem_fault);
-        end
+        if (flush)
+            assert (!lsu_busy && !m_offer_held && !m_issued);
+        if (wb_barrier)
+            assert (!lsu_busy && !m_offer_held && !m_issued);
         if (dmem_req_valid)
-            assert (live && m_valid && m_memory);
-        if (dmem_req_valid || (!reset && held_memory))
         begin
+            assert (live && m_valid && m_memory && !mem_fault &&
+                    !q_blocks_issue && !wb_barrier &&
+                    (!irq_waiting || m_offer_held));
             assert (dmem_req_write == m_store);
             assert (dmem_req_addr == {m_value[31 : 2], 2'b00});
             assert (dmem_req_mask == (mem_lanes << m_value[1 : 0]));
@@ -88,30 +175,45 @@ begin
         end
         if (!reset && $past(dmem_req_valid && !dmem_req_ready))
         begin
-            assert (dmem_req_valid && m_issued);
+            assert (dmem_req_valid && m_offer_held);
             assert ({dmem_req_addr, dmem_req_write, dmem_req_mask,
                      dmem_req_data} == $past({dmem_req_addr, dmem_req_write,
                                               dmem_req_mask, dmem_req_data}));
         end
-        if (lsu_done)
+        if (bus_accept)
+            assert (lsu_accepted && q_push && !q_full);
+        if (q_push && m_memory)
+            assert (lsu_accepted && (bus_accept || mem_fault));
+        if (q_pop && q_head_memory)
         begin
-            assert (held_memory && !w_valid);
-            if (m_store || mem_fault)
-                assert (load_result == 0);
+            assert (take_lsu && lsu_addr == f_address[q_head]);
+            if (lsu_access_fault || lsu_misaligned)
+                assert (f_faultable[q_head] && !bus_accept);
         end
-        if ($past(live && lsu_done))
+        if ($past(take_lsu))
         begin
-            assert (w_valid && w_misaligned == $past(mem_fault));
-            assert ({w_pc, w_rd, w_class} == $past({m_pc, m_rd, m_class}));
-            if (!w_misaligned)
+            assert (w_valid);
+            assert ({w_pc, w_rd, w_class} ==
+                    $past({q_pc[q_head], q_rd[q_head], q_class[q_head]}));
+            assert ({w_misaligned, w_access_fault} ==
+                    $past({lsu_misaligned, lsu_access_fault}));
+            if (w_misaligned || w_access_fault)
+            begin
+                assert (w_value == $past(lsu_addr));
+                assert (!retire_valid && !wb_write);
+            end
+            else
                 assert (w_value == $past(load_result));
         end
-        if (ext_done)
-            assert (m_valid && m_extension && m_issued && !w_valid);
-        if (ENABLE_MULTICYCLE && !reset)
-            assert (ext_ready == (!(m_extension && m_issued) || ext_done));
-        if (!reset)
-            assert (issue_ready == !(m_memory && m_issued));
+        if ($past(reset))
+            assert (!w_valid && w_pc == RESET_PC && !lsu_busy);
+        else if ($past(redirect_valid))
+            assert (!w_valid && w_pc == $past(redirect_pc));
+        else if ($past(live && retire_valid && !q_pop && !direct_w))
+            assert (!w_valid && w_pc == $past(w_pc + 32'd4));
+        else if (!$past(live && (q_pop || direct_w)))
+            assert (w_pc == $past(w_pc));
+
         if (x_valid && x_class == `RD_CLASS_LOAD)
             assert (x_op < 5 || x_indexed_load);
         if (x_valid && x_class == `RD_CLASS_STORE)
@@ -120,6 +222,18 @@ begin
             assert (m_op < 5);
         if (m_valid && m_class == `RD_CLASS_STORE)
             assert (m_op < 3);
+        if (d_indexed_load)
+            assert (source_a == d_rs1 && source_b == d_rs2);
+        if (x_valid && x_indexed_load)
+            assert (x_value == x_operand_a + x_operand_b);
+        if ($past(live && x_valid && x_operands_ready && m_ready &&
+                  x_indexed_load))
+            assert (m_valid && m_class == `RD_CLASS_LOAD &&
+                    m_op == `RISC_DOOM_LSU_BYTE_UNSIGNED);
+        if (x_valid && x_class == `RD_CLASS_SPOT)
+            assert (ENABLE_DSPOT && x_value == {20'b0, x_operand_a[15 : 10],
+                                                x_operand_a[31 : 26]});
+
         if (x_valid && x_class == `RD_CLASS_EXT)
             assert ((ENABLE_MULDIV && x_op < 8) ||
                     (ENABLE_DFIX && (x_op == `RISC_DOOM_MULDIV_FIXMUL ||
@@ -128,43 +242,19 @@ begin
             assert ((ENABLE_MULDIV && m_op < 8) ||
                     (ENABLE_DFIX && (m_op == `RISC_DOOM_MULDIV_FIXMUL ||
                                      m_op == `RISC_DOOM_MULDIV_FIXDIV)));
-        if (d_indexed_load)
-            assert (source_a == d_rs1 && source_b == d_rs2);
-        if (x_valid && x_indexed_load)
-            assert (x_value == x_lhs + x_rhs);
-        if ($past(live && x_valid && m_ready && x_indexed_load))
-            assert (m_valid && m_class == `RD_CLASS_LOAD &&
-                    m_op == `RISC_DOOM_LSU_BYTE_UNSIGNED);
-        if (x_valid && x_class == `RD_CLASS_SPOT)
-            assert (ENABLE_DSPOT &&
-                    x_value == {20'b0, x_lhs[15 : 10], x_lhs[31 : 26]});
         if (m_issued)
-        begin
-            assert (m_valid && (m_memory || m_extension) && !w_valid);
-            assert (!flush);
-        end
-        if ($past(live && m_issued && !m_done))
-            assert (m_issued && m_pc == $past(m_pc));
-        if ($past(live && m_issued && m_done))
-            assert (w_valid && w_pc == $past(m_pc));
-        if ($past(reset))
-            assert (!w_valid && w_pc == RESET_PC);
-        else if ($past(redirect_valid))
-            assert (!w_valid && w_pc == $past(redirect_pc));
-        else if ($past(retire_valid && !m_done))
-            assert (!w_valid && w_pc == $past(w_pc + 32'd4));
-        else if (!$past(live && m_done))
-            assert (w_pc == $past(w_pc));
-        if (issue_valid)
-        begin
-            assert (m_store ? m_op < 3 : m_op < 5);
-            assert (!m_issued && !flush && !halted);
-        end
+            assert (m_valid && m_extension && !w_valid && !q_busy && !flush);
+        if (ext_done)
+            assert (m_issued);
+        if (!ENABLE_MULTICYCLE)
+            assert (!m_issued && !ext_accepted);
+        if (ENABLE_MULTICYCLE && !reset)
+            assert (ext_ready == (!m_issued || ext_done));
         if (ext_valid)
-            assert (!m_issued && !issue_valid && !flush && !halted);
-        if ($past(ext_valid && ext_ready) && !reset)
+            assert (!m_issued && !issue_valid && !flush && !halted && !q_busy);
+        if ($past(ext_accepted))
             assert (m_valid && m_extension && m_issued);
-        if ($past(live && m_valid && m_extension && !ext_done) && !reset)
+        if ($past(live && m_valid && m_extension && !ext_done))
         begin
             assert (m_valid && m_extension);
             assert ({m_pc, m_rd, m_op, m_value, m_store_data} ==
@@ -175,27 +265,53 @@ begin
             assert (w_valid && w_class == `RD_CLASS_EXT);
             assert ({w_pc, w_rd, w_value} == $past({m_pc, m_rd, ext_result}));
         end
+
+        if (live && x_valid && (x_defer_a || x_defer_b))
+        begin
+            assert (q_pending[x_load_slot] &&
+                    q_class[x_load_slot] == `RD_CLASS_LOAD);
+            if (x_operands_ready)
+            begin
+                assert (x_load_ready && take_lsu);
+                if (x_defer_a)
+                    assert (x_operand_a == load_result);
+                if (x_defer_b)
+                    assert (x_operand_b == load_result);
+            end
+        end
         if (push)
         begin
-            assert (count < 3 || pop);
+            assert (f_count < STAGES || w_valid);
             if (watched_src != 0 && x_valid && watched_src == x_rd)
             begin
-                assert (x_early_result);
+                assert (x_early_result && x_operands_ready &&
+                        !watched_operand[33]);
                 assert (watched_value == x_value);
             end
             else if (watched_src != 0 && m_valid && watched_src == m_rd)
             begin
-                assert (m_early_result || m_load_ready ||
-                        (m_extension && ext_done));
-                assert (watched_value == (m_class == `RD_CLASS_LOAD
-                                              ? load_result
-                                          : m_extension ? ext_result
-                                                        : m_value));
+                assert (watched_operand[33] == m_load_issued);
+                assert (m_integer_ready || m_load_issued);
+                if (!m_load_issued)
+                    assert (watched_value == m_integer_value);
+            end
+            else if (q_writer_found)
+            begin
+                assert (!watched_operand[33]);
+                if (q_memory[q_writer])
+                    assert (q_writer == q_head && q_load_ready &&
+                            watched_value == load_result);
+                else
+                    assert (q_integer[q_writer] &&
+                            watched_value == q_value[q_writer]);
             end
             else if (wb_write && watched_src == wb_rd)
-                assert (watched_value == wb_data);
+                assert (watched_value == wb_data && !watched_operand[33]);
             else
-                assert (watched_value == (watch_rhs ? d_rhs : d_lhs));
+                assert (watched_value == (watch_rhs ? d_rhs : d_lhs) &&
+                        !watched_operand[33]);
         end
+        if ($past(push && (lhs[33] || rhs[33])))
+            assert (x_load_slot == $past(q_tail));
     end
 end

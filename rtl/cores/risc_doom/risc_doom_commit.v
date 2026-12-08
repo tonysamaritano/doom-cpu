@@ -5,7 +5,7 @@
 // fault.
 module risc_doom_commit
     #(parameter [31 : 0] RESET_TRAP_VECTOR = 32'h100)
-    (input wire clk, reset, valid, taken, data_misaligned,
+    (input wire clk, reset, valid, taken, data_misaligned, data_access_fault,
      input wire irq_external, irq_defer,
      input wire [3 : 0] unit_class, operation,
      input wire [2 : 0] csr,
@@ -13,7 +13,7 @@ module risc_doom_commit
      input wire [31 : 0] pc, value,
      output wire retire_valid, wb_write,
      output reg [31 : 0] wb_data,
-     output wire flush, redirect_valid,
+     output wire flush, redirect_valid, irq_waiting,
      output wire [31 : 0] redirect_pc, sequential_pc,
      output reg halted);
     reg trap_active, interrupt_enable;
@@ -25,7 +25,7 @@ module risc_doom_commit
     wire [31 : 0] target = returning ? trap_pc : value;
     wire transfer = taken || returning;
     wire bad_target = transfer && target[1 : 0] != 0;
-    wire fault = illegal || data_misaligned || bad_target;
+    wire fault = illegal || data_misaligned || data_access_fault || bad_target;
     wire live = valid && !reset && !halted;
     assign retire_valid = live && !fault;
     assign wb_write = retire_valid && rd != 0;
@@ -38,8 +38,9 @@ module risc_doom_commit
                       vector_write ? {value[31 : 2], 2'b00} : trap_vector;
     // Retire WB before taking an interrupt. An issued LSU or execution-unit
     // request reaches WB before the interrupt may flush any younger work.
-    wire irq_take = !reset && !halted && !trap_active && !irq_defer &&
-                    irq_external && irq_enabled && !(live && fault);
+    assign irq_waiting =
+               !reset && !halted && !trap_active && irq_external && irq_enabled;
+    wire irq_take = irq_waiting && !irq_defer && !(live && fault);
     assign sequential_pc = pc + 32'd4;
     wire [31 : 0] resume_pc =
                       retire_valid ? (transfer ? target : sequential_pc) : pc;
@@ -117,7 +118,8 @@ module risc_doom_commit
                     else
                     begin
                         trap_cause <=
-                            unit_class == `RD_CLASS_LOAD ? 32'd4 : 32'd6;
+                            (unit_class == `RD_CLASS_LOAD ? 32'd4 : 32'd6) +
+                            {31'b0, data_access_fault};
                         trap_value <= value;
                     end
                 end

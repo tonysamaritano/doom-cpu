@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
 #include <iostream>
 #include <optional>
 #include <random>
@@ -405,6 +406,9 @@ class DifferentialTest
         trace = reference(program, memory);
         for (const auto &instruction : program)
             words.push_back(encode(instruction));
+        for (unsigned index = 0; index < trace.retired.size(); ++index)
+            if (trace.retired[index].access)
+                access_steps.push_back(index);
         if (interrupts)
         {
             expect(words.size() <= handler_pc / 4, "handler overlaps program");
@@ -431,7 +435,9 @@ class DifferentialTest
         dut.imem_rsp_valid = 0;
         dut.imem_rsp_data = 0;
         dut.dmem_req_ready = 0;
+        dut.dmem_req_can_fault = 0;
         dut.dmem_rsp_valid = 0;
+        dut.dmem_rsp_fault = 0;
         dut.dmem_rsp_data = 0;
         dut.eval();
         edge();
@@ -444,10 +450,11 @@ class DifferentialTest
                    "retirement timeout");
             dut.clk = 0;
             dut.irq_external = irq_deadline.has_value();
-            dut.imem_req_ready = ready();
+            dut.imem_req_ready = !interrupts || ready();
             dut.dmem_req_ready = ready();
-            dut.imem_rsp_valid = reply(instruction_response, dut.imem_rsp_data);
-            dut.dmem_rsp_valid = reply(data_response, dut.dmem_rsp_data);
+            dut.imem_rsp_valid =
+                reply(instruction_responses, dut.imem_rsp_data);
+            dut.dmem_rsp_valid = reply(data_responses, dut.dmem_rsp_data);
             dut.eval();
             if (interrupts)
                 maybe_assert_interrupt();
@@ -455,7 +462,11 @@ class DifferentialTest
             expect(!dut.halted, "unexpected halt");
             service_instruction();
             if (dut.dmem_rsp_valid)
-                data_response.reset();
+            {
+                data_responses.pop_front();
+                if (!ack_accepted)
+                    ++completed_accesses;
+            }
             if (dut.retire_valid)
                 check_retirement();
             else
@@ -471,6 +482,11 @@ class DifferentialTest
             expect(!irq_deadline && handler_step == 0,
                    "interrupt still active after foreground completion");
         }
+        if (!interrupts && !TEST_ICACHE)
+            expect(saw_data_overlap, "no pair of outstanding data requests");
+        expect(accepted_accesses == access_steps.size() &&
+                   completed_accesses == access_steps.size(),
+               "foreground access scoreboard did not drain");
         expect(memory == trace.memory, "final data memory differs");
         dut.final();
     }
@@ -525,11 +541,11 @@ class DifferentialTest
         return cycle % 8 == 0 || timing() % 4 == 0;
     }
 
-    bool reply(std::optional<Response> &pending, uint32_t &data) const
+    bool reply(const std::deque<Response> &pending, uint32_t &data) const
     {
-        if (!pending || pending->cycle != cycle)
+        if (pending.empty() || pending.front().cycle > cycle)
             return false;
-        data = pending->data;
+        data = pending.front().data;
         return true;
     }
 
@@ -552,9 +568,10 @@ class DifferentialTest
 
         const bool instruction_stall =
             (dut.imem_req_valid && !dut.imem_req_ready) ||
-            (instruction_response && !dut.imem_rsp_valid);
-        const bool data_stall = (dut.dmem_req_valid && !dut.dmem_req_ready) ||
-                                (data_response && !dut.dmem_rsp_valid);
+            (!instruction_responses.empty() && !dut.imem_rsp_valid);
+        const bool data_stall =
+            (dut.dmem_req_valid && !dut.dmem_req_ready) ||
+            (!data_responses.empty() && !dut.dmem_rsp_valid);
         if (!(instruction_stall || data_stall) || irq_timing() % 24 != 0)
             return;
         if (data_stall)
@@ -569,15 +586,17 @@ class DifferentialTest
     void service_instruction()
     {
         if (dut.imem_rsp_valid)
-            instruction_response.reset();
+            instruction_responses.pop_front();
         if (dut.imem_req_valid && dut.imem_req_ready)
         {
-            expect(!instruction_response, "overlapping instruction requests");
+            expect(instruction_responses.size() < 2,
+                   "instruction port exceeded its credits");
             const uint32_t address = dut.imem_req_addr;
             expect(address % 4 == 0, "unaligned instruction request");
             const uint32_t word =
                 address / 4 < words.size() ? words[address / 4] : 0;
-            instruction_response = delayed(word);
+            instruction_responses.push_back(
+                interrupts ? delayed(word) : Response{cycle + 1, word});
         }
     }
 
@@ -585,10 +604,11 @@ class DifferentialTest
     {
         if (handler_step != 0)
             return service_ack();
-        expect(retired < trace.retired.size(),
-               "data request after terminal jump");
-        const auto &access = trace.retired[retired].access;
-        expect(access && !access_accepted, "unexpected data request");
+        expect(accepted_accesses < access_steps.size(),
+               "unexpected data request");
+        const unsigned access_step = access_steps[accepted_accesses];
+        expect(access_step >= retired, "data request accepted twice");
+        const auto &access = trace.retired[access_step].access;
         const uint32_t address = access->address & ~3u;
         const unsigned lane = access->address % 4;
         const unsigned mask = ((1u << access->width) - 1) << lane;
@@ -606,8 +626,9 @@ class DifferentialTest
 
         if (!dut.dmem_req_ready)
             return;
-        expect(!data_response, "overlapping data requests");
-        access_accepted = true;
+        expect(data_responses.size() < 2, "data port exceeded its credits");
+        saw_data_overlap |= !data_responses.empty();
+        ++accepted_accesses;
         // Unselected lanes can carry arbitrary values.
         uint32_t response = timing();
         for (unsigned slot = 0; slot < 4; ++slot)
@@ -622,12 +643,12 @@ class DifferentialTest
                 response =
                     (response & ~(0xffu << shift)) | (uint32_t{byte} << shift);
         }
-        data_response = delayed(response);
+        data_responses.push_back(delayed(response));
     }
 
     void service_ack()
     {
-        expect(handler_step == ack_step && irq_deadline && !access_accepted,
+        expect(handler_step == ack_step && irq_deadline && !ack_accepted,
                "unexpected handler data request");
         expect_value(dut.dmem_req_addr, ack_address, "IRQ ACK address");
         expect_value(dut.dmem_req_write, 1, "IRQ ACK direction");
@@ -635,9 +656,10 @@ class DifferentialTest
         expect_value(dut.dmem_req_data, 0, "IRQ ACK value");
         if (!dut.dmem_req_ready)
             return;
-        expect(!data_response, "overlapping IRQ ACK request");
-        access_accepted = true;
-        data_response = delayed(0);
+        expect(data_responses.empty() && accepted_accesses == retired_accesses,
+               "IRQ handler overtook accepted foreground accesses");
+        ack_accepted = true;
+        data_responses.push_back(delayed(0));
         // Drop the level after the ACK store reaches the test device.
         irq_deadline.reset();
     }
@@ -664,9 +686,10 @@ class DifferentialTest
         const bool write =
             handler_step < ack_step || handler_step == ack_step + 1;
         check_writeback(write ? memory_register : 0, data[handler_step]);
-        expect(access_accepted == (handler_step == ack_step) && !data_response,
+        expect(ack_accepted == (handler_step == ack_step) &&
+                   data_responses.empty(),
                "handler retired with an incomplete or unexpected data access");
-        access_accepted = false;
+        ack_accepted = false;
         handler_step = (handler_step + 1) % handler_steps;
     }
 
@@ -677,10 +700,12 @@ class DifferentialTest
         const Retirement &effect = trace.retired[retired];
         expect_value(dut.retire_pc, effect.pc, "retirement PC");
         check_writeback(effect.rd, effect.data);
-        expect(
-            access_accepted == effect.access.has_value() && !data_response,
-            "instruction retired without completing its expected data access");
-        access_accepted = false;
+        if (effect.access)
+        {
+            expect(retired_accesses < completed_accesses,
+                   "instruction retired before its data response");
+            ++retired_accesses;
+        }
         ++retired;
     }
 
@@ -691,14 +716,18 @@ class DifferentialTest
     Memory memory{};
     Trace trace;
     std::vector<uint32_t> words;
-    std::optional<Response> instruction_response;
-    std::optional<Response> data_response;
+    std::vector<unsigned> access_steps;
+    std::deque<Response> instruction_responses;
+    std::deque<Response> data_responses;
     std::optional<unsigned> irq_deadline;
     unsigned cycle = 0;
     unsigned retired = 0;
     unsigned handler_step = 0;
     unsigned instruction_interrupts = 0, data_interrupts = 0;
-    bool access_accepted = false;
+    unsigned accepted_accesses = 0, completed_accesses = 0,
+             retired_accesses = 0;
+    bool ack_accepted = false;
+    bool saw_data_overlap = false;
 };
 } // namespace
 

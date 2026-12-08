@@ -1,5 +1,6 @@
-// Single-port synchronous data RAM. Reset cancels replies and preserves
-// storage.
+// Single-port synchronous data RAM. Accepts one access per clock and returns
+// its read data or write acknowledgement on the following edge. Reset cancels
+// replies and preserves storage.
 module sram
     #(parameter integer WORDS = 4096)
     (input wire clk, reset, req_valid, req_write,

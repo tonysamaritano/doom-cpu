@@ -5,6 +5,7 @@ add_executable(risc_doom_core_random_test random_test.cpp)
 target_link_libraries(risc_doom_core_random_test PRIVATE risc_doom_core_model)
 
 target_compile_definitions(risc_doom_core_test PRIVATE TEST_ICACHE=$<STREQUAL:${DOOM_CPU_SIM_CONFIG},rd32im-icache>)
+target_compile_definitions(risc_doom_core_random_test PRIVATE TEST_ICACHE=$<STREQUAL:${DOOM_CPU_SIM_CONFIG},rd32im-icache>)
 set(test_prefix risc_doom.core)
 if(NOT DOOM_CPU_SIM_CONFIG STREQUAL default)
     set(test_prefix risc_doom.core.${DOOM_CPU_SIM_CONFIG})
@@ -24,10 +25,19 @@ add_test(NAME ${test_prefix}.random
 # well, including bits constrained by instruction alignment and the test ROM.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_property(core_sources GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_core.SOURCES)
+if(DOOM_CPU_SIM_CONFIG STREQUAL default)
+    # The base proof establishes that extension issue and held state stay low.
+    set(controller ${core_sources})
+    list(FILTER controller INCLUDE REGEX "/risc_doom_core[.]v$")
+    set(unreachable_points
+        --unreachable-point "${controller}" "wire m_can_issue =" expr "(m_issued==1) => 0"
+        --unreachable-point "${controller}" "wire ext_accepted =" expr "(ext_valid==1 && ext_ready==1) => 1"
+        --unreachable-point "${controller}" "else if (ext_accepted)" branch "if")
+endif()
 set_tests_properties(${test_prefix}.programs ${test_prefix}.random
     PROPERTIES FIXTURES_SETUP ${test_prefix}.data)
 add_test(NAME ${test_prefix}.coverage
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../check_coverage.py"
         "${coverage_dir}" "${coverage_dir}/programs.dat" "${coverage_dir}/random.dat"
-        --rtl-sources ${core_sources} --report-only-toggle)
+        --rtl-sources ${core_sources} --report-only-toggle ${unreachable_points})
 set_tests_properties(${test_prefix}.coverage PROPERTIES FIXTURES_REQUIRED ${test_prefix}.data)

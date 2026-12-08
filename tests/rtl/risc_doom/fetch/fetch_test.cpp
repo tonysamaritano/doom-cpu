@@ -62,81 +62,53 @@ class FetchTest
         tick(target_response);
         wait_for_request(0x104u);
 
-        scenario = "sequential fetch and output backpressure";
-        reset({true, true, 0x80000000u});
-        take_request(0);
-        tick({true, true});
-        tick({true, true});
-        tick({false, false, {}, 0xdeadbeefu});
-        wait_for_output(0, 0xdeadbeefu);
-        tick();
-        tick();
-        expect_output(0, 0xdeadbeefu);
-        tick({false, true});
-
-        scenario = "redirects during a held request and its delayed response";
-        wait_for_request(4);
-        expect(tick({false, true, 0x100u}),
-               "held request disappeared when redirected");
-        tick({false, true, 0x200u});
-        tick({true, true, 0x300u});
-        tick({true, true, 0x400u});
-        tick({true, true});
-        tick({false, true, {}, 0x12345678u});
-
-        scenario = "redirect on acceptance of a held request";
-        wait_for_request(0x400u);
-        expect(tick({true, true, 0x500u}),
-               "held request disappeared on redirect and acceptance");
-        tick({false, true, {}, 0xabcdef01u});
-
-        scenario = "redirect to the address already in flight";
-        take_request(0x500u);
-        tick({false, true, 0x500u});
-        tick({false, true, {}, 0x76543210u});
-
-        scenario = "redirect on a fresh response";
-        take_request(0x500u);
-        expect(
-            tick({true, false, 0x600u, 0xc001c0deu}),
-            "target did not replace the stale response while decode stalled");
-
-        scenario = "redirect discards buffered output and PC wraps";
-        tick({false, false, {}, 0x11223344u});
-        wait_for_output(0x600u, 0x11223344u);
-        expect(tick({false, false, 0xfffffffcu}),
-               "target did not replace a buffered word while decode stalled");
-        take_request(0xfffffffcu);
-        tick({false, false, {}, 0x55667788u});
-        wait_for_output(0xfffffffcu, 0x55667788u);
-        tick({false, true});
-        take_request(0);
-        tick({false, false, {}, 0x99aabbccu});
-        wait_for_output(0, 0x99aabbccu);
-        tick({false, true});
-
-        scenario = "redirect replaces a buffered word while decode is stalled";
+        scenario = "two reservations absorb late returns and a decode stall";
         reset({});
         take_request(0);
-        tick({false, false, {}, 0xdeadbeefu});
-        wait_for_output(0, 0xdeadbeefu);
-        tick({false, false, 0x100u});
-        wait_for_request(0x100u);
-        tick();
-        // Two redirects leave the same address as the held request. That
-        // request is still stale and cannot satisfy the latest redirect.
-        tick({false, true, 0x200u});
-        tick({false, false, 0x100u});
-        tick({true, false});
-        tick({false, false, {}, 0xabcdef01u});
-        take_request(0x100u);
-        tick({false, false, {}, 0x12345678u});
-        wait_for_output(0x100u, 0x12345678u);
+        take_request(4);
+        expect(!tick({true, false}), "exceeded fetch window");
+        expect(!tick({true, false, {}, 0x11u}), "returned credit too early");
+        tick({false, false, {}, 0x22u});
+        expect_output(0, 0x11u);
         tick({false, true});
+        drive({});
+        expect_output(4, 0x22u);
+        expect(tick({true, true}), "registered credit did not return");
+
+        scenario =
+            "latest redirect wins across delayed responses and held offers";
+        reset({});
+        take_request(0);
+        tick({false, false}); // Hold the offer for PC 4.
+        tick({false, true, 0x100u});
+        tick({true, true, 0x200u});
+        tick({true, true, 0x300u, 0x33u}); // Drain PC 0.
+        take_request(0x300u);
+        tick({false, true, {}, 0x44u}); // Drain the stale held PC 4.
+        tick({false, false, {}, 0x55u});
+        wait_for_output(0x300u, 0x55u);
+
+        scenario = "same-address redirect suppresses an old response";
+        reset({});
+        take_request(0);
+        expect(tick({true, false, 0u, 0x11u}), "target offer was missing");
+        tick({false, false, {}, 0x22u});
+        wait_for_output(0, 0x22u);
+
+        scenario = "redirect discards two buffered words and wraps PC";
+        reset({});
+        take_request(0);
+        take_request(4);
+        tick({false, false, {}, 0x11u});
+        tick({false, false, {}, 0x22u});
+        expect(tick({true, false, 0xfffffffcu}), "target was not issued");
+        expect(tick({true, true, {}, 0x33u}), "wrapped PC was not issued");
+        tick({false, true, {}, 0x44u});
 
         scenario = "reset cancels a stalled request, an outstanding read, and "
                    "buffered output";
-        wait_for_request(0x104u);
+        reset({});
+        wait_for_request(0);
         tick();
         reset({true, true});
         take_request(0);
@@ -161,7 +133,7 @@ class FetchTest
             inputs.out_ready = (rng() % 4) == 0;
             if ((rng() % 7) == 0)
                 inputs.redirect = rng() & 0xfffffffcu;
-            if (outstanding && (rng() % 4) == 0)
+            if (!outstanding.empty() && (rng() % 4) == 0)
                 inputs.response = rng();
             inputs.reset = (rng() % 61) == 0;
             inputs.inactive_pc = rng();
@@ -169,7 +141,7 @@ class FetchTest
             tick(inputs);
         }
 
-        if (outstanding)
+        while (!outstanding.empty())
             tick({false, true, {}, rng()});
         for (unsigned i = 0; i < wait_limit; ++i)
             tick({false, true});
@@ -225,7 +197,7 @@ class FetchTest
                    "reset left a request or output valid");
             next_pc = 0;
             held_request.reset();
-            outstanding.reset();
+            outstanding.clear();
             returned.clear();
             held_output = false;
         }
@@ -253,19 +225,19 @@ class FetchTest
         {
             expect(!dut.out_valid, "redirect left an output valid");
             next_pc = *inputs.redirect;
-            if (outstanding)
-                outstanding->stale = true;
+            for (auto &request : outstanding)
+                request.stale = true;
             returned.clear();
             held_output = false;
         }
 
         if (inputs.response)
         {
-            expect(outstanding.has_value(),
+            expect(!outstanding.empty(),
                    "test supplied an unsolicited response");
-            if (!outstanding->stale)
-                returned.push_back({outstanding->pc, *inputs.response});
-            outstanding.reset();
+            if (!outstanding.front().stale)
+                returned.push_back({outstanding.front().pc, *inputs.response});
+            outstanding.pop_front();
         }
 
         if (dut.req_valid)
@@ -275,8 +247,8 @@ class FetchTest
                                              inputs.redirect.has_value())};
             if (inputs.req_ready)
             {
-                expect(!outstanding, "accepted multiple outstanding requests");
-                outstanding = request;
+                outstanding.push_back(request);
+                expect(outstanding.size() <= 2, "accepted a third read");
                 if (!request.stale)
                     next_pc = request.pc + 4u;
                 held_request.reset();
@@ -287,6 +259,8 @@ class FetchTest
             }
         }
 
+        expect(bool(dut.out_valid) == (!inputs.redirect && !returned.empty()),
+               "missing or stale output");
         if (held_output)
             expect(dut.out_valid, "stalled output lost valid");
         if (dut.out_valid)
@@ -349,7 +323,7 @@ class FetchTest
     std::string_view scenario;
     uint32_t next_pc = 0;
     std::optional<Request> held_request;
-    std::optional<Request> outstanding;
+    std::deque<Request> outstanding;
     std::deque<Packet> returned;
     bool held_output = false;
 };

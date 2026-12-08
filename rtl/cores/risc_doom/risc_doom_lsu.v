@@ -1,17 +1,16 @@
 `include "risc_doom_lsu_ops.vh"
 
-// Issue an effective byte address and, for a store, its unshifted operand.
-// Memory accepts one request and responds once on a later edge, for reads
-// and writes alike. Issue only when the controller can commit the access,
-// since stores and MMIO reads can have side effects.
-// Shared synchronous reset cancels pending work without undoing an accepted
-// store. The memory adapter must suppress responses to canceled requests.
+// Reserve an entry on acceptance and match responses in request order.
+// The source retains its issue packet while issue_ready is low. A completion
+// credit returns at the edge that consumes the result.
 module risc_doom_lsu
+    #(parameter integer OUTSTANDING = 2)
     (input wire clk, reset,
-     input wire issue_valid, issue_store,
+     input wire issue_valid, issue_store, issue_can_fault,
      input wire [3 : 0] issue_operation,
      input wire [31 : 0] issue_addr, issue_data,
      output wire issue_ready,
+     output wire busy,
 
      output wire req_valid,
      output wire req_write,
@@ -19,23 +18,33 @@ module risc_doom_lsu
      output wire [3 : 0] req_mask,
      output wire [31 : 0] req_data,
      input wire req_ready,
-     input wire rsp_valid,
+     input wire rsp_valid, rsp_fault,
      input wire [31 : 0] rsp_data,
 
      output wire out_valid,
-     output wire [31 : 0] out_data,
-     output reg [31 : 0] out_addr,
-     output reg out_illegal, out_misaligned,
+     output wire [31 : 0] out_data, out_addr,
+     output wire out_illegal, out_misaligned, out_access_fault,
      input wire out_ready);
 
-    localparam [1 : 0] IDLE = 2'd0, OFFER = 2'd1, WAIT_RESPONSE = 2'd2,
-                       HOLD_OUTPUT = 2'd3;
+    localparam INDEX_BITS = OUTSTANDING > 1 ? $clog2(OUTSTANDING) : 1;
+    localparam integer LAST_ENTRY = OUTSTANDING - 1;
+    localparam [INDEX_BITS - 1 : 0] LAST_INDEX = LAST_ENTRY[INDEX_BITS - 1 : 0];
+    reg [INDEX_BITS - 1 : 0] head, tail, response_slot, serial_slot;
+    reg [OUTSTANDING - 1 : 0] pending, waiting;
+    reg serializing;
 
-    reg [1 : 0] state;
-    reg [3 : 0] operation;
-    reg store;
-    reg [3 : 0] held_mask;
-    reg [31 : 0] held_store_data;
+    reg [31 : 0] addresses[0 : OUTSTANDING - 1];
+    reg [3 : 0] operations[0 : OUTSTANDING - 1];
+    reg [OUTSTANDING - 1 : 0] stores, illegal_ops, misaligned_ops,
+                              access_faults;
+    reg [31 : 0] responses[0 : OUTSTANDING - 1];
+
+    function [INDEX_BITS - 1 : 0] next_slot;
+        input [INDEX_BITS - 1 : 0] slot;
+        begin
+            next_slot = slot == LAST_INDEX ? 0 : slot + 1'b1;
+        end
+    endfunction
 
     reg [3 : 0] access_mask;
     reg misaligned;
@@ -62,28 +71,36 @@ module risc_doom_lsu
                      issue_operation == `RISC_DOOM_LSU_HALF_UNSIGNED;
     wire illegal = access_mask == 4'b0000 || (issue_store && load_only);
     wire issue_fault = illegal || misaligned;
-    wire [3 : 0] issue_mask = access_mask << issue_addr[1 : 0];
-    wire [31 : 0] shifted_issue_data = issue_data
-                                       << {issue_addr[1 : 0], 3'b000};
 
-    // Offer directly from issue, then replay the captured payload if stalled.
-    wire idle = state == IDLE;
-    assign issue_ready = !reset && idle;
-    assign req_valid = !reset && (state == OFFER ||
-                                  (idle && issue_valid && !issue_fault));
-    assign req_addr = {idle ? issue_addr[31 : 2] : out_addr[31 : 2], 2'b00};
-    assign req_write = idle ? issue_store : store;
-    assign req_mask = idle ? issue_mask : held_mask;
-    assign req_data = idle ? shifted_issue_data : held_store_data;
-    wire response_arrived = state == WAIT_RESPONSE && rsp_valid;
-    assign out_valid = !reset && (response_arrived || state == HOLD_OUTPUT);
+    // Local faults are ordered behind every older access. A faultable bus
+    // request can follow guaranteed accesses, then blocks all further issue
+    // until its own completion transfers.
+    assign busy = |pending;
+    wire can_issue = !reset && !(&pending) && !serializing;
+    assign issue_ready = can_issue && (issue_fault ? !busy : req_ready);
+    assign req_valid = can_issue && issue_valid && !issue_fault;
+    assign req_addr = {issue_addr[31 : 2], 2'b00};
+    assign req_write = issue_store;
+    assign req_mask = access_mask << issue_addr[1 : 0];
+    assign req_data = issue_data << {issue_addr[1 : 0], 3'b000};
 
-    wire [31 : 0] load_data = rsp_data >> {out_addr[1 : 0], 3'b000};
+    wire push = issue_valid && issue_ready;
+    wire response_arrived = !reset && rsp_valid && waiting[response_slot];
+    wire direct_response = response_arrived && response_slot == head;
+    assign out_valid =
+               !reset && pending[head] && (!waiting[head] || direct_response);
+    wire pop = out_valid && out_ready;
+    assign out_addr = addresses[head];
+    assign out_illegal = illegal_ops[head];
+    assign out_misaligned = misaligned_ops[head];
+    assign out_access_fault = direct_response ? rsp_fault : access_faults[head];
 
-    reg [31 : 0] extended_load, held_data;
+    wire [31 : 0] word = direct_response ? rsp_data : responses[head];
+    wire [31 : 0] load_data = word >> {out_addr[1 : 0], 3'b000};
+    reg [31 : 0] extended_load;
     always @*
     begin
-        case (operation)
+        case (operations[head])
             `RISC_DOOM_LSU_BYTE:
                 extended_load = {{24{load_data[7]}}, load_data[7 : 0]};
             `RISC_DOOM_LSU_HALF:
@@ -96,62 +113,59 @@ module risc_doom_lsu
                 extended_load = load_data;
         endcase
     end
-    wire [31 : 0] response_data = store ? 32'b0 : extended_load;
-    assign out_data = response_arrived ? response_data : held_data;
+    assign out_data = (stores[head] || out_illegal || out_misaligned ||
+                       out_access_fault)
+                          ? 32'b0
+                          : extended_load;
 
     always @(posedge clk)
     begin
         if (reset)
         begin
-            state <= IDLE;
-            operation <= 4'b0;
-            store <= 1'b0;
-            held_mask <= 4'b0;
-            held_store_data <= 32'b0;
-            out_addr <= 32'b0;
-            held_data <= 32'b0;
-            out_illegal <= 1'b0;
-            out_misaligned <= 1'b0;
+            head <= 0;
+            tail <= 0;
+            response_slot <= 0;
+            pending <= 0;
+            waiting <= 0;
+            serializing <= 0;
         end
         else
         begin
-            case (state)
-                IDLE: begin
-                    if (issue_valid)
-                    begin
-                        operation <= issue_operation;
-                        store <= issue_store;
-                        held_mask <= issue_mask;
-                        held_store_data <= shifted_issue_data;
-                        out_addr <= issue_addr;
-                        held_data <= 32'b0;
-                        out_illegal <= illegal;
-                        out_misaligned <= !illegal && misaligned;
-                        state <= issue_fault ? HOLD_OUTPUT
-                                 : req_ready ? WAIT_RESPONSE
-                                             : OFFER;
-                    end
+            if (pop)
+            begin
+                pending[head] <= 0;
+                head <= next_slot(head);
+                if (serializing && head == serial_slot)
+                    serializing <= 0;
+            end
+            if (push)
+            begin
+                pending[tail] <= 1;
+                waiting[tail] <= !issue_fault;
+                addresses[tail] <= issue_addr;
+                operations[tail] <= issue_operation;
+                stores[tail] <= issue_store;
+                illegal_ops[tail] <= illegal;
+                misaligned_ops[tail] <= !illegal && misaligned;
+                access_faults[tail] <= 0;
+                if (issue_fault || issue_can_fault)
+                begin
+                    serial_slot <= tail;
+                    serializing <= 1;
                 end
-
-                OFFER: begin
-                    if (req_ready)
-                        state <= WAIT_RESPONSE;
-                end
-
-                WAIT_RESPONSE: begin
-                    if (rsp_valid)
-                    begin
-                        if (!out_ready)
-                            held_data <= response_data;
-                        state <= out_ready ? IDLE : HOLD_OUTPUT;
-                    end
-                end
-
-                HOLD_OUTPUT: begin
-                    if (out_ready)
-                        state <= IDLE;
-                end
-            endcase
+                tail <= next_slot(tail);
+            end
+            if (response_arrived)
+            begin
+                waiting[response_slot] <= 0;
+                responses[response_slot] <= rsp_data;
+                access_faults[response_slot] <= rsp_fault;
+            end
+            if (response_arrived || (push && issue_fault))
+                response_slot <= next_slot(response_slot);
         end
     end
+`ifdef RISC_DOOM_LSU_FORMAL
+`include "lsu_properties.svh"
+`endif
 endmodule

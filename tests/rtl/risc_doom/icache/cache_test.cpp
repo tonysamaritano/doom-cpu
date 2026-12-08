@@ -51,6 +51,7 @@ int main()
         check(cache.rsp_valid && cache.rsp_data == value, "miss reply");
         tick(cache);
         cache.mem_rsp_valid = 0;
+        tick(cache); // Registered fill writes the synchronous cache array.
     };
     auto hit = [&](unsigned address, unsigned value)
     {
@@ -74,4 +75,17 @@ int main()
     miss(0); // reset canceled the outstanding read and invalidated other lines
     fill(999);
     hit(0, 999);
+
+    // A second request can arrive before the first lookup discovers a miss.
+    // The backing offer keeps the first address until acknowledged.
+    request(0x204);
+    request(0);
+    check(cache.mem_valid && cache.mem_addr == 0x204, "lost older miss");
+    cache.mem_ready = 1;
+    tick(cache);
+    cache.mem_ready = 0;
+    fill(44);
+    tick(cache); // Replay the lookup; these two words map to different sets.
+    cache.eval();
+    check(cache.rsp_valid && cache.rsp_data == 999, "lost queued cache hit");
 }

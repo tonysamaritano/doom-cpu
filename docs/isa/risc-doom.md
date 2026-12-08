@@ -142,7 +142,7 @@ The base runs in one privileged mode. Reset clears halt and `trap_active`, start
 | `trap_vector` | Read/write | Common handler entry address. Writes clear bits 1 and 0. Firmware dispatches by cause. |
 | `trap_pc` | Read/write | Faulting instruction address, or next instruction to execute for an interrupt. |
 | `trap_cause` | Read | Reason for trap entry. |
-| `trap_value` | Read | Cause-specific detail, including the offending address for a misaligned access. |
+| `trap_value` | Read | Cause-specific detail, including the offending address for a misaligned access or data access fault. |
 | `interrupt_enable` | Read/write | Bit 0 enables the external interrupt. Other bits read as zero and ignore writes. |
 
 On a synchronous fault, earlier instructions have completed and the faulting instruction has no partial effects. Hardware records the trap state, sets `trap_active`, and jumps to `trap_vector`. A synchronous fault while active **halts the CPU until reset**, preserving the original trap registers. Maskable interrupts are deferred while active. After return, a pending interrupt is eligible only if enabled.
@@ -162,9 +162,13 @@ The enable bit keeps its value across entry and return. The handler preserves an
 | Misaligned control-transfer target | 0 | Exact target byte address |
 | Illegal instruction, including `tret` outside a trap | 2 | Offending instruction word |
 | Misaligned load | 4 | Effective byte address |
+| Load access fault | 5 | Effective byte address |
 | Misaligned store | 6 | Effective byte address |
+| Store access fault | 7 | Effective byte address |
 
-The other synchronous cause numbers are reserved. A write to `trap_pc` preserves all bits. A return to a misaligned `trap_pc` faults while the handler is active and halts the core.
+The other synchronous cause numbers are reserved. A data adapter can report an access fault for an accepted, aligned request that failed without a side effect. [Memory interface](../architecture/memory.md#data-reads-and-writes)
+
+A write to `trap_pc` preserves all bits. A return to a misaligned `trap_pc` faults while the handler is active and halts the core.
 
 ## Integer calling convention
 

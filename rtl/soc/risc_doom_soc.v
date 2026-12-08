@@ -24,7 +24,7 @@ module risc_doom_soc
     wire fetch;
     reg fetched;
     reg [31 : 0] instruction;
-    wire request, write, uart_ready, uart_response;
+    wire request, ready, write, uart_ready, uart_response;
     wire [31 : 0] address, store_data, uart_data;
     wire [3 : 0] mask;
     wire uart_selected =
@@ -49,7 +49,12 @@ module risc_doom_soc
     wire [1 : 0] io_word = io_dma ? 2'b00 : address[3 : 2];
     wire [3 : 0] io_mask = io_dma ? 4'b0001 : mask;
     wire [31 : 0] io_data = io_dma ? {24'b0, dma_byte} : store_data;
-    wire cpu_sram_request = request && sram_selected;
+    // SRAM and ROM always accept the selected CPU access. Peripheral
+    // readiness comes from arbitration and device state, never from a reply.
+    assign ready = !reset && (cpu_io         ? io_cpu_ready
+                              : dma_selected ? dma_ready
+                                             : 1'b1);
+    wire cpu_sram_request = !reset && request && sram_selected;
     wire dma_read_ready = !reset && !cpu_sram_request;
     assign dma_read_grant = dma_read && dma_read_ready;
     wire [31 : 0] ram_address = dma_read_grant ? dma_read_address : address;
@@ -58,7 +63,7 @@ module risc_doom_soc
     wire [31 : 0] sram_data;
     wire [31 : 0] fetch_address;
     wire rom_selected = ENABLE_ROM0 != 0 && (address & ROM0_MASK) == ROM0_BASE;
-    wire read_rom = request && rom_selected && !write;
+    wire read_rom = !reset && request && rom_selected && !write;
     wire fetch_ready = !reset && !read_rom;
     reg rom_response;
     reg [31 : 0] rom_read_data;
@@ -73,14 +78,16 @@ module risc_doom_soc
                 (ENABLE_ROM0 == 0 || (fetch_address & ROM0_MASK) == ROM0_BASE)
                     ? rom_data
                     : 0;
-        rom_response <= !reset && read_rom;
+        rom_response <= read_rom;
         if (read_rom)
             rom_read_data <= rom_data;
     end
-    reg unmapped_response;
+    // All destinations respond one cycle after acceptance. Response sources
+    // identify the previous request while a new request can select any target.
+    reg empty_response;
     always @(posedge clk)
-        unmapped_response <= !reset && request && !cpu_io && !dma_selected &&
-                             !sram_selected && !read_rom;
+        empty_response <= !reset && request && !cpu_io && !dma_selected &&
+                          !sram_selected && !read_rom;
     risc_doom_core #(.RESET_PC(ROM0_BASE))
         core(.clk(clk),
              .reset(reset),
@@ -95,11 +102,12 @@ module risc_doom_soc
              .dmem_req_addr(address),
              .dmem_req_mask(mask),
              .dmem_req_data(store_data),
-             .dmem_req_ready(cpu_io         ? io_cpu_ready
-                             : dma_selected ? dma_ready
-                                            : !reset),
-             .dmem_rsp_valid(io_cpu_response || dma_response || sram_response ||
-                             rom_response || unmapped_response),
+             .dmem_req_ready(ready),
+             .dmem_req_can_fault(1'b0),
+             .dmem_rsp_valid(!reset &&
+                             (io_cpu_response || dma_response ||
+                              sram_response || rom_response || empty_response)),
+             .dmem_rsp_fault(1'b0),
              .dmem_rsp_data(io_cpu_response
                                 ? (uart_response ? uart_data : spi_data)
                             : dma_response  ? dma_data
@@ -115,8 +123,8 @@ module risc_doom_soc
     generate
         if (ENABLE_DMA0 != 0)
         begin : with_dma0
-            // The CPU LSU leaves the port free while waiting for its reply.
-            // Only an accepted DMA read takes ownership of that SRAM response.
+            // CPU accesses have priority. Track each accepted access's owner
+            // independently of the next arbitration decision.
             reg ram_owner_dma;
             always @(posedge clk)
                 ram_owner_dma <= !reset && dma_read_grant;
@@ -146,18 +154,18 @@ module risc_doom_soc
                     .tx_valid(dma_tx),
                     .tx_ready(dma_tx_ready),
                     .tx_data(dma_byte));
-            tx_mmio_arbiter io_arbiter(.clk(clk),
-                                       .reset(reset),
-                                       .cpu_valid(request && cpu_io),
-                                       .dma_valid(dma_tx),
-                                       .bus_ready(io_ready),
-                                       .bus_rsp_valid(uart_response ||
-                                                      spi_response),
-                                       .cpu_ready(io_cpu_ready),
-                                       .dma_ready(dma_tx_ready),
-                                       .bus_valid(io_valid),
-                                       .select_dma(io_dma),
-                                       .cpu_rsp_valid(io_cpu_response));
+            tx_mmio_arbiter #(.FIXED_RESPONSE(1))
+                io_arbiter(.clk(clk),
+                           .reset(reset),
+                           .cpu_valid(request && cpu_io),
+                           .dma_valid(dma_tx),
+                           .bus_ready(io_ready),
+                           .bus_rsp_valid(uart_response || spi_response),
+                           .cpu_ready(io_cpu_ready),
+                           .dma_ready(dma_tx_ready),
+                           .bus_valid(io_valid),
+                           .select_dma(io_dma),
+                           .cpu_rsp_valid(io_cpu_response));
         end
         else
         begin : without_dma0

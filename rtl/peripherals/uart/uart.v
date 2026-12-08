@@ -17,7 +17,7 @@ module uart
     reg pending, tx_full, rx_full, overrun, framing;
     reg [7 : 0] tx_byte, rx_byte;
     wire tx_write = req_write && !req_word && req_mask[0];
-    assign req_ready = !reset && !pending && !(tx_write && tx_full);
+    assign req_ready = !reset && !(tx_write && tx_full);
     wire accept = req_valid && req_ready;
     wire pop = accept && !req_write && !req_word && req_mask[0];
     wire clear_errors = accept && req_write && req_word && req_mask[0];

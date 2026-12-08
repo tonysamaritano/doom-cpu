@@ -3,7 +3,8 @@
 
 module risc_doom_core
     #(parameter [31 : 0] RESET_PC = 0, RESET_TRAP_VECTOR = 32'h100,
-                         ICACHE_INDEX_BITS = 0)
+                         ICACHE_INDEX_BITS = 0,
+      parameter integer DATA_OUTSTANDING = 2)
     (input wire clk, reset, irq_external,
      output wire imem_req_valid,
      input wire imem_req_ready,
@@ -12,10 +13,10 @@ module risc_doom_core
      input wire [31 : 0] imem_rsp_data,
 
      output wire dmem_req_valid, dmem_req_write,
-     input wire dmem_req_ready,
+     input wire dmem_req_ready, dmem_req_can_fault,
      output wire [31 : 0] dmem_req_addr, dmem_req_data,
      output wire [3 : 0] dmem_req_mask,
-     input wire dmem_rsp_valid,
+     input wire dmem_rsp_valid, dmem_rsp_fault,
      input wire [31 : 0] dmem_rsp_data,
 
      output wire retire_valid, wb_write, halted,
@@ -43,7 +44,7 @@ module risc_doom_core
 `endif
     localparam ENABLE_MULTICYCLE = ENABLE_MULDIV || ENABLE_DFIX;
 
-    wire flush, redirect_valid;
+    wire flush, redirect_valid, irq_waiting;
     wire [31 : 0] redirect_pc;
 
     // The fetch unit's held packet is the IF/ID register.
@@ -142,15 +143,15 @@ module risc_doom_core
     wire [4 : 0] source_b = d_uses_b ? d_rs2 : 5'd0;
     reg [31 : 0] x_pc, x_lhs, x_rhs, x_immediate;
     reg [3 : 0] x_class, x_op;
-    wire [31 : 0] x_value;
+    wire [31 : 0] x_value, x_operand_a, x_operand_b;
     wire x_taken;
     risc_doom_core_ex #(.ENABLE_DSPOT(ENABLE_DSPOT),
                         .ENABLE_DLBUX(ENABLE_DLBUX))
         execute(.unit_class(x_class),
                 .operation(x_op),
                 .pc(x_pc),
-                .lhs(x_lhs),
-                .rhs(x_rhs),
+                .lhs(x_operand_a),
+                .rhs(x_operand_b),
                 .immediate(x_immediate),
                 .value(x_value),
                 .taken(x_taken));
@@ -158,47 +159,84 @@ module risc_doom_core
     reg [31 : 0] m_pc, m_value, m_store_data;
     reg [3 : 0] m_class, m_op;
     reg [2 : 0] m_csr;
-    reg m_taken, m_issued;
+    reg m_taken, m_issued, m_offer_held;
     wire m_store = m_class == `RD_CLASS_STORE;
     wire m_memory = m_store || m_class == `RD_CLASS_LOAD;
     wire live = !reset && !halted && !flush;
-    wire issue_ready, lsu_done, lsu_misaligned;
-    wire [31 : 0] load_result;
+    wire issue_ready, lsu_busy, lsu_done, lsu_misaligned, lsu_access_fault;
+    wire [31 : 0] load_result, lsu_addr;
     wire m_can_issue = live && m_valid && !m_issued;
-    wire issue_valid = m_can_issue && m_memory;
-    risc_doom_lsu memory(.clk(clk),
-                         .reset(reset),
-                         .issue_valid(issue_valid),
-                         .issue_ready(issue_ready),
-                         .issue_store(m_store),
-                         .issue_operation(m_op),
-                         .issue_addr(m_value),
-                         .issue_data(m_store_data),
-                         .req_valid(dmem_req_valid),
-                         .req_ready(dmem_req_ready),
-                         .req_addr(dmem_req_addr),
-                         .req_write(dmem_req_write),
-                         .req_mask(dmem_req_mask),
-                         .req_data(dmem_req_data),
-                         .rsp_valid(dmem_rsp_valid),
-                         .rsp_data(dmem_rsp_data),
-                         .out_valid(lsu_done),
-                         .out_ready(live),
-                         .out_data(load_result),
-                         .out_addr(),
-                         .out_illegal(),
-                         .out_misaligned(lsu_misaligned));
+    // MEM offers registered addresses. The retirement queue preserves
+    // instruction order while the LSU is waiting for an in-order response.
+    localparam QUEUE_BITS = DATA_OUTSTANDING > 1 ? $clog2(DATA_OUTSTANDING) : 1;
+    localparam integer LAST_ENTRY = DATA_OUTSTANDING - 1;
+    localparam [QUEUE_BITS - 1 : 0] LAST_SLOT = LAST_ENTRY[QUEUE_BITS - 1 : 0];
+    reg [QUEUE_BITS - 1 : 0] q_head, q_tail;
+    reg [DATA_OUTSTANDING - 1 : 0] q_pending, q_barrier;
+    reg [DATA_OUTSTANDING - 1 : 0] q_memory, q_taken, q_integer;
+    reg [31 : 0] q_pc[0 : DATA_OUTSTANDING - 1];
+    reg [31 : 0] q_value[0 : DATA_OUTSTANDING - 1];
+    reg [4 : 0] q_rd[0 : DATA_OUTSTANDING - 1];
+    reg [3 : 0] q_class[0 : DATA_OUTSTANDING - 1];
+    reg [3 : 0] q_op[0 : DATA_OUTSTANDING - 1];
+    reg [2 : 0] q_csr[0 : DATA_OUTSTANDING - 1];
+    wire q_busy = |q_pending;
+    wire q_full = &q_pending;
+    wire q_blocks_issue = |(q_pending & q_barrier);
+    wire q_head_memory = q_busy && q_memory[q_head];
+    wire lsu_take = live && q_head_memory;
+    wire q_pop = live && q_busy && (!q_head_memory || lsu_done);
 
-    // The LSU and arithmetic unit issue from MEM, where any older redirect or
-    // trap suppresses the request. The held MEM packet supplies pending
-    // operands.
+    function [QUEUE_BITS - 1 : 0] next_slot;
+        input [QUEUE_BITS - 1 : 0] slot;
+        begin
+            next_slot = slot == LAST_SLOT ? 0 : slot + 1'b1;
+        end
+    endfunction
+
+    // Barriers keep any unresolved control transfer or CSR write older than
+    // a bus offer. An enabled interrupt stops new offers and drains those
+    // already visible to memory.
+    wire issue_valid = m_can_issue && m_memory && !q_full && !q_blocks_issue &&
+                       (!irq_waiting || m_offer_held);
+    risc_doom_lsu #(.OUTSTANDING(DATA_OUTSTANDING))
+        memory(.clk(clk),
+               .reset(reset),
+               .issue_valid(issue_valid),
+               .issue_ready(issue_ready),
+               .issue_store(m_store),
+               .issue_can_fault(dmem_req_can_fault),
+               .issue_operation(m_op),
+               .issue_addr(m_value),
+               .issue_data(m_store_data),
+               .busy(lsu_busy),
+               .req_valid(dmem_req_valid),
+               .req_ready(dmem_req_ready),
+               .req_addr(dmem_req_addr),
+               .req_write(dmem_req_write),
+               .req_mask(dmem_req_mask),
+               .req_data(dmem_req_data),
+               .rsp_valid(dmem_rsp_valid),
+               .rsp_fault(dmem_rsp_fault),
+               .rsp_data(dmem_rsp_data),
+               .out_valid(lsu_done),
+               .out_ready(lsu_take),
+               .out_data(load_result),
+               .out_addr(lsu_addr),
+               .out_illegal(),
+               .out_misaligned(lsu_misaligned),
+               .out_access_fault(lsu_access_fault));
+
+    // The extension unit keeps the MEM slot while executing and only starts
+    // once all older queued instructions have reached WB.
     wire m_extension, ext_valid, ext_ready, ext_done;
     wire [31 : 0] ext_result;
-    wire m_done, m_accepted, m_integer_ready;
+    wire m_integer_ready;
     wire d_indexed_load, x_indexed_load, x_early_result, m_early_result;
     wire [3 : 0] x_to_m_op;
     wire [31 : 0] x_to_m_value, m_integer_value;
     wire lsu_accepted = issue_valid && issue_ready;
+    wire ext_accepted = ext_valid && ext_ready;
     generate
         if (ENABLE_DSPOT != 0)
         begin : with_spot
@@ -256,13 +294,10 @@ module risc_doom_core
             assign d_uses_a = regular_uses_a || d_extension;
             assign d_uses_b = regular_uses_b || d_extension;
             assign d_writes = regular_writes || d_extension;
-            assign x_to_m_value = x_class == `RD_CLASS_EXT ? x_lhs : x_value;
+            assign x_to_m_value =
+                       x_class == `RD_CLASS_EXT ? x_operand_a : x_value;
             assign m_extension = m_class == `RD_CLASS_EXT;
-            assign ext_valid = m_can_issue && m_extension;
-            wire ext_accepted = ext_valid && ext_ready;
-            assign m_accepted = lsu_accepted || ext_accepted;
-            assign m_done = m_valid &&
-                            (m_memory ? lsu_done : !m_extension || ext_done);
+            assign ext_valid = m_can_issue && m_extension && !q_busy;
             assign m_integer_ready =
                        m_early_result || (m_extension && ext_done);
             assign m_integer_value = m_extension ? ext_result : m_value;
@@ -283,8 +318,6 @@ module risc_doom_core
             assign d_uses_b = regular_uses_b;
             assign d_writes = regular_writes;
             assign x_to_m_value = x_value;
-            assign m_accepted = lsu_accepted;
-            assign m_done = m_valid && (!m_memory || lsu_done);
             assign m_integer_ready = m_early_result;
             assign m_integer_value = m_value;
             assign m_extension = 1'b0;
@@ -295,11 +328,14 @@ module risc_doom_core
         end
     endgenerate
 
+    wire m_done = m_valid && (m_memory ? lsu_accepted
+                                       : !q_full && (!m_extension || ext_done));
+    wire q_push = live && m_done && (m_memory || q_busy);
+    wire direct_w = live && m_done && !m_memory && !q_busy;
     wire m_ready = !m_valid || m_done;
-    wire x_ready = !x_valid || m_ready;
     // The ALU and upper-immediate classes produce their final value in EX.
-    // Loads and extension operations produce their final values in MEM.
-    // Links and CSR reads use WB.
+    // A dependent load operand can bypass the head completion. The latch
+    // into EX isolates that path from every new bus offer.
     function early_result;
         input [3 : 0] unit_class;
         begin
@@ -308,36 +344,63 @@ module risc_doom_core
                            unit_class == `RD_CLASS_UPPER;
         end
     endfunction
-    wire m_load_ready =
-             m_class == `RD_CLASS_LOAD && lsu_done && !lsu_misaligned;
-    wire m_result_ready = m_integer_ready || m_load_ready;
-    wire [31 : 0] m_operand =
-                      m_class == `RD_CLASS_LOAD ? load_result : m_integer_value;
+    wire q_load_ready =
+             q_head_memory && lsu_done && !lsu_misaligned && !lsu_access_fault;
 
-    // Bit 32 interlocks the consumer if its youngest producer is still busy.
-    function [32 : 0] operand;
+    // Decode can enter EX when its preceding load is accepted by memory.
+    // Remember the producer slot until the data can bypass into EX or be
+    // latched in a stalled EX packet.
+    reg x_defer_a, x_defer_b;
+    reg [QUEUE_BITS - 1 : 0] x_load_slot;
+    wire x_load_ready = q_load_ready && q_head == x_load_slot;
+    wire x_operands_ready = !(x_defer_a || x_defer_b) || x_load_ready;
+    wire x_ready = !x_valid || (x_operands_ready && m_ready);
+    assign x_operand_a = x_defer_a ? load_result : x_lhs;
+    assign x_operand_b = x_defer_b ? load_result : x_rhs;
+    wire m_load_issued =
+             m_class == `RD_CLASS_LOAD && dmem_req_valid && dmem_req_ready;
+
+    // Bit 33 defers an EX operand. Bit 32 interlocks when the youngest
+    // producer can neither supply the value nor reserve a deferred operand.
+    function [33 : 0] operand;
         input [4 : 0] source;
         input [31 : 0] stored;
+        integer age;
+        reg [QUEUE_BITS - 1 : 0] slot;
         begin
+            operand = {2'b0, stored};
+            if (wb_write && wb_rd == source)
+                operand = {2'b0, wb_data};
+            slot = q_head;
+            for (age = 0; age < DATA_OUTSTANDING; age = age + 1)
+            begin
+                if (source != 0 && q_pending[slot] && q_rd[slot] == source)
+                begin
+                    if (q_memory[slot])
+                        operand = {1'b0, !(slot == q_head && q_load_ready),
+                                   load_result};
+                    else
+                        operand = {1'b0, !q_integer[slot], q_value[slot]};
+                end
+                slot = next_slot(slot);
+            end
+            if (source != 0 && m_valid && m_rd == source)
+                operand = {m_load_issued, !(m_integer_ready || m_load_issued),
+                           m_integer_value};
             if (source != 0 && x_valid && x_rd == source)
-                operand = {!x_early_result, x_value};
-            else if (source != 0 && m_valid && m_rd == source)
-                operand = {!m_result_ready, m_operand};
-            else if (wb_write && wb_rd == source)
-                operand = {1'b0, wb_data};
-            else
-                operand = {1'b0, stored};
+                operand = {1'b0, !(x_early_result && x_operands_ready),
+                           x_value};
         end
     endfunction
-    wire [32 : 0] lhs = operand(source_a, d_lhs);
-    wire [32 : 0] rhs = operand(source_b, d_rhs);
+    wire [33 : 0] lhs = operand(source_a, d_lhs);
+    wire [33 : 0] rhs = operand(source_b, d_rhs);
     wire hazard = lhs[32] || rhs[32];
     assign d_ready = live && x_ready && !hazard;
 
     reg [31 : 0] w_pc, w_value;
     reg [3 : 0] w_class, w_op;
     reg [2 : 0] w_csr;
-    reg w_taken, w_misaligned;
+    reg w_taken, w_misaligned, w_access_fault;
     assign wb_rd = w_rd;
     assign retire_pc = w_pc;
     wire [31 : 0] sequential_pc;
@@ -345,7 +408,8 @@ module risc_doom_core
         commit(.clk(clk),
                .reset(reset),
                .irq_external(irq_external),
-               .irq_defer(m_issued),
+               .irq_defer(m_issued || m_offer_held || lsu_busy),
+               .irq_waiting(irq_waiting),
                .valid(w_valid),
                .unit_class(w_class),
                .operation(w_op),
@@ -355,6 +419,7 @@ module risc_doom_core
                .value(w_value),
                .taken(w_taken),
                .data_misaligned(w_misaligned),
+               .data_access_fault(w_access_fault),
                .retire_valid(retire_valid),
                .wb_write(wb_write),
                .wb_data(wb_data),
@@ -373,6 +438,12 @@ module risc_doom_core
             m_valid <= 0;
             w_valid <= 0;
             m_issued <= 0;
+            m_offer_held <= 0;
+            x_defer_a <= 0;
+            x_defer_b <= 0;
+            q_head <= 0;
+            q_tail <= 0;
+            q_pending <= 0;
             if (reset)
                 w_pc <= RESET_PC;
             else if (redirect_valid)
@@ -380,6 +451,7 @@ module risc_doom_core
         end
         else
         begin
+            m_offer_held <= dmem_req_valid && !dmem_req_ready;
             if (x_ready)
             begin
                 x_valid <= d_valid && !hazard;
@@ -392,13 +464,23 @@ module risc_doom_core
                     x_lhs <= d_needs_word ? d_instruction : lhs[31 : 0];
                     x_rhs <= rhs[31 : 0];
                     x_immediate <= d_immediate;
+                    x_defer_a <= lhs[33];
+                    x_defer_b <= rhs[33];
+                    x_load_slot <= q_tail;
                 end
+            end
+            else if (x_load_ready)
+            begin
+                x_lhs <= x_operand_a;
+                x_rhs <= x_operand_b;
+                x_defer_a <= 0;
+                x_defer_b <= 0;
             end
             if (m_ready)
             begin
-                m_valid <= x_valid;
+                m_valid <= x_valid && x_operands_ready;
                 m_issued <= 0;
-                if (x_valid)
+                if (x_valid && x_operands_ready)
                 begin
                     m_pc <= x_pc;
                     m_rd <= x_rd;
@@ -406,15 +488,53 @@ module risc_doom_core
                     m_op <= x_to_m_op;
                     m_value <= x_to_m_value;
                     m_taken <= x_taken;
-                    m_store_data <= x_rhs;
+                    m_store_data <= x_operand_b;
                     m_csr <= x_immediate[2 : 0];
                 end
             end
-            else if (m_accepted)
+            else if (ext_accepted)
                 m_issued <= 1;
 
-            w_valid <= m_done;
-            if (m_done)
+            if (q_pop)
+            begin
+                q_pending[q_head] <= 0;
+                q_head <= next_slot(q_head);
+            end
+            if (q_push)
+            begin
+                q_pending[q_tail] <= 1;
+                q_tail <= next_slot(q_tail);
+                q_pc[q_tail] <= m_pc;
+                q_rd[q_tail] <= m_rd;
+                q_class[q_tail] <= m_class;
+                q_op[q_tail] <= m_op;
+                q_csr[q_tail] <= m_csr;
+                q_taken[q_tail] <= m_taken;
+                q_value[q_tail] <= m_integer_value;
+                q_integer[q_tail] <= m_integer_ready;
+                q_memory[q_tail] <= m_memory;
+                q_barrier[q_tail] <=
+                    m_taken || m_class == `RD_CLASS_ILLEGAL ||
+                    (m_class == `RD_CLASS_SYSTEM && m_op != `RD_OP_CSRR);
+            end
+
+            w_valid <= q_pop || direct_w;
+            if (q_pop)
+            begin
+                w_pc <= q_pc[q_head];
+                w_rd <= q_rd[q_head];
+                w_class <= q_class[q_head];
+                w_op <= q_op[q_head];
+                w_csr <= q_csr[q_head];
+                w_taken <= q_taken[q_head];
+                w_misaligned <= q_head_memory && lsu_misaligned;
+                w_access_fault <= q_head_memory && lsu_access_fault;
+                w_value <= q_head_memory ? ((lsu_misaligned || lsu_access_fault)
+                                                ? lsu_addr
+                                                : load_result)
+                                         : q_value[q_head];
+            end
+            else if (direct_w)
             begin
                 w_pc <= m_pc;
                 w_rd <= m_rd;
@@ -422,9 +542,9 @@ module risc_doom_core
                 w_op <= m_op;
                 w_csr <= m_csr;
                 w_taken <= m_taken;
-                w_misaligned <= m_memory && lsu_misaligned;
-                w_value <= (m_memory && !lsu_misaligned) ? load_result
-                                                         : m_integer_value;
+                w_misaligned <= 0;
+                w_access_fault <= 0;
+                w_value <= m_integer_value;
             end
             // An empty WB retains the next architectural PC so interrupt
             // entry is independent of speculative or stalled instruction fetch.

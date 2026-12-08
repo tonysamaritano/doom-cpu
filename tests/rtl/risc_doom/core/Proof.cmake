@@ -25,9 +25,12 @@ function(doom_cpu_add_core_proof target config)
     if(decode_proof)
         set(prove_decode "design -push-copy\nread_verilog -formal -sv ${options} tests/rtl/risc_doom/core/${decode_proof}_decode_properties.v\nscript tests/rtl/risc_doom/core/prove_${decode_proof}_decode.ys\ndesign -pop\n")
     endif()
+    if(config STREQUAL "default")
+        set(prove_lsu "design -push-copy\nread_verilog -overwrite -formal -sv -DRISC_DOOM_LSU_FORMAL -Itests/rtl/risc_doom/lsu ${options} rtl/cores/risc_doom/risc_doom_lsu.v\nscript tests/rtl/risc_doom/lsu/prove.ys\ndesign -pop\n")
+    endif()
     file(CONFIGURE OUTPUT "${proof_dir}/run.ys" CONTENT
         "read_verilog -formal -sv -DRISC_DOOM_CORE_FORMAL -Itests/rtl/risc_doom/core @options@ @sources@
-@prove_decode@script tests/rtl/risc_doom/core/prove.ys
+@prove_decode@@prove_lsu@script tests/rtl/risc_doom/core/prove.ys
 " @ONLY)
     add_custom_target("${target}"
         COMMAND "${INSTALL_DIR}/bin/yosys" -Q -T -q -l "${proof_dir}/proof.log" "${proof_dir}/run.ys"

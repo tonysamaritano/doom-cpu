@@ -139,6 +139,22 @@ int main(int argc, char **argv)
         check(b.bus(false, false) == v && b.bus(false, true) == 1, "RX byte");
     }
 
+    b.frame(0x59);
+    b.dut.req_valid = 1;
+    b.dut.req_write = 0;
+    b.dut.req_word = 0;
+    b.dut.req_mask = 1;
+    b.dut.eval();
+    check(b.dut.req_ready, "first stream read refused");
+    b.tick();
+    check(b.dut.rsp_valid && b.dut.rsp_data == 0x59 && b.dut.req_ready,
+          "UART response prevented a new read");
+    b.tick();
+    check(b.dut.rsp_valid && b.dut.rsp_data == 0, "RX byte popped twice");
+    b.dut.req_valid = 0;
+    b.tick();
+    check(!b.dut.rsp_valid, "extra UART response");
+
     b.wire.clear();
     b.bus(true, false, 0xa7);
     b.bus(true, false, 0x3c);

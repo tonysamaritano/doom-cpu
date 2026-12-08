@@ -27,6 +27,14 @@ begin
             assert (trap_active && !halted);
             assert (trap_pc == $past(pc));
         end
+        if ($past(live && !trap_active && !illegal && !bad_target &&
+                  (data_misaligned || data_access_fault)))
+        begin
+            assert (trap_value == $past(value));
+            assert (trap_cause ==
+                    $past((unit_class == `RD_CLASS_LOAD ? 32'd4 : 32'd6) +
+                          {31'b0, data_access_fault}));
+        end
         if (live && fault)
             assert (!retire_valid && !wb_write && !irq_take && flush);
         if (reset || halted || trap_active || irq_defer || !irq_external ||
