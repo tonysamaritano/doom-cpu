@@ -1,6 +1,7 @@
 # CTest discovers nested Verilator suites only after their builds are configured.
 # Gather the test providers from their manifests, including new design variants.
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/sram_arbiter/Proof.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_colormap_cache/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline/Proof.cmake")
 get_property(simulations GLOBAL PROPERTY DOOM_CPU_TEST_SIMULATIONS)
 add_executable(spi-lcd-test "${CMAKE_CURRENT_LIST_DIR}/software/spi_lcd.cpp")
@@ -57,6 +58,16 @@ add_test(NAME soc.firmware_map COMMAND "${CMAKE_COMMAND}"
     "-DTARGETS=${PROJECT_BINARY_DIR}/targets"
     -P "${CMAKE_CURRENT_LIST_DIR}/cmake/FirmwareSocMap.cmake")
 
+
+foreach(case IN ITEMS unbound two-modules)
+    add_test(NAME synthesis.memory_macro.reject.${case}
+        COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/cmake/memory-macro"
+            -B "${PROJECT_BINARY_DIR}/targets/test-memory-macro-${case}" "-DCASE=${case}")
+endforeach()
+set_tests_properties(synthesis.memory_macro.reject.unbound PROPERTIES
+    PASS_REGULAR_EXPRESSION "has no binding for memory macro[ \r\n]+'texel_colormap_bank'")
+set_tests_properties(synthesis.memory_macro.reject.two-modules PROPERTIES
+    PASS_REGULAR_EXPRESSION "supports one memory macro")
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 

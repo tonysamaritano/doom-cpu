@@ -9,7 +9,7 @@ module texel_colormap_cache
      input wire [7 : 0] lookup_index,
      output wire lookup_rsp_valid,
      input wire lookup_rsp_ready,
-     output reg [7 : 0] lookup_rsp_data,
+     output wire [7 : 0] lookup_rsp_data,
      output wire refill_active,
      output wire read_valid,
      input wire read_ready,
@@ -25,7 +25,9 @@ module texel_colormap_cache
     reg [1 : 0] line_valid;
     reg [31 : 8] line_base[0 : 1];
     reg mru_way;
-    reg [31 : 0] words[0 : 127];
+    reg response_from_bank, response_way;
+    reg [1 : 0] response_lane;
+    reg [7 : 0] refill_byte;
 
     reg [31 : 8] refill_base;
     reg [7 : 0] refill_lookup_index;
@@ -39,7 +41,6 @@ module texel_colormap_cache
     wire hit0 = available[0] && lookup_base == line_base[0];
     wire hit1 = available[1] && lookup_base == line_base[1];
     wire victim = available[0] && (!available[1] || !mru_way);
-    wire [31 : 0] hit_word = words[{hit1, lookup_index[7 : 2]}];
     wire refill_snooped = write_snoop && snoop_base == refill_base;
 
     // A selected color is held through backpressure, even if its map is
@@ -50,6 +51,31 @@ module texel_colormap_cache
     assign refill_active = state != IDLE;
     assign read_valid = !reset && state == FILL_REQUEST;
     assign read_address = {refill_base, refill_word};
+
+    wire accept_lookup = lookup_valid && lookup_ready;
+    wire refill_write = !reset && state == FILL_RESPONSE && read_rsp_valid &&
+                        !(refill_dirty || refill_snooped);
+    wire [1 : 0] hit = {hit1, hit0};
+    wire [31 : 0] bank_data[0 : 1];
+    genvar way;
+    generate
+        for (way = 0; way < 2; way = way + 1)
+        begin : banks
+            wire read_hit = accept_lookup && hit[way];
+            wire write_way = refill_write && refill_way == way;
+            texel_colormap_bank bank(.clk(clk),
+                                     .enable(read_hit || write_way),
+                                     .write(write_way),
+                                     .addr(write_way ? refill_word
+                                                     : lookup_index[7 : 2]),
+                                     .din(read_rsp_data),
+                                     .dout(bank_data[way]));
+        end
+    endgenerate
+    wire [31 : 0] response_word = bank_data[response_way];
+    assign lookup_rsp_data = response_from_bank
+                                 ? response_word[8 * response_lane +: 8]
+                                 : refill_byte;
 
     always @(posedge clk)
     begin
@@ -66,7 +92,10 @@ module texel_colormap_cache
             refill_word <= 0;
             refill_way <= 0;
             refill_dirty <= 0;
-            lookup_rsp_data <= 0;
+            response_from_bank <= 0;
+            response_way <= 0;
+            response_lane <= 0;
+            refill_byte <= 0;
         end
         else
         begin
@@ -78,17 +107,19 @@ module texel_colormap_cache
                 refill_dirty <= 1'b1;
             case (state)
                 IDLE:
-                    if (lookup_valid && lookup_ready)
+                    if (accept_lookup)
                     begin
                         if (hit0 || hit1)
                         begin
-                            lookup_rsp_data <=
-                                hit_word[8 * lookup_index[1 : 0] +: 8];
+                            response_from_bank <= 1;
+                            response_way <= hit1;
+                            response_lane <= lookup_index[1 : 0];
                             mru_way <= hit1;
                             rsp_pending <= 1;
                         end
                         else
                         begin
+                            response_from_bank <= 0;
                             line_valid <= available & ~(2'b01 << victim);
                             refill_base <= lookup_base;
                             refill_lookup_index <= lookup_index;
@@ -114,9 +145,8 @@ module texel_colormap_cache
                         end
                         else
                         begin
-                            words[{refill_way, refill_word}] <= read_rsp_data;
                             if (refill_word == refill_lookup_index[7 : 2])
-                                lookup_rsp_data <= read_rsp_data
+                                refill_byte <= read_rsp_data
                                     [8 * refill_lookup_index[1 : 0] +: 8];
                             if (&refill_word)
                             begin

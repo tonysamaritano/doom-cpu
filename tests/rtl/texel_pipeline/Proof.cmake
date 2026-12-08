@@ -9,12 +9,10 @@ block()
     string(JOIN "\" \"" sources ${pipeline_SOURCES})
     set(properties "${CMAKE_CURRENT_LIST_DIR}/texel_pipeline_properties.svh"
         "${CMAKE_CURRENT_LIST_DIR}/texel_cache_ownership.svh")
-    # Prove order and data retention for arbitrary colormap contents. Only
-    # the combinational RAM output is free; the hit selection, registered
-    # color, refill, snoop, backpressure and store logic are the real RTL.
-    set(checks "prep -top texel_pipeline -flatten
-select -assert-count 1 texel_pipeline/w:colormaps.hit_word
-cutpoint texel_pipeline/w:colormaps.hit_word
+    set(bank_model "${CMAKE_CURRENT_LIST_DIR}/../texel_colormap_cache/texel_colormap_bank_abstract.sv")
+    set(checks "hierarchy -check -top texel_pipeline
+select -assert-count 2 t:texel_colormap_bank
+prep -top texel_pipeline -flatten
 opt_clean -purge
 async2sync
 chformal -lower
@@ -27,6 +25,7 @@ sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout
     math(EXPR ram_mask "0xffffffff ^ (${ram_size} - 1)")
     file(CONFIGURE OUTPUT "${proof_dir}/run.ys" CONTENT
         "read_verilog -formal -sv -DTEXEL_PIPELINE_FORMAL -Itests/rtl/texel_pipeline @options@ \"@sources@\"
+read_verilog -formal -sv -overwrite \"@bank_model@\"
 design -save unit
 @checks@
 design -load unit
@@ -37,7 +36,7 @@ chparam -set SRAM_BASE @ram_base@ -set SRAM_MASK @ram_mask@ texel_pipeline
 @checks@
 " @ONLY)
     doom_cpu_add_yosys_proof(texel-pipeline-proof texel_pipeline.proof "${proof_dir}/run.ys"
-        DEPENDS ${pipeline_SOURCES} ${pipeline_HEADERS} ${properties}
+        DEPENDS ${pipeline_SOURCES} ${pipeline_HEADERS} ${properties} "${bank_model}"
         COMMENT "Proving texel command ordering and data retention")
     if(BUILD_TESTING)
         set_tests_properties(texel_pipeline.proof PROPERTIES FIXTURES_SETUP texel_pipeline_proven_coverage)

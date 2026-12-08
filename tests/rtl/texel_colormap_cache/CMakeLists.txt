@@ -13,6 +13,6 @@ add_test(NAME texel_colormap_cache.coverage
         "${coverage}" "${coverage}/lru.dat" "${coverage}/snoop.dat" "${coverage}/stream.dat"
         --rtl-sources ${design_SOURCES}
         # cache_state_encoding proves that the invalid state has no incoming path.
-        --unreachable-point "${design_SOURCES}" "Defensive recovery for invalid cache state encoding." line case)
+        --unreachable-point "${CMAKE_CURRENT_LIST_DIR}/../../../rtl/peripherals/texel/texel_colormap_cache.v" "Defensive recovery for invalid cache state encoding." line case)
 set_tests_properties(texel_colormap_cache.coverage PROPERTIES
     FIXTURES_REQUIRED "texel_colormap_coverage;texel_pipeline_proven_coverage")

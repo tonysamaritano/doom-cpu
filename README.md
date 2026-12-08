@@ -143,7 +143,7 @@ Build `sweep-microarch-history-tp` to run the tp0 firmware across the same cores
 | predict | 807,116.4 | 527,575.4 | 1.530 |
 | icache | 1,611,332.8 | 527,575.4 | 3.054 |
 
-The core areas are given in the preceding table. The shared tp0 peripheral occupies 50,442.91 µm² on Nangate45.
+The core areas are given in the preceding table. The shared tp0 peripheral occupies 20,272.13 µm² on Nangate45, including its two 64 × 32 colormap RAMs.
 
 ## Explore the hardware
 

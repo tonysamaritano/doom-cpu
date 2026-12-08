@@ -123,6 +123,15 @@ include(cmake/platforms/Nangate45.cmake)
 include(cmake/flows/OpenRoadHandoff.cmake)
 doom_cpu_nangate45()
 doom_cpu_add_synthesis(pong-nangate45-synth DESIGN pong CONFIG default PLATFORM nangate45)
+set(colormap_source_args "")
+if(DOOM_CPU_NANGATE45_SOURCE_DIR)
+    set(colormap_source_args FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
+endif()
+doom_cpu_add_platform(colormap45 cmake/platforms/nangate45/colormap-assets.cmake ${colormap_source_args})
+doom_cpu_bind_memory_macro(nangate45 texel_colormap_bank
+    MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/colormap-bank.v"
+    LIBERTY "${DOOM_CPU_COLORMAP45_MACRO_LIB}" LEF "${DOOM_CPU_COLORMAP45_MACRO_LEF}")
+doom_cpu_add_synthesis(texel-colormap-cache-nangate45-synth DESIGN texel_colormap_cache CONFIG default PLATFORM nangate45)
 doom_cpu_add_synthesis(texel-pipeline-nangate45-synth DESIGN texel_pipeline CONFIG default PLATFORM nangate45)
 
 include(cmake/flows/Physical.cmake)
@@ -166,6 +175,8 @@ doom_cpu_bind_memory_macro(nangate45 instruction_cache_bank
 set(cache_target risc-doom-core-rd32im-icache-nangate45)
 doom_cpu_add_synthesis(${cache_target}-synth DESIGN risc_doom_core CONFIG rd32im-icache PLATFORM nangate45)
 doom_cpu_add_platform(xc7-estimate cmake/platforms/xc7-estimate/synth.ys ESTIMATE_ONLY)
+doom_cpu_add_synthesis_estimate(texel-pipeline-xc7-estimate-synth
+    DESIGN texel_pipeline CONFIG default PLATFORM xc7-estimate)
 doom_cpu_add_synthesis_estimate(risc-doom-core-rd32imd-xc7-estimate-synth
     DESIGN risc_doom_core CONFIG rd32imd PLATFORM xc7-estimate)
 foreach(ladder IN LISTS ladders)
