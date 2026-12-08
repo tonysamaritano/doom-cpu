@@ -24,8 +24,15 @@ place_platform_pins
 create_platform_power_grid
 
 global_placement -density $placement_density
+estimate_parasitics -placement
+repair_design
 detailed_placement
 clock_tree_synthesis -buf_list $clock_buffers -root_buf $clock_root_buffer
+detailed_placement
+set_propagated_clock [all_clocks]
+estimate_parasitics -placement
+repair_timing -setup
+repair_timing -hold
 detailed_placement
 check_placement
 global_connect
