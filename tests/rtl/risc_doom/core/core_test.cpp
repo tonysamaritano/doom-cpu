@@ -865,6 +865,26 @@ class CoreTest
         finish();
 
         block_data_response = true;
+        boot(
+            "stalled backward branch predicts once and squashes a younger load",
+            {lui(1, sram_word), load(2, 0, 1, 0), load(2, 0, 1, 0),
+             load(2, 0, 1, 0), branch(1, 0, 0, -4), jal(0, 0)},
+            {{0, 1, sram_word}, {4}, {8}, {12}, {16}, {20}, {20}},
+            {{4, false, 15, 0, sram_word},
+             {8, false, 15, 0, sram_word},
+             {12, false, 15, 0, sram_word}});
+        wait_until(
+            [this]
+            {
+                return data_responses.size() == 2;
+            },
+            "waiting for the first two loads");
+        for (unsigned i = 0; i < 32; ++i)
+            tick();
+        block_data_response = false;
+        finish();
+
+        block_data_response = true;
         boot("dependent arithmetic waits for a queued CSR read behind SRAM",
              {lui(1, sram_word), load(2, 2, 1, 0), csrr(3, trap_vector),
               addi(4, 3, 1), jal(0, 0)},
@@ -949,6 +969,26 @@ class CoreTest
 
     void redirects()
     {
+        for (bool streaming : {false, true})
+        {
+            fast_fetch = streaming;
+            boot("backward loop exits to exactly one MMIO store",
+                 {lui(1, io_word), addi(2, 0, 3), addi(2, 2, -1),
+                  branch(1, 2, 0, -4), store(2, 1, 2, 0), jal(0, 0)},
+                 {{0, 1, io_word},
+                  {4, 2, 3},
+                  {8, 2, 2},
+                  {12},
+                  {8, 2, 1},
+                  {12},
+                  {8, 2, 0},
+                  {12},
+                  {16},
+                  {20}},
+                 {{16, true, 15, 0}});
+            finish();
+        }
+        fast_fetch = false;
         boot("taken branches and jumps discard younger instructions",
              {lui(1, io_word), addi(2, 0, -1), branch(4, 2, 0, 2),
               branch(2, 2, 0, 12), store(2, 1, 2, 0), 0, jal(3, 12),

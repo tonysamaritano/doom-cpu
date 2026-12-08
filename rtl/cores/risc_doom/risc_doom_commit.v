@@ -5,7 +5,8 @@
 // fault.
 module risc_doom_commit
     #(parameter [31 : 0] RESET_TRAP_VECTOR = 32'h100)
-    (input wire clk, reset, valid, taken, data_misaligned, data_access_fault,
+    (input wire clk, reset, valid, taken, predicted, data_misaligned,
+                data_access_fault,
      input wire irq_external, irq_defer,
      input wire [3 : 0] unit_class, operation,
      input wire [2 : 0] csr,
@@ -24,6 +25,9 @@ module risc_doom_commit
              unit_class == `RD_CLASS_ILLEGAL || (returning && !trap_active);
     wire [31 : 0] target = returning ? trap_pc : value;
     wire transfer = taken || returning;
+    wire prediction = unit_class == `RD_CLASS_BRANCH && predicted;
+    wire repair = returning || (taken != prediction);
+    wire [31 : 0] repair_pc = prediction && !taken ? sequential_pc : target;
     wire bad_target = transfer && target[1 : 0] != 0;
     wire fault = illegal || data_misaligned || data_access_fault || bad_target;
     wire live = valid && !reset && !halted;
@@ -44,17 +48,20 @@ module risc_doom_commit
     assign sequential_pc = pc + 32'd4;
     wire [31 : 0] resume_pc =
                       retire_valid ? (transfer ? target : sequential_pc) : pc;
-    assign flush = (live && (fault || transfer)) || irq_take;
+    assign flush = (live && (fault || repair)) || irq_take;
     assign redirect_valid = flush && !(live && fault && trap_active);
-    assign redirect_pc = (live && fault) || irq_take ? handler_pc : target;
+    assign redirect_pc = (live && fault) || irq_take ? handler_pc : repair_pc;
 
     // Instruction reads are speculative. When a taken transfer coincides
     // with IRQ entry, the registered handler redirect supersedes that offer.
     // The architectural flush and resume PC still take effect on the WB edge.
     reg deferred_redirect;
-    wire direct_transfer = live && taken && value[1 : 0] == 0;
+    wire direct_transfer =
+             live && (taken != prediction) && (!taken || value[1 : 0] == 0);
     assign fetch_redirect = deferred_redirect || direct_transfer;
-    assign fetch_target = deferred_redirect ? pc : value;
+    assign fetch_target = deferred_redirect
+                              ? pc
+                              : (prediction && !taken ? sequential_pc : value);
     // The core saves redirect_pc in its WB PC register on every redirect.
     always @(posedge clk)
         deferred_redirect <=
