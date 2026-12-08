@@ -47,6 +47,13 @@ add_dependencies(check-project interpreter-test-inputs ${simulations} rtl-firmwa
     check-rd32i-mc check-rd32i-link check-rd32i-codegen check-rd32i-clang
     risc-doom-core-proof risc-doom-core-rd32im-proof risc-doom-core-rd32imd-proof risc-doom-fetch-proof verilator)
 
+add_test(NAME texel_pipeline.register_map COMMAND "${CMAKE_COMMAND}"
+    "-DREGISTERS=${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}"
+    -P "${CMAKE_CURRENT_LIST_DIR}/cmake/TexelPipelineRegisters.cmake")
+add_test(NAME soc.firmware_map COMMAND "${CMAKE_COMMAND}"
+    "-DTARGETS=${PROJECT_BINARY_DIR}/targets"
+    -P "${CMAKE_CURRENT_LIST_DIR}/cmake/FirmwareSocMap.cmake")
+
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/physical/Tests.cmake")
