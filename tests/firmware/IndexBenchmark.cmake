@@ -7,6 +7,20 @@ if(BUILD_TESTING)
     set_tests_properties(doom.index.receipt PROPERTIES LABELS doom)
 endif()
 
+function(doom_cpu_index_benchmark_flags profile output)
+    get_property(core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
+    get_property(instances GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.INSTANCES")
+    get_property(extensions GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.EXTENSIONS")
+    set(flags "")
+    if("tp0" IN_LIST instances)
+        list(APPEND flags --texel-metrics)
+    endif()
+    if("dfix" IN_LIST extensions AND "dspot" IN_LIST extensions AND "dlbux" IN_LIST extensions)
+        list(APPEND flags --require-tier1)
+    endif()
+    set(${output} "${flags}" PARENT_SCOPE)
+endfunction()
+
 function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
     cmake_parse_arguments(PARSE_ARGV 3 benchmark "" "BASELINE_INTERVALS_SHA256" "")
     set(image "doom-index-uncompressed${suffix}")
@@ -29,16 +43,8 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
         --reference "$<TARGET_FILE:doomgeneric_index_reference>" --wad "${doomgeneric_wad}"
         --profile "${profile}" --memory-model one-cycle-rom-sram
         --cycle-limit-scale "${watchdog_scale}")
-    get_property(core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
-    get_property(instances GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.INSTANCES")
-    if("tp0" IN_LIST instances)
-        list(APPEND command --texel-metrics)
-    endif()
-    set(require_tier1 FALSE)
-    if(core STREQUAL "rd32imd")
-        set(require_tier1 TRUE)
-        list(APPEND command --require-tier1)
-    endif()
+    doom_cpu_index_benchmark_flags("${profile}" flags)
+    list(APPEND command ${flags})
     set(inputs ${image} ${runner} doomgeneric_index_reference doomgeneric-wad llvm-objdump)
     add_custom_target(benchmark-doom-index${suffix}
         COMMAND ${command} --frames 40 --output "${directory}/benchmark"
@@ -47,8 +53,7 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
         DOOM_CPU_BENCHMARK_RECEIPT "${directory}/benchmark"
         DOOM_CPU_BENCHMARK_SIMULATOR "${simulator}"
         DOOM_CPU_BENCHMARK_PROFILE "${profile}"
-        DOOM_CPU_BENCHMARK_FRAMES 40 DOOM_CPU_BENCHMARK_WATCHDOG "${watchdog_scale}"
-        DOOM_CPU_BENCHMARK_TIER1 "${require_tier1}")
+        DOOM_CPU_BENCHMARK_FRAMES 40 DOOM_CPU_BENCHMARK_WATCHDOG "${watchdog_scale}")
 
     if(BUILD_TESTING)
         add_dependencies(doom-test-inputs ${inputs})

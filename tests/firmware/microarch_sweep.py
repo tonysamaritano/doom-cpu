@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 import statistics
 import subprocess
-import sys
 import tempfile
 
 import check_doom_index as benchmark
@@ -34,17 +33,18 @@ def read_manifest(path, final):
     return rungs
 
 
-def bench_args(args, simulator, profile, frames, scale):
+def bench_args(args, simulator, profile, frames, scale, flags):
+    parser = argparse.ArgumentParser(add_help=False)
+    benchmark.add_profile_options(parser)
     return argparse.Namespace(
         **{name: getattr(args, name).resolve(strict=True) for name in benchmark.INPUTS if name != "sim"},
         sim=Path(simulator).resolve(strict=True),
-        texel_metrics=False,
+        **vars(parser.parse_args(flags.split())),
         profile=profile,
         memory_model=MEMORY_MODEL,
         frames=frames,
         warmup=1,
         cycle_limit_scale=scale,
-        require_tier1=args.require_tier1,
     )
 
 
@@ -79,22 +79,13 @@ def shared_input_digests(request):
 
 
 def run_rung(args, rung, frames, shared_hashes):
-    options = bench_args(args, rung["sim"], rung["profile"], frames, WATCHDOG_SCALE)
+    options = bench_args(args, rung["sim"], rung["profile"], frames, WATCHDOG_SCALE, rung["flags"])
     request = benchmark.benchmark_request(options)
     if shared_input_digests(request) != shared_hashes:
         raise ValueError(f"Shared benchmark input hashes differ for {rung['rung']}")
     output = args.output / "receipts" / rung["rung"]
     output.mkdir(parents=True, exist_ok=True)
-    command = [sys.executable, "-B", str(Path(benchmark.__file__))]
-    for name in benchmark.INPUTS:
-        command += [f"--{name}", str(getattr(options, name))]
-    command += [
-        "--profile", options.profile, "--memory-model", options.memory_model,
-        "--frames", str(frames), "--warmup", str(options.warmup),
-        "--cycle-limit-scale", str(options.cycle_limit_scale), "--output", str(output),
-    ]
-    if options.require_tier1:
-        command.append("--require-tier1")
+    command = benchmark.benchmark_command(options, output)
     log = output / "runner.log"
     print(f"Measuring {rung['rung']}", flush=True)
     with log.open("w", encoding="utf-8") as stream:
@@ -268,7 +259,7 @@ def main():
     parser.add_argument("--base-profile")
     parser.add_argument("--base-frames", type=int)
     parser.add_argument("--base-watchdog", type=int)
-    parser.add_argument("--require-tier1", action="store_true")
+    parser.add_argument("--base-flags", default="")
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
 
@@ -281,7 +272,7 @@ def main():
         if args.smoke:
             final = next(rung for rung in rungs if rung["rung"] == args.final)
             start = rungs[0]
-            options = bench_args(args, start["sim"], start["profile"], 2, WATCHDOG_SCALE)
+            options = bench_args(args, start["sim"], start["profile"], 2, WATCHDOG_SCALE, start["flags"])
             shared_hashes = shared_input_digests(benchmark.benchmark_request(options))
             _, intervals, hashes = run_rung(args, start, 2, shared_hashes)
             _, final_intervals, final_hashes = run_rung(args, final, 2, shared_hashes)
@@ -293,7 +284,7 @@ def main():
                     args.base_frames, args.base_watchdog)):
             parser.error("The full sweep requires the independent benchmark receipt and its inputs")
         base_options = bench_args(args, args.base_sim, args.base_profile,
-                                  args.base_frames, args.base_watchdog)
+                                  args.base_frames, args.base_watchdog, args.base_flags)
         final = next(rung for rung in rungs if rung["rung"] == args.final)
         if Path(final["sim"]).samefile(base_options.sim):
             raise ValueError("The independent benchmark and final rung share a runner")

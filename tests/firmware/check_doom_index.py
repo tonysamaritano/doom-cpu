@@ -11,6 +11,7 @@ import re
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 from uuid import uuid4
 
@@ -268,6 +269,24 @@ def frame_intervals(totals, frames, warmup, texel_metrics=False):
     return intervals
 
 
+def add_profile_options(parser):
+    parser.add_argument("--require-tier1", action="store_true",
+                        help="check for Tier 1 instructions in the intended Doom routines")
+    parser.add_argument("--texel-metrics", action="store_true",
+                        help="record the TP0 runner’s per-frame busy, fence, submit-stall and SRAM grant counters")
+
+
+def benchmark_command(options, output):
+    command = [sys.executable, "-B", str(Path(__file__).resolve())]
+    for name in (*INPUTS, "profile", "memory_model", "frames", "warmup", "cycle_limit_scale"):
+        command.extend(["--" + name.replace("_", "-"), str(getattr(options, name))])
+    if options.require_tier1:
+        command.append("--require-tier1")
+    if options.texel_metrics:
+        command.append("--texel-metrics")
+    return [*command, "--output", str(output)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in INPUTS:
@@ -279,10 +298,7 @@ def main():
     parser.add_argument("--warmup", type=int)
     parser.add_argument("--cycle-limit-scale", type=int,
                         help="multiply the simulated-cycle watchdog for a slower CPU")
-    parser.add_argument("--require-tier1", action="store_true",
-                        help="check for Tier 1 instructions in the intended Doom routines")
-    parser.add_argument("--texel-metrics", action="store_true",
-                        help="record the TP0 runner’s per-frame busy, fence, submit-stall and SRAM grant counters")
+    add_profile_options(parser)
     parser.add_argument("--verify-receipt", action="store_true",
                         help="verify published outputs; repeat the run arguments to also check their identity")
     parser.add_argument("--expect-output-sha256", nargs=2, metavar=("INTERVALS", "FRAMES"),
