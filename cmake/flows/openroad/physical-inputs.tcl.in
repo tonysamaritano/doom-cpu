@@ -1,3 +1,5 @@
+set fixture_netlist {@fixture_netlist@}
+set macro_placements {@macro_placements@}
 set macro_master {@macro_master@}
 set macro_location {@macro_location@}
 set design_top {@TOP@}
@@ -5,3 +7,4 @@ set layout_lefs [list@layout_lefs@]
 set die_area {@die_area@}
 set core_area {@core_area@}
 set placement_density @placement_density@
+set placement_seed {@placement_seed@}

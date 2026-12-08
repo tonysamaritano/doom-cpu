@@ -111,6 +111,20 @@ doom_cpu_add_physical(risc-doom-core-rd32im-nangate45
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-physical.cmake"
 )
 
+doom_cpu_add_platform(sram45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/characterization-assets.cmake"
+    FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
+foreach(config IN ITEMS rd32i rd32imd)
+    if(config STREQUAL "rd32i")
+        set(core_synthesis risc-doom-core-nangate45-synth)
+    else()
+        set(core_synthesis risc-doom-core-rd32imd-nangate45-synth)
+    endif()
+    doom_cpu_add_physical(risc-doom-core-${config}-nangate45-characterization
+        SYNTHESIS ${core_synthesis}
+        SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-characterization.cmake")
+    add_dependencies(risc-doom-core-${config}-nangate45-characterization sram45_platform)
+endforeach()
+
 doom_cpu_add_simulation(instruction-cache-sim DESIGN instruction_cache CONFIG four-lines)
 doom_cpu_add_simulation(risc-doom-core-rd32im-icache-sim DESIGN risc_doom_core CONFIG rd32im-icache)
 doom_cpu_add_platform(cache45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-assets.cmake"

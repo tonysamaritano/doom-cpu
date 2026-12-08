@@ -22,11 +22,11 @@ function(doom_cpu_add_physical target)
     set(liberty "${DOOM_CPU_${platform_prefix}_LIBERTY}")
     get_property(macro_lib TARGET "${PHYSICAL_SYNTHESIS}" PROPERTY DOOM_CPU_MACRO_LIBERTY)
     get_property(macro_lef TARGET "${PHYSICAL_SYNTHESIS}" PROPERTY DOOM_CPU_MACRO_LEF)
+    include("${PHYSICAL_SETTINGS}")
     set(lefs ${DOOM_CPU_${platform_prefix}_LEFS} ${macro_lef})
     if("${liberty}" STREQUAL "" OR "${lefs}" STREQUAL "" OR NOT EXISTS "${platform_settings}")
         message(FATAL_ERROR "No physical design settings for platform '${PLATFORM}'")
     endif()
-    include("${PHYSICAL_SETTINGS}")
 
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     doom_cpu_openroad_runner_args(runner_args)
@@ -36,6 +36,10 @@ function(doom_cpu_add_physical target)
     endif()
     set(output_dir "${PROJECT_BINARY_DIR}/targets/${target}")
     set(work_dir "${output_dir}/work")
+    if(fixture_source)
+        set(fixture_netlist fixture.v)
+        set(stage_fixture COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${fixture_source}" "${work_dir}/fixture.v")
+    endif()
     if(macro_lib)
         set(stage_macro COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${macro_lib}" "${work_dir}/macro.lib")
     endif()
@@ -78,14 +82,14 @@ function(doom_cpu_add_physical target)
             --work-dir "${work_dir}" --script "${work_dir}/route.tcl" --threads 2 --log "${route_log}"
         COMMAND "${CMAKE_COMMAND}" -E touch "${route_stamp}"
         DEPENDS "${PHYSICAL_SYNTHESIS}" "${MAPPED_NETLIST}" "${OPENROAD_LINK_REPORT}"
-            "${liberty}" ${macro_lib} ${lefs} "${PHYSICAL_SETTINGS}" "${constraints}" "${platform_settings}"
+            "${liberty}" ${macro_lib} ${lefs} ${fixture_source} "${PHYSICAL_SETTINGS}" "${constraints}" "${platform_settings}"
             "${inputs}" "${scripts}/route.tcl" ${runner_dependencies}
         JOB_POOL doom_cpu_routing
         COMMENT "Placing and routing ${target} in OpenROAD"
         VERBATIM
     )
 
-    set(provenance_inputs "${MAPPED_NETLIST}" "${liberty}" ${macro_lib} ${lefs} "${PHYSICAL_SETTINGS}" "${constraints}"
+    set(provenance_inputs "${MAPPED_NETLIST}" "${liberty}" ${macro_lib} ${lefs} ${fixture_source} "${PHYSICAL_SETTINGS}" "${constraints}"
         "${platform_settings}" "${scripts}/route.tcl" "${scripts}/verify-route.tcl" "${inputs}"
         "${output_dir}/${TOP}.def" "${output_dir}/${TOP}.odb" "${output_dir}/drc.rpt")
     set(package_stamp "${work_dir}/packaged.stamp")
@@ -112,7 +116,19 @@ function(doom_cpu_add_physical target)
         COMMENT "Reopening and verifying the ${target} DEF and packaging matching LEFs"
         VERBATIM
     )
-    add_custom_target("${target}" DEPENDS "${package_stamp}")
+    if(extraction_rules)
+        set(timing_log "${output_dir}/timing.log")
+        set(timing_script "${scripts}/core-characterization.tcl")
+        add_custom_command(OUTPUT "${timing_log}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${extraction_rules}" "${work_dir}/rcx_patterns.rules"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${timing_script}" "${work_dir}/timing.tcl"
+            COMMAND "${Python3_EXECUTABLE}" -B "${scripts}/run.py" ${runner_args}
+                --work-dir "${work_dir}" --script "${work_dir}/timing.tcl" --threads 2 --log "${timing_log}"
+            DEPENDS "${package_stamp}" "${extraction_rules}" "${timing_script}" ${runner_dependencies}
+            COMMENT "Extracting routed core and SRAM interface timing for ${target}"
+            VERBATIM)
+    endif()
+    add_custom_target("${target}" DEPENDS "${package_stamp}" ${timing_log})
     set_target_properties("${target}" PROPERTIES
         DOOM_CPU_VIEWER_BUNDLE "${viewer_zip}" DOOM_CPU_PHYSICAL_PROVENANCE "${provenance}")
 endfunction()
