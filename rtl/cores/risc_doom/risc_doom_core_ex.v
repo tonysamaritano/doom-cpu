@@ -90,7 +90,8 @@ module risc_doom_core_ex
         endcase
         case (unit_class)
             `RD_CLASS_BRANCH:
-                base_value = pc + immediate;
+                base_value =
+                    immediate; // Absolute branch target registered by decode.
             `RD_CLASS_SYSTEM, `RD_CLASS_ILLEGAL:
                 base_value = lhs;
             default:

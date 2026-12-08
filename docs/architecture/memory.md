@@ -16,6 +16,8 @@ Fetch tracks two instruction slots in a circular buffer. A fresh reply writes th
 
 After a sequential instruction, the next PC is its byte address plus four modulo 2³². The controller checks target alignment before redirecting. A retiring taken branch or jump can offer its target on the same edge. Trap entry, interrupt entry and trap return flush architectural work at WB and redirect fetch from the saved WB PC on the following clock. If an interrupt coincides with a retiring transfer, a speculative read of its target may be accepted first and will be discarded. A stalled offer always keeps its address until acceptance.
 
+Decode predicts an aligned backward conditional branch taken and registers its target. EX steers fetch once, even if the branch waits for operands. The prediction travels with the branch to WB. A correctly predicted taken branch keeps its instruction stream. A loop exit redirects to PC + 4. An older WB redirect overrides the speculative target, and data accesses remain subject to the normal issue barriers.
+
 The new stream can use available credit even while older stale reads drain. A subsequent redirect supersedes its target while preserving any held bus offer and discarding its eventual response.
 
 The interface currently represents successful instruction reads. A system that reports instruction-access faults will need response status carried alongside the PC, subject to the same stale-response rules.

@@ -28,9 +28,10 @@ wire [3 : 0] mem_lanes = mem_word ? 4'b1111 : mem_half ? 4'b0011 : 4'b0001;
 wire bus_accept = dmem_req_valid && dmem_req_ready;
 wire take_lsu = lsu_done && lsu_take;
 wire wb_barrier =
-         w_valid && (w_taken || w_misaligned || w_access_fault ||
-                     w_class == `RD_CLASS_ILLEGAL ||
-                     (w_class == `RD_CLASS_SYSTEM && w_op == `RD_OP_TRET));
+         w_valid &&
+         ((w_taken != w_predicted) || (w_taken && |w_value[1 : 0]) ||
+          w_misaligned || w_access_fault || w_class == `RD_CLASS_ILLEGAL ||
+          (w_class == `RD_CLASS_SYSTEM && w_op == `RD_OP_TRET));
 reg past_valid = 0;
 
 wire [QUEUE_BITS - 1 : 0] q_order[0 : DATA_OUTSTANDING];
@@ -64,10 +65,13 @@ begin : queue_order
             if (q_pending[slot])
             begin
                 assert (f_pcs[i + w_valid] == (q_pc[slot] == watched_pc));
+                if (q_predicted[slot])
+                    assert (q_class[slot] == `RD_CLASS_BRANCH);
                 assert (q_memory[slot] == (q_class[slot] == `RD_CLASS_LOAD ||
                                            q_class[slot] == `RD_CLASS_STORE));
                 assert (q_barrier[slot] ==
-                        (q_taken[slot] || q_class[slot] == `RD_CLASS_ILLEGAL ||
+                        (q_taken[slot] || q_predicted[slot] ||
+                         q_class[slot] == `RD_CLASS_ILLEGAL ||
                          (q_class[slot] == `RD_CLASS_SYSTEM &&
                           q_op[slot] != `RD_OP_CSRR)));
             end
@@ -210,10 +214,20 @@ begin
         else if ($past(redirect_valid))
             assert (!w_valid && w_pc == $past(redirect_pc));
         else if ($past(live && retire_valid && !q_pop && !direct_w))
-            assert (!w_valid && w_pc == $past(w_pc + 32'd4));
+            assert (!w_valid &&
+                    w_pc == $past(w_taken ? w_value : w_pc + 32'd4));
         else if (!$past(live && (q_pop || direct_w)))
             assert (w_pc == $past(w_pc));
 
+        if (x_valid && x_predict)
+            assert (x_class == `RD_CLASS_BRANCH &&
+                    prediction_target[1 : 0] == x_pc[1 : 0]);
+        if ($past(live && x_valid && !x_ready && predict_backward))
+            assert (x_prediction_sent);
+        if (m_valid && m_predicted)
+            assert (m_class == `RD_CLASS_BRANCH);
+        if (w_valid && w_predicted)
+            assert (w_class == `RD_CLASS_BRANCH);
         if (x_valid && x_class == `RD_CLASS_LOAD)
             assert (x_op < 5 || x_indexed_load);
         if (x_valid && x_class == `RD_CLASS_STORE)

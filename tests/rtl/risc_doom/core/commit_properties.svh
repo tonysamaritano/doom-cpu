@@ -11,10 +11,17 @@ begin
         if ($past(irq_take || (live && fault && !trap_active) ||
                   (retire_valid && returning)))
             assert (deferred_redirect && fetch_redirect && fetch_target == pc);
-        if (!deferred_redirect && retire_valid && taken && !returning)
+        if (!deferred_redirect && retire_valid && taken && !returning &&
+            !prediction)
             assert (fetch_redirect && fetch_target == value);
-        if (!deferred_redirect && !taken)
+        if (!deferred_redirect && !taken && !prediction)
             assert (!fetch_redirect);
+        if (retire_valid && prediction && !irq_take)
+        begin
+            assert (flush == !taken);
+            if (!taken && !deferred_redirect)
+                assert (fetch_redirect && fetch_target == sequential_pc);
+        end
         if ($past(reset))
             assert (!halted && !trap_active && !interrupt_enable);
         if ($past(halted && !reset))

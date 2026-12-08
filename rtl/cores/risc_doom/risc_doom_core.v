@@ -45,7 +45,8 @@ module risc_doom_core
     localparam ENABLE_MULTICYCLE = ENABLE_MULDIV || ENABLE_DFIX;
 
     wire flush, redirect_valid, irq_waiting;
-    wire fetch_redirect;
+    wire fetch_redirect, predict_backward;
+    wire [31 : 0] prediction_target;
     wire [31 : 0] redirect_pc, fetch_target;
 
     // The fetch unit's held packet is the IF/ID register.
@@ -82,8 +83,8 @@ module risc_doom_core
     risc_doom_fetch #(.RESET_PC(RESET_PC))
         fetch(.clk(clk),
               .reset(reset),
-              .redirect_valid(fetch_redirect),
-              .redirect_pc(fetch_target),
+              .redirect_valid(fetch_redirect || predict_backward),
+              .redirect_pc(fetch_redirect ? fetch_target : prediction_target),
               .req_valid(fetch_req),
               .req_ready(fetch_ready),
               .req_addr(fetch_addr),
@@ -160,6 +161,12 @@ module risc_doom_core
     reg [31 : 0] m_pc, m_value, m_store_data;
     reg [3 : 0] m_class, m_op;
     reg [2 : 0] m_csr;
+    // The registered decode decision can steer fetch even if EX waits for
+    // an operand. A stalled EX packet redirects once.
+    reg x_predict, x_prediction_sent;
+    assign predict_backward = x_valid && x_predict && !x_prediction_sent;
+    assign prediction_target = x_immediate;
+    reg m_predicted, w_predicted;
     reg m_taken, m_issued, m_offer_held;
     wire m_store = m_class == `RD_CLASS_STORE;
     wire m_memory = m_store || m_class == `RD_CLASS_LOAD;
@@ -174,7 +181,7 @@ module risc_doom_core
     localparam [QUEUE_BITS - 1 : 0] LAST_SLOT = LAST_ENTRY[QUEUE_BITS - 1 : 0];
     reg [QUEUE_BITS - 1 : 0] q_head, q_tail;
     reg [DATA_OUTSTANDING - 1 : 0] q_pending, q_barrier;
-    reg [DATA_OUTSTANDING - 1 : 0] q_memory, q_taken, q_integer;
+    reg [DATA_OUTSTANDING - 1 : 0] q_memory, q_taken, q_predicted, q_integer;
     reg [31 : 0] q_pc[0 : DATA_OUTSTANDING - 1];
     reg [31 : 0] q_value[0 : DATA_OUTSTANDING - 1];
     reg [4 : 0] q_rd[0 : DATA_OUTSTANDING - 1];
@@ -421,6 +428,7 @@ module risc_doom_core
                .pc(w_pc),
                .value(w_value),
                .taken(w_taken),
+               .predicted(w_predicted),
                .data_misaligned(w_misaligned),
                .data_access_fault(w_access_fault),
                .retire_valid(retire_valid),
@@ -438,6 +446,7 @@ module risc_doom_core
         if (!live)
         begin
             x_valid <= 0;
+            x_prediction_sent <= 0;
             m_valid <= 0;
             w_valid <= 0;
             m_issued <= 0;
@@ -455,6 +464,8 @@ module risc_doom_core
         else
         begin
             m_offer_held <= dmem_req_valid && !dmem_req_ready;
+            x_prediction_sent <=
+                !x_ready && (x_prediction_sent || predict_backward);
             if (x_ready)
             begin
                 x_valid <= d_valid && !hazard;
@@ -463,10 +474,16 @@ module risc_doom_core
                     x_pc <= d_pc;
                     x_rd <= d_writes ? d_rd : 5'd0;
                     x_class <= d_class;
+                    x_predict <= d_class == `RD_CLASS_BRANCH &&
+                                 d_immediate[31] && d_immediate[1 : 0] == 0;
                     x_op <= d_op;
                     x_lhs <= d_needs_word ? d_instruction : lhs[31 : 0];
                     x_rhs <= rhs[31 : 0];
-                    x_immediate <= d_immediate;
+                    // For a branch, register its absolute target before it can
+                    // steer fetch.
+                    x_immediate <= d_class == `RD_CLASS_BRANCH
+                                       ? d_pc + d_immediate
+                                       : d_immediate;
                     x_defer_a <= lhs[33];
                     x_defer_b <= rhs[33];
                     x_load_slot <= q_tail;
@@ -491,6 +508,7 @@ module risc_doom_core
                     m_op <= x_to_m_op;
                     m_value <= x_to_m_value;
                     m_taken <= x_taken;
+                    m_predicted <= x_predict;
                     m_store_data <= x_operand_b;
                     m_csr <= x_immediate[2 : 0];
                 end
@@ -513,11 +531,12 @@ module risc_doom_core
                 q_op[q_tail] <= m_op;
                 q_csr[q_tail] <= m_csr;
                 q_taken[q_tail] <= m_taken;
+                q_predicted[q_tail] <= m_predicted;
                 q_value[q_tail] <= m_integer_value;
                 q_integer[q_tail] <= m_integer_ready;
                 q_memory[q_tail] <= m_memory;
                 q_barrier[q_tail] <=
-                    m_taken || m_class == `RD_CLASS_ILLEGAL ||
+                    (m_taken || m_predicted) || m_class == `RD_CLASS_ILLEGAL ||
                     (m_class == `RD_CLASS_SYSTEM && m_op != `RD_OP_CSRR);
             end
 
@@ -530,6 +549,7 @@ module risc_doom_core
                 w_op <= q_op[q_head];
                 w_csr <= q_csr[q_head];
                 w_taken <= q_taken[q_head];
+                w_predicted <= q_predicted[q_head];
                 w_misaligned <= q_head_memory && lsu_misaligned;
                 w_access_fault <= q_head_memory && lsu_access_fault;
                 w_value <= q_head_memory ? ((lsu_misaligned || lsu_access_fault)
@@ -545,6 +565,7 @@ module risc_doom_core
                 w_op <= m_op;
                 w_csr <= m_csr;
                 w_taken <= m_taken;
+                w_predicted <= m_predicted;
                 w_misaligned <= 0;
                 w_access_fault <= 0;
                 w_value <= m_integer_value;
@@ -552,7 +573,7 @@ module risc_doom_core
             // An empty WB retains the next architectural PC so interrupt
             // entry is independent of speculative or stalled instruction fetch.
             else if (retire_valid)
-                w_pc <= sequential_pc;
+                w_pc <= w_taken ? w_value : sequential_pc;
         end
     end
 `ifdef RISC_DOOM_CORE_FORMAL
