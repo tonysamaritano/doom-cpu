@@ -25,7 +25,7 @@ struct Profile
 {
     std::string_view name;
     Features features;
-    Window rom, ram, uart, spi, dma;
+    Window rom, ram, uart, spi, dma, texel;
     uint32_t clocks_per_bit, half_period;
 };
 
@@ -66,9 +66,16 @@ class Bus
                                       uint32_t value)
     {
         const bool in_ram = profile.ram.contains(address);
-        if (!in_ram && !profile.rom.contains(address) &&
-            !profile.uart.contains(address) && !profile.spi.contains(address) &&
-            !profile.dma.contains(address))
+        const bool in_texel = !in_ram && profile.texel.contains(address);
+        if (in_texel)
+        {
+            if (!store_texel(address - profile.texel.base, width, value))
+                return false;
+        }
+        else if (!in_ram && !profile.rom.contains(address) &&
+                 !profile.uart.contains(address) &&
+                 !profile.spi.contains(address) &&
+                 !profile.dma.contains(address))
             return false;
         if (address < watch_end && uint64_t{address} + width > watch_begin)
         {
@@ -81,7 +88,7 @@ class Bus
             for (unsigned i = 0; i < width; ++i)
                 ram[offset + i] = value >> (8 * i);
         }
-        else
+        else if (!in_texel)
             store_device(address, width, value);
         return true;
     }
@@ -141,6 +148,8 @@ class Bus
     }
     std::optional<uint32_t> load_device(uint32_t address, unsigned width);
     void store_device(uint32_t address, unsigned width, uint32_t value);
+    bool store_texel(uint32_t offset, unsigned width, uint32_t value);
+    void draw_texels(bool column, uint32_t colormap);
     void access_serial(SerialAccess access);
     bool dma_to_uart() const
     {
@@ -176,6 +185,12 @@ class Bus
     bool swap = false, dma_buffered = false;
     bool prefer_dma = false, dma_holds_serial = false;
     uint32_t dma_word = 0;
+    struct TexelRegisters
+    {
+        uint32_t dest, count, position, step, source;
+    };
+    TexelRegisters texel{};
+    bool texel_error = false;
 };
 
 struct Cpu

@@ -75,7 +75,7 @@ bool unmapped(const rd::Profile &p, uint32_t address)
 {
     return !p.rom.contains(address) && !p.ram.contains(address) &&
            !p.uart.contains(address) && !p.spi.contains(address) &&
-           !p.dma.contains(address);
+           !p.dma.contains(address) && !p.texel.contains(address);
 }
 
 void arithmetic(const rd::Profile &p)
@@ -234,6 +234,97 @@ void memory(const rd::Profile &p)
             Case(p, reg(0x63, 3), after_ram + 4, uint32_t(-1))
                 .fault(5, after_ram + 3);
     }
+}
+
+void texel_device(const rd::Profile &p)
+{
+    constexpr uint32_t dest = 0x00, count = 0x04, pos = 0x08, step = 0x0c,
+                       source = 0x10, span_go = 0x14, column_go = 0x18,
+                       status = 0x1c, error = 0x100;
+    const uint32_t base = p.texel.base;
+    rd::Bus bus(p, {0});
+    auto write = [&](uint32_t offset, uint32_t value)
+    {
+        check(bus.store(base + offset, 4, value), "valid texel register write");
+    };
+    check(p.texel.size == 32 && bus.load(base + status, 4) == 0,
+          "texel profile window or reset status");
+
+    const auto *profile_without_texel = rd::find_profile("rd32i-base");
+    check(profile_without_texel && !profile_without_texel->texel.size,
+          "base profile unexpectedly includes texel device");
+    rd::Bus absent(*profile_without_texel, {0});
+    check(!absent.load(base + status, 4) &&
+              !absent.store(base + span_go, 4, p.ram.base),
+          "disabled texel window decoded");
+
+    for (const auto offset :
+         {dest, count, pos, step, source, span_go, column_go})
+        check(!bus.load(base + offset, 4), "texel write-only register read");
+    Case(p, imm(9, 2, 0), base + span_go).fault(5, base + span_go);
+    Case(p, imm(9, 0, 0), base + status).fault(5, base + status);
+    Case(p, split(11, 1, 0), base + span_go, ~0u).fault(7, base + span_go);
+    Case(p, split(11, 2, 0), base + status + 1, ~0u)
+        .fault(6, base + status + 1);
+
+    const uint32_t texture = p.ram.base + 0x1000;
+    const uint32_t map = p.ram.base + 0x2000;
+    bus.store(texture, 4, 0x0302);
+    bus.store(map, 4, 0x06040000);
+    bus.store(map + 4, 1, 5);
+    write(dest, texture + 1);
+    write(count, 1);
+    write(pos, 0);
+    write(step, 1u << 26);
+    write(source, texture);
+
+    const auto initial = bus.memory();
+    bus.watch_begin = base;
+    bus.watch_end = uint64_t{base} + p.texel.size;
+    check(!bus.load(base + status, 2) && !bus.load(base + status + 1, 4) &&
+              !bus.store(base + pos, 1, ~0u) &&
+              !bus.store(base + span_go + 1, 4, map) &&
+              !bus.store(base + column_go, 2, map),
+          "texel device accepted an invalid width or register offset");
+    check(bus.memory() == initial && bus.load(base + status, 4) == 0 &&
+              !bus.watch_hit && !bus.yield_requested,
+          "faulting texel access changed memory, status or watchpoint");
+    bus.watch_end = 0;
+
+    write(span_go, map);
+    // Pixel one replaces the texel pixel two must read.
+    check(bus.load(texture, 4) == 0x00050402 && bus.load(base + status, 4) == 0,
+          "span alias did not observe SRAM writes in pixel order");
+
+    const auto after_span = bus.memory();
+    write(count, 0x40000000);
+    write(column_go, map);
+    check(bus.load(base + status, 4) == error && bus.memory() == after_span,
+          "column destination product wrapped before validation");
+    write(status, 0x1f);
+    check(bus.load(base + status, 4) == error,
+          "non-W1C bits cleared texel error");
+    write(status, error);
+
+    write(count, 1);
+    write(dest, map - 1);
+    write(column_go, map);
+    check(bus.load(base + status, 4) == error && bus.memory() == after_span,
+          "column destination interval overlapped its colormap");
+    write(status, error);
+
+    write(count, 0);
+    write(dest, texture + 3);
+    write(source, p.ram.base + p.ram.size - 4095);
+    write(span_go, map);
+    check(bus.load(base + status, 4) == error && bus.memory() == after_span,
+          "texel GO accepted a source interval beyond SRAM");
+    write(source, texture);
+    write(span_go, map);
+    check(bus.load(texture + 3, 1) == 4 && bus.load(base + status, 4) == error,
+          "sticky texel error blocked valid work or cleared on completion");
+    write(status, error);
+    check(bus.load(base + status, 4) == 0, "texel W1C did not restore idle");
 }
 
 void control(const rd::Profile &p)
@@ -728,6 +819,8 @@ int main(int argc, char **argv)
             memory(*p);
         control(*p);
     }
+    if (p->texel.size)
+        texel_device(*p);
     if (p->ram.size < 4 || p->uart.size < 8 || p->spi.size < 16 ||
         p->dma.size < 16)
         return 0;

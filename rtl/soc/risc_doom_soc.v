@@ -1,9 +1,11 @@
 // External instruction ROM and memory-mapped peripherals.
 module risc_doom_soc
     #(parameter integer ENABLE_UART0 = 0, ENABLE_SRAM0 = 0, ENABLE_ROM0 = 0,
-      parameter integer ENABLE_SPI0 = 0, ENABLE_DMA0 = 0, SPI0_HALF_PERIOD = 2,
+      parameter integer ENABLE_SPI0 = 0, ENABLE_DMA0 = 0, ENABLE_TP0 = 0,
+      parameter integer SPI0_HALF_PERIOD = 2,
       parameter [31 : 0] SPI0_BASE = 0, SPI0_MASK = 0, DMA0_BASE = 0,
                          DMA0_MASK = 0,
+      parameter [31 : 0] TP0_BASE = 0, TP0_MASK = 0,
       parameter [31 : 0] ROM0_BASE = 0, ROM0_MASK = 0,
       parameter [31 : 0] UART0_BASE = 0, UART0_MASK = 0,
       parameter [31 : 0] SRAM0_BASE = 0, SRAM0_MASK = 0,
@@ -37,6 +39,7 @@ module risc_doom_soc
              ENABLE_SRAM0 != 0 && (address & SRAM0_MASK) == SRAM0_BASE;
     wire spi_selected = ENABLE_SPI0 != 0 && (address & SPI0_MASK) == SPI0_BASE;
     wire dma_selected = ENABLE_DMA0 != 0 && (address & DMA0_MASK) == DMA0_BASE;
+    wire tp0_selected = ENABLE_TP0 != 0 && (address & TP0_MASK) == TP0_BASE;
     wire cpu_io = uart_selected || spi_selected;
     wire spi_ready, spi_response, dma_ready, dma_response, dma_irq;
     wire [31 : 0] spi_data, dma_data;
@@ -53,17 +56,27 @@ module risc_doom_soc
     wire [1 : 0] io_word = io_dma ? 2'b00 : address[3 : 2];
     wire [3 : 0] io_mask = io_dma ? 4'b0001 : mask;
     wire [31 : 0] io_data = io_dma ? {24'b0, dma_byte} : store_data;
+    wire tp0_ready, tp0_can_fault, tp0_response, tp0_fault;
+    wire [31 : 0] tp0_data;
+    wire tp0_sram_request, tp0_sram_write, tp0_sram_ready, tp0_sram_response;
+    wire [31 : 0] tp0_sram_address, tp0_sram_data;
+    wire [3 : 0] tp0_sram_mask;
+    wire sram_snoop_valid;
+    wire [31 : 8] sram_snoop_base;
+    wire [3 : 0] sram_snoop_mask;
     wire sram_ready, sram_response;
     // ROM is always ready. Peripheral readiness comes from arbitration and
     // device state, never from a reply.
     assign ready = !reset && (cpu_io          ? io_cpu_ready
                               : dma_selected  ? dma_ready
+                              : tp0_selected  ? tp0_ready
                               : sram_selected ? sram_ready
                                               : 1'b1);
     wire [31 : 0] sram_data;
     wire [31 : 0] fetch_address;
     wire rom_selected = ENABLE_ROM0 != 0 && (address & ROM0_MASK) == ROM0_BASE;
-    wire mapped = rom_selected || sram_selected || cpu_io || dma_selected;
+    wire mapped = rom_selected || sram_selected || cpu_io || dma_selected ||
+                  tp0_selected;
     wire read_rom = !reset && request && rom_selected && !write;
     wire fetch_ready = !reset && !read_rom;
     reg rom_response;
@@ -109,14 +122,16 @@ module risc_doom_soc
              .dmem_req_mask(mask),
              .dmem_req_data(store_data),
              .dmem_req_ready(ready),
-             .dmem_req_can_fault(!mapped),
-             .dmem_rsp_valid(!reset && (io_cpu_response || dma_response ||
-                                        sram_response || rom_response ||
-                                        rom_store_response || fault_response)),
-             .dmem_rsp_fault(fault_response),
+             .dmem_req_can_fault(!mapped || (tp0_selected && tp0_can_fault)),
+             .dmem_rsp_valid(!reset &&
+                             (io_cpu_response || dma_response || tp0_response ||
+                              sram_response || rom_response ||
+                              rom_store_response || fault_response)),
+             .dmem_rsp_fault(fault_response || (tp0_response && tp0_fault)),
              .dmem_rsp_data(io_cpu_response
                                 ? (uart_response ? uart_data : spi_data)
                             : dma_response  ? dma_data
+                            : tp0_response  ? tp0_data
                             : rom_response  ? rom_read_data
                             : sram_response ? sram_data
                                             : 32'b0),
@@ -233,23 +248,76 @@ module risc_doom_soc
             assign uart_response = 1'b0;
             assign uart_data = 32'b0;
         end
+        if (ENABLE_TP0 != 0)
+        begin : with_tp0
+            // Without SRAM, even the smallest colormap cannot fit this window.
+            localparam [31 : 0] TP0_SRAM_MASK = ENABLE_SRAM0 != 0
+                                                    ? SRAM0_MASK
+                                                    : 32'hffffffff;
+            texel_pipeline #(.SRAM_BASE(SRAM0_BASE),
+                             .SRAM_MASK(TP0_SRAM_MASK))
+                tp0(.clk(clk),
+                    .reset(reset),
+                    .mmio_req_valid(request && tp0_selected),
+                    .mmio_req_write(write),
+                    .mmio_req_addr(address[4 : 0]),
+                    .mmio_req_mask(mask),
+                    .mmio_req_data(store_data),
+                    .mmio_req_ready(tp0_ready),
+                    .mmio_req_can_fault(tp0_can_fault),
+                    .mmio_rsp_valid(tp0_response),
+                    .mmio_rsp_fault(tp0_fault),
+                    .mmio_rsp_data(tp0_data),
+                    .sram_req_valid(tp0_sram_request),
+                    .sram_req_ready(tp0_sram_ready),
+                    .sram_req_write(tp0_sram_write),
+                    .sram_req_addr(tp0_sram_address),
+                    .sram_req_mask(tp0_sram_mask),
+                    .sram_req_data(tp0_sram_data),
+                    .sram_rsp_valid(tp0_sram_response),
+                    .sram_rsp_data(sram_data),
+                    .sram_snoop_valid(sram_snoop_valid),
+                    .sram_snoop_base(sram_snoop_base),
+                    .sram_snoop_mask(sram_snoop_mask));
+        end
+        else
+        begin : without_tp0
+            assign tp0_ready = 1'b0;
+            assign tp0_can_fault = 1'b0;
+            assign tp0_response = 1'b0;
+            assign tp0_fault = 1'b0;
+            assign tp0_data = 32'b0;
+            assign tp0_sram_request = 1'b0;
+            assign tp0_sram_write = 1'b0;
+            assign tp0_sram_address = 32'b0;
+            assign tp0_sram_mask = 4'b0;
+            assign tp0_sram_data = 32'b0;
+        end
         if (ENABLE_SRAM0 != 0)
         begin : with_sram0
             localparam WORDS = ((~SRAM0_MASK) >> 2) + 1;
             wire ram_request, ram_write, ram_response;
             wire [31 : 0] ram_address, ram_store_data, ram_read_data;
             wire [3 : 0] ram_mask;
-            // Requester zero takes CPU loads and stores, then TX DMA reads.
-            sram_arbiter #(.REQUESTERS(2))
+            // Snoop the accepted write at the shared port, regardless of owner.
+            assign sram_snoop_valid = ram_request && ram_write;
+            assign sram_snoop_base = ram_address[31 : 8];
+            assign sram_snoop_mask = ram_mask;
+            // Requesters are ordered by priority: CPU, TX DMA, then tp0.
+            sram_arbiter #(.REQUESTERS(3))
                 arbiter(.clk(clk),
                         .reset(reset),
-                        .req_valid({dma_read, request && sram_selected}),
-                        .req_write({1'b0, write}),
-                        .req_addr({dma_read_address, address}),
-                        .req_data({32'b0, store_data}),
-                        .req_mask({4'hf, mask}),
-                        .req_ready({dma_read_ready, sram_ready}),
-                        .rsp_valid({dma_read_response, sram_response}),
+                        .req_valid({tp0_sram_request, dma_read,
+                                    request && sram_selected}),
+                        .req_write({tp0_sram_write, 1'b0, write}),
+                        .req_addr(
+                            {tp0_sram_address, dma_read_address, address}),
+                        .req_data({tp0_sram_data, 32'b0, store_data}),
+                        .req_mask({tp0_sram_mask, 4'hf, mask}),
+                        .req_ready(
+                            {tp0_sram_ready, dma_read_ready, sram_ready}),
+                        .rsp_valid({tp0_sram_response, dma_read_response,
+                                    sram_response}),
                         .rsp_data(sram_data),
                         .ram_req_valid(ram_request),
                         .ram_req_write(ram_write),
@@ -275,6 +343,11 @@ module risc_doom_soc
             assign sram_response = 1'b0;
             assign dma_read_ready = 1'b0;
             assign dma_read_response = 1'b0;
+            assign tp0_sram_ready = 1'b0;
+            assign tp0_sram_response = 1'b0;
+            assign sram_snoop_valid = 1'b0;
+            assign sram_snoop_base = 24'b0;
+            assign sram_snoop_mask = 4'b0;
             assign sram_data = 32'b0;
         end
     endgenerate
