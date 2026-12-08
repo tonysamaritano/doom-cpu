@@ -103,7 +103,7 @@ The historical LSU throughput baseline at `221faae` used LLVM `c11305f23` and th
 
 ## Measure each pipeline optimization
 
-The `history` ladder rebuilds the RD32IMD core one optimization at a time, in the order the project added them. Every rung runs the same Doom ROM, retires the same 845,704.5 instructions per frame and matches native Doom's frame hashes. Only the clock count changes.
+The `history` ladder rebuilds the RD32IMD core one optimization at a time, in the order the project added them. Every rung runs the same Doom ROM, retires the same 845,704.5 instructions per frame over frames 3–10 and matches native Doom's frame hashes. Only the clock count changes.
 
 ```sh
 cmake --build --preset default --target sweep-microarch-history
@@ -123,6 +123,8 @@ cmake --build --preset default --target sweep-microarch-history
 | Final + 2 KiB I-cache | 255dd16 | 1,934,348 | 2.287 | 46,446 | 5,207 / 2,706 + 32 Kbit RAM |
 
 Clocks are means over frames 3–10 with one-cycle ROM and SRAM. Each step is measured on top of the steps above it, so its saving depends on the order. Forwarding saves most here because the base core stalls every dependent instruction until writeback. The two LSU steps each remove exactly one clock from every data access. The I-cache is direct mapped with one-word lines. About 21% of Doom's instruction fetches miss, and each miss costs about four clocks, so it can only lose against a ROM that already answers in one cycle. Nangate45 area includes the cache's SRAM macro. The xc7 counts exclude it and list its size instead. They come from Yosys `synth_xilinx` without DSP, block RAM or LUT RAM, not from Vivado.
+
+On the RD32IMD SoC with the `tp0` texel peripheral, the indexed Doom benchmark averages **765,506.4 clocks/frame over frames 2–40** with one-cycle ROM and SRAM.
 
 ## Explore the hardware
 
