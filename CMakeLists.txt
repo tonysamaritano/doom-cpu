@@ -44,14 +44,13 @@ doom_cpu_add_simulation(risc-doom-core-rd32im-sim DESIGN risc_doom_core CONFIG r
 foreach(config IN ITEMS rd32imd rd32im-dfix rd32im-dspot rd32im-dlbux)
     doom_cpu_add_simulation(risc-doom-core-${config}-sim DESIGN risc_doom_core CONFIG ${config})
 endforeach()
-doom_cpu_add_simulation(rd32i-base-sim DESIGN risc_doom_soc CONFIG rd32i-base)
-foreach(core IN ITEMS rd32i rd32im rd32imd)
-    doom_cpu_add_simulation(${core}-index-bench-sim DESIGN risc_doom_soc CONFIG ${core}-index-bench
-        APP sim/doom-index-bench)
-    set_property(TARGET ${core}-index-bench-sim PROPERTY DOOM_CPU_RUNNER_EXECUTABLE
-        "${PROJECT_BINARY_DIR}/targets/${core}-index-bench-sim/app/doom_index_bench")
-endforeach()
 include(sim/rd32i/Runner.cmake)
+add_custom_target(rd32i-base-sim)
+add_dependencies(rd32i-base-sim rd32i-sim)
+foreach(core IN ITEMS rd32i rd32im rd32imd)
+    doom_cpu_add_firmware_runner(${core}-index-bench-sim ${core}-index-bench
+        APP sim/doom-index-bench EXECUTABLE doom_index_bench)
+endforeach()
 include(cmake/Firmware.cmake)
 include(cmake/RD32IBuiltins.cmake)
 add_subdirectory(sim/common "${PROJECT_BINARY_DIR}/targets/rd32-sim-common")
