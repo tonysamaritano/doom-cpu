@@ -37,6 +37,7 @@ struct CycleInput
     std::optional<Store> store;
     bool grant_read = true;
     bool return_read = true;
+    bool accept_response = true;
     bool reset = false;
 };
 
@@ -71,6 +72,7 @@ class CacheTest
             dut.lookup_base = input.lookup->base;
             dut.lookup_index = input.lookup->index;
         }
+        dut.lookup_rsp_ready = input.accept_response;
         dut.snoop_valid = input.store.has_value();
         dut.snoop_base = input.store ? input.store->base : 0;
         dut.snoop_mask = input.store ? input.store->mask : 0;
@@ -81,6 +83,9 @@ class CacheTest
 
         CycleResult result{};
         result.lookup_accepted = dut.lookup_ready && dut.lookup_valid;
+        if (dut.refill_active)
+            check(!result.lookup_accepted,
+                  "active refill admitted another lookup");
         if (dut.lookup_rsp_valid)
             result.lookup_data = dut.lookup_rsp_data;
         if (dut.read_valid)
@@ -255,6 +260,64 @@ void lru(CacheTest &cache)
     }
 }
 
+void stream_hits(CacheTest &cache)
+{
+    cache.lookup({map_a, 0}, true);
+    cache.lookup({map_b, 255}, true);
+    const auto before = cache.read_count();
+
+    // Alternate maps on every edge. Each accepted hit returns on the
+    // next edge while the cache accepts the following lookup.
+    std::optional<unsigned> previous;
+    for (unsigned i = 0; i < bytes_per_map; ++i)
+    {
+        CycleInput input;
+        input.lookup = Lookup{(i & 1) ? map_a : map_b, i};
+        const auto result = cache.cycle(input);
+        check(result.lookup_accepted && result.lookup_data == previous,
+              "warm cache did not accept and deliver consecutive hits");
+        previous = cache.byte(*input.lookup);
+    }
+    check(cache.cycle().lookup_data == previous, "last streamed hit was lost");
+    check(cache.read_count() == before, "streamed hits used SRAM");
+
+    // Hold the selected byte as a matching write invalidates its line.
+    // On resumption the older byte and the other map's new lookup share an
+    // edge.
+    const Lookup a{map_a, 19}, b{map_b, 237};
+    const auto selected = cache.byte(a);
+    cache.start(a);
+    CycleInput input;
+    input.lookup = b;
+    input.accept_response = false;
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        if (i == 1)
+            input.store = cache.edit(a, 8);
+        else
+            input.store.reset();
+        const auto held = cache.cycle(input);
+        check(!held.lookup_accepted && held.lookup_data == selected,
+              "held lookup response changed or admitted another lookup");
+    }
+    input.accept_response = true;
+    const auto resumed = cache.cycle(input);
+    check(resumed.lookup_accepted && resumed.lookup_data == selected,
+          "cache did not resume the held response and next lookup together");
+    check(cache.cycle().lookup_data == cache.byte(b),
+          "resumed lookup returned the wrong byte");
+    cache.lookup(a, true);
+
+    // Reset also cancels a selected response that the consumer has held.
+    cache.start(a);
+    input = {};
+    input.accept_response = false;
+    check(cache.cycle(input).lookup_data == cache.byte(a),
+          "expected held response before reset");
+    cache.reset();
+    cache.lookup(a, true);
+}
+
 void edit_resident(CacheTest &cache)
 {
     const Lookup a{map_a, 227};
@@ -375,6 +438,8 @@ int main(int argc, char **argv)
     const std::string_view test = argv[1];
     if (test == "lru")
         lru(cache);
+    else if (test == "stream")
+        stream_hits(cache);
     else if (test == "snoop")
     {
         edit_resident(cache);

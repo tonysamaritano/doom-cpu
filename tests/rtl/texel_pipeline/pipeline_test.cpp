@@ -123,6 +123,7 @@ class PipelineTest
             dut.mmio_req_mask = input.mmio->mask;
         }
         const bool granted = input.grant && !input.cpu_write &&
+                             (!alternate_grants || (cycles & 1) == 0) &&
                              (!grant_rng || ((*grant_rng)() & 7) != 0);
         dut.sram_req_ready = granted;
         dut.sram_rsp_valid = pending_sram && !input.reset;
@@ -152,9 +153,18 @@ class PipelineTest
         if (held_sram && !input.reset)
             check(request == held_sram, "backpressured SRAM offer changed");
         held_sram = !dut.sram_req_ready ? request : std::nullopt;
-        if (pending_read)
-            check(!request || request->write,
-                  "read response supplied same-cycle credit");
+        // A returned word and a new request can share the edge. Changing
+        // the immediate response must not create credit or change a request.
+        const bool mmio_ready = dut.mmio_req_ready;
+        const bool response = dut.sram_rsp_valid;
+        dut.sram_rsp_valid = !response;
+        dut.sram_rsp_data = ~read_data;
+        dut.eval();
+        check(memory_request() == request && dut.mmio_req_ready == mmio_ready,
+              "SRAM response changed current request admission or payload");
+        dut.sram_rsp_valid = response;
+        dut.sram_rsp_data = read_data;
+        dut.eval();
         if (input.reset)
             check(!dut.mmio_req_ready && !dut.mmio_rsp_valid && !request,
                   "reset leaked a transfer");
@@ -177,7 +187,10 @@ class PipelineTest
                                  ? std::optional{input.mmio->fault}
                                  : std::nullopt;
         pending_sram = accepted_sram;
-        pending_read = accepted_sram && !request->write;
+        const bool accepted_read = accepted_sram && !request->write;
+        if (pending_read && accepted_read)
+            ++adjacent_reads;
+        pending_read = accepted_read;
         if (accepted_sram)
         {
             check((request->addr & 3) == 0 && request->mask &&
@@ -193,6 +206,7 @@ class PipelineTest
             }
             else
             {
+                ++engine_reads;
                 for (unsigned lane = 0; lane < 4; ++lane)
                 {
                     if ((request->mask >> lane) & 1)
@@ -211,6 +225,7 @@ class PipelineTest
             store(expected, *input.cpu_write);
         }
         tick(dut);
+        ++cycles;
         return result;
     }
 
@@ -351,6 +366,23 @@ class PipelineTest
         return engine_writes;
     }
 
+    uint64_t reads() const
+    {
+        return engine_reads;
+    }
+    uint64_t back_to_back_reads() const
+    {
+        return adjacent_reads;
+    }
+    uint64_t clocks() const
+    {
+        return cycles;
+    }
+    void alternate_sram_grants(bool enabled)
+    {
+        alternate_grants = enabled;
+    }
+
     void write_coverage(const char *path)
     {
         context.coveragep()->write(path);
@@ -480,10 +512,10 @@ class PipelineTest
     std::optional<std::mt19937> grant_rng;
     std::optional<MemoryRequest> held_sram;
     std::optional<bool> pending_mmio_fault;
-    bool pending_sram = false, pending_read = false;
+    bool pending_sram = false, pending_read = false, alternate_grants = false;
     uint32_t read_data = 0;
     uint64_t engine_accesses = 0, engine_writes = 0, expected_writes = 0;
-    uint64_t stalls = 0;
+    uint64_t stalls = 0, cycles = 0, engine_reads = 0, adjacent_reads = 0;
 };
 
 void span_tests(PipelineTest &test)
@@ -680,17 +712,24 @@ void buffered_pixel_tests(PipelineTest &test)
         check(!first.write && first.addr == source, "missing first texel read");
         test.idle();
 
-        // A warm palette has no refill here. The next offer proves that one
-        // pixel has selected its value and no output has reached SRAM yet.
+        // Hold the next texel read while the first texel reaches the
+        // warm palette and output stage. The grant stall prevents any output
+        // from committing before the edit.
         const auto next = test.next_offer();
-        check(next.write != combining && test.writes() == before,
-              "first pixel did not reach the uncommitted checkpoint");
+        check(!next.write && next.addr == source,
+              "warm disjoint pixels did not issue adjacent reads");
+        for (unsigned i = 0; i < 6; ++i)
+            test.idle(false);
+        check(test.writes() == before, "stalled pipeline committed a pixel");
         if (edit)
         {
             test.preserve_selected_pixel();
+            const auto before_refill = test.reads();
             test.cpu_edit(cmap_a + 0x20, 0x00003900, 2);
             check(test.drain() == 0,
                   "palette edit interrupted a buffered span");
+            check(test.reads() - before_refill == 64 + 3,
+                  "mid-span palette miss did not refill the active map");
         }
         else
         {
@@ -698,6 +737,114 @@ void buffered_pixel_tests(PipelineTest &test)
             check(test.drain() == 0 && test.writes() == before,
                   "reset failed to discard a partially selected span");
         }
+    }
+}
+
+void alias_tests(PipelineTest &test)
+{
+    for (const auto draw : {Draw::span, Draw::column})
+    {
+        test.cpu_edit(source + 4, 0x21, 1);
+        test.cpu_edit(source + 8, 0x62, 1);
+        test.cpu_edit(cmap_a + 0x20, 0x00004300, 2);
+        test.cpu_edit(cmap_a + 0x40, 0xa7000000, 8);
+        test.cpu_edit(cmap_a + 0x60, 0x003d0000, 4);
+        test.submit({dest, 0, 0, 0, source, cmap_a});
+        check(test.drain() == 0, "alias test palette warmup failed");
+
+        const unsigned shift = draw == Draw::span ? 26 : 16;
+        test.submit(
+            {source + 8, 1, 4u << shift, 4u << shift, source, cmap_a, draw});
+        const auto first_read = test.next_offer();
+        check(!first_read.write && first_read.addr == source + 4,
+              "alias test did not read its first texel");
+        test.idle();
+        const auto first_write = test.next_offer();
+        check(first_write.write && first_write.addr == source + 8 &&
+                  first_write.mask == 1,
+              "aliasing command offered a younger read before committing the "
+              "older write");
+        test.idle();
+        const auto second_read = test.next_offer();
+        check(!second_read.write && second_read.addr == source + 8,
+              "alias test did not reread the overwritten texel");
+        check(test.drain() == 0, "aliasing command did not finish");
+    }
+}
+
+void throughput_tests(PipelineTest &test)
+{
+    test.submit({dest, 0, 0, 0, source, cmap_a});
+    check(test.drain() == 0, "throughput palette warmup failed");
+
+    for (auto draw : {Draw::span, Draw::column})
+    {
+        const bool span = draw == Draw::span;
+        const unsigned pixels = span ? 320 : 200;
+        const unsigned write_slots = span && combining ? pixels / 4 : pixels;
+        const unsigned slots = pixels + write_slots;
+        for (bool alternating : {false, true})
+        {
+            const Command command{dest + 0x1000, pixels - 1, 0xfedcba98,
+                                  0xf0402020,    source,     cmap_a,
+                                  draw};
+            test.stage(command);
+            test.alternate_sram_grants(alternating);
+            const auto before = test.clocks();
+            const auto target_writes = test.writes() + pixels;
+            const auto before_reads = test.reads();
+            const auto before_adjacent = test.back_to_back_reads();
+            const auto before_accesses = test.accesses();
+            test.write(command.go_register(), command.cmap);
+            test.expect(command);
+            while (test.writes() < target_writes &&
+                   test.clocks() - before < 8 * pixels)
+                test.idle();
+            const auto elapsed = test.clocks() - before;
+            check(test.writes() == target_writes,
+                  "measured command did not finish");
+            check(test.reads() - before_reads == pixels &&
+                      test.accesses() - before_accesses == slots,
+                  "warm command used unexpected SRAM slots");
+            if (!alternating)
+                check(test.back_to_back_reads() > before_adjacent,
+                      "disjoint command did not issue consecutive texel reads");
+            std::cout << (span ? "Span" : "Column")
+                      << (combining ? " with" : " without") << " combining, "
+                      << (alternating ? "alternating" : "all")
+                      << " grants: " << elapsed << " clocks for " << pixels
+                      << " pixels (" << double(elapsed) / pixels
+                      << " clocks/pixel)\n";
+            if (!alternating && span && combining)
+                check(2 * elapsed <= 3 * pixels,
+                      "warm combined span exceeded 1.5 clocks per pixel");
+            test.alternate_sram_grants(false);
+            check(test.drain() == 0, "warm command reported an error");
+        }
+    }
+
+    // Reset before the first pending store commits, with several younger
+    // texel reads accepted into the warm pipeline. Also reset with that same
+    // store held to exercise cancellation under output backpressure.
+    for (bool held : {false, true})
+    {
+        test.submit({dest, 0, 0, 0, source, cmap_a});
+        check(test.drain() == 0, "reset test palette warmup failed");
+        const auto before_reads = test.reads();
+        const auto before_writes = test.writes();
+        test.submit({dest + 0x4000, 15, 0, 0, source, cmap_a});
+        test.next_offer(true);
+        check(test.reads() >= before_reads + 3 &&
+                  test.writes() == before_writes,
+              "reset checkpoint did not have several uncommitted texels");
+        if (held)
+        {
+            for (unsigned i = 0; i < 4; ++i)
+                test.idle(false);
+        }
+        test.reset();
+        check(test.drain() == 0 && test.writes() == before_writes,
+              "reset leaked a byte from the occupied pipeline");
     }
 }
 
@@ -753,8 +900,8 @@ void queue_tests(PipelineTest &test)
 void reset_inflight_reads(PipelineTest &test)
 {
     // Admit the largest span that fits before the last SRAM page and reset
-    // it before issuing any write. Reset separately at the texel response,
-    // map request, and map response phases.
+    // it before issuing any write. Reset while the texel response is
+    // pending, while the cache offers its first refill, and during refill.
     const Command span{sram_base, sram_size - 257, 0,
                        0,         source,          sram_end - 255};
     for (unsigned elapsed = 0; elapsed < 3; ++elapsed)
@@ -978,6 +1125,10 @@ int main(int argc, char **argv)
         store_tests(test);
         buffered_pixel_tests(test);
     }
+    else if (mode == "alias")
+        alias_tests(test);
+    else if (mode == "throughput")
+        throughput_tests(test);
     else if (mode == "random")
         random_tests(test);
     else

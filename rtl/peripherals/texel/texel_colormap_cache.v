@@ -8,7 +8,9 @@ module texel_colormap_cache
      input wire [31 : 8] lookup_base,
      input wire [7 : 0] lookup_index,
      output wire lookup_rsp_valid,
+     input wire lookup_rsp_ready,
      output reg [7 : 0] lookup_rsp_data,
+     output wire refill_active,
      output wire read_valid,
      input wire read_ready,
      output wire [31 : 2] read_address,
@@ -17,9 +19,9 @@ module texel_colormap_cache
      input wire snoop_valid,
      input wire [31 : 8] snoop_base,
      input wire [3 : 0] snoop_mask);
-    localparam [1 : 0] IDLE = 2'd0, FILL_REQUEST = 2'd1, FILL_RESPONSE = 2'd2,
-                       RESPOND = 2'd3;
+    localparam [1 : 0] IDLE = 2'd0, FILL_REQUEST = 2'd1, FILL_RESPONSE = 2'd2;
     reg [1 : 0] state;
+    reg rsp_pending;
     reg [1 : 0] line_valid;
     reg [31 : 8] line_base[0 : 1];
     reg mru_way;
@@ -40,8 +42,12 @@ module texel_colormap_cache
     wire [31 : 0] hit_word = words[{hit1, lookup_index[7 : 2]}];
     wire refill_snooped = write_snoop && snoop_base == refill_base;
 
-    assign lookup_ready = !reset && state == IDLE;
-    assign lookup_rsp_valid = !reset && state == RESPOND;
+    // A selected color is held through backpressure, even if its map is
+    // subsequently snooped. A consuming lookup can be replaced on this edge.
+    assign lookup_ready =
+               !reset && state == IDLE && (!rsp_pending || lookup_rsp_ready);
+    assign lookup_rsp_valid = !reset && rsp_pending;
+    assign refill_active = state != IDLE;
     assign read_valid = !reset && state == FILL_REQUEST;
     assign read_address = {refill_base, refill_word};
 
@@ -50,6 +56,7 @@ module texel_colormap_cache
         if (reset)
         begin
             state <= IDLE;
+            rsp_pending <= 0;
             line_valid <= 0;
             line_base[0] <= 0;
             line_base[1] <= 0;
@@ -64,19 +71,21 @@ module texel_colormap_cache
         else
         begin
             line_valid <= available;
+            if (lookup_rsp_ready)
+                rsp_pending <= 0;
             if (refill_snooped &&
                 (state == FILL_REQUEST || state == FILL_RESPONSE))
                 refill_dirty <= 1'b1;
             case (state)
                 IDLE:
-                    if (lookup_valid)
+                    if (lookup_valid && lookup_ready)
                     begin
                         if (hit0 || hit1)
                         begin
                             lookup_rsp_data <=
                                 hit_word[8 * lookup_index[1 : 0] +: 8];
                             mru_way <= hit1;
-                            state <= RESPOND;
+                            rsp_pending <= 1;
                         end
                         else
                         begin
@@ -114,7 +123,8 @@ module texel_colormap_cache
                                 line_valid <= available | (2'b01 << refill_way);
                                 line_base[refill_way] <= refill_base;
                                 mru_way <= refill_way;
-                                state <= RESPOND;
+                                rsp_pending <= 1;
+                                state <= IDLE;
                             end
                             else
                             begin
@@ -123,7 +133,7 @@ module texel_colormap_cache
                             end
                         end
                     end
-                RESPOND:
+                default /* Defensive recovery for invalid cache state encoding. */:
                     state <= IDLE;
             endcase
         end

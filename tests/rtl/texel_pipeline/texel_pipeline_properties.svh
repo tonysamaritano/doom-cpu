@@ -3,14 +3,18 @@
 localparam FORMAL_PACKET_BITS = 2 + 5 * 32 + 24;
 (* anyconst *) reg [$clog2(FORMAL_PACKET_BITS) - 1 : 0] watched_bit;
 wire [FORMAL_PACKET_BITS - 1 : 0] submitted_packet = {
-                                      span_can_combine, column_go,
-                                      shadow_dest,      shadow_count,
-                                      shadow_pos,       shadow_step,
-                                      shadow_source,    mmio_req_data[31 : 8]};
-wire [FORMAL_PACKET_BITS - 1 : 0] active_packet = {active_combine, column,
-                                                   dest,           count,
-                                                   position,       step,
-                                                   source,         cmap_base};
+                                      overlap_safe_go, column_go,
+                                      shadow_dest,     shadow_count,
+                                      shadow_pos,      shadow_step,
+                                      shadow_source,   mmio_req_data[31 : 8]};
+wire [FORMAL_PACKET_BITS - 1 : 0] active_packet = {active_overlap_safe,
+                                                   column,
+                                                   write_dest,
+                                                   write_count,
+                                                   position,
+                                                   step,
+                                                   source,
+                                                   cmap_base};
 reg [7 : 0] expected_packets;
 reg [3 : 0] expected_level;
 reg have_previous = 0;
@@ -18,7 +22,7 @@ wire read_accept =
          !reset && sram_req_valid && sram_req_ready && !sram_req_write;
 wire write_accept =
          !reset && sram_req_valid && sram_req_ready && sram_req_write;
-wire finished = write_accept && count == 0;
+wire finished = write_accept && write_count == 0;
 reg expected_active;
 
 function formal_dest_in_window;
@@ -83,7 +87,7 @@ begin
         begin : command_conservation
             assert (expected_level == queue_level && queue_level <= 8);
             assert (queue_write == 3'(queue_read + queue_level));
-            assert (expected_active == (state != IDLE));
+            assert (expected_active == active);
             assert (busy == (expected_level != 0 || expected_active));
             if (dequeue)
                 assert (!reset && queue_level != 0 && !expected_active);
@@ -112,18 +116,16 @@ begin
                     (mmio_rsp_data & ~32'h11f) == 0);
         end
         begin : combine_eligibility
-            if (active_combine)
-                assert (COMBINE_SPANS != 0 && !column);
+            assert (combine_span ==
+                    (COMBINE_SPANS != 0 && active_overlap_safe && !column));
             assert (pixel_shift[2 : 0] == 0);
             if (COMBINE_SPANS == 0)
-                assert (!span_can_combine && !active_combine && !combine_span &&
-                        !continue_buffering);
+                assert (!combine_span && !continue_buffering);
             if (go && command_valid)
-                assert (span_can_combine ==
-                        (COMBINE_SPANS != 0 && !column_go &&
-                         (formal_last_pixel < shadow_source ||
-                          {32'b0, shadow_source} + SPAN_SOURCE_LAST <
-                              shadow_dest)));
+                assert (overlap_safe_go ==
+                        (formal_last_pixel < shadow_source ||
+                         {32'b0, shadow_source} + source_last_offset <
+                             shadow_dest));
         end
         begin : command_geometry
             assert (span_dest_delta == shadow_count);
@@ -137,47 +139,51 @@ begin
             assert ((span_spot & ~SPAN_SOURCE_LAST) == 0);
             assert ((column_spot >> COLUMN_WRAP_BITS) == 0);
             assert (cmap_last[7 : 0] == 8'hff && sram_req_addr[1 : 0] == 0);
-            assert (((dest | source | texel_addr | sram_req_addr |
+            assert (((write_dest | source | texel_addr | sram_req_addr |
                       {cmap_base, 8'b0} | {map_read_address, 2'b0}) &
                      (SRAM_MASK & ~SRAM_BASE)) == 0);
-            assert ((count & SRAM_MASK) == 0);
+            assert (((count | write_count) & SRAM_MASK) == 0);
             assert (source == 0 ||
                     formal_dest_in_window(
                         source, column ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST,
                         1'b0));
         end
-        begin : map_request_ready
-            if (!reset && state != MAP_RESPONSE)
-                assert (map_lookup_ready);
-        end
-        begin : texel_response_delivery
-            if (!reset && state == TEXEL_RESPONSE)
-                assert (sram_rsp_valid);
-        end
         begin : transaction_safety
             if (expected_active)
-                assert (formal_dest_in_window(dest, count, column));
+            begin
+                assert (formal_dest_in_window(write_dest, write_count, column));
+            end
             if (write_accept)
             begin
-                assert (expected_active && state == PIXEL_WRITE);
+                assert (expected_active && write_pending);
                 assert ((sram_req_addr & SRAM_MASK) == SRAM_BASE);
-                assert (sram_req_mask[dest[1 : 0]]);
+                assert (sram_req_addr == {write_dest[31 : 2], 2'b0});
+                assert (sram_req_mask[write_dest[1 : 0]]);
                 if (!combine_span)
-                    assert (sram_req_mask == (4'b0001 << dest[1 : 0]));
+                    assert (sram_req_mask == (4'b0001 << write_dest[1 : 0]));
             end
+            if (!$past(reset) && $past(texel_accepted && count != 0))
+                assert (position == $past(position + step) &&
+                        count == $past(count - 1'b1));
+            if ($past(advance_pixel))
+                assert (write_dest == $past(write_dest + dest_step) &&
+                        write_count == $past(write_count - 1'b1));
+            if (held_request == SRAM_WRITE)
+                assert (active && write_pending);
+            if (held_request == SRAM_REFILL)
+                assert (refill_active && (reset || map_read_valid));
+            if (held_request == SRAM_TEXEL)
+                assert (active && !issue_done && !texel_spill_valid &&
+                        (active_overlap_safe || !serial_pixel_live));
             if (!busy)
-                assert (!sram_req_valid);
-            if ($past(read_accept))
+                assert (!sram_req_valid && !write_pending);
+            if (!reset)
             begin
-                assert (!read_accept);
-                assert (state == ($past(map_read_valid) ? MAP_RESPONSE
-                                                        : TEXEL_RESPONSE));
+                assert ((reply_owner == SRAM_TEXEL) == $past(texel_accepted));
+                assert ((reply_owner == SRAM_REFILL) ==
+                        $past(read_accept && request_owner == SRAM_REFILL));
+                assert (texel_returned == $past(texel_accepted));
             end
-            if (map_read_valid || map_lookup_rsp_valid)
-                assert (state == MAP_RESPONSE);
-            if (state == TEXEL_RESPONSE)
-                assert ($past(read_accept && !map_read_valid));
-            assert (state <= PIXEL_WRITE);
             if (!reset && $past(!reset && sram_req_valid && !sram_req_ready))
                 assert (sram_req_valid &&
                         {sram_req_addr, sram_req_write, sram_req_mask,
@@ -185,8 +191,81 @@ begin
                             $past({sram_req_addr, sram_req_write, sram_req_mask,
                                    sram_req_data}));
             if ($past(reset))
-                assert (!busy && queue_level == 0 && state == IDLE);
+                assert (!busy && queue_level == 0 && !active);
         end
+    end
+end
+
+// Count tokens between read issue and destination advancement. A partial
+// combined word has already advanced past each lane it contains. A word
+// waiting for its store grant still owns its final lane.
+reg formal_lookup_pending;
+wire [3 : 0] pixels_in_flight = {3'b0, reply_owner == SRAM_TEXEL} +
+                                texel_spill_valid + formal_lookup_pending +
+                                write_pending;
+wire [32 : 0] pixels_not_issued = issue_done ? 0 : {1'b0, count} + 1'b1;
+always @(posedge clk)
+begin
+    if (reset)
+        formal_lookup_pending <= 0;
+    else if (map_lookup_accepted || mapped_pixel)
+        formal_lookup_pending <= map_lookup_accepted;
+    if (have_previous && !reset)
+    begin : pixel_conservation
+        assert (formal_lookup_pending ==
+                (refill_active || map_lookup_rsp_valid));
+        assert (!(texel_spill_valid && texel_returned));
+        if (active)
+            assert (pixels_not_issued + pixels_in_flight ==
+                    {1'b0, write_count} + 1'b1);
+        else
+            assert (pixels_in_flight == 0 && !serial_pixel_live);
+        if (finished)
+            assert (pixels_in_flight == 1 && issue_done);
+        if (dequeue)
+            assert (pixels_in_flight == 0);
+        if (active && !active_overlap_safe)
+        begin : alias_order
+            // combine_eligibility checks both source endpoints at GO.
+            // command_conservation carries that decision to this command.
+            assert (pixels_in_flight <= 1);
+            assert (serial_pixel_live == (pixels_in_flight != 0));
+            if (texel_accepted)
+                assert (pixels_in_flight == 0);
+        end
+    end
+end
+
+// Scoreboard of the single return that can wait while a lookup is stalled.
+// Every lookup receives the corresponding sampled SRAM lane, in issue order.
+reg [1 : 0] saved_count;
+reg [7 : 0] saved_byte;
+wire [7 : 0] returned_byte = sram_rsp_data[8 * reply_lane +: 8];
+always @(posedge clk)
+begin
+    if (reset)
+        saved_count <= 0;
+    else
+    begin
+        saved_count <= saved_count + texel_returned - map_lookup_accepted;
+        if (texel_returned)
+            saved_byte <= returned_byte;
+    end
+    if (have_previous)
+    begin : texel_order
+        assert (saved_count == {1'b0, texel_spill_valid});
+        if (saved_count != 0)
+            assert (saved_byte == texel_spill);
+        if (texel_returned)
+            assert (reply_lane == $past(texel_addr[1 : 0]));
+        if (map_lookup_accepted)
+        begin
+            assert (saved_count != 0 || texel_returned);
+            assert (map_lookup_index ==
+                    (saved_count == 0 ? returned_byte : saved_byte));
+        end
+        if (held_request != SRAM_NONE)
+            assert (reply_owner == SRAM_NONE);
     end
 end
 
@@ -197,7 +276,7 @@ generate
     begin : buffered_write
         reg [3 : 0] selected;
         reg [31 : 0] selected_address, selected_data;
-        wire [3 : 0] lane = 4'b0001 << dest[1 : 0];
+        wire [3 : 0] lane = 4'b0001 << write_dest[1 : 0];
         always @(posedge clk)
         begin
             if (reset || write_accept)
@@ -205,8 +284,9 @@ generate
             else if (mapped_pixel)
             begin
                 selected <= selected | lane;
-                selected_address <= {dest[31 : 2], 2'b0};
-                selected_data[8 * dest[1 : 0] +: 8] <= map_lookup_rsp_data;
+                selected_address <= {write_dest[31 : 2], 2'b0};
+                selected_data[8 * write_dest[1 : 0] +: 8] <=
+                    map_lookup_rsp_data;
             end
             if (have_previous)
             begin
@@ -214,23 +294,23 @@ generate
                 if (selected != 0)
                 begin
                     assert (expected_active);
-                    assert (selected_address == {dest[31 : 2], 2'b0});
+                    assert (selected_address == {write_dest[31 : 2], 2'b0});
                     // Every span group stays in a single aligned SRAM word.
                     assert (selected == 1 || selected == 2 || selected == 4 ||
                             selected == 8 || selected == 3 || selected == 6 ||
                             selected == 12 || selected == 7 || selected == 14 ||
                             selected == 15);
-                    if (state != PIXEL_WRITE)
+                    if (!write_pending)
                     begin
                         assert (combine_span && !column);
-                        assert (dest[1 : 0] != 0 &&
-                                (selected >> dest[1 : 0]) == 0);
+                        assert (write_dest[1 : 0] != 0 &&
+                                (selected >> write_dest[1 : 0]) == 0);
                         assert ((selected << 1) & lane);
                     end
                 end
-                if (state == PIXEL_WRITE)
+                if (write_pending)
                 begin
-                    assert ((selected >> dest[1 : 0]) == 1);
+                    assert ((selected >> write_dest[1 : 0]) == 1);
                     if (!combine_span)
                         assert (selected == lane);
                 end
@@ -240,7 +320,7 @@ generate
                 begin
                     assert (selected_address == sram_req_addr &&
                             selected == sram_req_mask);
-                    assert ((selected >> dest[1 : 0]) == 1);
+                    assert ((selected >> write_dest[1 : 0]) == 1);
                 end
                 if ($past(reset) || $past(write_accept))
                     assert (selected == 0);
@@ -260,6 +340,18 @@ generate
                 end
         end
     end
+    else
+    begin : single_byte_write
+        reg [7 : 0] selected_byte;
+        always @(posedge clk)
+        begin
+            if (mapped_pixel)
+                selected_byte <= map_lookup_rsp_data;
+            if (have_previous && write_pending)
+                assert (write_data[8 * write_dest[1 : 0] +: 8] ==
+                        selected_byte);
+        end
+    end
 endgenerate
 
 genvar formal_slot;
@@ -272,8 +364,6 @@ generate
             if (have_previous && formal_slot < queue_level)
             begin
                 assert (entry[watched_bit] == expected_packets[formal_slot]);
-                if (entry[185])
-                    assert (COMBINE_SPANS != 0 && !entry[184]);
                 assert (formal_dest_in_window(entry[183 : 152],
                                               entry[151 : 120], entry[184]));
                 assert (formal_dest_in_window(

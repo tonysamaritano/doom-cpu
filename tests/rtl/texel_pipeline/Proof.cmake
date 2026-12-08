@@ -10,12 +10,18 @@ block()
     string(JOIN "\" \"" sources ${pipeline_SOURCES})
     set(properties "${CMAKE_CURRENT_LIST_DIR}/texel_pipeline_properties.svh"
         "${CMAKE_CURRENT_LIST_DIR}/texel_cache_ownership.svh")
+    # Prove order and data retention for arbitrary colormap contents. Only
+    # the combinational RAM output is free; the hit selection, registered
+    # color, refill, snoop, backpressure and store logic are the real RTL.
     set(checks "prep -top texel_pipeline -flatten
+select -assert-count 1 texel_pipeline/w:colormaps.hit_word
+cutpoint texel_pipeline/w:colormaps.hit_word
+opt_clean -purge
 async2sync
 chformal -lower
 memory_map
 opt -full
-sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout 90")
+sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout 240")
     # The unit test and the indexed Doom runner use different SRAM sizes.
     get_property(ram_base GLOBAL PROPERTY "DOOM_CPU_SOC.rd32imd-tp-index-bench.WINDOW.SRAM0.BASE")
     get_property(ram_size GLOBAL PROPERTY "DOOM_CPU_SOC.rd32imd-tp-index-bench.WINDOW.SRAM0.SIZE")

@@ -11,7 +11,7 @@ endif()
 target_compile_definitions(texel_pipeline_test PRIVATE TEXEL_COMBINES_SPANS=${combines_spans})
 set(coverage "${CMAKE_CURRENT_BINARY_DIR}/coverage")
 file(MAKE_DIRECTORY "${coverage}")
-foreach(case IN ITEMS span column queue access stores random)
+foreach(case IN ITEMS span column queue access stores alias throughput random)
     add_test(NAME ${test_prefix}.${case}
         COMMAND texel_pipeline_test ${case} "${coverage}/${case}.dat")
     set_tests_properties(${test_prefix}.${case} PROPERTIES FIXTURES_SETUP "${test_prefix}_coverage")
@@ -19,45 +19,29 @@ endforeach()
 
 set(source "${CMAKE_CURRENT_LIST_DIR}/../../../rtl/peripherals/texel/texel_pipeline.v")
 set(coverage_exclusions
-    # valid_mmio_write reaches only implemented register writes.
-    --unreachable-point "${source}" "Guarded by legal MMIO write decode." line case
-    # transaction_safety proves the sequencer's state encoding is in range.
-    --unreachable-point "${source}" "Defensive recovery for invalid state encoding." line case
-    # texel_response_delivery proves the SRAM returns the word on the following clock.
-    --unreachable-point "${source}" "if (sram_rsp_valid)" branch else
-    # map_request_ready proves that the cache can accept each new lookup immediately.
-    --unreachable-point "${source}" "if (map_lookup_ready)" branch else)
+    # valid_mmio_write proves that legal writes reach only implemented registers.
+    --unreachable-point "${source}" "Guarded by legal MMIO write decode." line case)
 
-# combine_eligibility proves the aligned byte shift and the paths gated by
+# combine_eligibility proves the fixed byte alignment and the paths gated by
 # COMBINE_SPANS. Each model elaborates the parameter to its declared value.
 foreach(bit RANGE 0 2)
     list(APPEND coverage_exclusions --stable-bit "${source}" "pixel_shift[${bit}]")
 endforeach()
-set(span_enable "COMBINE_SPANS != 0 && !column_go &&")
 set(active_enable "wire combine_span = COMBINE_SPANS != 0")
 if(combines_spans)
-    set(disabled_parameter "((COMBINE_SPANS != 32'sh0)==0) => 0")
-    list(APPEND coverage_exclusions
-        --unreachable-point "${source}" "${span_enable}" expr "${disabled_parameter}"
-        --unreachable-point "${source}" "${active_enable}" expr "${disabled_parameter}")
+    list(APPEND coverage_exclusions --unreachable-point "${source}" "${active_enable}"
+        expr "((COMBINE_SPANS != 32'sh0)==0) => 0")
 else()
-    foreach(signal IN ITEMS span_can_combine active_combine combine_span continue_buffering)
+    foreach(signal IN ITEMS combine_span continue_buffering)
         list(APPEND coverage_exclusions --stable-bit "${source}" "${signal}")
     endforeach()
-    set(continue_map "continue_buffering ? TEXEL_REQUEST : PIXEL_WRITE")
-    set(continue_true "(continue_buffering==1) => 1")
     list(APPEND coverage_exclusions
-        --unreachable-point "${source}" "${span_enable}" expr
-            "((COMBINE_SPANS != 32'sh0)==1 && column_go==0 && (shadow_dest_last < {32'h1{{{32'h9{1'h0}}, shadow_source}}})==1) => 1"
-        --unreachable-point "${source}" "${span_enable}" expr
-            "((COMBINE_SPANS != 32'sh0)==1 && column_go==0 && (shadow_source_last < {32'h1{{1'h0, shadow_dest}}})==1) => 1"
         --unreachable-point "${source}" "${active_enable}" expr
-            "((COMBINE_SPANS != 32'sh0)==1 && active_combine==1) => 1"
-        --unreachable-point "${source}" "mapped_pixel && combine_span && count != 0" expr
-            "(mapped_pixel==1 && combine_span==1 && (count != 32'sh0)==1 && (dest[1:0] != 2'h3)==1) => 1"
-        --unreachable-point "${source}" "wire advance_pixel = continue_buffering" expr "${continue_true}"
-        --unreachable-point "${source}" "${continue_map}" expr "${continue_true}"
-        --unreachable-point "${source}" "${continue_map}" branch cond_then)
+            "((COMBINE_SPANS != 32'sh0)==1 && active_overlap_safe==1 && column==0) => 1"
+        --unreachable-point "${source}" "write_count != 0 && write_dest[1 : 0] != 2'd3" expr
+            "(mapped_pixel==1 && combine_span==1 && (write_count != 32'sh0)==1 && (write_dest[1:0] != 2'h3)==1) => 1"
+        --unreachable-point "${source}" "continue_buffering || (pixel_written" expr "(continue_buffering==1) => 1"
+        --unreachable-point "${source}" "if (mapped_pixel && !continue_buffering)" expr "(continue_buffering==1) => 0")
 endif()
 
 # defined_status_bits restricts both status paths to bits 0 through 4 and bit 8.
@@ -72,7 +56,7 @@ endforeach()
 
 # fixed_address_bits proves the zeros imposed by the SRAM window (mask 0xfff80000,
 # base 0x10000000), 4-byte SRAM alignment, and 12-bit span texel index.
-foreach(signal IN ITEMS dest source texel_addr sram_req_addr cmap_base map_read_address)
+foreach(signal IN ITEMS write_dest source texel_addr sram_req_addr cmap_base map_read_address)
     foreach(bit RANGE 19 31)
         if(NOT bit EQUAL 28)
             list(APPEND coverage_exclusions --stable-bit "${source}" "${signal}[${bit}]")
@@ -80,7 +64,8 @@ foreach(signal IN ITEMS dest source texel_addr sram_req_addr cmap_base map_read_
     endforeach()
 endforeach()
 foreach(bit RANGE 19 31)
-    list(APPEND coverage_exclusions --stable-bit "${source}" "count[${bit}]")
+    list(APPEND coverage_exclusions --stable-bit "${source}" "count[${bit}]"
+        --stable-bit "${source}" "write_count[${bit}]")
 endforeach()
 foreach(bit RANGE 0 1)
     list(APPEND coverage_exclusions --stable-bit "${source}" "sram_req_addr[${bit}]")
@@ -131,7 +116,8 @@ endforeach()
 add_test(NAME ${test_prefix}.coverage
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../check_coverage.py"
         "${coverage}" "${coverage}/span.dat" "${coverage}/column.dat" "${coverage}/queue.dat"
-        "${coverage}/access.dat" "${coverage}/stores.dat" "${coverage}/random.dat"
+        "${coverage}/access.dat" "${coverage}/stores.dat" "${coverage}/alias.dat"
+        "${coverage}/throughput.dat" "${coverage}/random.dat"
         --rtl-sources "${source}" ${coverage_exclusions})
 set_tests_properties(${test_prefix}.coverage PROPERTIES
     FIXTURES_REQUIRED "${test_prefix}_coverage;texel_pipeline_proven_coverage")

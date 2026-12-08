@@ -1,7 +1,7 @@
 `include "texel_pipeline_regs.vh"
 
-// Queued SRAM-to-SRAM texture mapper. The MMIO adapter owns command admission;
-// the sequencer issues one memory operation at a time.
+// Queued SRAM-to-SRAM texture mapper. Texel issue, colormap lookup and pixel
+// output overlap. The pixel write and both read paths share one SRAM port.
 module texel_pipeline
     #(parameter [31 : 0] SRAM_BASE = 32'h10000000, SRAM_MASK = 32'hfff80000,
       parameter [31 : 0] STRIDE = `TEXEL_PIPELINE_STRIDE,
@@ -27,9 +27,8 @@ module texel_pipeline
      output wire sim_busy,
 `endif
      input wire [3 : 0] sram_snoop_mask);
-    localparam [2 : 0] IDLE = 3'd0, TEXEL_REQUEST = 3'd1, TEXEL_RESPONSE = 3'd2,
-                       MAP_REQUEST = 3'd3, MAP_RESPONSE = 3'd4,
-                       PIXEL_WRITE = 3'd5;
+    localparam [1 : 0] SRAM_NONE = 2'd0, SRAM_TEXEL = 2'd1, SRAM_REFILL = 2'd2,
+                       SRAM_WRITE = 2'd3;
     localparam [3 : 0] QUEUE_DEPTH = 4'd8;
     localparam integer COMMAND_BITS = 2 + 5 * 32 + 24;
     localparam [31 : 0] MAX_DEST_STEP = STRIDE > 1 ? STRIDE : 32'd1;
@@ -48,14 +47,15 @@ module texel_pipeline
     reg [2 : 0] queue_read, queue_write;
     reg [3 : 0] queue_level;
 
-    reg [2 : 0] state;
-    reg active_combine, column;
-    reg [31 : 0] dest, count, position, step, source;
+    reg active, active_overlap_safe, column;
+    reg issue_done, serial_pixel_live;
+    reg [31 : 0] count, position, step, source;
     reg [31 : 8] cmap_base;
-    reg [7 : 0] texel;
+    reg write_pending;
+    reg [31 : 0] write_dest, write_count;
 
     wire full = queue_level == QUEUE_DEPTH;
-    wire busy = state != IDLE || queue_level != 0;
+    wire busy = active || queue_level != 0;
 `ifdef VERILATOR
     assign sim_busy = busy;
 `endif
@@ -111,15 +111,14 @@ module texel_pipeline
     wire command_valid = dest_in_sram && source_in_sram && cmap_in_sram &&
                          cmap_aligned && !dest_overlaps_cmap;
 
-    // A span may read pixels it wrote earlier. Preserve the original write
-    // ordering when any of its destination bytes can alias its source.
-    wire span_can_combine =
-             COMBINE_SPANS != 0 && !column_go &&
-             (shadow_dest_last < {{DEST_HIGH_BITS{1'b0}}, shadow_source} ||
-              shadow_source_last < {1'b0, shadow_dest});
+    // A command may read pixels it wrote earlier. Issue only one pixel at
+    // a time when any of its destination bytes can alias its source.
+    wire overlap_safe_go =
+             shadow_dest_last < {{DEST_HIGH_BITS{1'b0}}, shadow_source} ||
+             shadow_source_last < {1'b0, shadow_dest};
 
     wire enqueue = mmio_accept && word_access && go && command_valid;
-    wire dequeue = !reset && state == IDLE && queue_level != 0;
+    wire dequeue = !reset && !active && queue_level != 0;
     always @(posedge clk)
     begin
         if (reset)
@@ -175,10 +174,10 @@ module texel_pipeline
             // a full FIFO ready on the following cycle.
             if (enqueue)
             begin
-                queue[queue_write] <= {span_can_combine, column_go,
-                                       shadow_dest,      shadow_count,
-                                       shadow_pos,       shadow_step,
-                                       shadow_source,    mmio_req_data[31 : 8]};
+                queue[queue_write] <= {overlap_safe_go, column_go,
+                                       shadow_dest,     shadow_count,
+                                       shadow_pos,      shadow_step,
+                                       shadow_source,   mmio_req_data[31 : 8]};
                 queue_write <= queue_write + 1'b1;
             end
             if (dequeue)
@@ -202,28 +201,61 @@ module texel_pipeline
     wire [31 : 0] spot = column ? column_spot : span_spot;
     wire [31 : 0] texel_addr = source + spot;
     wire [31 : 0] dest_step = column ? STRIDE : 32'd1;
-    wire map_lookup_ready, map_lookup_rsp_valid, map_read_valid;
+    wire map_lookup_ready, map_lookup_rsp_valid, map_read_valid, refill_active;
     wire [7 : 0] map_lookup_rsp_data;
     wire [31 : 2] map_read_address;
-    wire pixel_write = state == PIXEL_WRITE;
-    wire mapped_pixel = state == MAP_RESPONSE && map_lookup_rsp_valid;
-    wire combine_span = COMBINE_SPANS != 0 && active_combine;
-    wire continue_buffering =
-             mapped_pixel && combine_span && count != 0 && dest[1 : 0] != 2'd3;
-    wire [3 : 0] pixel_mask = 4'b0001 << dest[1 : 0];
-    wire [4 : 0] pixel_shift = {dest[1 : 0], 3'b000};
+
+    // The fixed SRAM reply can bypass the spill when the cache can accept
+    // it. A miss or a pending write can block that lookup and retain a byte.
+    reg [1 : 0] reply_owner, held_request;
+    reg [1 : 0] reply_lane;
+    reg texel_spill_valid;
+    reg [7 : 0] texel_spill;
+    wire texel_returned = reply_owner == SRAM_TEXEL;
+    wire [7 : 0] returned_texel = sram_rsp_data[8 * reply_lane +: 8];
+    wire map_lookup_valid = texel_spill_valid || texel_returned;
+    wire [7 : 0] map_lookup_index =
+                     texel_spill_valid ? texel_spill : returned_texel;
+    wire map_lookup_accepted = map_lookup_valid && map_lookup_ready;
+    wire texel_pop = texel_spill_valid && map_lookup_accepted;
+    wire texel_push = texel_returned && !map_lookup_accepted;
+    wire texel_offer = active && !issue_done && !refill_active &&
+                       (active_overlap_safe || !serial_pixel_live);
+
+    // A held offer keeps the port until accepted. A fresh texel offer follows
+    // both writes and refills, so the cache is ready and a retained texel can
+    // transfer before the newly offered read returns.
+    wire [1 : 0] request_owner = held_request != SRAM_NONE ? held_request
+                                 : write_pending           ? SRAM_WRITE
+                                 : map_read_valid          ? SRAM_REFILL
+                                 : texel_offer             ? SRAM_TEXEL
+                                                           : SRAM_NONE;
+    wire pixel_write = request_owner == SRAM_WRITE;
+    assign sram_req_valid = !reset && request_owner != SRAM_NONE;
+    assign sram_req_write = pixel_write;
+    assign sram_req_addr = pixel_write ? {write_dest[31 : 2], 2'b00}
+                           : request_owner == SRAM_REFILL
+                               ? {map_read_address, 2'b00}
+                               : {texel_addr[31 : 2], 2'b00};
+    wire sram_accepted = sram_req_valid && sram_req_ready;
+    wire texel_accepted = sram_accepted && request_owner == SRAM_TEXEL;
+    wire refill_accepted = sram_accepted && request_owner == SRAM_REFILL;
+    wire pixel_written = sram_accepted && pixel_write;
+
+    wire map_lookup_rsp_ready = !reset && !write_pending;
+    wire mapped_pixel = map_lookup_rsp_valid && map_lookup_rsp_ready;
+    wire combine_span = COMBINE_SPANS != 0 && active_overlap_safe && !column;
+    wire continue_buffering = mapped_pixel && combine_span &&
+                              write_count != 0 && write_dest[1 : 0] != 2'd3;
+    wire advance_pixel =
+             continue_buffering || (pixel_written && write_count != 0);
+    wire command_finished = pixel_written && write_count == 0;
+    wire [3 : 0] pixel_mask = 4'b0001 << write_dest[1 : 0];
+    wire [4 : 0] pixel_shift = {write_dest[1 : 0], 3'b000};
     wire [31 : 0] write_data;
     wire [3 : 0] write_mask;
-    assign sram_req_valid = !reset && (state == TEXEL_REQUEST ||
-                                       map_read_valid || pixel_write);
-    assign sram_req_write = pixel_write;
-    assign sram_req_addr = pixel_write      ? {dest[31 : 2], 2'b00}
-                           : map_read_valid ? {map_read_address, 2'b00}
-                                            : {texel_addr[31 : 2], 2'b00};
     assign sram_req_mask = pixel_write ? write_mask : 4'hf;
     assign sram_req_data = pixel_write ? write_data : 32'b0;
-    wire pixel_written = sram_req_valid && sram_req_write && sram_req_ready;
-    wire advance_pixel = continue_buffering || (pixel_written && count != 0);
 
     generate
         if (COMBINE_SPANS != 0)
@@ -233,7 +265,7 @@ module texel_pipeline
             assign write_data = word_data;
             assign write_mask = word_mask;
             // A word holds at most one pixel per lane. After the last pixel
-            // in the group, dest still names this word until SRAM accepts it.
+            // in the group, write_dest names the word until SRAM accepts it.
             always @(posedge clk)
             begin
                 if (reset || pixel_written)
@@ -266,17 +298,19 @@ module texel_pipeline
 
     texel_colormap_cache colormaps(.clk(clk),
                                    .reset(reset),
-                                   .lookup_valid(state == MAP_REQUEST),
+                                   .lookup_valid(map_lookup_valid),
                                    .lookup_ready(map_lookup_ready),
                                    .lookup_base(cmap_base),
-                                   .lookup_index(texel),
+                                   .lookup_index(map_lookup_index),
                                    .lookup_rsp_valid(map_lookup_rsp_valid),
+                                   .lookup_rsp_ready(map_lookup_rsp_ready),
                                    .lookup_rsp_data(map_lookup_rsp_data),
+                                   .refill_active(refill_active),
                                    .read_valid(map_read_valid),
-                                   .read_ready(sram_req_ready),
+                                   .read_ready(refill_accepted),
                                    .read_address(map_read_address),
                                    .read_rsp_valid(sram_rsp_valid &&
-                                                   state == MAP_RESPONSE),
+                                                   reply_owner == SRAM_REFILL),
                                    .read_rsp_data(sram_rsp_data),
                                    .snoop_valid(sram_snoop_valid),
                                    .snoop_base(sram_snoop_base),
@@ -286,56 +320,87 @@ module texel_pipeline
     begin
         if (reset)
         begin
-            state <= IDLE;
-            active_combine <= 0;
+            held_request <= SRAM_NONE;
+            reply_owner <= SRAM_NONE;
+            reply_lane <= 0;
+            texel_spill_valid <= 0;
+            texel_spill <= 0;
+        end
+        else
+        begin
+            held_request <=
+                sram_req_valid && !sram_req_ready ? request_owner : SRAM_NONE;
+            // The SRAM supplies this read's response on the following edge.
+            reply_owner <=
+                sram_accepted && !pixel_write ? request_owner : SRAM_NONE;
+            if (texel_accepted)
+                reply_lane <= texel_addr[1 : 0];
+            if (texel_push || texel_pop)
+                texel_spill_valid <= texel_push;
+            if (texel_push)
+                texel_spill <= returned_texel;
+        end
+    end
+
+    always @(posedge clk)
+    begin
+        if (reset)
+        begin
+            active <= 0;
+            active_overlap_safe <= 0;
             column <= 0;
-            dest <= 0;
+            issue_done <= 0;
+            serial_pixel_live <= 0;
             count <= 0;
             position <= 0;
             step <= 0;
             source <= 0;
             cmap_base <= 0;
-            texel <= 0;
+            write_dest <= 0;
+            write_count <= 0;
+            write_pending <= 0;
+        end
+        else if (dequeue)
+        begin
+            active <= 1;
+            issue_done <= 0;
+            {active_overlap_safe,
+             column,
+             write_dest,
+             count,
+             position,
+             step,
+             source,
+             cmap_base} <= queue[queue_read];
+            write_count <= queue[queue_read][151 : 120];
         end
         else
         begin
+            if (texel_accepted)
+            begin
+                serial_pixel_live <= 1;
+                if (count == 0)
+                    issue_done <= 1;
+                else
+                begin
+                    count <= count - 1'b1;
+                    position <= position + step;
+                end
+            end
+            if (mapped_pixel && !continue_buffering)
+                write_pending <= 1;
+            if (pixel_written)
+            begin
+                serial_pixel_live <= 0;
+                write_pending <= 0;
+            end
             if (advance_pixel)
             begin
-                dest <= dest + dest_step;
-                count <= count - 1'b1;
-                position <= position + step;
+                write_dest <= write_dest + dest_step;
+                write_count <= write_count - 1'b1;
             end
-            case (state)
-                IDLE:
-                    if (dequeue)
-                    begin
-                        {active_combine, column, dest,   count,
-                         position,       step,   source, cmap_base} <=
-                            queue[queue_read];
-                        state <= TEXEL_REQUEST;
-                    end
-                TEXEL_REQUEST:
-                    if (sram_req_ready)
-                        state <= TEXEL_RESPONSE;
-                TEXEL_RESPONSE:
-                    if (sram_rsp_valid)
-                    begin
-                        texel <= sram_rsp_data[8 * texel_addr[1 : 0] +: 8];
-                        state <= MAP_REQUEST;
-                    end
-                MAP_REQUEST:
-                    if (map_lookup_ready)
-                        state <= MAP_RESPONSE;
-                MAP_RESPONSE:
-                    if (map_lookup_rsp_valid)
-                        state <=
-                            continue_buffering ? TEXEL_REQUEST : PIXEL_WRITE;
-                PIXEL_WRITE:
-                    if (pixel_written)
-                        state <= count == 0 ? IDLE : TEXEL_REQUEST;
-                default /* Defensive recovery for invalid state encoding. */:
-                    state <= IDLE;
-            endcase
+            if (command_finished)
+                active <= 0;
         end
     end
 
