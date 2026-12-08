@@ -15,26 +15,35 @@ class FrameIntervalTest(unittest.TestCase):
                          [(2, 20, 14)])
 
     def test_texel_intervals_subtract_warmup_and_keep_grant_owners(self):
-        markers = "100,50,30,15,25,10,25\n120,64,40,31,28,12,32\n145,70,58,33,32,16,48\n"
+        markers = ("100,50,30,15,5,25,10,25\n"
+                   "120,64,40,31,9,28,12,32\n"
+                   "145,70,58,33,20,32,16,48\n")
         self.assertEqual(frame_intervals(markers, 3, 1, True),
-                         [(2, 20, 14, 10, 16, 3, 2, 7),
-                          (3, 25, 6, 18, 2, 4, 4, 16)])
+                         [(2, 20, 14, 10, 16, 4, 3, 2, 7),
+                          (3, 25, 6, 18, 2, 11, 4, 4, 16)])
         self.assertEqual(frame_intervals(markers, 3, 2, True),
-                         [(3, 25, 6, 18, 2, 4, 4, 16)])
+                         [(3, 25, 6, 18, 2, 11, 4, 4, 16)])
 
     def test_texel_rejects_bad_marker_shape_or_invalid_counters(self):
-        first = "100,50,30,15,25,10,25"
+        first = "100,50,30,15,5,25,10,25"
         for last in (
-                "120,64,40,31,28,12",       # Missing TP0 grant count.
-                "120,64,55,31,28,12,32",    # Too many busy clocks.
-                "120,64,40,36,28,12,32",    # Too many fence-wait clocks.
-                "120,64,40,31,28,9,32",     # A grant counter went backwards.
-                "120,64,40,31,34,17,32",    # More grants than SRAM edges.
-                "120,64,40,31,28,12,36"):   # TP0 grants exceed TP0 busy clocks.
+                "120,64,40,31,9,28,12",        # Missing TP0 grant count.
+                "120,64,55,31,9,28,12,32",     # Too many busy clocks.
+                "120,64,40,36,9,28,12,32",     # Too many fence-wait clocks.
+                "120,64,40,31,16,28,12,32",    # Stalled longer than TP0 was busy.
+                "120,64,40,31,4,28,12,32",     # The stall counter went backwards.
+                "120,64,40,31,9,28,9,32",      # A grant counter went backwards.
+                "120,64,40,31,9,34,17,32",     # More grants than SRAM edges.
+                "120,64,40,31,9,28,12,36"):    # TP0 grants exceed TP0 busy clocks.
             with self.subTest(last=last), self.assertRaisesRegex(ValueError, "[Tt]exel"):
                 frame_intervals(f"{first}\n{last}\n", 2, 1, True)
         with self.assertRaisesRegex(ValueError, "frame 1"):
-            frame_intervals("100,50,30,15,25,10,31\n120,64,40,31,28,12,36\n", 2, 1, True)
+            frame_intervals("100,50,30,15,5,25,10,31\n120,64,40,31,9,28,12,36\n", 2, 1, True)
+
+    def test_texel_rejects_stall_overlapping_fence_beyond_frame(self):
+        with self.assertRaisesRegex(ValueError, "[Tt]exel"):
+            frame_intervals("100,50,30,15,5,25,10,25\n120,64,50,31,15,28,12,32\n",
+                            2, 1, True)
 
 
 class ReceiptTest(unittest.TestCase):

@@ -20,6 +20,7 @@ module risc_doom_soc
      output wire retire_valid,
      output wire [31 : 0] retire_pc,
      output wire sim_texel_busy, sim_texel_status_poll,
+     output wire sim_texel_submit_stall,
      output wire [2 : 0] sim_sram_grants,
 `endif
      output wire tx, halted,
@@ -82,6 +83,8 @@ module risc_doom_soc
     // STATUS is the only legal texel register read.
     assign sim_texel_status_poll =
                request && ready && tp0_selected && !write && !tp0_can_fault;
+    // A GO held by a full queue stalls the CPU's ordered data port.
+    assign sim_texel_submit_stall = request && !ready && tp0_selected;
 `endif
     wire [31 : 0] sram_data;
     wire [31 : 0] fetch_address;

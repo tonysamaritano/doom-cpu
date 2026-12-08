@@ -22,18 +22,20 @@ struct TexelMetrics
             fence_active = soc.sim_texel_busy;
         busy_clocks += soc.sim_texel_busy;
         fence_wait_clocks += fence_active;
+        submit_stall_clocks += soc.sim_texel_submit_stall;
         for (size_t owner = 0; owner < sram_grants.size(); ++owner)
             sram_grants[owner] += (soc.sim_sram_grants >> owner) & 1u;
     }
 
     void print_marker_counters() const
     {
-        std::printf(",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64,
-                    busy_clocks, fence_wait_clocks, sram_grants[0],
-                    sram_grants[1], sram_grants[2]);
+        std::printf(",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64
+                    ",%" PRIu64,
+                    busy_clocks, fence_wait_clocks, submit_stall_clocks,
+                    sram_grants[0], sram_grants[1], sram_grants[2]);
     }
 
-    uint64_t busy_clocks = 0, fence_wait_clocks = 0;
+    uint64_t busy_clocks = 0, fence_wait_clocks = 0, submit_stall_clocks = 0;
     std::array<uint64_t, 3> sram_grants{}; // CPU, DMA, TP0
     bool fence_active = false;
 };

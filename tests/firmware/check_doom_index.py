@@ -23,7 +23,7 @@ SYMBOLS = ("benchmark_frame_ready", "benchmark_complete", "benchmark_failed", "d
 STACK_SYMBOLS = ("__stack_top", "__llvm_libc_heap_limit")
 INPUTS = ("sim", "rom", "elf", "objdump", "reference", "wad")
 RESULTS = ("intervals.csv", "frames.sha256")
-TEXEL_COUNTERS = ("engine_busy_clocks", "fence_wait_clocks",
+TEXEL_COUNTERS = ("engine_busy_clocks", "fence_wait_clocks", "submit_stall_clocks",
                   "cpu_sram_grants", "dma_sram_grants", "tp0_sram_grants")
 RECEIPT = "receipt.json"
 CURRENT = ".current"
@@ -239,8 +239,10 @@ def validate_timing_counters(counters, frame):
     if not 0 < instructions <= cycles:
         raise ValueError(f"Invalid timing counters at frame {frame}")
     if texel:
-        busy, fence_wait, cpu, dma, tp0 = texel
+        busy, fence_wait, submit_stall, cpu, dma, tp0 = texel
         if (not 0 <= busy <= cycles or not 0 <= fence_wait <= cycles
+                or not 0 <= submit_stall <= busy
+                or fence_wait + submit_stall > cycles
                 or min(cpu, dma, tp0) < 0 or cpu + dma + tp0 > cycles
                 or tp0 > busy):
             raise ValueError(f"Invalid texel timing counters at frame {frame}")
@@ -280,7 +282,7 @@ def main():
     parser.add_argument("--require-tier1", action="store_true",
                         help="check for Tier 1 instructions in the intended Doom routines")
     parser.add_argument("--texel-metrics", action="store_true",
-                        help="record the TP0 runner’s per-frame busy, fence and SRAM grant counters")
+                        help="record the TP0 runner’s per-frame busy, fence, submit-stall and SRAM grant counters")
     parser.add_argument("--verify-receipt", action="store_true",
                         help="verify published outputs; repeat the run arguments to also check their identity")
     parser.add_argument("--expect-output-sha256", nargs=2, metavar=("INTERVALS", "FRAMES"),
@@ -379,8 +381,9 @@ def main():
     print(f"Cycle range {min(cycles):,}–{max(cycles):,}")
     if args.texel_metrics:
         means = [statistics.mean(values) for values in zip(*(row[3:] for row in intervals))]
-        busy, fence, cpu, dma, tp0 = means
-        print(f"Per frame, TP0 was busy for {busy:,.1f} clocks and fences waited {fence:,.1f} clocks")
+        busy, fence, stall, cpu, dma, tp0 = means
+        print(f"Per frame, TP0 was busy for {busy:,.1f} clocks, fences waited {fence:,.1f} clocks "
+              f"and full-queue submissions stalled {stall:,.1f} clocks")
         print(f"Mean SRAM grants per frame were {cpu:,.1f} CPU, {dma:,.1f} DMA and {tp0:,.1f} TP0")
     print(f"Per-frame measurements in {report}")
     print(f"Verified frame hashes in {manifest}")
