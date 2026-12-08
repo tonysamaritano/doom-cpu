@@ -58,6 +58,21 @@ An enabled external interrupt can flush younger work at an ordinary retirement b
 
 At a rising edge, `retire_valid` identifies a successful instruction at `retire_pc`. `wb_write` qualifies an actual register-file write with `wb_rd` and `wb_data`. A store retires after memory acknowledges the accepted write.
 
+## Micro-architecture knobs
+
+The sections above describe the default selection of every `RISC_DOOM_UARCH_*` knob. Each other value adds latency without changing architectural results, the interface rules above, or the instruction stream a program retires.
+
+| Knob value | Timing difference from the default |
+|---|---|
+| `fetch=serial` | One instruction slot. Every response enters the buffer, and fetch waits one idle cycle after decode takes or discards it. Independent instructions retire four clocks apart. |
+| `forwarding=none` | Decode stalls while EX, MEM, the completion queue or WB holds a writer of a source register, then reads the register file after the writeback edge. No operand is deferred to a load slot. |
+| `load_bypass=registered` | The LSU captures every response and offers completion on the following cycle. |
+| `lsu_offer=registered` | An idle LSU registers a legal request and offers it to the bus on the next cycle. Issue is still acknowledged only when the bus accepts it. |
+| `redirect_offer=next-cycle` | A redirect records its target, and fetch offers it on the following cycle. |
+| `multiplier=radix2` | Multiplication adds one partial product per iteration and registers its result on the 33rd clock, like division. |
+| `data_outstanding=1` | The LSU and completion queue hold one data access. The next access waits for its completion. |
+| `branch_predict=none` | Backward branches resolve at WB like every other taken transfer. |
+
 ## Executing code written to RAM
 
 For coherent, uncached executable RAM, the memory adapter must make a completed store visible to subsequent instruction reads by the time it acknowledges the store. Firmware can then store the new words and execute an unchanged `jal` or `jalr` into the updated region. In-order retirement puts the store acknowledgement before the jump redirect. Fetch discards any old target word and reads the target again.
