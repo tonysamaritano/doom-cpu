@@ -127,6 +127,22 @@ def xc7_estimates(path, top):
     }
 
 
+def macro_bits(path, top, macros):
+    """Count storage in the declared memory macros that the xc7 estimate excludes."""
+    report = json.loads(Path(path).read_text(encoding="utf-8"))
+    modules = report.get("modules", {})
+    if f"\\{top}" not in modules:
+        raise ValueError(f"Expected Yosys memory statistics for {top} in {path}")
+    bits = 0
+    for macro in filter(None, macros.split(",")):
+        matches = [stats for name, stats in modules.items()
+                   if name == f"\\{macro}" or name.startswith(f"$paramod\\{macro}\\")]
+        if len(matches) != 1 or matches[0].get("num_memory_bits", 0) <= 0:
+            raise ValueError(f"Expected one {macro} memory in {path}")
+        bits += matches[0]["num_memory_bits"]
+    return bits
+
+
 def compare(rung_name, intervals, hashes, reference_intervals, reference_hashes):
     if hashes != reference_hashes[:len(hashes)]:
         raise ValueError(f"Frame hashes differ for {rung_name}")
@@ -152,6 +168,7 @@ def measure_rows(rungs, measurements, final):
             "area": chip_area(rung["stats"], rung["top"]), "hash_match": True,
             "receipt": str(receipt),
             **xc7_estimates(rung["xc7_stats"], rung["top"]),
+            "macro_bits": macro_bits(rung["xc7_memories"], rung["top"], rung["xc7_macros"]),
         })
     base = rows[0]
     final_row = next(row for row in rows if row["rung"] == final)
@@ -190,6 +207,7 @@ COLUMNS = (
     ("xc7_lut_estimate", "xc7 LUTs (Yosys estimate)", ",d"),
     ("xc7_ff_estimate", "xc7 FFs (Yosys estimate)", ",d"),
     ("xc7_carry4_estimate", "xc7 CARRY4s (Yosys estimate)", ",d"),
+    ("macro_bits", "SRAM macro bits (not in xc7 counts)", ",d"),
     ("hash_match", "Native hashes match", "s"),
 )
 
@@ -216,7 +234,9 @@ def publish(args, rows, reference_receipt):
         table = [
             f"Intervals {FIRST_INTERVAL}–{FRAMES} with one-cycle ROM and SRAM. "
             "Base comparisons use the oldest rung. Branches use the final cumulative "
-            "rung for the prior comparison.",
+            "rung for the prior comparison. Nangate45 area includes any SRAM macro. "
+            "The xc7 counts exclude it, because it is a RAM, not logic; "
+            "its size is listed separately.",
             "",
             "| " + " | ".join(headings) + " |",
             "| " + " | ".join("---" for _ in headings) + " |",

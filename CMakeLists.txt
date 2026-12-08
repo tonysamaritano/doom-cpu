@@ -162,15 +162,19 @@ doom_cpu_add_simulation(instruction-cache-sim DESIGN instruction_cache CONFIG fo
 doom_cpu_add_simulation(risc-doom-core-rd32im-icache-sim DESIGN risc_doom_core CONFIG rd32im-icache)
 doom_cpu_add_platform(cache45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-assets.cmake"
     FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
+doom_cpu_bind_memory_macro(nangate45 instruction_cache_bank
+    MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-bank.v"
+    LIBERTY "${DOOM_CPU_CACHE45_MACRO_LIB}" LEF "${DOOM_CPU_CACHE45_MACRO_LEF}")
 set(cache_target risc-doom-core-rd32im-icache-nangate45)
-doom_cpu_add_nangate45_core_synthesis(${cache_target}-synth rd32im-icache)
+doom_cpu_add_synthesis(${cache_target}-synth DESIGN risc_doom_core CONFIG rd32im-icache PLATFORM nangate45)
 doom_cpu_add_platform(xc7-estimate cmake/platforms/xc7-estimate/synth.ys ESTIMATE_ONLY)
 doom_cpu_add_synthesis_estimate(risc-doom-core-rd32imd-xc7-estimate-synth
     DESIGN risc_doom_core CONFIG rd32imd PLATFORM xc7-estimate)
 foreach(ladder IN LISTS ladders)
     get_property(rungs GLOBAL PROPERTY "DOOM_CPU_CORE_LADDERS.${ladder}.RUNGS")
     foreach(rung IN LISTS rungs)
-        doom_cpu_add_nangate45_core_synthesis(risc-doom-core-${rung}-nangate45-synth ${rung})
+        doom_cpu_add_synthesis(risc-doom-core-${rung}-nangate45-synth
+            DESIGN risc_doom_core CONFIG ${rung} PLATFORM nangate45)
         doom_cpu_add_synthesis_estimate(risc-doom-core-${rung}-xc7-estimate-synth
             DESIGN risc_doom_core CONFIG ${rung} PLATFORM xc7-estimate)
     endforeach()

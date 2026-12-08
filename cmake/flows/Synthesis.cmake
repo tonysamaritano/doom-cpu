@@ -126,6 +126,14 @@ function(doom_cpu_add_synthesis_estimate target)
 
     set(output_dir "${PROJECT_BINARY_DIR}/targets/${target}")
     set(stats "${output_dir}/synthesis.stat.json")
+    set(memories "${output_dir}/memories.stat.json")
+    # Count logic around hard RAMs, not a behavioural array mapped to flops.
+    doom_cpu_design_memory_macros("${ESTIMATE_DESIGN}" "${ESTIMATE_CONFIG}" macros)
+    set(macro_commands "")
+    foreach(macro IN LISTS macros)
+        string(APPEND macro_commands "select -assert-min 1 =$paramod\\${macro}\\* =${macro} %u\n"
+            "blackbox =$paramod\\${macro}\\* =${macro} %u\n")
+    endforeach()
     set(log "${output_dir}/synthesis.log")
     set(script "${output_dir}/estimate.ys")
     set(platform_script "${output_dir}/platform-estimate.ys")
@@ -136,10 +144,11 @@ function(doom_cpu_add_synthesis_estimate target)
     ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(yosys_bin "${INSTALL_DIR}/bin/yosys")
     add_custom_command(
-        OUTPUT "${stats}" "${log}"
+        OUTPUT "${stats}" "${memories}" "${log}"
         ${prepare_inputs}
-        COMMAND "${CMAKE_COMMAND}" -E rm -f estimate.tmp.json
+        COMMAND "${CMAKE_COMMAND}" -E rm -f estimate.tmp.json memories.tmp.json
         COMMAND "${yosys_bin}" -Q -q -l "${log}" -s "${script}"
+        COMMAND "${CMAKE_COMMAND}" -E rename memories.tmp.json "${memories}"
         COMMAND "${CMAKE_COMMAND}" -E rename estimate.tmp.json "${stats}"
         DEPENDS yosys "${yosys_bin}" "${INSTALL_DIR}/bin/yosys-abc"
             "${design_MANIFEST}" ${design_SOURCES} ${design_HEADERS} ${config_inputs}
@@ -150,5 +159,6 @@ function(doom_cpu_add_synthesis_estimate target)
     )
     add_custom_target("${target}" DEPENDS "${stats}")
     set_target_properties("${target}" PROPERTIES
-        DOOM_CPU_ESTIMATE_STATS "${stats}" DOOM_CPU_TOP "${design_TOP}")
+        DOOM_CPU_ESTIMATE_STATS "${stats}" DOOM_CPU_ESTIMATE_MEMORIES "${memories}"
+        DOOM_CPU_ESTIMATE_MACROS "${macros}" DOOM_CPU_TOP "${design_TOP}")
 endfunction()

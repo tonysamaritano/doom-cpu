@@ -48,3 +48,20 @@ function(doom_cpu_add_platform name manifest)
         )
     endif()
 endfunction()
+
+# Bind a declared memory macro to a platform's hard RAM. Mapped synthesis on
+# that platform applies the binding to every design that uses the macro.
+function(doom_cpu_bind_memory_macro platform module)
+    cmake_parse_arguments(PARSE_ARGV 2 BIND "" "MAP;LIBERTY;LEF" "")
+    get_property(macros GLOBAL PROPERTY DOOM_CPU_MEMORY_MACROS)
+    set(key "DOOM_CPU_PLATFORM.${platform}.MEMORY_MACRO.${module}")
+    get_property(bound GLOBAL PROPERTY "${key}.MAP" SET)
+    if(DEFINED BIND_UNPARSED_ARGUMENTS OR DEFINED BIND_KEYWORDS_MISSING_VALUES
+        OR NOT BIND_MAP OR NOT BIND_LIBERTY OR NOT BIND_LEF OR NOT EXISTS "${BIND_MAP}"
+        OR NOT module IN_LIST macros OR bound)
+        message(FATAL_ERROR "Invalid ${platform} binding for memory macro '${module}'")
+    endif()
+    foreach(field IN ITEMS MAP LIBERTY LEF)
+        set_property(GLOBAL PROPERTY "${key}.${field}" "${BIND_${field}}")
+    endforeach()
+endfunction()
