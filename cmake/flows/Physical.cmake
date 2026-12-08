@@ -72,6 +72,7 @@ function(doom_cpu_add_physical target)
         COMMAND "${CMAKE_COMMAND}" -E rm -f "${route_stamp}"
         ${stage_lefs}
         ${stage_macro}
+        ${stage_fixture}
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${liberty}" "${work_dir}/library.lib"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${MAPPED_NETLIST}" "${work_dir}/mapped.v"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${constraints}" "${work_dir}/constraints.sdc"
