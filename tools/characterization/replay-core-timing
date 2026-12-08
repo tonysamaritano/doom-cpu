@@ -1,0 +1,36 @@
+#!/bin/sh
+# Rebuild one placement with the public physical flow and the historical core RTL.
+set -eu
+usage() {
+    echo "Usage: replay-core-timing {data-port|retiming|prediction} {rd32i|rd32imd} {1|2|3} [--configure-only]" >&2
+    exit 2
+}
+[ "$#" -ge 3 ] && [ "$#" -le 4 ] || usage
+case "$1" in
+    data-port) rtl=1cf33f8e763099004d905744d1fab3439e6d0562 ;;
+    retiming) rtl=024048f62722e1fed82ec63ffdda5ce7843c3336 ;;
+    prediction) rtl=cb89aaf12a97bfac9cf430e931a4fdd641a3c05e ;;
+    *) usage ;;
+esac
+case "$2" in rd32i|rd32imd) ;; *) usage ;; esac
+case "$3" in 1|2|3) ;; *) usage ;; esac
+case "${4-}" in ''|--configure-only) ;; *) usage ;; esac
+
+flow=a16b7fec9eb5e75660af4f4b5246a1d0d8846ed8
+root=$(git rev-parse --show-toplevel)
+parent="$root/build/core-timing-replays"
+mkdir -p "$parent"
+run=$(mktemp -d "$parent/$1-$2-$3.XXXXXX")
+mkdir "$run/source"
+git -C "$root" archive --output="$run/flow.tar" "$flow"
+tar xf "$run/flow.tar" -C "$run/source"
+git -C "$root" archive --output="$run/rtl.tar" "$rtl" rtl/cores/risc_doom
+tar xf "$run/rtl.tar" -C "$run/source"
+target="risc-doom-core-$2-nangate45-characterization"
+printf 'flow=%s\ncore=%s\nseed=%s\ntarget=%s\n' "$flow" "$rtl" "$3" "$target" > "$run/replay.txt"
+cd "$run/source"
+cmake --preset default "-DDOOM_CPU_CORE_CHAR_PLACEMENT_SEED=$3"
+echo "Replay inputs and outputs: $run"
+if [ "${4-}" != --configure-only ]; then
+    cmake --build --preset default --target "$target"
+fi

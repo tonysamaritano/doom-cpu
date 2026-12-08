@@ -1,0 +1,9 @@
+# Replay the backward-prediction timing comparison
+
+Run `tools/characterization/replay-core-timing prediction rd32imd 3` from the repository. It builds the public Nangate45 target in a fresh directory under `build/core-timing-replays/`. Each run pins the same characterization flow and replaces only the core RTL with the selected Git revision. The printed directory contains the configuration, actual tool logs, netlist, DEF, verification log, extracted SPEF and timing report. The default preset and pinned Docker image require the same provisioning as the ordinary physical build. The optional fourth argument `--configure-only` checks target generation.
+
+Repeat for revisions `data-port`, `retiming`, and `prediction`, configurations `rd32i` and `rd32imd`, and placement seeds 1, 2, 3. Run one physical build at a time. Use the same mapped netlist hash for all three placements of each revision/configuration. The design settings freeze the density and 2.2 ns clock. The working SRAM fixture is two independent 512-word banks.
+
+In each timing log, `CHAR <group> ... achieved` is the constraint period minus signed worst setup slack after extraction. Report the median and min/max across the three placements. Record hold slack and electrical violations separately. A positive achieved period is a setup projection. Timing closure additionally requires meeting setup, hold and electrical limits.
+
+For this comparison the DEMO1 one-cycle-memory worst-frame counts are 4,935,963 cycles for the first two RD32I revisions and 4,846,145 with prediction. RD32IMD uses 1,284,489 and 1,237,150 respectively. Multiply cycles by achieved period in ns and divide by 1,000,000 to get frame time in ms. Compare the RD32IMD medians and paired differences, using the existing Arty worst-frame comparison as a second condition.
