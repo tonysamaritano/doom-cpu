@@ -67,7 +67,10 @@ struct Instruction
 };
 struct Features
 {
-    bool multiply, dfix, dspot, dlbux;
+    bool multiply;
+    bool dfix;
+    bool dspot;
+    bool dlbux;
 };
 Instruction decode(uint32_t word, Features features);
 } // namespace rd

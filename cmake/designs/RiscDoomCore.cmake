@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/../CoreProfiles.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomAlu.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomDecode.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomFetch.cmake")
@@ -17,28 +18,24 @@ doom_cpu_add_design(NAME risc_doom_core
     HDL verilog-2005
     SIM_TESTS "../../tests/rtl/risc_doom/core"
 )
-doom_cpu_add_design_config(DESIGN risc_doom_core NAME default)
-set(risc_doom_m_blocks risc_doom_muldiv_decode)
-set(risc_doom_m_defines RISC_DOOM_ENABLE_MULDIV)
-doom_cpu_add_design_config(DESIGN risc_doom_core NAME rd32im
-    DEFINES ${risc_doom_m_defines} DEPENDS ${risc_doom_m_blocks})
-
 doom_cpu_add_rtl_block(NAME risc_doom_d_decode
     SOURCES "../../rtl/cores/risc_doom/risc_doom_d_decode.v"
     DEPENDS risc_doom_decode risc_doom_muldiv)
-set(risc_doom_d_blocks risc_doom_d_decode)
-set(risc_doom_d_defines RISC_DOOM_ENABLE_DFIX RISC_DOOM_ENABLE_DSPOT RISC_DOOM_ENABLE_DLBUX)
-doom_cpu_add_design_config(DESIGN risc_doom_core NAME rd32imd
-    DEFINES ${risc_doom_m_defines} ${risc_doom_d_defines}
-    DEPENDS ${risc_doom_m_blocks} ${risc_doom_d_blocks})
-foreach(feature IN ITEMS dfix dspot dlbux)
-    string(TOUPPER "${feature}" feature_define)
-    doom_cpu_add_design_config(DESIGN risc_doom_core NAME rd32im-${feature}
-        DEFINES ${risc_doom_m_defines} RISC_DOOM_ENABLE_${feature_define}
-        DEPENDS ${risc_doom_m_blocks} ${risc_doom_d_blocks})
-endforeach()
-
 include("${CMAKE_CURRENT_LIST_DIR}/InstructionCache.cmake")
-doom_cpu_add_design_config(DESIGN risc_doom_core NAME rd32im-icache
-    DEFINES ${risc_doom_m_defines} DEPENDS ${risc_doom_m_blocks} instruction_cache
-    PARAMETERS ICACHE_INDEX_BITS=9)
+
+doom_cpu_add_core_extension(m MATTR m DEFINE RISC_DOOM_ENABLE_MULDIV
+    BLOCKS risc_doom_muldiv_decode INTERPRETER_FIELD multiply)
+doom_cpu_add_core_extension(dfix MATTR dfix DEFINE RISC_DOOM_ENABLE_DFIX
+    BLOCKS risc_doom_d_decode INTERPRETER_FIELD dfix)
+doom_cpu_add_core_extension(dspot MATTR dspot DEFINE RISC_DOOM_ENABLE_DSPOT
+    BLOCKS risc_doom_d_decode INTERPRETER_FIELD dspot)
+doom_cpu_add_core_extension(dlbux MATTR dlbux DEFINE RISC_DOOM_ENABLE_DLBUX
+    BLOCKS risc_doom_d_decode INTERPRETER_FIELD dlbux)
+
+doom_cpu_add_core_profile(rd32i CONFIG_ALIASES default)
+doom_cpu_add_core_profile(rd32im EXTENSIONS m)
+doom_cpu_add_core_profile(rd32imd EXTENSIONS m dfix dspot dlbux)
+doom_cpu_add_core_profile(rd32im-dfix EXTENSIONS m dfix)
+doom_cpu_add_core_profile(rd32im-dspot EXTENSIONS m dspot)
+doom_cpu_add_core_profile(rd32im-dlbux EXTENSIONS m dlbux)
+doom_cpu_add_core_profile(rd32im-icache EXTENSIONS m BLOCKS instruction_cache PARAMETERS ICACHE_INDEX_BITS=9)
