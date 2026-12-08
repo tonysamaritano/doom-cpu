@@ -3,8 +3,8 @@
 
 module risc_doom_core
     #(parameter [31 : 0] RESET_PC = 0, RESET_TRAP_VECTOR = 32'h100,
-                         ICACHE_INDEX_BITS = 0,
-      parameter integer DATA_OUTSTANDING = 2)
+                         ICACHE_INDEX_BITS = `RISC_DOOM_UARCH_ICACHE_INDEX_BITS,
+      parameter integer DATA_OUTSTANDING = `RISC_DOOM_UARCH_DATA_OUTSTANDING)
     (input wire clk, reset, irq_external,
      output wire imem_req_valid,
      input wire imem_req_ready,
