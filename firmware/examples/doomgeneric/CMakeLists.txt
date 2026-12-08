@@ -38,12 +38,15 @@ function(add_doomgeneric_image profile image)
         list(APPEND defines "-D${define}")
     endforeach()
     set(library doomgeneric)
+    set(source_headers ${doomgeneric_port_headers})
     set(sources ${doomgeneric_sources})
     if("tp0" IN_LIST instances)
         set(library doomgeneric-tp)
         set(sources ${doomgeneric_tp_sources})
         list(APPEND options "-I${PROJECT_SOURCE_DIR}/firmware/platforms/tp0"
-            "-I${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}")
+            "-I${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}" "-I${output}")
+        list(APPEND source_headers "${output}/soc.h"
+            "${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}/texel_pipeline_regs.h")
     elseif(arch STREQUAL "rd32imd")
         set(sources ${doomgeneric_d_sources})
     endif()
@@ -51,7 +54,7 @@ function(add_doomgeneric_image profile image)
         cmake_path(GET source STEM name)
         doom_cpu_compile_source("${name}" "${source}" "${output}" O2
             OPTIONS ${options} ${defines}
-            DEPENDS doomgeneric-headers ${doomgeneric_port_headers})
+            DEPENDS doomgeneric-headers ${source_headers})
         list(APPEND objects "${output}/${name}.o")
     endforeach()
 
