@@ -17,21 +17,69 @@ function(doom_cpu_add_core_proof target config)
         file(RELATIVE_PATH include_dir "${PROJECT_SOURCE_DIR}" "${dir}")
         string(APPEND options " -I${include_dir}")
     endforeach()
-    if(config STREQUAL "rd32im")
-        set(decode_proof m)
-    elseif(config STREQUAL "rd32imd")
-        set(decode_proof d)
+    set(prove_decode "")
+    set(decode_proofs "")
+    if(RISC_DOOM_ENABLE_MULDIV IN_LIST core_DEFINES)
+        list(APPEND decode_proofs m)
     endif()
-    if(decode_proof)
-        set(prove_decode "design -push-copy\nread_verilog -formal -sv ${options} tests/rtl/risc_doom/core/${decode_proof}_decode_properties.v\nscript tests/rtl/risc_doom/core/prove_${decode_proof}_decode.ys\ndesign -pop\n")
+    if(RISC_DOOM_ENABLE_DFIX IN_LIST core_DEFINES
+        OR RISC_DOOM_ENABLE_DSPOT IN_LIST core_DEFINES
+        OR RISC_DOOM_ENABLE_DLBUX IN_LIST core_DEFINES)
+        list(APPEND decode_proofs d)
     endif()
-    if(config STREQUAL "default")
-        set(prove_lsu "design -push-copy\nread_verilog -overwrite -formal -sv -DRISC_DOOM_LSU_FORMAL -Itests/rtl/risc_doom/lsu ${options} rtl/cores/risc_doom/risc_doom_lsu.v\nscript tests/rtl/risc_doom/lsu/prove.ys\ndesign -pop\n")
+    foreach(family IN LISTS decode_proofs)
+        string(APPEND prove_decode "design -push-copy\n")
+        if(family STREQUAL "d" AND NOT RISC_DOOM_ENABLE_MULDIV IN_LIST core_DEFINES)
+            # The D properties use the M decoder as a reference even if the core omits M.
+            get_property(reference_sources GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_muldiv_decode.SOURCES)
+            foreach(source IN LISTS reference_sources)
+                if(NOT source IN_LIST core_SOURCES)
+                    string(APPEND prove_decode "read_verilog -formal -sv ${options} \"${source}\"\n")
+                endif()
+            endforeach()
+        endif()
+        string(APPEND prove_decode
+            "read_verilog -formal -sv ${options} tests/rtl/risc_doom/core/${family}_decode_properties.v\nscript tests/rtl/risc_doom/core/prove_${family}_decode.ys\ndesign -pop\n")
+    endforeach()
+
+    set(core_parameters "")
+    foreach(parameter IN LISTS core_PARAMETERS)
+        string(REPLACE "=" " " assignment "${parameter}")
+        string(APPEND core_parameters " -set ${assignment}")
+        if(parameter MATCHES "^DATA_OUTSTANDING=([0-9]+)$")
+            set(data_outstanding "${CMAKE_MATCH_1}")
+        endif()
+    endforeach()
+    set(configure_core "")
+    if(core_parameters)
+        set(configure_core "chparam${core_parameters} risc_doom_core\n")
     endif()
+
+    set(prove_lsu "")
+    set(lsu_depths "${data_outstanding}")
+    # Keep exercising modulo slot indexing at a non-power-of-two depth.
+    if(NOT RISC_DOOM_ENABLE_MULDIV IN_LIST core_DEFINES
+        AND NOT RISC_DOOM_ENABLE_DFIX IN_LIST core_DEFINES)
+        list(APPEND lsu_depths 3)
+    endif()
+    foreach(depth IN LISTS lsu_depths)
+        string(APPEND prove_lsu
+            "design -push-copy\nread_verilog -overwrite -formal -sv -DRISC_DOOM_LSU_FORMAL -Itests/rtl/risc_doom/lsu ${options} rtl/cores/risc_doom/risc_doom_lsu.v\nchparam -set OUTSTANDING ${depth} risc_doom_lsu\nscript tests/rtl/risc_doom/lsu/prove.ys\ndesign -pop\n")
+    endforeach()
+
+    set(connect_lsu_addresses "")
+    math(EXPR last_slot "${data_outstanding} - 1")
+    foreach(slot RANGE ${last_slot})
+        string(APPEND connect_lsu_addresses
+            "connect -nomap -nounset -set f_lsu_address[${slot}] memory.addresses[${slot}]\n")
+    endforeach()
+    set(controller_template "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/prove.ys.in")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${controller_template}")
+    file(READ "${controller_template}" controller_template_contents)
+    string(CONFIGURE "${controller_template_contents}" prove_controller @ONLY)
     file(CONFIGURE OUTPUT "${proof_dir}/run.ys" CONTENT
         "read_verilog -formal -sv -DRISC_DOOM_CORE_FORMAL -Itests/rtl/risc_doom/core @options@ @sources@
-@prove_decode@@prove_lsu@script tests/rtl/risc_doom/core/prove.ys
-" @ONLY)
+@configure_core@@prove_decode@@prove_lsu@@prove_controller@" @ONLY)
     add_custom_target("${target}"
         COMMAND "${INSTALL_DIR}/bin/yosys" -Q -T -q -l "${proof_dir}/proof.log" "${proof_dir}/run.ys"
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"

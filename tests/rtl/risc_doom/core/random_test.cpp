@@ -482,7 +482,7 @@ class DifferentialTest
             expect(!irq_deadline && handler_step == 0,
                    "interrupt still active after foreground completion");
         }
-        if (!interrupts && !TEST_ICACHE)
+        if (!interrupts && !TEST_UARCH_ICACHE_INDEX_BITS)
             expect(saw_data_overlap, "no pair of outstanding data requests");
         expect(accepted_accesses == access_steps.size() &&
                    completed_accesses == access_steps.size(),

@@ -189,7 +189,7 @@ class CoreTest
                 return retired == 1;
             },
             "first forwarding retirement");
-        if (!TEST_ICACHE)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS)
             for (unsigned count = 2; count <= 5; ++count)
             {
                 tick();
@@ -211,7 +211,7 @@ class CoreTest
             "dependent store offered");
         // The store waits in EX for the byte and offers its registered
         // MEM address and data on the edge after the response.
-        if (!TEST_ICACHE)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS)
             expect_value(cycle - 1, response_cycle + 1,
                          "load response to store offer");
         expect_value(held_data->data, 0xffffff80u, "forwarded signed byte");
@@ -240,7 +240,7 @@ class CoreTest
         double_fault();
         resets();
         interrupts();
-        if (TEST_ICACHE)
+        if (TEST_UARCH_ICACHE_INDEX_BITS)
         {
             boot("hot jump loop", {jal(0, 0)}, {{0}, {0}, {0}, {0}, {0}});
             finish();
@@ -349,7 +349,7 @@ class CoreTest
         fast_data = false;
 
         interrupt_fetch();
-        if (!TEST_ICACHE)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS)
             interrupt_prediction();
         interrupt_memory();
         interrupt_muldiv();
@@ -774,7 +774,7 @@ class CoreTest
              {{0, 1, io_word}, {4, 2, 0xffffff80u}, {8}, {12}, {12}},
              {{4, false, 1}, {8, true, 15, 0xffffff80u}});
         wait_for_retirements(1);
-        if (!TEST_ICACHE)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS)
             expect(!data_responses.empty(),
                    "load did not accept on the preceding retirement edge");
         for (unsigned count : {2u, 3u})
@@ -831,7 +831,7 @@ class CoreTest
               {28, false, 15, 0, sram_word},
               {32, true, 1, 0x34, sram_word}});
         finish();
-        if (!TEST_ICACHE)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS)
         {
             for (unsigned index = 1; index < 5; ++index)
                 expect_value(data_accept_cycles[index],

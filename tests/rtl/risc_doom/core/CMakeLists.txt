@@ -4,8 +4,18 @@ target_link_libraries(risc_doom_core_test PRIVATE risc_doom_core_model)
 add_executable(risc_doom_core_random_test random_test.cpp)
 target_link_libraries(risc_doom_core_random_test PRIVATE risc_doom_core_model)
 
-target_compile_definitions(risc_doom_core_test PRIVATE TEST_ICACHE=$<STREQUAL:${DOOM_CPU_SIM_CONFIG},rd32im-icache>)
-target_compile_definitions(risc_doom_core_random_test PRIVATE TEST_ICACHE=$<STREQUAL:${DOOM_CPU_SIM_CONFIG},rd32im-icache>)
+get_property(knobs GLOBAL PROPERTY DOOM_CPU_CORE_MICROARCH)
+foreach(knob IN LISTS knobs)
+    get_property(macro GLOBAL PROPERTY "DOOM_CPU_CORE_MICROARCH.${knob}.DEFINE")
+    foreach(define IN LISTS design_DEFINES)
+        if(define MATCHES "^${macro}=([0-9]+)$")
+            string(TOUPPER "${knob}" test_knob)
+            foreach(target IN ITEMS risc_doom_core_test risc_doom_core_random_test)
+                target_compile_definitions(${target} PRIVATE "TEST_UARCH_${test_knob}=${CMAKE_MATCH_1}")
+            endforeach()
+        endif()
+    endforeach()
+endforeach()
 set(test_prefix risc_doom.core)
 if(NOT DOOM_CPU_SIM_CONFIG STREQUAL default)
     set(test_prefix risc_doom.core.${DOOM_CPU_SIM_CONFIG})
@@ -25,8 +35,9 @@ add_test(NAME ${test_prefix}.random
 # well, including bits constrained by instruction alignment and the test ROM.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_property(core_sources GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_core.SOURCES)
-if(DOOM_CPU_SIM_CONFIG STREQUAL default)
-    # The base proof establishes that extension issue and held state stay low.
+if(NOT RISC_DOOM_ENABLE_MULDIV IN_LIST design_DEFINES
+    AND NOT RISC_DOOM_ENABLE_DFIX IN_LIST design_DEFINES)
+    # The controller proof establishes that extension issue and held state stay low.
     set(controller ${core_sources})
     list(FILTER controller INCLUDE REGEX "/risc_doom_core[.]v$")
     set(unreachable_points

@@ -24,9 +24,7 @@ connect -nomap -nounset -set f_lsu_misaligned memory.misaligned_ops
 connect -nomap -nounset -set f_lsu_fault memory.access_faults
 connect -nomap -nounset -set f_lsu_serializing memory.serializing
 connect -nomap -nounset -set f_lsu_serial memory.serial_slot
-connect -nomap -nounset -set f_lsu_address[0] memory.addresses[0]
-connect -nomap -nounset -set f_lsu_address[1] memory.addresses[1]
-cd
+@connect_lsu_addresses@cd
 opt
 opt_clean
 sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 45
