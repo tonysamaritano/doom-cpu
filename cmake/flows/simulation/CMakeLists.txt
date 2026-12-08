@@ -4,18 +4,10 @@ project(doom_cpu_simulation LANGUAGES CXX)
 include(CTest)
 find_package(verilator REQUIRED CONFIG)
 include("${CMAKE_CURRENT_LIST_DIR}/../../Design.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/VerilatorOptions.cmake")
 include("${DOOM_CPU_SIM_MANIFEST}")
 doom_cpu_resolve_design("${DOOM_CPU_SIM_DESIGN}" "${DOOM_CPU_SIM_CONFIG}" design)
-
-if(design_HDL STREQUAL "verilog-2005")
-    set(verilator_language 1364-2005)
-else()
-    message(FATAL_ERROR "Unsupported Verilator design language '${design_HDL}'")
-endif()
-
-list(TRANSFORM design_DEFINES PREPEND "-D" OUTPUT_VARIABLE define_args)
-list(TRANSFORM design_PARAMETERS PREPEND "-G" OUTPUT_VARIABLE parameter_args)
-list(TRANSFORM design_INCLUDE_DIRS PREPEND "-I" OUTPUT_VARIABLE include_args)
+doom_cpu_verilator_options(design verilator_options)
 if(BUILD_TESTING AND design_SIM_TESTS)
     set(coverage_option COVERAGE)
 endif()
@@ -28,7 +20,7 @@ verilate(${model_target}
     TOP_MODULE "${design_TOP}"
     PREFIX "V${design_TOP}"
     SOURCES ${design_SOURCES}
-    VERILATOR_ARGS --language "${verilator_language}" ${include_args} ${define_args} ${parameter_args}
+    VERILATOR_ARGS ${verilator_options}
 )
 
 if(BUILD_TESTING AND design_SIM_TESTS)

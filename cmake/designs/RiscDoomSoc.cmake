@@ -10,6 +10,9 @@ doom_cpu_add_design(NAME risc_doom_soc ROOT risc_doom_soc TOP risc_doom_soc HDL 
 
 doom_cpu_add_rtl_block(NAME sram SOURCES "../../rtl/memory/sram.v")
 doom_cpu_add_rtl_block(NAME external_rom)
+doom_cpu_register_soc_rtl_instances(
+    rom0=external_rom sram0=sram uart0=uart spi0=spi dma0=dma_controller)
+
 doom_cpu_add_mmio_instance(rom0 external_rom 0 16384)
 doom_cpu_add_mmio_instance(sram0 sram 0x10000000 16384)
 doom_cpu_add_mmio_instance(uart0 uart 0x40000000 8 PARAMETERS CLKS_PER_BIT=16)
