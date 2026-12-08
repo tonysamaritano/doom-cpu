@@ -2,7 +2,8 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_executable(risc_doom_muldiv_test muldiv_test.cpp)
 target_link_libraries(risc_doom_muldiv_test PRIVATE risc_doom_muldiv_model)
 target_compile_definitions(risc_doom_muldiv_test PRIVATE
-    TEST_DFIX=$<IN_LIST:ENABLE_DFIX=1,${design_PARAMETERS}>)
+    TEST_DFIX=$<IN_LIST:ENABLE_DFIX=1,${design_PARAMETERS}>
+    TEST_BOOTH4=$<NOT:$<IN_LIST:MULTIPLIER=0,${design_PARAMETERS}>>)
 
 set(test_prefix risc_doom.muldiv)
 if(NOT DOOM_CPU_SIM_CONFIG STREQUAL default)
@@ -22,9 +23,22 @@ endforeach()
 foreach(bit IN ITEMS 32 33)
     list(APPEND coverage_options --stable-bit "${design_SOURCES}" "division_low[${bit}]")
 endforeach()
-foreach(bit IN ITEMS 2 3)
-    list(APPEND coverage_options --stable-bit "${design_SOURCES}" "request_cycles[${bit}]"
-        --stable-bit "${design_SOURCES}" "iteration_cycles[${bit}]")
+set(request_constant_bits 2 3)
+set(iteration_constant_bits 2 3)
+if(MULTIPLIER=0 IN_LIST design_PARAMETERS)
+    # radix2_iteration_count and radix2_request_count in Proof.cmake
+    # establish these constant bits for both radix-2 configurations.
+    set(iteration_constant_bits 0 1 2 3 4 5)
+    list(APPEND request_constant_bits 1 4)
+    if(NOT ENABLE_DFIX=1 IN_LIST design_PARAMETERS)
+        list(APPEND request_constant_bits 0 5)
+    endif()
+endif()
+foreach(bit IN LISTS request_constant_bits)
+    list(APPEND coverage_options --stable-bit "${design_SOURCES}" "request_cycles[${bit}]")
+endforeach()
+foreach(bit IN LISTS iteration_constant_bits)
+    list(APPEND coverage_options --stable-bit "${design_SOURCES}" "iteration_cycles[${bit}]")
 endforeach()
 set(coverage_fixture "${test_prefix}.data")
 

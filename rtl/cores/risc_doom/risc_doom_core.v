@@ -322,6 +322,7 @@ module risc_doom_core
 
         if (ENABLE_MULTICYCLE)
         begin : with_muldiv
+            localparam MULTIPLIER = `RISC_DOOM_UARCH_MULTIPLIER;
             wire d_extension = d_class == `RD_CLASS_EXT;
             assign d_uses_a = regular_uses_a || d_extension;
             assign d_uses_b = regular_uses_b || d_extension;
@@ -333,7 +334,8 @@ module risc_doom_core
             assign m_integer_ready =
                        m_early_result || (m_extension && ext_done);
             assign m_integer_value = m_extension ? ext_result : m_value;
-            risc_doom_muldiv #(.ENABLE_DFIX(ENABLE_DFIX))
+            risc_doom_muldiv #(.ENABLE_DFIX(ENABLE_DFIX),
+                               .MULTIPLIER(MULTIPLIER))
                 muldiv(.clk(clk),
                        .reset(reset),
                        .req_valid(ext_valid),

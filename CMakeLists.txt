@@ -30,10 +30,12 @@ include(cmake/flows/Simulation.cmake)
 include(tests/rtl/risc_doom/core/Proof.cmake)
 foreach(config IN ITEMS rd32imd-no-predict rd32imd-redirect-next-cycle rd32imd-data-one
     rd32imd-load-registered rd32imd-lsu-registered rd32imd-load-lsu-registered
-    rd32imd-no-forwarding rd32imd-serial-fetch rd32imd-pre-radix rd32imd-pre-radix-pipelined)
+    rd32imd-no-forwarding rd32imd-serial-fetch rd32imd-radix2
+    rd32imd-all-oldest rd32imd-fetch-only)
     doom_cpu_add_core_proof(risc-doom-core-${config}-proof ${config})
 endforeach()
 include(tests/rtl/risc_doom/fetch/Proof.cmake)
+include(tests/rtl/risc_doom/muldiv/Proof.cmake)
 
 doom_cpu_add_simulation(risc-doom-lsu-sim DESIGN risc_doom_lsu CONFIG default)
 foreach(config IN ITEMS registered-load registered-offer registered-load-offer)
@@ -52,12 +54,15 @@ doom_cpu_add_simulation(risc-doom-execute-sim DESIGN risc_doom_execute CONFIG de
 doom_cpu_add_simulation(risc-doom-alu-sim DESIGN risc_doom_alu CONFIG default)
 doom_cpu_add_simulation(risc-doom-muldiv-sim DESIGN risc_doom_muldiv CONFIG default)
 doom_cpu_add_simulation(risc-doom-muldiv-dfix-sim DESIGN risc_doom_muldiv CONFIG dfix)
+doom_cpu_add_simulation(risc-doom-muldiv-radix2-sim DESIGN risc_doom_muldiv CONFIG radix2)
+doom_cpu_add_simulation(risc-doom-muldiv-radix2-dfix-sim DESIGN risc_doom_muldiv CONFIG radix2-dfix)
 doom_cpu_add_simulation(risc-doom-core-sim DESIGN risc_doom_core CONFIG default)
 doom_cpu_add_simulation(risc-doom-core-rd32im-sim DESIGN risc_doom_core CONFIG rd32im)
 foreach(config IN ITEMS rd32imd rd32im-dfix rd32im-dspot rd32im-dlbux
     rd32imd-no-predict rd32imd-redirect-next-cycle rd32imd-data-one
     rd32imd-load-registered rd32imd-lsu-registered rd32imd-load-lsu-registered
-    rd32imd-no-forwarding rd32imd-serial-fetch rd32imd-pre-radix rd32imd-pre-radix-pipelined)
+    rd32imd-no-forwarding rd32imd-serial-fetch rd32imd-radix2
+    rd32imd-all-oldest rd32imd-fetch-only)
     doom_cpu_add_simulation(risc-doom-core-${config}-sim DESIGN risc_doom_core CONFIG ${config})
 endforeach()
 include(sim/rd32i/Runner.cmake)

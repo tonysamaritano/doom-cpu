@@ -603,6 +603,22 @@ class CoreTest
 
         if (TEST_MULDIV)
         {
+            const auto arithmetic_interval =
+                [this](unsigned op, unsigned result)
+            {
+                boot("iterative multiplier retirement interval",
+                     {addi(3, 0, 24), addi(4, 0, 3), muldiv(op, 5, 3, 4),
+                      jal(0, 0)},
+                     {{0, 3, 24}, {4, 4, 3}, {8, 5, result}, {12}});
+                finish();
+                return retire_cycles[2] - retire_cycles[1];
+            };
+            const unsigned divide_interval = arithmetic_interval(4, 8);
+            const unsigned multiply_interval = arithmetic_interval(0, 72);
+            expect_value(divide_interval - multiply_interval,
+                         TEST_UARCH_MULTIPLIER ? 15 : 0,
+                         "multiply retirement clocks saved relative to divide");
+
             io_data = 35;
             boot("load to divide to multiply to store, flush wrong-path divide",
                  {lui(1, io_word), addi(2, 0, 5), load(2, 3, 1, 0),
