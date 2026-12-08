@@ -80,7 +80,9 @@ module risc_doom_core
                    fetch_data = imem_rsp_data;
         end
     endgenerate
-    risc_doom_fetch #(.RESET_PC(RESET_PC))
+    localparam REDIRECT_OFFER = `RISC_DOOM_UARCH_REDIRECT_OFFER;
+    risc_doom_fetch #(.RESET_PC(RESET_PC),
+                      .REDIRECT_OFFER(REDIRECT_OFFER))
         fetch(.clk(clk),
               .reset(reset),
               .redirect_valid(fetch_redirect || predict_backward),
@@ -163,6 +165,19 @@ module risc_doom_core
     reg [2 : 0] m_csr;
     // The registered decode decision can steer fetch even if EX waits for
     // an operand. A stalled EX packet redirects once.
+    localparam BRANCH_PREDICT = `RISC_DOOM_UARCH_BRANCH_PREDICT;
+    wire d_predict;
+    generate
+        if (BRANCH_PREDICT != 0)
+        begin : with_prediction
+            assign d_predict = d_class == `RD_CLASS_BRANCH && d_immediate[31] &&
+                               d_immediate[1 : 0] == 0;
+        end
+        else
+        begin : without_prediction
+            assign d_predict = 1'b0;
+        end
+    endgenerate
     reg x_predict, x_prediction_sent;
     assign predict_backward = x_valid && x_predict && !x_prediction_sent;
     assign prediction_target = x_immediate;
@@ -173,6 +188,9 @@ module risc_doom_core
     wire live = !reset && !halted && !flush;
     wire issue_ready, lsu_busy, lsu_done, lsu_misaligned, lsu_access_fault;
     wire [31 : 0] load_result, lsu_addr;
+    wire [31 : 0] q_memory_value = (lsu_misaligned || lsu_access_fault)
+                                       ? lsu_addr
+                                       : load_result;
     wire m_can_issue = live && m_valid && !m_issued;
     // MEM offers registered addresses. The retirement queue preserves
     // instruction order while the LSU is waiting for an in-order response.
@@ -474,8 +492,7 @@ module risc_doom_core
                     x_pc <= d_pc;
                     x_rd <= d_writes ? d_rd : 5'd0;
                     x_class <= d_class;
-                    x_predict <= d_class == `RD_CLASS_BRANCH &&
-                                 d_immediate[31] && d_immediate[1 : 0] == 0;
+                    x_predict <= d_predict;
                     x_op <= d_op;
                     x_lhs <= d_needs_word ? d_instruction : lhs[31 : 0];
                     x_rhs <= rhs[31 : 0];
@@ -552,10 +569,7 @@ module risc_doom_core
                 w_predicted <= q_predicted[q_head];
                 w_misaligned <= q_head_memory && lsu_misaligned;
                 w_access_fault <= q_head_memory && lsu_access_fault;
-                w_value <= q_head_memory ? ((lsu_misaligned || lsu_access_fault)
-                                                ? lsu_addr
-                                                : load_result)
-                                         : q_value[q_head];
+                w_value <= q_head_memory ? q_memory_value : q_value[q_head];
             end
             else if (direct_w)
             begin

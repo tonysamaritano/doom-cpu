@@ -2,7 +2,8 @@
 // Requests and responses are ordered. A redirect invalidates the old stream,
 // including any unaccepted offer that must stay stable on the address bus.
 module risc_doom_fetch
-    #(parameter [31 : 0] RESET_PC = 32'h0000_0000)
+    #(parameter [31 : 0] RESET_PC = 32'h0000_0000,
+      parameter integer REDIRECT_OFFER = 1)
     (input wire clk, reset,
      input wire redirect_valid,
      input wire [31 : 0] redirect_pc,
@@ -24,8 +25,9 @@ module risc_doom_fetch
     // Only registered occupancy grants new offers. In particular, neither
     // decode readiness nor a returning instruction is on the request path.
     wire [1 : 0] reserved = pending + buffered;
-    assign req_valid = !reset && (held_offer || reserved < 2 ||
-                                  (redirect_valid && pending < 2));
+    wire new_offer =
+             redirect_valid ? REDIRECT_OFFER != 0 && pending < 2 : reserved < 2;
+    assign req_valid = !reset && (held_offer || new_offer);
     assign req_addr =
                held_offer ? held_pc : (redirect_valid ? redirect_pc : next_pc);
     wire accepted = req_valid && req_ready;

@@ -10,3 +10,5 @@ doom_cpu_add_design(NAME risc_doom_fetch
     SIM_TESTS "../../tests/rtl/risc_doom/fetch"
 )
 doom_cpu_add_design_config(DESIGN risc_doom_fetch NAME default)
+doom_cpu_add_design_config(DESIGN risc_doom_fetch NAME redirect-next-cycle
+    PARAMETERS REDIRECT_OFFER=0)

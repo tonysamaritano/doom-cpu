@@ -51,11 +51,13 @@ class FetchTest
             expect(tick(inputs), "next fetch missed the response edge");
         }
 
-        scenario = "first offer takes the redirect target on the same edge";
+        scenario = "first offer uses the selected redirect timing";
         reset({});
         wait_for_request(0);
-        expect(tick({true, true, 0x100u}),
-               "target was not offered on an idle redirect edge");
+        expect(tick({true, true, 0x100u}) == bool(TEST_REDIRECT_OFFER),
+               "wrong offer timing on an idle redirect edge");
+        if (!TEST_REDIRECT_OFFER)
+            take_request(0x100u);
         const Inputs target_response{false, true, {}, 0xdeadbeefu};
         drive(target_response);
         expect_output(0x100u, *target_response.response);
@@ -91,7 +93,10 @@ class FetchTest
         scenario = "same-address redirect suppresses an old response";
         reset({});
         take_request(0);
-        expect(tick({true, false, 0u, 0x11u}), "target offer was missing");
+        expect(tick({true, false, 0u, 0x11u}) == bool(TEST_REDIRECT_OFFER),
+               "wrong offer timing with an old response");
+        if (!TEST_REDIRECT_OFFER)
+            take_request(0);
         tick({false, false, {}, 0x22u});
         wait_for_output(0, 0x22u);
 
@@ -101,7 +106,10 @@ class FetchTest
         take_request(4);
         tick({false, false, {}, 0x11u});
         tick({false, false, {}, 0x22u});
-        expect(tick({true, false, 0xfffffffcu}), "target was not issued");
+        expect(tick({true, false, 0xfffffffcu}) == bool(TEST_REDIRECT_OFFER),
+               "wrong offer timing with buffered words");
+        if (!TEST_REDIRECT_OFFER)
+            take_request(0xfffffffcu);
         expect(tick({true, true, {}, 0x33u}), "wrapped PC was not issued");
         tick({false, true, {}, 0x44u});
 

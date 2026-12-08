@@ -57,3 +57,9 @@ doom_cpu_add_core_profile(rd32im-dfix EXTENSIONS m dfix)
 doom_cpu_add_core_profile(rd32im-dspot EXTENSIONS m dspot)
 doom_cpu_add_core_profile(rd32im-dlbux EXTENSIONS m dlbux)
 doom_cpu_add_core_profile(rd32im-icache EXTENSIONS m BLOCKS instruction_cache MICROARCH icache_index_bits=9)
+doom_cpu_add_core_profile(rd32imd-no-predict EXTENSIONS m dfix dspot dlbux
+    MICROARCH branch_predict=none)
+doom_cpu_add_core_profile(rd32imd-redirect-next-cycle EXTENSIONS m dfix dspot dlbux
+    MICROARCH redirect_offer=next-cycle)
+doom_cpu_add_core_profile(rd32imd-data-one EXTENSIONS m dfix dspot dlbux
+    MICROARCH data_outstanding=1)
