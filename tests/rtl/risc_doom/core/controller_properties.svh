@@ -66,7 +66,8 @@ begin : queue_order
             begin
                 assert (f_pcs[i + w_valid] == (q_pc[slot] == watched_pc));
                 if (q_predicted[slot])
-                    assert (q_class[slot] == `RD_CLASS_BRANCH);
+                    assert (BRANCH_PREDICT != 0 &&
+                            q_class[slot] == `RD_CLASS_BRANCH);
                 assert (q_memory[slot] == (q_class[slot] == `RD_CLASS_LOAD ||
                                            q_class[slot] == `RD_CLASS_STORE));
                 assert (q_barrier[slot] ==
@@ -219,6 +220,36 @@ begin
         else if (!$past(live && (q_pop || direct_w)))
             assert (w_pc == $past(w_pc));
 
+        // A single-credit queue never retains a non-memory instruction.
+        if (DATA_OUTSTANDING == 1)
+        begin
+            assert (q_head == 0 && q_tail == 0 && !q_blocks_issue);
+            if (q_busy)
+                assert (q_head_memory && !m_done);
+            if (m_valid && m_memory)
+                assert (!m_taken && !m_predicted);
+            if (q_push)
+                assert (m_memory && !m_taken && !m_predicted &&
+                        m_class != `RD_CLASS_ILLEGAL &&
+                        m_class != `RD_CLASS_SYSTEM);
+            if (x_valid || m_valid || q_busy)
+                assert (x_load_slot == 0);
+        end
+        // Without prediction, taken control transfers flush WB. Prediction
+        // and repair state never become valid in any downstream stage.
+        if (BRANCH_PREDICT == 0)
+        begin
+            assert (!predict_backward && !x_prediction_sent);
+            if (x_valid)
+                assert (!x_predict);
+            if (m_valid)
+                assert (!m_predicted);
+            if (w_valid)
+                assert (!w_predicted);
+            if (live && retire_valid)
+                assert (!w_taken);
+        end
+
         if (x_valid && x_predict)
             assert (x_class == `RD_CLASS_BRANCH &&
                     prediction_target[1 : 0] == x_pc[1 : 0]);
@@ -292,6 +323,17 @@ begin
                 if (x_defer_b)
                     assert (x_operand_b == load_result);
             end
+        end
+        if (FORWARDING == 0)
+        begin
+            assert (!lhs[33] && !rhs[33]);
+            if (x_valid)
+                assert (!x_defer_a && !x_defer_b);
+            if (watched_src != 0 &&
+                ((x_valid && watched_src == x_rd) ||
+                 (m_valid && watched_src == m_rd) || q_writer_found ||
+                 (wb_write && watched_src == wb_rd)))
+                assert (watched_operand[32] && !push);
         end
         if (push)
         begin

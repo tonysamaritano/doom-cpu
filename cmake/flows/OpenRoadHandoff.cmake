@@ -21,7 +21,25 @@ endfunction()
 
 function(doom_cpu_add_synthesis target)
     cmake_parse_arguments(PARSE_ARGV 1 SYNTH "" "DESIGN;CONFIG;PLATFORM;MACRO_LIBERTY;MACRO_LEF;MEMORY_MAP" "")
-    doom_cpu_add_mapped_netlist("${target}" ${ARGN})
+    set(arguments ${ARGN})
+    doom_cpu_design_memory_macros("${SYNTH_DESIGN}" "${SYNTH_CONFIG}" macros)
+    list(LENGTH macros macro_count)
+    if(macro_count GREATER 1)
+        message(FATAL_ERROR "Mapped synthesis of '${target}' supports one memory macro, found: ${macros}")
+    elseif(macro_count EQUAL 1 AND NOT SYNTH_MEMORY_MAP)
+        set(key "DOOM_CPU_PLATFORM.${SYNTH_PLATFORM}.MEMORY_MACRO.${macros}")
+        foreach(field IN ITEMS MAP LIBERTY LEF)
+            get_property(binding_${field} GLOBAL PROPERTY "${key}.${field}")
+        endforeach()
+        if(NOT binding_MAP)
+            message(FATAL_ERROR "Platform '${SYNTH_PLATFORM}' has no binding for memory macro '${macros}' in '${target}'")
+        endif()
+        set(SYNTH_MACRO_LIBERTY "${binding_LIBERTY}")
+        set(SYNTH_MACRO_LEF "${binding_LEF}")
+        list(APPEND arguments MACRO_LIBERTY "${binding_LIBERTY}" MACRO_LEF "${binding_LEF}"
+            MEMORY_MAP "${binding_MAP}")
+    endif()
+    doom_cpu_add_mapped_netlist("${target}" ${arguments})
     string(TOUPPER "${SYNTH_PLATFORM}" platform)
     set(liberty "${DOOM_CPU_${platform}_LIBERTY}")
     set(lefs ${DOOM_CPU_${platform}_LEFS} ${SYNTH_MACRO_LEF})
@@ -51,6 +69,7 @@ function(doom_cpu_add_synthesis target)
         DOOM_CPU_PLATFORM "${SYNTH_PLATFORM}"
         DOOM_CPU_TOP "${${target}_TOP}"
         DOOM_CPU_MAPPED_NETLIST "${${target}_NETLIST}"
+        DOOM_CPU_SYNTHESIS_STATS "${${target}_STATS}"
         DOOM_CPU_OPENROAD_LINK_REPORT "${report}"
     )
 endfunction()

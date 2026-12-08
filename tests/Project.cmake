@@ -45,9 +45,10 @@ add_custom_target(check-project
     COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}"
         --output-on-failure --no-tests=error
     USES_TERMINAL VERBATIM)
+get_property(rtl_proofs GLOBAL PROPERTY DOOM_CPU_RTL_PROOFS)
 add_dependencies(check-project interpreter-test-inputs ${simulations} rtl-firmware-test-inputs doom-test-inputs doom-poc-test spi-lcd-test
     check-rd32i-mc check-rd32i-link check-rd32i-codegen check-rd32i-clang
-    risc-doom-core-proof risc-doom-core-rd32im-proof risc-doom-core-rd32imd-proof risc-doom-fetch-proof verilator yosys)
+    ${rtl_proofs} verilator yosys)
 
 add_test(NAME texel_pipeline.register_map COMMAND "${CMAKE_COMMAND}"
     "-DREGISTERS=${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}"
@@ -56,7 +57,22 @@ add_test(NAME soc.firmware_map COMMAND "${CMAKE_COMMAND}"
     "-DTARGETS=${PROJECT_BINARY_DIR}/targets"
     -P "${CMAKE_CURRENT_LIST_DIR}/cmake/FirmwareSocMap.cmake")
 
+
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
+
+block()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    get_property(base GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.BASE)
+    get_property(final GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.FINAL)
+    set(reference "risc-doom-core-${base}-xc7-estimate-synth")
+    set(final_rung "risc-doom-core-${final}-xc7-estimate-synth")
+    add_test(NAME synthesis.xc7-history-parity
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/firmware/check_xc7_estimates.py"
+            "$<TARGET_PROPERTY:${reference},DOOM_CPU_TOP>"
+            "$<TARGET_PROPERTY:${reference},DOOM_CPU_ESTIMATE_STATS>"
+            "$<TARGET_PROPERTY:${final_rung},DOOM_CPU_ESTIMATE_STATS>")
+    add_dependencies(check-project "${reference}" "${final_rung}")
+endblock()
 
 include("${CMAKE_CURRENT_LIST_DIR}/physical/Tests.cmake")
 add_test(NAME viewer.def-lef

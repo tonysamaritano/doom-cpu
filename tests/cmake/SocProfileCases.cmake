@@ -6,6 +6,12 @@ set(soc_profile_cases
     "UNKNOWN_INSTANCE_PARAMETER|Unknown SoC top parameter 'UART0_TEST_UNKNOWN_PARAMETER'"
     "UNKNOWN_CORE_PARAMETER|Unknown SoC top parameter 'CORE_TEST_UNKNOWN_PARAMETER'"
     "UNKNOWN_EXTENSION|selects unknown extension 'missing'"
+    "UNKNOWN_MICROARCH|unknown[ \r\n]+microarchitecture[ \r\n]+knob[ \r\n]+'missing'"
+    "ILLEGAL_MICROARCH_VALUE|illegal[ \r\n]+microarchitecture[ \r\n]+value[ \r\n]+'fetch=midway'"
+    "MISSING_MICROARCH_BLOCK|requires[ \r\n]+RTL[ \r\n]+block[ \r\n]+'instruction_cache'"
+    "UNSATISFIED_MICROARCH_REQUIRES|requires[ \r\n]+'fetch=serial'"
+    "DUPLICATE_MICROARCH_SELECTION|microarchitecture[ \r\n]+knob[ \r\n]+'fetch'[ \r\n]+more[ \r\n]+than[ \r\n]+once"
+    "MICROARCH_PARAMETER_OVERRIDE|must[ \r\n]+select[ \r\n]+'DATA_OUTSTANDING'[ \r\n]+through[ \r\n]+MICROARCH"
     "MISSING_ENABLE|SoC top must expose ENABLE_UART1"
     "OVERLAP|Overlapping MMIO windows in 'overlap'"
     "DUPLICATE_RTL_INSTANCE|Multiple windows select RTL instance 'uart0'")

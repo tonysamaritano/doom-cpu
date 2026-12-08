@@ -34,13 +34,21 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
     if("tp0" IN_LIST instances)
         list(APPEND command --texel-metrics)
     endif()
+    set(require_tier1 FALSE)
     if(core STREQUAL "rd32imd")
+        set(require_tier1 TRUE)
         list(APPEND command --require-tier1)
     endif()
     set(inputs ${image} ${runner} doomgeneric_index_reference doomgeneric-wad llvm-objdump)
     add_custom_target(benchmark-doom-index${suffix}
         COMMAND ${command} --frames 40 --output "${directory}/benchmark"
         DEPENDS ${inputs} USES_TERMINAL VERBATIM)
+    set_target_properties(benchmark-doom-index${suffix} PROPERTIES
+        DOOM_CPU_BENCHMARK_RECEIPT "${directory}/benchmark"
+        DOOM_CPU_BENCHMARK_SIMULATOR "${simulator}"
+        DOOM_CPU_BENCHMARK_PROFILE "${profile}"
+        DOOM_CPU_BENCHMARK_FRAMES 40 DOOM_CPU_BENCHMARK_WATCHDOG "${watchdog_scale}"
+        DOOM_CPU_BENCHMARK_TIER1 "${require_tier1}")
 
     if(BUILD_TESTING)
         add_dependencies(doom-test-inputs ${inputs})

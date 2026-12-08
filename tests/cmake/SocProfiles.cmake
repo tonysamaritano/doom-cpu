@@ -27,6 +27,33 @@ if(CHECK_UNKNOWN_EXTENSION)
     doom_cpu_add_core_profile(bad_extension EXTENSIONS missing)
     return()
 endif()
+if(CHECK_UNKNOWN_MICROARCH)
+    doom_cpu_add_core_profile(bad_microarch MICROARCH missing=serial)
+    return()
+endif()
+if(CHECK_ILLEGAL_MICROARCH_VALUE)
+    doom_cpu_add_core_profile(bad_microarch MICROARCH fetch=midway)
+    return()
+endif()
+if(CHECK_MISSING_MICROARCH_BLOCK)
+    doom_cpu_add_core_profile(bad_microarch MICROARCH icache_index_bits=9)
+    return()
+endif()
+if(CHECK_UNSATISFIED_MICROARCH_REQUIRES)
+    doom_cpu_add_core_microarch(test_knob DEFINE SOC_TEST_KNOB VALUES slow fast DEFAULT fast
+        REQUIRES fetch=serial)
+    doom_cpu_add_core_profile(valid_microarch MICROARCH test_knob=slow fetch=serial)
+    doom_cpu_add_core_profile(bad_microarch MICROARCH test_knob=slow)
+    return()
+endif()
+if(CHECK_DUPLICATE_MICROARCH_SELECTION)
+    doom_cpu_add_core_profile(bad_microarch MICROARCH fetch=serial fetch=pipelined)
+    return()
+endif()
+if(CHECK_MICROARCH_PARAMETER_OVERRIDE)
+    doom_cpu_add_core_profile(bad_microarch PARAMETERS DATA_OUTSTANDING=1)
+    return()
+endif()
 if(CHECK_MISSING_ENABLE)
     doom_cpu_register_soc_rtl_instances(uart1=uart)
     return()
@@ -35,7 +62,8 @@ if(CHECK_BAD_LINT)
     include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/flows/simulation/VerilatorOptions.cmake")
     # Bypass SoC registration to exercise lint independently of the manifest checks.
     get_property(core_blocks GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.rd32i.BLOCKS")
-    doom_cpu_add_design_config(DESIGN risc_doom_soc NAME bad_lint DEPENDS ${core_blocks}
+    get_property(core_defines GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.rd32i.DEFINES")
+    doom_cpu_add_design_config(DESIGN risc_doom_soc NAME bad_lint DEPENDS ${core_blocks} DEFINES ${core_defines}
         PARAMETERS UART0_TEST_UNKNOWN_PARAMETER=1)
     doom_cpu_resolve_design(risc_doom_soc bad_lint design)
     doom_cpu_verilator_lint_command(design "${VERILATOR}" "${WORK}" lint)
@@ -80,6 +108,7 @@ if(CHECK_DUMMY_EXTENSION)
     doom_cpu_resolve_design(risc_doom_core test_core core)
     doom_cpu_resolve_design(risc_doom_soc other_core soc)
     doom_cpu_resolve_design(risc_doom_soc rd32i-base base)
+    set(expected_defines SOC_TEST_FEATURE ${base_DEFINES})
     get_property(mattr GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.test_core.MATTR")
     get_property(march GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.test_core.MARCH")
     get_property(blocks GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.test_core.BLOCKS")
@@ -87,7 +116,7 @@ if(CHECK_DUMMY_EXTENSION)
     if(NOT mattr STREQUAL "+future" OR NOT march STREQUAL "rd32i+future"
         OR NOT "test_extension" IN_LIST blocks OR NOT extension_source IN_LIST core_SOURCES
         OR NOT extension_source IN_LIST soc_SOURCES OR extension_source IN_LIST base_SOURCES
-        OR NOT core_DEFINES STREQUAL "SOC_TEST_FEATURE"
+        OR NOT core_DEFINES STREQUAL expected_defines
         OR NOT core_DEFINES STREQUAL soc_DEFINES OR NOT soc_PARAMETERS STREQUAL base_PARAMETERS)
         message(FATAL_ERROR "Dummy extension did not propagate to the core, SoC, and compiler")
     endif()
@@ -98,7 +127,8 @@ doom_cpu_add_soc_config(bare CORE rd32i)
 doom_cpu_resolve_design(risc_doom_soc bare bare)
 doom_cpu_resolve_design(risc_doom_soc rd32i-base base)
 file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../rtl/peripherals/uart/uart.v" uart)
-if(uart IN_LIST bare_SOURCES OR bare_PARAMETERS OR NOT uart IN_LIST base_SOURCES
+if(uart IN_LIST bare_SOURCES OR NOT bare_PARAMETERS STREQUAL "CORE_DATA_OUTSTANDING=2;CORE_ICACHE_INDEX_BITS=0"
+    OR NOT uart IN_LIST base_SOURCES
     OR NOT "UART0_BASE=1073741824" IN_LIST base_PARAMETERS)
     message(FATAL_ERROR "SoC profile resolved incorrect RTL or address parameters")
 endif()
@@ -107,9 +137,13 @@ doom_cpu_resolve_design(risc_doom_core rd32im-icache cache_core)
 doom_cpu_resolve_design(risc_doom_soc rd32im-icache-base cache_soc)
 set(cache_parameters "${cache_core_PARAMETERS}")
 list(TRANSFORM cache_parameters PREPEND "CORE_")
+set(cache_board_parameters "${base_PARAMETERS}")
+list(REMOVE_ITEM cache_board_parameters ${bare_PARAMETERS})
 file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../rtl/memory/instruction_cache.v" cache_source)
-if(NOT cache_core_PARAMETERS STREQUAL "ICACHE_INDEX_BITS=9"
-    OR NOT cache_soc_PARAMETERS STREQUAL "${cache_parameters};${base_PARAMETERS}"
+if(NOT cache_core_PARAMETERS STREQUAL "DATA_OUTSTANDING=2;ICACHE_INDEX_BITS=9"
+    OR NOT "RISC_DOOM_UARCH_ICACHE_INDEX_BITS=9" IN_LIST cache_core_DEFINES
+    OR NOT cache_core_DEFINES STREQUAL cache_soc_DEFINES
+    OR NOT cache_soc_PARAMETERS STREQUAL "${cache_parameters};${cache_board_parameters}"
     OR NOT cache_source IN_LIST cache_core_SOURCES OR NOT cache_source IN_LIST cache_soc_SOURCES
     OR cache_source IN_LIST base_SOURCES)
     message(FATAL_ERROR "I-cache source and parameters must reach the selected core and SoC")
@@ -120,7 +154,7 @@ doom_cpu_resolve_design(risc_doom_core rd32im im_core)
 doom_cpu_resolve_design(risc_doom_soc rd32im-base im_soc)
 if(NOT im_soc_PARAMETERS STREQUAL base_PARAMETERS OR
     NOT im_soc_DEFINES STREQUAL im_core_DEFINES OR
-    NOT "RISC_DOOM_ENABLE_MULDIV" IN_LIST im_core_DEFINES OR i_core_DEFINES)
+    NOT "RISC_DOOM_ENABLE_MULDIV" IN_LIST im_core_DEFINES OR "RISC_DOOM_ENABLE_MULDIV" IN_LIST i_core_DEFINES)
     message(FATAL_ERROR "Selecting M must consistently enable the same feature without changing the SoC map")
 endif()
 foreach(source IN ITEMS risc_doom_muldiv.v risc_doom_muldiv_decode.v)
@@ -181,7 +215,7 @@ if(NOT "SPI0_BASE=1073741840" IN_LIST doom_PARAMETERS OR NOT "DMA0_BASE=10737418
     message(FATAL_ERROR "Doom profile must select the RD32IM core and the expected ROM0, SRAM0, SPI0 and DMA0 windows")
 endif()
 
-set(index_bench_memory_parameters ENABLE_ROM0=1 ROM0_BASE=0 ROM0_MASK=4286578688
+set(index_bench_memory_parameters ${bare_PARAMETERS} ENABLE_ROM0=1 ROM0_BASE=0 ROM0_MASK=4286578688
     ENABLE_SRAM0=1 SRAM0_BASE=268435456 SRAM0_MASK=4286578688)
 foreach(core IN ITEMS rd32i rd32im rd32imd)
     set(profile "${core}-index-bench")
@@ -254,3 +288,26 @@ foreach(extension IN LISTS extensions)
         endif()
     endforeach()
 endforeach()
+
+# ISA identity and board composition are independent of explicit microarchitecture choices.
+doom_cpu_add_core_profile(test-slow EXTENSIONS m MICROARCH fetch=serial data_outstanding=1)
+doom_cpu_add_soc_config(test-slow-base CORE test-slow PERIPHERALS ${base_peripherals}
+    MEMORIES rom0 sram0 STACK_REGION sram0 ROM_REGION rom0)
+doom_cpu_resolve_design(risc_doom_core test-slow slow_core)
+doom_cpu_resolve_design(risc_doom_soc test-slow-base slow_soc)
+foreach(field IN ITEMS MARCH MATTR)
+    get_property(baseline GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.rd32im.${field}")
+    get_property(slow GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.test-slow.${field}")
+    if(NOT baseline STREQUAL slow)
+        message(FATAL_ERROR "Microarchitecture selection changed firmware ${field}")
+    endif()
+endforeach()
+set(expected_defines RISC_DOOM_ENABLE_MULDIV RISC_DOOM_UARCH_FETCH=0
+    RISC_DOOM_UARCH_FORWARDING=1 RISC_DOOM_UARCH_LOAD_BYPASS=1 RISC_DOOM_UARCH_LSU_OFFER=1
+    RISC_DOOM_UARCH_REDIRECT_OFFER=1 RISC_DOOM_UARCH_MULTIPLIER=1 RISC_DOOM_UARCH_BRANCH_PREDICT=1
+    RISC_DOOM_UARCH_DATA_OUTSTANDING=1 RISC_DOOM_UARCH_ICACHE_INDEX_BITS=0)
+if(NOT slow_core_DEFINES STREQUAL expected_defines OR NOT slow_soc_DEFINES STREQUAL expected_defines
+    OR NOT slow_core_PARAMETERS STREQUAL "DATA_OUTSTANDING=1;ICACHE_INDEX_BITS=0"
+    OR NOT "CORE_DATA_OUTSTANDING=1" IN_LIST slow_soc_PARAMETERS)
+    message(FATAL_ERROR "Microarchitecture defaults and overrides must reach both RTL designs")
+endif()

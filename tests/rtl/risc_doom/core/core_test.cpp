@@ -157,11 +157,23 @@ class CoreTest
 
     void run()
     {
+        boot("hot jump loop fetches from ROM according to cache mode",
+             {jal(0, 0)}, {{0}, {0}, {0}, {0}, {0}});
+        finish();
+        if (TEST_UARCH_ICACHE_INDEX_BITS)
+            expect_value(reset_address_reads, 1,
+                         "hot loop must hit after one refill");
+        else
+            expect(reset_address_reads >= 5,
+                   "uncached hot loop must read ROM for each retirement");
+
         boot("adjacent register dependency and r0",
              {addi(1, 0, 7), add(2, 1, 1), addi(0, 2, 1), jalr(0, 0, 16),
               jal(0, 0)},
              {{0, 1, 7}, {4, 2, 14}, {8}, {12}, {16}, {16}});
         finish();
+
+        arithmetic_timing();
 
         // A one-cycle instruction ROM puts competing writers in EX/MEM/WB.
         fast_fetch = true;
@@ -189,7 +201,8 @@ class CoreTest
                 return retired == 1;
             },
             "first forwarding retirement");
-        if (!TEST_ICACHE)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
+            TEST_UARCH_FORWARDING)
             for (unsigned count = 2; count <= 5; ++count)
             {
                 tick();
@@ -211,9 +224,12 @@ class CoreTest
             "dependent store offered");
         // The store waits in EX for the byte and offers its registered
         // MEM address and data on the edge after the response.
-        if (!TEST_ICACHE)
-            expect_value(cycle - 1, response_cycle + 1,
-                         "load response to store offer");
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
+            TEST_UARCH_FORWARDING)
+            expect_value(cycle - 1,
+                         response_cycle + 1 + !TEST_UARCH_LOAD_BYPASS +
+                             !TEST_UARCH_LSU_OFFER,
+                         "load response to dependent store offer");
         expect_value(held_data->data, 0xffffff80u, "forwarded signed byte");
         finish();
         fast_fetch = false;
@@ -240,12 +256,8 @@ class CoreTest
         double_fault();
         resets();
         interrupts();
-        if (TEST_ICACHE)
+        if (TEST_UARCH_ICACHE_INDEX_BITS)
         {
-            boot("hot jump loop", {jal(0, 0)}, {{0}, {0}, {0}, {0}, {0}});
-            finish();
-            expect_value(reset_address_reads, 1,
-                         "loop must hit after one refill");
             boot("upper half of the cache holds independent lines",
                  {jal(0, 1024)}, {{0}, {1024}, {0}, {1024}, {0}});
             program(1024, {jal(0, -1024)});
@@ -349,7 +361,9 @@ class CoreTest
         fast_data = false;
 
         interrupt_fetch();
-        if (!TEST_ICACHE)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
+            TEST_UARCH_FORWARDING && TEST_UARCH_BRANCH_PREDICT &&
+            TEST_UARCH_REDIRECT_OFFER)
             interrupt_prediction();
         interrupt_memory();
         interrupt_muldiv();
@@ -595,6 +609,22 @@ class CoreTest
 
         if (TEST_MULDIV)
         {
+            const auto arithmetic_interval =
+                [this](unsigned op, unsigned result)
+            {
+                boot("iterative multiplier retirement interval",
+                     {addi(3, 0, 24), addi(4, 0, 3), muldiv(op, 5, 3, 4),
+                      jal(0, 0)},
+                     {{0, 3, 24}, {4, 4, 3}, {8, 5, result}, {12}});
+                finish();
+                return retire_cycles[2] - retire_cycles[1];
+            };
+            const unsigned divide_interval = arithmetic_interval(4, 8);
+            const unsigned multiply_interval = arithmetic_interval(0, 72);
+            expect_value(divide_interval - multiply_interval,
+                         TEST_UARCH_MULTIPLIER ? 15 : 0,
+                         "multiply retirement clocks saved relative to divide");
+
             io_data = 35;
             boot("load to divide to multiply to store, flush wrong-path divide",
                  {lui(1, io_word), addi(2, 0, 5), load(2, 3, 1, 0),
@@ -764,6 +794,35 @@ class CoreTest
         fast_fetch = false;
     }
 
+    void arithmetic_timing()
+    {
+        if (TEST_UARCH_ICACHE_INDEX_BITS)
+            return;
+        fast_fetch = true;
+        boot("independent ALU pair retirement window",
+             {addi(1, 0, 1), addi(2, 0, 2), addi(3, 0, 3), jal(0, 0)},
+             {{0, 1, 1}, {4, 2, 2}, {8, 3, 3}});
+        finish();
+        // Match the two-instruction window in docs/learning.md. The first
+        // ALU instruction warms the pipeline and marks the window start.
+        const unsigned spacing = TEST_UARCH_FETCH ? 1 : 4;
+        expect_value(retire_cycles[1] - retire_cycles[0], spacing,
+                     "first independent ALU retirement interval");
+        expect_value(retire_cycles[2] - retire_cycles[1], spacing,
+                     "second independent ALU retirement interval");
+        expect_value(retire_cycles[2] - retire_cycles[0], 2 * spacing,
+                     "independent ALU pair retirement window");
+
+        boot("dependent ALU retires after its producer",
+             {addi(1, 0, 2), addi(2, 1, 7), jal(0, 0)}, {{0, 1, 2}, {4, 2, 9}});
+        finish();
+        if (TEST_UARCH_FETCH)
+            expect_value(retire_cycles[1] - retire_cycles[0],
+                         TEST_UARCH_FORWARDING ? 1 : 4,
+                         "dependent ALU retirement interval");
+        fast_fetch = false;
+    }
+
     void fast_memory()
     {
         fast_fetch = true;
@@ -774,9 +833,10 @@ class CoreTest
              {{0, 1, io_word}, {4, 2, 0xffffff80u}, {8}, {12}, {12}},
              {{4, false, 1}, {8, true, 15, 0xffffff80u}});
         wait_for_retirements(1);
-        if (!TEST_ICACHE)
-            expect(!data_responses.empty(),
-                   "load did not accept on the preceding retirement edge");
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
+            TEST_UARCH_FORWARDING)
+            expect(data_responses.empty() != TEST_UARCH_LSU_OFFER,
+                   "LSU offer timing at the preceding instruction retirement");
         for (unsigned count : {2u, 3u})
         {
             wait_until(
@@ -789,8 +849,14 @@ class CoreTest
                          "next-cycle response");
             tick();
             expect_value(retired, count - 1, "retirements on response edge");
+            if (!TEST_UARCH_LOAD_BYPASS)
+            {
+                tick();
+                expect_value(retired, count - 1,
+                             "retirement with a registered completion");
+            }
             tick();
-            expect_value(retired, count, "retirements after response edge");
+            expect_value(retired, count, "LSU completion to retirement timing");
         }
         finish();
         fast_data = false;
@@ -831,14 +897,18 @@ class CoreTest
               {28, false, 15, 0, sram_word},
               {32, true, 1, 0x34, sram_word}});
         finish();
-        if (!TEST_ICACHE)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
+            TEST_UARCH_FORWARDING && TEST_UARCH_LOAD_BYPASS &&
+            TEST_UARCH_LSU_OFFER)
         {
+            const unsigned spacing = TEST_UARCH_DATA_OUTSTANDING == 1 ? 2 : 1;
             for (unsigned index = 1; index < 5; ++index)
                 expect_value(data_accept_cycles[index],
-                             data_accept_cycles[0] + index,
+                             data_accept_cycles[0] + index * spacing,
                              "cycle of consecutive SRAM request");
             for (unsigned index = 4; index <= 7; ++index)
-                expect_value(retire_cycles[index], retire_cycles[3] + index - 3,
+                expect_value(retire_cycles[index],
+                             retire_cycles[3] + (index - 3) * spacing,
                              "cycle of consecutive SRAM retirement");
             expect_value(data_accept_cycles[5], data_accept_cycles[4] + 2,
                          "cycle of dependent store request");
@@ -847,7 +917,7 @@ class CoreTest
         }
 
         block_data_response = true;
-        boot("reset cancels two outstanding SRAM replies, preserving store "
+        boot("reset cancels outstanding SRAM replies, preserving store "
              "bytes",
              {lui(1, sram_word), addi(2, 0, 0x45), store(0, 1, 2, 0),
               load(2, 3, 1, 0), store(0, 1, 2, 1), jal(0, 0)},
@@ -856,15 +926,16 @@ class CoreTest
         wait_until(
             [this]
             {
-                return data_responses.size() == 2;
+                return data_responses.size() == TEST_UARCH_DATA_OUTSTANDING;
             },
-            "waiting for both SRAM credits to be used");
+            "waiting for all SRAM credits to be used");
         for (unsigned i = 0; i < 8; ++i)
             tick();
-        expect_value(data_responses.size(), 2, "used credits while blocked");
+        expect_value(data_responses.size(), TEST_UARCH_DATA_OUTSTANDING,
+                     "used credits while blocked");
         expect_value(ram_data, 0x80020145u, "accepted store side effect");
         block_data_response = false;
-        boot("reset returns both credits without stale load writeback",
+        boot("reset returns all credits without stale load writeback",
              {lui(1, sram_word), load(2, 3, 1, 0), load(3, 4, 1, 1), jal(0, 0)},
              {{0, 1, sram_word}, {4, 3, 0x80020145u}, {8, 4, 1}, {12}, {12}},
              {{4, false, 15, 0, sram_word}, {8, false, 2, 0, sram_word}});
@@ -894,9 +965,19 @@ class CoreTest
         wait_until(
             [this]
             {
-                return data_responses.size() == 2;
+                return data_responses.size() == TEST_UARCH_DATA_OUTSTANDING;
             },
-            "waiting for two accepted accesses before IRQ");
+            "waiting for outstanding accesses before IRQ");
+        if (TEST_UARCH_DATA_OUTSTANDING == 1)
+        {
+            block_data_response = false;
+            wait_until(
+                [this]
+                {
+                    return accepted_data == 2;
+                },
+                "waiting for the second access to use the returned credit");
+        }
         irq_external = true;
         block_data_response = false;
         wait_for_retirements(8);
@@ -917,11 +998,52 @@ class CoreTest
         wait_until(
             [this]
             {
-                return data_responses.size() == 2;
+                return data_responses.size() == TEST_UARCH_DATA_OUTSTANDING;
             },
-            "waiting for the first two loads");
+            "waiting for the blocked load queue to fill");
         for (unsigned i = 0; i < 32; ++i)
             tick();
+        block_data_response = false;
+        finish();
+
+        block_data_response = true;
+        boot("a backward branch waits for a deferred load operand",
+             {lui(1, sram_word), load(2, 2, 1, 0), branch(1, 2, 2, -4),
+              jal(0, 0)},
+             {{0, 1, sram_word}, {4, 2, ram_data}, {8}, {12}, {12}},
+             {{4, false, 15, 0, sram_word}});
+        wait_until(
+            [this]
+            {
+                return !data_responses.empty();
+            },
+            "waiting for the branch operand load");
+        for (unsigned i = 0; i < 16; ++i)
+            tick();
+        block_data_response = false;
+        finish();
+
+        block_data_response = true;
+        const unsigned queued_writer = TEST_UARCH_DATA_OUTSTANDING == 1 ? 2 : 3;
+        boot("dependent arithmetic waits for a queued load",
+             {lui(1, sram_word), load(2, 2, 1, 0), load(2, 3, 1, 0),
+              addi(4, queued_writer, 1), jal(0, 0)},
+             {{0, 1, sram_word},
+              {4, 2, ram_data},
+              {8, 3, ram_data},
+              {12, 4, ram_data + 1},
+              {16},
+              {16}},
+             {{4, false, 15, 0, sram_word}, {8, false, 15, 0, sram_word}});
+        wait_until(
+            [this]
+            {
+                return data_responses.size() == TEST_UARCH_DATA_OUTSTANDING;
+            },
+            "waiting for a queued destination register");
+        for (unsigned i = 0; i < 24; ++i)
+            tick();
+        expect_value(retired, 1, "retirement before queued load response");
         block_data_response = false;
         finish();
 
@@ -1028,6 +1150,18 @@ class CoreTest
                   {20}},
                  {{16, true, 15, 0}});
             finish();
+            if (streaming && !TEST_UARCH_ICACHE_INDEX_BITS &&
+                TEST_UARCH_FETCH && TEST_UARCH_FORWARDING)
+            {
+                const unsigned branch_interval =
+                    TEST_UARCH_BRANCH_PREDICT ? 2 : 4;
+                const unsigned redirect_delay =
+                    TEST_UARCH_REDIRECT_OFFER ? 0 : 1;
+                expect_value(
+                    retire_cycles[4] - retire_cycles[3],
+                    branch_interval + redirect_delay,
+                    "taken backward branch target retirement interval");
+            }
         }
         fast_fetch = false;
         boot("taken branches and jumps discard younger instructions",
@@ -1298,7 +1432,7 @@ class CoreTest
         {
             reset_address_reads += address == 0;
             const auto it = instructions.find(address);
-            expect(instruction_responses.size() < 2,
+            expect(instruction_responses.size() < (TEST_UARCH_FETCH ? 2u : 1u),
                    "instruction port exceeded its credits");
             instruction_responses.push_back(
                 {cycle + (fast_fetch ? 1u : 3u),
@@ -1349,7 +1483,8 @@ class CoreTest
             uint32_t &word = request.address == io_word ? io_data : ram_data;
             if (request.write && !expected.fault)
                 word = (word & ~lanes) | (request.data & lanes);
-            expect(data_responses.size() < 2, "data port exceeded its credits");
+            expect(data_responses.size() < TEST_UARCH_DATA_OUTSTANDING,
+                   "data port exceeded its credits");
             data_responses.push_back(
                 {cycle + (fast_data ? 1u : 7u),
                  request.write ? poison : (word & lanes) | (poison & ~lanes),

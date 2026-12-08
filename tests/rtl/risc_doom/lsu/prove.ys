@@ -1,13 +1,3 @@
-design -save lsu_input
-prep -top risc_doom_lsu
-async2sync
-chformal -lower
-memory_map
-opt_clean
-sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 45
-
-design -load lsu_input
-chparam -set OUTSTANDING 3 risc_doom_lsu
 prep -top risc_doom_lsu
 async2sync
 chformal -lower

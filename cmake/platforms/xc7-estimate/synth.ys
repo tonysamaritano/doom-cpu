@@ -1,0 +1,2 @@
+# Yosys's bundled Xilinx cells and mapping rules use the pinned Yosys release.
+synth_xilinx -family xc7 -nodsp -nobram -nolutram

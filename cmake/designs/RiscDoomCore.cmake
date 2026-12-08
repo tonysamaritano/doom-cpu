@@ -32,10 +32,32 @@ doom_cpu_add_core_extension(dspot MATTR dspot DEFINE RISC_DOOM_ENABLE_DSPOT
 doom_cpu_add_core_extension(dlbux MATTR dlbux DEFINE RISC_DOOM_ENABLE_DLBUX
     BLOCKS risc_doom_d_decode INTERPRETER_FIELD dlbux)
 
+doom_cpu_add_core_microarch(fetch DEFINE RISC_DOOM_UARCH_FETCH VALUES serial pipelined DEFAULT pipelined)
+doom_cpu_add_core_microarch(forwarding DEFINE RISC_DOOM_UARCH_FORWARDING VALUES none full DEFAULT full)
+doom_cpu_add_core_microarch(load_bypass DEFINE RISC_DOOM_UARCH_LOAD_BYPASS
+    VALUES registered response-edge DEFAULT response-edge)
+doom_cpu_add_core_microarch(lsu_offer DEFINE RISC_DOOM_UARCH_LSU_OFFER
+    VALUES registered issue-edge DEFAULT issue-edge)
+doom_cpu_add_core_microarch(redirect_offer DEFINE RISC_DOOM_UARCH_REDIRECT_OFFER
+    VALUES next-cycle same-edge DEFAULT same-edge)
+doom_cpu_add_core_microarch(multiplier DEFINE RISC_DOOM_UARCH_MULTIPLIER VALUES radix2 booth4 DEFAULT booth4)
+doom_cpu_add_core_microarch(branch_predict DEFINE RISC_DOOM_UARCH_BRANCH_PREDICT
+    VALUES none backward DEFAULT backward)
+
+# Keep passing these through the SoC top parameters until the texel branch merges.
+doom_cpu_add_core_microarch(data_outstanding DEFINE RISC_DOOM_UARCH_DATA_OUTSTANDING
+    VALUES 1 2 DEFAULT 2 PARAMETER DATA_OUTSTANDING)
+doom_cpu_add_core_microarch(icache_index_bits DEFINE RISC_DOOM_UARCH_ICACHE_INDEX_BITS
+    VALUES 0 9 DEFAULT 0 BLOCKS 9=instruction_cache PARAMETER ICACHE_INDEX_BITS)
+
 doom_cpu_add_core_profile(rd32i CONFIG_ALIASES default)
 doom_cpu_add_core_profile(rd32im EXTENSIONS m)
 doom_cpu_add_core_profile(rd32imd EXTENSIONS m dfix dspot dlbux)
 doom_cpu_add_core_profile(rd32im-dfix EXTENSIONS m dfix)
 doom_cpu_add_core_profile(rd32im-dspot EXTENSIONS m dspot)
 doom_cpu_add_core_profile(rd32im-dlbux EXTENSIONS m dlbux)
-doom_cpu_add_core_profile(rd32im-icache EXTENSIONS m BLOCKS instruction_cache PARAMETERS ICACHE_INDEX_BITS=9)
+doom_cpu_add_core_profile(rd32im-icache EXTENSIONS m BLOCKS instruction_cache MICROARCH icache_index_bits=9)
+# Regress each knob mode against the full RD32IMD core.
+doom_cpu_add_core_ablations(rd32imd)
+
+include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomLadders.cmake")

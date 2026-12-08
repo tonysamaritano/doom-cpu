@@ -3,8 +3,8 @@
 
 module risc_doom_core
     #(parameter [31 : 0] RESET_PC = 0, RESET_TRAP_VECTOR = 32'h100,
-                         ICACHE_INDEX_BITS = 0,
-      parameter integer DATA_OUTSTANDING = 2)
+                         ICACHE_INDEX_BITS = `RISC_DOOM_UARCH_ICACHE_INDEX_BITS,
+      parameter integer DATA_OUTSTANDING = `RISC_DOOM_UARCH_DATA_OUTSTANDING)
     (input wire clk, reset, irq_external,
      output wire imem_req_valid,
      input wire imem_req_ready,
@@ -80,7 +80,11 @@ module risc_doom_core
                    fetch_data = imem_rsp_data;
         end
     endgenerate
-    risc_doom_fetch #(.RESET_PC(RESET_PC))
+    localparam PIPELINED_FETCH = `RISC_DOOM_UARCH_FETCH;
+    localparam REDIRECT_OFFER = `RISC_DOOM_UARCH_REDIRECT_OFFER;
+    risc_doom_fetch #(.RESET_PC(RESET_PC),
+                      .PIPELINED(PIPELINED_FETCH),
+                      .REDIRECT_OFFER(REDIRECT_OFFER))
         fetch(.clk(clk),
               .reset(reset),
               .redirect_valid(fetch_redirect || predict_backward),
@@ -163,6 +167,19 @@ module risc_doom_core
     reg [2 : 0] m_csr;
     // The registered decode decision can steer fetch even if EX waits for
     // an operand. A stalled EX packet redirects once.
+    localparam BRANCH_PREDICT = `RISC_DOOM_UARCH_BRANCH_PREDICT;
+    wire d_predict;
+    generate
+        if (BRANCH_PREDICT != 0)
+        begin : with_prediction
+            assign d_predict = d_class == `RD_CLASS_BRANCH && d_immediate[31] &&
+                               d_immediate[1 : 0] == 0;
+        end
+        else
+        begin : without_prediction
+            assign d_predict = 1'b0;
+        end
+    endgenerate
     reg x_predict, x_prediction_sent;
     assign predict_backward = x_valid && x_predict && !x_prediction_sent;
     assign prediction_target = x_immediate;
@@ -173,6 +190,9 @@ module risc_doom_core
     wire live = !reset && !halted && !flush;
     wire issue_ready, lsu_busy, lsu_done, lsu_misaligned, lsu_access_fault;
     wire [31 : 0] load_result, lsu_addr;
+    wire [31 : 0] q_memory_value = (lsu_misaligned || lsu_access_fault)
+                                       ? lsu_addr
+                                       : load_result;
     wire m_can_issue = live && m_valid && !m_issued;
     // MEM offers registered addresses. The retirement queue preserves
     // instruction order while the LSU is waiting for an in-order response.
@@ -207,7 +227,11 @@ module risc_doom_core
     // already visible to memory.
     wire issue_valid = m_can_issue && m_memory && !q_full && !q_blocks_issue &&
                        (!irq_waiting || m_offer_held);
-    risc_doom_lsu #(.OUTSTANDING(DATA_OUTSTANDING))
+    localparam LOAD_BYPASS = `RISC_DOOM_UARCH_LOAD_BYPASS;
+    localparam LSU_OFFER = `RISC_DOOM_UARCH_LSU_OFFER;
+    risc_doom_lsu #(.OUTSTANDING(DATA_OUTSTANDING),
+                    .LOAD_BYPASS(LOAD_BYPASS),
+                    .LSU_OFFER(LSU_OFFER))
         memory(.clk(clk),
                .reset(reset),
                .issue_valid(issue_valid),
@@ -298,6 +322,7 @@ module risc_doom_core
 
         if (ENABLE_MULTICYCLE)
         begin : with_muldiv
+            localparam MULTIPLIER = `RISC_DOOM_UARCH_MULTIPLIER;
             wire d_extension = d_class == `RD_CLASS_EXT;
             assign d_uses_a = regular_uses_a || d_extension;
             assign d_uses_b = regular_uses_b || d_extension;
@@ -309,7 +334,8 @@ module risc_doom_core
             assign m_integer_ready =
                        m_early_result || (m_extension && ext_done);
             assign m_integer_value = m_extension ? ext_result : m_value;
-            risc_doom_muldiv #(.ENABLE_DFIX(ENABLE_DFIX))
+            risc_doom_muldiv #(.ENABLE_DFIX(ENABLE_DFIX),
+                               .MULTIPLIER(MULTIPLIER))
                 muldiv(.clk(clk),
                        .reset(reset),
                        .req_valid(ext_valid),
@@ -368,40 +394,82 @@ module risc_doom_core
     wire m_load_issued =
              m_class == `RD_CLASS_LOAD && dmem_req_valid && dmem_req_ready;
 
-    // Bit 33 defers an EX operand. Bit 32 interlocks when the youngest
-    // producer can neither supply the value nor reserve a deferred operand.
-    function [33 : 0] operand;
-        input [4 : 0] source;
-        input [31 : 0] stored;
-        integer age;
-        reg [QUEUE_BITS - 1 : 0] slot;
-        begin
-            operand = {2'b0, stored};
-            if (wb_write && wb_rd == source)
-                operand = {2'b0, wb_data};
-            slot = q_head;
-            for (age = 0; age < DATA_OUTSTANDING; age = age + 1)
-            begin
-                if (source != 0 && q_pending[slot] && q_rd[slot] == source)
+    localparam FORWARDING = `RISC_DOOM_UARCH_FORWARDING;
+    wire [33 : 0] lhs, rhs;
+    generate
+        if (FORWARDING != 0)
+        begin : with_forwarding
+            // Bit 33 defers an EX operand. Bit 32 interlocks when the youngest
+            // producer can neither supply the value nor reserve a deferred
+            // operand.
+            function [33 : 0] operand;
+                input [4 : 0] source;
+                input [31 : 0] stored;
+                integer age;
+                reg [QUEUE_BITS - 1 : 0] slot;
                 begin
-                    if (q_memory[slot])
-                        operand = {1'b0, !(slot == q_head && q_load_ready),
-                                   load_result};
-                    else
-                        operand = {1'b0, !q_integer[slot], q_value[slot]};
+                    operand = {2'b0, stored};
+                    if (wb_write && wb_rd == source)
+                        operand = {2'b0, wb_data};
+                    slot = q_head;
+                    for (age = 0; age < DATA_OUTSTANDING; age = age + 1)
+                    begin
+                        if (source != 0 && q_pending[slot] &&
+                            q_rd[slot] == source)
+                        begin
+                            if (q_memory[slot])
+                                operand = {1'b0,
+                                           !(slot == q_head && q_load_ready),
+                                           load_result};
+                            else
+                                operand = {1'b0, !q_integer[slot],
+                                           q_value[slot]};
+                        end
+                        slot = next_slot(slot);
+                    end
+                    if (source != 0 && m_valid && m_rd == source)
+                        operand = {m_load_issued,
+                                   !(m_integer_ready || m_load_issued),
+                                   m_integer_value};
+                    if (source != 0 && x_valid && x_rd == source)
+                        operand = {1'b0, !(x_early_result && x_operands_ready),
+                                   x_value};
                 end
-                slot = next_slot(slot);
-            end
-            if (source != 0 && m_valid && m_rd == source)
-                operand = {m_load_issued, !(m_integer_ready || m_load_issued),
-                           m_integer_value};
-            if (source != 0 && x_valid && x_rd == source)
-                operand = {1'b0, !(x_early_result && x_operands_ready),
-                           x_value};
+            endfunction
+            assign lhs = operand(source_a, d_lhs);
+            assign rhs = operand(source_b, d_rhs);
         end
-    endfunction
-    wire [33 : 0] lhs = operand(source_a, d_lhs);
-    wire [33 : 0] rhs = operand(source_b, d_rhs);
+        else
+        begin : without_forwarding
+            wire [DATA_OUTSTANDING - 1 : 0] queued_a, queued_b;
+            genvar slot;
+            for (slot = 0; slot < DATA_OUTSTANDING; slot = slot + 1)
+            begin : interlocked_slot
+                assign queued_a[slot] =
+                           q_pending[slot] && q_rd[slot] == source_a;
+                assign queued_b[slot] =
+                           q_pending[slot] && q_rd[slot] == source_b;
+            end
+
+            function [33 : 0] interlocked_operand;
+                input [4 : 0] source;
+                input [31 : 0] stored;
+                input queued;
+                reg blocked;
+                begin
+                    // Include a writer on the current WB edge. Decode can
+                    // sample the updated register file on the following cycle.
+                    blocked = queued || (wb_write && wb_rd == source) ||
+                              (m_valid && m_rd == source) ||
+                              (x_valid && x_rd == source);
+                    interlocked_operand = {1'b0, source != 0 && blocked,
+                                           stored};
+                end
+            endfunction
+            assign lhs = interlocked_operand(source_a, d_lhs, |queued_a);
+            assign rhs = interlocked_operand(source_b, d_rhs, |queued_b);
+        end
+    endgenerate
     wire hazard = lhs[32] || rhs[32];
     assign d_ready = live && x_ready && !hazard;
 
@@ -474,8 +542,7 @@ module risc_doom_core
                     x_pc <= d_pc;
                     x_rd <= d_writes ? d_rd : 5'd0;
                     x_class <= d_class;
-                    x_predict <= d_class == `RD_CLASS_BRANCH &&
-                                 d_immediate[31] && d_immediate[1 : 0] == 0;
+                    x_predict <= d_predict;
                     x_op <= d_op;
                     x_lhs <= d_needs_word ? d_instruction : lhs[31 : 0];
                     x_rhs <= rhs[31 : 0];
@@ -552,10 +619,7 @@ module risc_doom_core
                 w_predicted <= q_predicted[q_head];
                 w_misaligned <= q_head_memory && lsu_misaligned;
                 w_access_fault <= q_head_memory && lsu_access_fault;
-                w_value <= q_head_memory ? ((lsu_misaligned || lsu_access_fault)
-                                                ? lsu_addr
-                                                : load_result)
-                                         : q_value[q_head];
+                w_value <= q_head_memory ? q_memory_value : q_value[q_head];
             end
             else if (direct_w)
             begin

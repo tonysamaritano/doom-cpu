@@ -13,4 +13,7 @@ doom_cpu_add_design(NAME risc_doom_muldiv ROOT risc_doom_muldiv TOP risc_doom_mu
     HDL verilog-2005 SIM_TESTS "../../tests/rtl/risc_doom/muldiv")
 doom_cpu_add_design_config(DESIGN risc_doom_muldiv NAME default)
 doom_cpu_add_design_config(DESIGN risc_doom_muldiv NAME dfix PARAMETERS ENABLE_DFIX=1)
+doom_cpu_add_design_config(DESIGN risc_doom_muldiv NAME radix2 PARAMETERS MULTIPLIER=0)
+doom_cpu_add_design_config(DESIGN risc_doom_muldiv NAME radix2-dfix
+    PARAMETERS ENABLE_DFIX=1 MULTIPLIER=0)
 unset(muldiv_rtl_dir)

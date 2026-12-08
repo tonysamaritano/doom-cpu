@@ -35,7 +35,7 @@ struct Request
     uint32_t rhs;
 };
 
-constexpr unsigned multiply_latency = 18;
+constexpr unsigned multiply_latency = TEST_BOOTH4 ? 18 : 33;
 constexpr unsigned divide_latency = 33;
 
 int64_t signed_word(uint32_t value)
@@ -285,6 +285,10 @@ int main(int argc, char **argv)
     context.threads(1);
     Vrisc_doom_muldiv dut(&context);
     reset(dut);
+
+    // Initial evaluation drives constant-one nets from their simulator
+    // startup value. Start collecting toggles once the model stabilizes.
+    context.coveragep()->zero();
 
     const std::string_view suite = argv[1];
     if (suite == "edges")

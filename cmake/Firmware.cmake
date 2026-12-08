@@ -233,6 +233,9 @@ function(doom_cpu_add_firmware_image target)
     doom_cpu_link_rom("${IMAGE_IMAGE}" "${output}" "${IMAGE_LINKER_SCRIPT}" INPUTS ${objects} ${libraries}
         OPTIONS ${IMAGE_LINK_OPTIONS} SECTIONS ${IMAGE_ROM_SECTIONS})
     add_custom_target(${target} DEPENDS "${rom}")
+    set_target_properties(${target} PROPERTIES
+        DOOM_CPU_FIRMWARE_MARCH "${march}" DOOM_CPU_FIRMWARE_MATTR "${features}"
+        DOOM_CPU_FIRMWARE_ROM "${rom}" DOOM_CPU_FIRMWARE_ELF "${output}/${IMAGE_IMAGE}.elf")
     list(REMOVE_DUPLICATES tool_targets)
     add_dependencies(${target} ${tool_targets})
 
