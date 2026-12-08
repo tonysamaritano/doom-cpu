@@ -112,6 +112,12 @@ doom_cpu_add_firmware_image(d-tier1-rom
     SOURCES d_tier1.c LIBRARIES libc builtins C_HEADERS stdio.h
     TEST_CASE firmware.d-tier1 EXPECTED_LINE "D Tier 1 OK")
 
+doom_cpu_add_firmware_image(texel-pipeline-rom
+    PROFILE test-tp0 STARTUP CRT0 CONSOLE UART_STDIO
+    SOURCES texel_pipeline.c LIBRARIES libc builtins C_HEADERS stdio.h
+    TEST_CASE firmware.texel-pipeline
+    EXPECTED_LINE "Texel 856edb44 STATUS 000 100 100 000 map 1a")
+
 doom_cpu_add_firmware_image(spi-dma-rom
     PROFILE rd32im-doom STARTUP OWN SOURCES spi_dma/transfer.S)
 doom_cpu_add_firmware_image(dma-interrupt-rom

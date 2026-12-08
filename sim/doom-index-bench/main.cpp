@@ -11,6 +11,36 @@
 
 static constexpr size_t frame_bytes = 320 * 200;
 
+#ifdef DOOM_INDEX_TEXEL_METRICS
+struct TexelMetrics
+{
+    void sample(const Vrisc_doom_soc &soc)
+    {
+        // Include the first edge sampling a busy STATUS and exclude the edge
+        // that accepts the next idle STATUS read.
+        if (soc.sim_texel_status_poll)
+            fence_active = soc.sim_texel_busy;
+        busy_clocks += soc.sim_texel_busy;
+        fence_wait_clocks += fence_active;
+        submit_stall_clocks += soc.sim_texel_submit_stall;
+        for (size_t owner = 0; owner < sram_grants.size(); ++owner)
+            sram_grants[owner] += (soc.sim_sram_grants >> owner) & 1u;
+    }
+
+    void print_marker_counters() const
+    {
+        std::printf(",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64
+                    ",%" PRIu64,
+                    busy_clocks, fence_wait_clocks, submit_stall_clocks,
+                    sram_grants[0], sram_grants[1], sram_grants[2]);
+    }
+
+    uint64_t busy_clocks = 0, fence_wait_clocks = 0, submit_stall_clocks = 0;
+    std::array<uint64_t, 3> sram_grants{}; // CPU, DMA, TP0
+    bool fence_active = false;
+};
+#endif
+
 template <typename T>
 static bool parse_unsigned(std::string_view argument, T &value)
 {
@@ -77,6 +107,9 @@ int main(int argc, char **argv)
     soc.spi_miso = 0;
     const VerilatedSram sram(soc);
 
+#ifdef DOOM_INDEX_TEXEL_METRICS
+    TexelMetrics texel_metrics;
+#endif
     uint64_t retired = 0;
     unsigned frame = 0;
     uint64_t cycle = 0;
@@ -89,6 +122,10 @@ int main(int argc, char **argv)
         soc.rom_data = word < rom.size() ? rom[word] : 0;
         const bool retiring = !soc.reset && soc.retire_valid;
         const uint32_t pc = soc.retire_pc;
+#ifdef DOOM_INDEX_TEXEL_METRICS
+        if (!soc.reset)
+            texel_metrics.sample(soc);
+#endif
         soc.clk = 1;
         soc.eval();
 
@@ -123,7 +160,11 @@ int main(int argc, char **argv)
         ++frame;
         if (!capture(sram, frame_offset, directory, frame))
             return 1;
-        std::printf("%" PRIu64 ",%" PRIu64 "\n", cycle + 1, retired);
+        std::printf("%" PRIu64 ",%" PRIu64, cycle + 1, retired);
+#ifdef DOOM_INDEX_TEXEL_METRICS
+        texel_metrics.print_marker_counters();
+#endif
+        std::putchar('\n');
         if (frame == frames && !require_completion)
             break;
     }

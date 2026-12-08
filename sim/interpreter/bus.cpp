@@ -1,5 +1,6 @@
 #include "machine.h"
 #include "spi_lcd.h"
+#include "texel_pipeline_regs.h"
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
@@ -28,6 +29,13 @@ static uint32_t slice(uint32_t word, uint32_t address, unsigned width)
 
 std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
 {
+    if (profile.texel.contains(address))
+    {
+        if (address - profile.texel.base == TEXEL_PIPELINE_REG_STATUS &&
+            width == 4)
+            return texel_error ? TEXEL_PIPELINE_STATUS_ERROR : 0u;
+        return std::nullopt;
+    }
     if (profile.dma.contains(address))
     {
         const uint32_t offset = address & dma_offset_mask;
@@ -227,6 +235,94 @@ void Bus::start_dma(uint8_t command)
             (profile.uart.size && dest == profile.uart.base);
         status = in_ram && aligned && valid_dest ? Busy : Error;
     }
+}
+
+bool Bus::store_texel(uint32_t offset, unsigned width, uint32_t value)
+{
+    if (width != 4)
+        return false;
+
+    switch (offset)
+    {
+    case TEXEL_PIPELINE_REG_DEST:
+        texel.dest = value;
+        break;
+    case TEXEL_PIPELINE_REG_COUNT:
+        texel.count = value;
+        break;
+    case TEXEL_PIPELINE_REG_POS:
+        texel.position = value;
+        break;
+    case TEXEL_PIPELINE_REG_STEP:
+        texel.step = value;
+        break;
+    case TEXEL_PIPELINE_REG_SOURCE:
+        texel.source = value;
+        break;
+    case TEXEL_PIPELINE_REG_SPAN_GO:
+    case TEXEL_PIPELINE_REG_COLUMN_GO:
+        draw_texels(offset == TEXEL_PIPELINE_REG_COLUMN_GO, value);
+        break;
+    case TEXEL_PIPELINE_REG_STATUS:
+        if (value & TEXEL_PIPELINE_STATUS_ERROR)
+            texel_error = false;
+        break;
+    default:
+        return false;
+    }
+    return true;
+}
+
+void Bus::draw_texels(bool column, uint32_t colormap)
+{
+    // The SoC instantiates the generated default stride and texture geometry.
+    constexpr uint32_t column_stride = TEXEL_PIPELINE_STRIDE;
+    constexpr unsigned tile_bits = TEXEL_PIPELINE_SPAN_TILE_BITS;
+    constexpr uint32_t tile_mask = (1u << tile_bits) - 1;
+    constexpr uint32_t column_mask =
+        (1u << TEXEL_PIPELINE_COLUMN_WRAP_BITS) - 1;
+    constexpr uint32_t span_last = (1u << (2 * tile_bits)) - 1;
+    constexpr uint32_t colormap_last_offset = 255;
+    const uint32_t stride = column ? column_stride : 1;
+    auto command = texel;
+    const uint32_t ram_base = profile.ram.base;
+    const uint64_t ram_end = uint64_t{ram_base} + profile.ram.size;
+    const uint64_t dest_last =
+        uint64_t{command.dest} + uint64_t{command.count} * stride;
+    const uint64_t source_last =
+        uint64_t{command.source} + (column ? column_mask : span_last);
+    const uint64_t colormap_last = uint64_t{colormap} + colormap_last_offset;
+    const bool dest_in_ram = command.dest >= ram_base && dest_last < ram_end;
+    const bool source_in_ram =
+        command.source >= ram_base && source_last < ram_end;
+    const bool colormap_in_ram =
+        colormap >= ram_base && colormap_last < ram_end;
+    const bool colormap_overlaps_dest =
+        command.dest <= colormap_last && colormap <= dest_last;
+
+    if (!dest_in_ram || !source_in_ram || !colormap_in_ram ||
+        (colormap & colormap_last_offset) || colormap_overlaps_dest)
+    {
+        texel_error = true;
+        return;
+    }
+
+    const uint32_t texture_offset = command.source - ram_base;
+    const uint32_t map_offset = colormap - ram_base;
+    uint32_t dest_offset = command.dest - ram_base;
+    do
+    {
+        // Span: y from position bits 15 down, x from bits 31 down.
+        const uint32_t index =
+            column ? (command.position >> 16) & column_mask
+                   : ((command.position >> (16 - 2 * tile_bits)) &
+                      (tile_mask << tile_bits)) |
+                         (command.position >> (32 - tile_bits));
+        const uint8_t sample = ram[texture_offset + index];
+        ram[dest_offset] = ram[map_offset + sample];
+        command.position += command.step;
+        dest_offset += stride;
+    } while (command.count-- != 0);
 }
 
 void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
