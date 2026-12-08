@@ -3,6 +3,7 @@
 #include "texel_pipeline_regs.h"
 #include "verilated_cov.h"
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <iterator>
@@ -13,6 +14,8 @@
 namespace
 {
 constexpr uint32_t screen_width = 320;
+constexpr bool combining = TEXEL_COMBINES_SPANS;
+using StoreMasks = std::array<uint64_t, 16>;
 constexpr uint32_t sram_base = 0x10000000;
 constexpr uint32_t sram_size = 0x80000;
 constexpr uint32_t sram_end = sram_base + sram_size - 1;
@@ -184,10 +187,9 @@ class PipelineTest
             ++engine_accesses;
             if (request->write)
             {
-                // Predict the next ordered write using the C reference and
-                // previously committed bytes, including writes before a reset.
-                check_pixel(*request);
+                check_write(*request);
                 engine_writes += store(actual, *request);
+                ++write_masks.at(request->mask);
             }
             else
             {
@@ -218,6 +220,7 @@ class PipelineTest
         input.reset = true;
         cycle(input);
         commands.clear();
+        preselected_pixel.reset();
         cycle();
         check_image();
     }
@@ -353,6 +356,31 @@ class PipelineTest
         context.coveragep()->write(path);
     }
 
+    const StoreMasks &store_masks() const
+    {
+        return write_masks;
+    }
+
+    MemoryRequest next_offer(bool write_only = false)
+    {
+        for (unsigned i = 0; i < 1000; ++i)
+        {
+            if (auto request = memory_request();
+                request && (!write_only || request->write))
+                return *request;
+            idle();
+        }
+        check(false, "no SRAM request appeared");
+        return {};
+    }
+
+    void preserve_selected_pixel()
+    {
+        check(!commands.empty() && !preselected_pixel,
+              "no independently selected pixel to preserve");
+        preselected_pixel = reference_pixel(commands.front());
+    }
+
     size_t remaining_commands() const
     {
         return commands.size();
@@ -363,35 +391,56 @@ class PipelineTest
     }
 
   private:
-    void check_pixel(const MemoryRequest &request)
+    unsigned reference_pixel(const Command &command) const
     {
-        check(!commands.empty(),
-              "unexpected pixel write without an accepted command");
-        auto &command = commands.front();
         // The pixel bodies of DoomGeneric's R_DrawSpan and R_DrawColumn.
         const auto index =
             command.draw == Draw::span
                 ? ((command.pos >> 4) & 0x0fc0) | (command.pos >> 26)
                 : (command.pos >> 16) & 127;
         const auto texel = expected.at(command.source - sram_base + index);
-        const auto pixel = expected.at(command.cmap - sram_base + texel);
-        const unsigned lane = command.dest & 3;
+        return expected.at(command.cmap - sram_base + texel);
+    }
+
+    void check_write(const MemoryRequest &request)
+    {
+        check(!commands.empty(),
+              "unexpected pixel write without an accepted command");
+        if (!combining || commands.front().draw == Draw::column)
+            check(!(request.mask & (request.mask - 1)),
+                  "pixel store selected multiple lanes");
+        for (unsigned lane = 0; lane < 4; ++lane)
+        {
+            if (!(request.mask & (1u << lane)))
+                continue;
+            check_pixel(request, lane);
+        }
+    }
+
+    void check_pixel(const MemoryRequest &request, unsigned lane)
+    {
+        auto &command = commands.front();
+        const auto pixel = preselected_pixel.value_or(reference_pixel(command));
+        preselected_pixel.reset();
         const unsigned observed = (request.data >> (8 * lane)) & 255;
-        if (request.addr != (command.dest & ~3u) ||
-            request.mask != (1u << lane) || observed != pixel)
+        if (request.addr + lane != command.dest || observed != pixel)
         {
             std::cerr << (command.draw == Draw::span ? "Span" : "Column")
                       << " pixel at " << std::hex << command.dest << " value "
-                      << unsigned(pixel) << ", observed word at "
-                      << request.addr << " data " << request.data << " mask "
-                      << request.mask << std::dec << '\n';
+                      << pixel << ", observed word at " << request.addr
+                      << " data " << request.data << " mask " << request.mask
+                      << " lane " << lane << std::dec << '\n';
             check(false,
                   "accepted pixel write differs from the draw reference");
         }
         expected.at(command.dest - sram_base) = pixel;
         ++expected_writes;
         if (command.count-- == 0)
+        {
+            check((request.mask >> (lane + 1)) == 0,
+                  "pixel store crossed a command boundary");
             commands.pop_front();
+        }
         else
         {
             command.dest += command.draw == Draw::span ? 1 : screen_width;
@@ -426,6 +475,8 @@ class PipelineTest
     Vtexel_pipeline dut;
     std::vector<uint8_t> actual, expected;
     std::deque<Command> commands;
+    std::optional<unsigned> preselected_pixel;
+    StoreMasks write_masks{};
     std::optional<std::mt19937> grant_rng;
     std::optional<MemoryRequest> held_sram;
     std::optional<bool> pending_mmio_fault;
@@ -533,6 +584,121 @@ void column_tests(PipelineTest &test)
     test.write(queued.go_register(), queued.cmap, false);
     test.expect(queued);
     check(test.drain() == 0, "mixed back-to-back GO sequence failed");
+}
+
+void check_store_shapes(PipelineTest &test, Command command, bool eligible)
+{
+    auto masks = test.store_masks();
+    for (unsigned i = 0; i <= command.count;)
+    {
+        const unsigned lane = (command.dest + i) % 4;
+        const unsigned bytes = combining && eligible
+                                   ? std::min(4 - lane, command.count + 1 - i)
+                                   : 1;
+        ++masks[((1u << bytes) - 1) << lane];
+        i += bytes;
+    }
+    test.submit(command);
+    check(test.drain() == 0, "valid span set STATUS error");
+    check(test.store_masks() == masks,
+          "wrong masks for aligned and partial span stores");
+}
+
+void store_tests(PipelineTest &test)
+{
+    for (unsigned lane = 0; lane < 4; ++lane)
+    {
+        for (unsigned count = 0; count < 8; ++count)
+        {
+            check_store_shapes(
+                test,
+                {dest + lane, count, 0xffff0000, 0x04100000, source, cmap_a},
+                true);
+        }
+    }
+
+    // The inclusive source footprint and destination interval may touch only
+    // on the overlapping cases. Either side of the footprint can combine.
+    check_store_shapes(test, {source - 4, 3, 0, 0, source, cmap_a}, true);
+    check_store_shapes(test, {source + 4096, 3, 0, 0, source, cmap_a}, true);
+    check_store_shapes(test, {source - 3, 3, 0, 0, source, cmap_a}, false);
+    check_store_shapes(test, {source + 4095, 3, 0, 0, source, cmap_a}, false);
+
+    // The first output becomes the source of the second pixel. Deferred
+    // stores would change the reference loop's behavior, so writes are
+    // single-lane.
+    test.cpu_edit(source + 4, 0x21, 1);
+    test.cpu_edit(source + 8, 0x62, 1);
+    test.cpu_edit(cmap_a + 0x20, 0x00004300, 2);
+    test.cpu_edit(cmap_a + 0x40, 0xa7000000, 8);
+    test.cpu_edit(cmap_a + 0x60, 0x003d0000, 4);
+    check_store_shapes(
+        test, {source + 8, 3, 4u << 26, 4u << 26, source, cmap_a}, false);
+
+    // A full word must retain address, enabled lanes and data while CPU
+    // or DMA holds the SRAM port.
+    const Command word{dest + 0x2400, 3,      0x40100000,
+                       0x20300000,    source, cmap_a};
+    test.submit(word);
+    const auto offered = test.next_offer(true);
+    check(offered.mask == (combining ? 15u : 1u),
+          "full group did not offer the expected lanes");
+    const auto before = test.writes();
+    for (unsigned i = 0; i < 6; ++i)
+    {
+        test.idle(false);
+        check(test.next_offer() == offered, "stalled span store changed");
+    }
+    check(test.writes() == before, "stalled store changed memory");
+    check(test.drain() == 0, "held span store did not finish");
+
+    test.submit(word);
+    test.next_offer(true);
+    test.idle(false);
+    const auto held_writes = test.writes();
+    test.reset();
+    check(test.drain() == 0 && test.writes() == held_writes,
+          "reset committed a held store");
+}
+
+void buffered_pixel_tests(PipelineTest &test)
+{
+    test.cpu_edit(source, 0x21, 1);
+    test.cpu_edit(cmap_a + 0x20, 0x0000e600, 2);
+    const Command word{dest + 0x2800, 3, 0, 0, source, cmap_a};
+    Command warmup = word;
+    warmup.dest += 64;
+    warmup.count = 0;
+
+    for (bool edit : {true, false})
+    {
+        test.submit(warmup);
+        check(test.drain() == 0, "colormap warmup failed");
+        const auto before = test.writes();
+        test.submit(word);
+        const auto first = test.next_offer();
+        check(!first.write && first.addr == source, "missing first texel read");
+        test.idle();
+
+        // A warm palette has no refill here. The next offer proves that one
+        // pixel has selected its value and no output has reached SRAM yet.
+        const auto next = test.next_offer();
+        check(next.write != combining && test.writes() == before,
+              "first pixel did not reach the uncommitted checkpoint");
+        if (edit)
+        {
+            test.preserve_selected_pixel();
+            test.cpu_edit(cmap_a + 0x20, 0x00003900, 2);
+            check(test.drain() == 0,
+                  "palette edit interrupted a buffered span");
+        }
+        else
+        {
+            test.reset();
+            check(test.drain() == 0 && test.writes() == before,
+                  "reset failed to discard a partially selected span");
+        }
+    }
 }
 
 void queue_tests(PipelineTest &test)
@@ -807,6 +973,11 @@ int main(int argc, char **argv)
     }
     else if (mode == "access")
         access_tests(test);
+    else if (mode == "stores")
+    {
+        store_tests(test);
+        buffered_pixel_tests(test);
+    }
     else if (mode == "random")
         random_tests(test);
     else

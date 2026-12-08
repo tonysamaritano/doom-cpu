@@ -1,17 +1,16 @@
 // An arbitrary payload bit represents every bit of every accepted command.
 // The reference FIFO shifts on removal; it has no circular read/write pointer.
-localparam FORMAL_PACKET_BITS = 1 + 5 * 32 + 24;
+localparam FORMAL_PACKET_BITS = 2 + 5 * 32 + 24;
 (* anyconst *) reg [$clog2(FORMAL_PACKET_BITS) - 1 : 0] watched_bit;
-wire [FORMAL_PACKET_BITS - 1 : 0] submitted_packet = {column_go,
-                                                      shadow_dest,
-                                                      shadow_count,
-                                                      shadow_pos,
-                                                      shadow_step,
-                                                      shadow_source,
-                                                      mmio_req_data[31 : 8]};
-wire [FORMAL_PACKET_BITS - 1 : 0] active_packet = {column,   dest, count,
-                                                   position, step, source,
-                                                   cmap_base};
+wire [FORMAL_PACKET_BITS - 1 : 0] submitted_packet = {
+                                      span_can_combine, column_go,
+                                      shadow_dest,      shadow_count,
+                                      shadow_pos,       shadow_step,
+                                      shadow_source,    mmio_req_data[31 : 8]};
+wire [FORMAL_PACKET_BITS - 1 : 0] active_packet = {active_combine, column,
+                                                   dest,           count,
+                                                   position,       step,
+                                                   source,         cmap_base};
 reg [7 : 0] expected_packets;
 reg [3 : 0] expected_level;
 reg have_previous = 0;
@@ -112,6 +111,20 @@ begin
             assert ((status & ~32'h11f) == 0 &&
                     (mmio_rsp_data & ~32'h11f) == 0);
         end
+        begin : combine_eligibility
+            if (active_combine)
+                assert (COMBINE_SPANS != 0 && !column);
+            assert (pixel_shift[2 : 0] == 0);
+            if (COMBINE_SPANS == 0)
+                assert (!span_can_combine && !active_combine && !combine_span &&
+                        !continue_buffering);
+            if (go && command_valid)
+                assert (span_can_combine ==
+                        (COMBINE_SPANS != 0 && !column_go &&
+                         (formal_last_pixel < shadow_source ||
+                          {32'b0, shadow_source} + SPAN_SOURCE_LAST <
+                              shadow_dest)));
+        end
         begin : command_geometry
             assert (span_dest_delta == shadow_count);
             assert (column_dest_delta == {32'b0, shadow_count} * STRIDE);
@@ -148,7 +161,9 @@ begin
             begin
                 assert (expected_active && state == PIXEL_WRITE);
                 assert ((sram_req_addr & SRAM_MASK) == SRAM_BASE);
-                assert (sram_req_mask == (4'b0001 << dest[1 : 0]));
+                assert (sram_req_mask[dest[1 : 0]]);
+                if (!combine_span)
+                    assert (sram_req_mask == (4'b0001 << dest[1 : 0]));
             end
             if (!busy)
                 assert (!sram_req_valid);
@@ -175,6 +190,78 @@ begin
     end
 end
 
+// Each lookup selects one byte. At an SRAM grant the mask must account
+// for exactly the selections since the last grant, in the same aligned word.
+generate
+    if (COMBINE_SPANS != 0)
+    begin : buffered_write
+        reg [3 : 0] selected;
+        reg [31 : 0] selected_address, selected_data;
+        wire [3 : 0] lane = 4'b0001 << dest[1 : 0];
+        always @(posedge clk)
+        begin
+            if (reset || write_accept)
+                selected <= 0;
+            else if (mapped_pixel)
+            begin
+                selected <= selected | lane;
+                selected_address <= {dest[31 : 2], 2'b0};
+                selected_data[8 * dest[1 : 0] +: 8] <= map_lookup_rsp_data;
+            end
+            if (have_previous)
+            begin
+                assert (selected == write_mask);
+                if (selected != 0)
+                begin
+                    assert (expected_active);
+                    assert (selected_address == {dest[31 : 2], 2'b0});
+                    // Every span group stays in a single aligned SRAM word.
+                    assert (selected == 1 || selected == 2 || selected == 4 ||
+                            selected == 8 || selected == 3 || selected == 6 ||
+                            selected == 12 || selected == 7 || selected == 14 ||
+                            selected == 15);
+                    if (state != PIXEL_WRITE)
+                    begin
+                        assert (combine_span && !column);
+                        assert (dest[1 : 0] != 0 &&
+                                (selected >> dest[1 : 0]) == 0);
+                        assert ((selected << 1) & lane);
+                    end
+                end
+                if (state == PIXEL_WRITE)
+                begin
+                    assert ((selected >> dest[1 : 0]) == 1);
+                    if (!combine_span)
+                        assert (selected == lane);
+                end
+                if (mapped_pixel)
+                    assert ((selected & lane) == 0);
+                if (write_accept)
+                begin
+                    assert (selected_address == sram_req_addr &&
+                            selected == sram_req_mask);
+                    assert ((selected >> dest[1 : 0]) == 1);
+                end
+                if ($past(reset) || $past(write_accept))
+                    assert (selected == 0);
+            end
+        end
+        genvar byte_lane;
+        for (byte_lane = 0; byte_lane < 4; byte_lane = byte_lane + 1)
+        begin : selected_color
+            always @(posedge clk)
+                if (have_previous)
+                begin
+                    if (selected[byte_lane])
+                        assert (write_data[8 * byte_lane +: 8] ==
+                                selected_data[8 * byte_lane +: 8]);
+                    else
+                        assert (write_data[8 * byte_lane +: 8] == 0);
+                end
+        end
+    end
+endgenerate
+
 genvar formal_slot;
 generate
     for (formal_slot = 0; formal_slot < 8; formal_slot = formal_slot + 1)
@@ -185,6 +272,8 @@ generate
             if (have_previous && formal_slot < queue_level)
             begin
                 assert (entry[watched_bit] == expected_packets[formal_slot]);
+                if (entry[185])
+                    assert (COMBINE_SPANS != 0 && !entry[184]);
                 assert (formal_dest_in_window(entry[183 : 152],
                                               entry[151 : 120], entry[184]));
                 assert (formal_dest_in_window(

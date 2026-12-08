@@ -25,6 +25,9 @@ sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout
 design -save unit
 @checks@
 design -load unit
+chparam -set COMBINE_SPANS 0 texel_pipeline
+@checks@
+design -load unit
 chparam -set SRAM_BASE @ram_base@ -set SRAM_MASK @ram_mask@ texel_pipeline
 @checks@
 " @ONLY)

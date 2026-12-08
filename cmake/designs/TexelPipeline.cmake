@@ -20,3 +20,4 @@ unset(texel_pipeline_headers)
 doom_cpu_add_design(NAME texel_pipeline ROOT texel_pipeline TOP texel_pipeline HDL verilog-2005
     SIM_TESTS "../../tests/rtl/texel_pipeline")
 doom_cpu_add_design_config(DESIGN texel_pipeline NAME default)
+doom_cpu_add_design_config(DESIGN texel_pipeline NAME no-combine PARAMETERS COMBINE_SPANS=0)

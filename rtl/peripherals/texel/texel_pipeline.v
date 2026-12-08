@@ -5,7 +5,8 @@
 module texel_pipeline
     #(parameter [31 : 0] SRAM_BASE = 32'h10000000, SRAM_MASK = 32'hfff80000,
       parameter [31 : 0] STRIDE = 32'd320,
-      parameter integer SPAN_TILE_BITS = 6, COLUMN_WRAP_BITS = 7)
+      parameter integer SPAN_TILE_BITS = 6, COLUMN_WRAP_BITS = 7,
+      parameter integer COMBINE_SPANS = 1)
     (input wire clk, reset,
      input wire mmio_req_valid, mmio_req_write,
      input wire [4 : 0] mmio_req_addr,
@@ -29,7 +30,7 @@ module texel_pipeline
                        MAP_REQUEST = 3'd3, MAP_RESPONSE = 3'd4,
                        PIXEL_WRITE = 3'd5;
     localparam [3 : 0] QUEUE_DEPTH = 4'd8;
-    localparam integer COMMAND_BITS = 1 + 5 * 32 + 24;
+    localparam integer COMMAND_BITS = 2 + 5 * 32 + 24;
     localparam [31 : 0] MAX_DEST_STEP = STRIDE > 1 ? STRIDE : 32'd1;
     localparam integer DEST_HIGH_BITS = $clog2({1'b0, MAX_DEST_STEP} + 33'd1);
     localparam integer DEST_END_BITS = 32 + DEST_HIGH_BITS;
@@ -47,10 +48,10 @@ module texel_pipeline
     reg [3 : 0] queue_level;
 
     reg [2 : 0] state;
-    reg column;
+    reg active_combine, column;
     reg [31 : 0] dest, count, position, step, source;
     reg [31 : 8] cmap_base;
-    reg [7 : 0] texel, pixel;
+    reg [7 : 0] texel;
 
     wire full = queue_level == QUEUE_DEPTH;
     wire busy = state != IDLE || queue_level != 0;
@@ -109,6 +110,13 @@ module texel_pipeline
     wire command_valid = dest_in_sram && source_in_sram && cmap_in_sram &&
                          cmap_aligned && !dest_overlaps_cmap;
 
+    // A span may read pixels it wrote earlier. Preserve the original write
+    // ordering when any of its destination bytes can alias its source.
+    wire span_can_combine =
+             COMBINE_SPANS != 0 && !column_go &&
+             (shadow_dest_last < {{DEST_HIGH_BITS{1'b0}}, shadow_source} ||
+              shadow_source_last < {1'b0, shadow_dest});
+
     wire enqueue = mmio_accept && word_access && go && command_valid;
     wire dequeue = !reset && state == IDLE && queue_level != 0;
     always @(posedge clk)
@@ -166,13 +174,10 @@ module texel_pipeline
             // a full FIFO ready on the following cycle.
             if (enqueue)
             begin
-                queue[queue_write] <= {column_go,
-                                       shadow_dest,
-                                       shadow_count,
-                                       shadow_pos,
-                                       shadow_step,
-                                       shadow_source,
-                                       mmio_req_data[31 : 8]};
+                queue[queue_write] <= {span_can_combine, column_go,
+                                       shadow_dest,      shadow_count,
+                                       shadow_pos,       shadow_step,
+                                       shadow_source,    mmio_req_data[31 : 8]};
                 queue_write <= queue_write + 1'b1;
             end
             if (dequeue)
@@ -200,16 +205,63 @@ module texel_pipeline
     wire [7 : 0] map_lookup_rsp_data;
     wire [31 : 2] map_read_address;
     wire pixel_write = state == PIXEL_WRITE;
+    wire mapped_pixel = state == MAP_RESPONSE && map_lookup_rsp_valid;
+    wire combine_span = COMBINE_SPANS != 0 && active_combine;
+    wire continue_buffering =
+             mapped_pixel && combine_span && count != 0 && dest[1 : 0] != 2'd3;
+    wire [3 : 0] pixel_mask = 4'b0001 << dest[1 : 0];
+    wire [4 : 0] pixel_shift = {dest[1 : 0], 3'b000};
+    wire [31 : 0] write_data;
+    wire [3 : 0] write_mask;
     assign sram_req_valid = !reset && (state == TEXEL_REQUEST ||
                                        map_read_valid || pixel_write);
     assign sram_req_write = pixel_write;
     assign sram_req_addr = pixel_write      ? {dest[31 : 2], 2'b00}
                            : map_read_valid ? {map_read_address, 2'b00}
                                             : {texel_addr[31 : 2], 2'b00};
-    assign sram_req_mask = pixel_write ? (4'b0001 << dest[1 : 0]) : 4'hf;
-    assign sram_req_data =
-               pixel_write ? ({24'b0, pixel} << {dest[1 : 0], 3'b000}) : 32'b0;
+    assign sram_req_mask = pixel_write ? write_mask : 4'hf;
+    assign sram_req_data = pixel_write ? write_data : 32'b0;
     wire pixel_written = sram_req_valid && sram_req_write && sram_req_ready;
+    wire advance_pixel = continue_buffering || (pixel_written && count != 0);
+
+    generate
+        if (COMBINE_SPANS != 0)
+        begin : with_combining
+            reg [31 : 0] word_data;
+            reg [3 : 0] word_mask;
+            assign write_data = word_data;
+            assign write_mask = word_mask;
+            // A word holds at most one pixel per lane. After the last pixel
+            // in the group, dest still names this word until SRAM accepts it.
+            always @(posedge clk)
+            begin
+                if (reset || pixel_written)
+                begin
+                    word_data <= 0;
+                    word_mask <= 0;
+                end
+                else if (mapped_pixel)
+                begin
+                    word_data <= word_data |
+                                 ({24'b0, map_lookup_rsp_data} << pixel_shift);
+                    word_mask <= word_mask | pixel_mask;
+                end
+            end
+        end
+        else
+        begin : without_combining
+            reg [7 : 0] pixel;
+            assign write_data = {24'b0, pixel} << pixel_shift;
+            assign write_mask = pixel_mask;
+            always @(posedge clk)
+            begin
+                if (reset)
+                    pixel <= 0;
+                else if (mapped_pixel)
+                    pixel <= map_lookup_rsp_data;
+            end
+        end
+    endgenerate
 
     texel_colormap_cache colormaps(.clk(clk),
                                    .reset(reset),
@@ -234,6 +286,7 @@ module texel_pipeline
         if (reset)
         begin
             state <= IDLE;
+            active_combine <= 0;
             column <= 0;
             dest <= 0;
             count <= 0;
@@ -242,16 +295,22 @@ module texel_pipeline
             source <= 0;
             cmap_base <= 0;
             texel <= 0;
-            pixel <= 0;
         end
         else
         begin
+            if (advance_pixel)
+            begin
+                dest <= dest + dest_step;
+                count <= count - 1'b1;
+                position <= position + step;
+            end
             case (state)
                 IDLE:
                     if (dequeue)
                     begin
-                        {column, dest,   count,    position,
-                         step,   source, cmap_base} <= queue[queue_read];
+                        {active_combine, column, dest,   count,
+                         position,       step,   source, cmap_base} <=
+                            queue[queue_read];
                         state <= TEXEL_REQUEST;
                     end
                 TEXEL_REQUEST:
@@ -268,23 +327,11 @@ module texel_pipeline
                         state <= MAP_RESPONSE;
                 MAP_RESPONSE:
                     if (map_lookup_rsp_valid)
-                    begin
-                        pixel <= map_lookup_rsp_data;
-                        state <= PIXEL_WRITE;
-                    end
+                        state <=
+                            continue_buffering ? TEXEL_REQUEST : PIXEL_WRITE;
                 PIXEL_WRITE:
                     if (pixel_written)
-                    begin
-                        if (count == 0)
-                            state <= IDLE;
-                        else
-                        begin
-                            dest <= dest + dest_step;
-                            count <= count - 1'b1;
-                            position <= position + step;
-                            state <= TEXEL_REQUEST;
-                        end
-                    end
+                        state <= count == 0 ? IDLE : TEXEL_REQUEST;
                 default /* Defensive recovery for invalid state encoding. */:
                     state <= IDLE;
             endcase
