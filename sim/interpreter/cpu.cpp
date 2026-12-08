@@ -94,40 +94,38 @@ bool Cpu::take_interrupt(const Bus &bus)
         result = pc + imm;
         break;
     case Lb:
-        result = static_cast<int8_t>(bus.load(addr, 1));
-        break;
     case Lbu:
-        result = bus.load(addr, 1);
-        break;
     case Lbux:
-        result = bus.load(a + b, 1);
-        break;
     case Lh:
     case Lhu:
-        if (addr & 1)
-            return trap(4, addr);
-        result = bus.load(addr, 2);
-        if (ins.op == Lh)
+    case Lw:
+    {
+        const unsigned width =
+            ins.op == Lw ? 4 : (ins.op == Lh || ins.op == Lhu ? 2 : 1);
+        const uint32_t address = ins.op == Lbux ? a + b : addr;
+        if (address & (width - 1))
+            return trap(4, address);
+        const auto value = bus.load(address, width);
+        if (!value)
+            return trap(5, address);
+        result = *value;
+        if (ins.op == Lb)
+            result = static_cast<int8_t>(result);
+        else if (ins.op == Lh)
             result = static_cast<int16_t>(result);
         break;
-    case Lw:
-        if (addr & 3)
-            return trap(4, addr);
-        result = bus.load(addr, 4);
-        break;
+    }
     case Sb:
-        bus.store(addr, 1, b);
-        break;
     case Sh:
-        if (addr & 1)
-            return trap(6, addr);
-        bus.store(addr, 2, b);
-        break;
     case Sw:
-        if (addr & 3)
+    {
+        const unsigned width = ins.op == Sw ? 4 : (ins.op == Sh ? 2 : 1);
+        if (addr & (width - 1))
             return trap(6, addr);
-        bus.store(addr, 4, b);
+        if (!bus.store(addr, width, b))
+            return trap(7, addr);
         break;
+    }
     case Beq:
         if (a == b)
             next = pc + imm;

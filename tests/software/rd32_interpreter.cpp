@@ -196,8 +196,9 @@ void memory(const rd::Profile &p)
     store.bus.store(base, 4, 0xabcd1234);
     store.fault(6, base + 1);
     check(store.bus.load(base, 4) == 0xabcd1234, "partial misaligned store");
-    store.bus.store(p.rom.base + 4, 4, 123);
-    check(store.bus.load(p.rom.base + 4, 4) == split(11, 1, 1), "ROM write");
+    check(store.bus.store(p.rom.base + 4, 4, 123) &&
+              store.bus.load(p.rom.base + 4, 4) == split(11, 1, 1),
+          "ROM write is acknowledged and discarded");
     check(store.bus.fetch(base) == 0, "instruction fetch outside ROM");
     rd::Profile narrow_rom = p;
     narrow_rom.rom.size = 4;
@@ -208,8 +209,30 @@ void memory(const rd::Profile &p)
     const uint32_t after_ram = base + p.ram.size;
     if (unmapped(p, after_ram))
     {
-        store.bus.store(after_ram, 4, ~0u);
-        check(store.bus.load(after_ram, 4) == 0, "unmapped access");
+        check(!store.bus.load(after_ram, 4), "unmapped bus read");
+        for (unsigned fn = 0; fn < 5; ++fn)
+        {
+            const uint32_t offset = fn == 0 || fn == 3 ? 3 : 0;
+            Case(p, imm(9, fn, offset), after_ram).fault(5, after_ram + offset);
+        }
+        Case(p, imm(9, 2, 0, 0), after_ram).fault(5, after_ram);
+        Case(p, imm(9, 2, 1), after_ram).fault(4, after_ram + 1);
+        for (unsigned fn = 0; fn < 3; ++fn)
+        {
+            const uint32_t offset = fn == 0 ? 3 : 0;
+            Case c(p, split(11, fn, offset), after_ram, ~0u);
+            check(c.bus.store(base, 4, 0xabcd1234), "mapped bus write");
+            c.bus.watch_begin = after_ram;
+            c.bus.watch_end = uint64_t{after_ram} + 4;
+            c.fault(7, after_ram + offset);
+            check(c.bus.load(base, 4) == 0xabcd1234 && !c.bus.watch_hit &&
+                      !c.bus.yield_requested,
+                  "unmapped store changed memory or triggered a watchpoint");
+        }
+        Case(p, split(11, 2, 1), after_ram).fault(6, after_ram + 1);
+        if (p.features.dlbux)
+            Case(p, reg(0x63, 3), after_ram + 4, uint32_t(-1))
+                .fault(5, after_ram + 3);
     }
 }
 
@@ -370,9 +393,9 @@ void serial_arbitration(const rd::Profile &p)
         bus.store(uart + 1, 1, 'Z');
         const uint32_t after_uart = uart + p.uart.size;
         if (unmapped(p, after_uart))
-            bus.store(after_uart, 1, 'Z');
+            check(!bus.store(after_uart, 1, 'Z'), "unmapped UART bus write");
         check(bus.load(uart + 4, 4) == 0 && output.empty(),
-              "UART ignores upper lanes and addresses beyond its window");
+              "UART ignores upper lanes and preserves queued output");
         bus.store(spi, 1, 0x67);
         bus.store(ram, 4, 0x4442); // 'B', 'D'
         bus.store(dma, 4, ram);
@@ -519,24 +542,24 @@ void register_aliases(rd::Profile p)
         output += char(byte);
     };
     bus.store(uart + 8, 1, 'A');
-    bus.store(uart + 16, 1, 'X');
-    check(bus.load(uart + 12, 4) == 1 && bus.load(uart + 20, 4) == 0,
+    check(!bus.store(uart + 16, 1, 'X'), "store beyond UART window");
+    check(bus.load(uart + 12, 4) == 1 && !bus.load(uart + 20, 4),
           "UART register alias must stay within window");
     bus.store(spi + 24, 1, 2);
-    bus.store(spi + 40, 1, 3);
+    check(!bus.store(spi + 40, 1, 3), "store beyond SPI window");
     bus.store(spi + 16, 1, 0x67);
     check(bus.load(spi + 8, 4) == 2 && bus.load(spi + 24, 4) == 2 &&
-              bus.load(spi + 20, 4) == 2 && bus.load(spi + 40, 4) == 0,
+              bus.load(spi + 20, 4) == 2 && !bus.load(spi + 40, 4),
           "SPI register aliases must stay within window");
     bus.store(dma + 32, 4, p.ram.base);
-    bus.store(dma + 64, 4, 0);
+    check(!bus.store(dma + 64, 4, 0), "store beyond DMA window");
     bus.store(dma + 36, 4, spi + 16);
     bus.store(dma + 40, 4, 2);
     bus.store(dma + 16, 4, 0);
     bus.store(dma + 20, 4, 0);
     bus.store(dma + 28, 1, 1);
     check(bus.load(dma, 4) == p.ram.base && bus.load(dma + 16, 4) == 0 &&
-              bus.load(dma + 4, 4) == spi + 16 && bus.load(dma + 64, 4) == 0 &&
+              bus.load(dma + 4, 4) == spi + 16 && !bus.load(dma + 64, 4) &&
               bus.load(dma + 28, 4) == 0 && bus.load(dma + 12, 4) == 0,
           "DMA WAIT and reserved writes leave the descriptor unchanged");
     bus.store(dma + 44, 1, 1);

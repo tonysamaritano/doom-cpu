@@ -26,7 +26,7 @@ static uint32_t slice(uint32_t word, uint32_t address, unsigned width)
     return width == 4 ? word : word & ((1u << (8 * width)) - 1);
 }
 
-uint32_t Bus::load_device(uint32_t address, unsigned width)
+std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
 {
     if (profile.dma.contains(address))
     {
@@ -59,8 +59,9 @@ uint32_t Bus::load_device(uint32_t address, unsigned width)
             return spi_end ? 2 : 1;
         if (offset == 8)
             return spi_control;
+        return 0;
     }
-    return 0;
+    return std::nullopt;
 }
 
 void Bus::advance_serial(uint64_t time)
@@ -188,7 +189,7 @@ uint64_t Bus::skip_poll(uint32_t address, uint32_t expected, uint64_t budget)
 
 void Bus::buffer_dma_word()
 {
-    dma_word = load(source & ~3u, 4);
+    dma_word = load_ram(source & ~3u, 4);
     dma_buffered = true;
 }
 

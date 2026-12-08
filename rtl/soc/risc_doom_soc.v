@@ -67,6 +67,7 @@ module risc_doom_soc
     wire [31 : 0] sram_data;
     wire [31 : 0] fetch_address;
     wire rom_selected = ENABLE_ROM0 != 0 && (address & ROM0_MASK) == ROM0_BASE;
+    wire mapped = rom_selected || sram_selected || cpu_io || dma_selected;
     wire read_rom = !reset && request && rom_selected && !write;
     wire fetch_ready = !reset && !read_rom;
     reg rom_response;
@@ -88,10 +89,12 @@ module risc_doom_soc
     end
     // All destinations respond one cycle after acceptance. Response sources
     // identify the previous request while a new request can select any target.
-    reg empty_response;
+    reg rom_store_response, fault_response;
     always @(posedge clk)
-        empty_response <= !reset && request && !cpu_io && !dma_selected &&
-                          !sram_selected && !read_rom;
+    begin
+        rom_store_response <= request && ready && rom_selected && write;
+        fault_response <= request && ready && !mapped;
+    end
     risc_doom_core #(.RESET_PC(CORE_RESET_PC),
                      .RESET_TRAP_VECTOR(CORE_RESET_TRAP_VECTOR),
                      .ICACHE_INDEX_BITS(CORE_ICACHE_INDEX_BITS),
@@ -110,11 +113,11 @@ module risc_doom_soc
              .dmem_req_mask(mask),
              .dmem_req_data(store_data),
              .dmem_req_ready(ready),
-             .dmem_req_can_fault(1'b0),
-             .dmem_rsp_valid(!reset &&
-                             (io_cpu_response || dma_response ||
-                              sram_response || rom_response || empty_response)),
-             .dmem_rsp_fault(1'b0),
+             .dmem_req_can_fault(!mapped),
+             .dmem_rsp_valid(!reset && (io_cpu_response || dma_response ||
+                                        sram_response || rom_response ||
+                                        rom_store_response || fault_response)),
+             .dmem_rsp_fault(fault_response),
              .dmem_rsp_data(io_cpu_response
                                 ? (uart_response ? uart_data : spi_data)
                             : dma_response  ? dma_data

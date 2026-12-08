@@ -50,16 +50,11 @@ class Bus
         return profile.rom.contains(pc) && i < rom.size() ? rom[i] : 0;
     }
     // The CPU supplies naturally aligned accesses of one, two or four bytes.
-    [[gnu::always_inline]] uint32_t load(uint32_t address, unsigned width)
+    [[gnu::always_inline]] std::optional<uint32_t> load(uint32_t address,
+                                                        unsigned width)
     {
         if (profile.ram.contains(address))
-        {
-            const auto offset = address - profile.ram.base;
-            uint32_t result = 0;
-            for (unsigned i = 0; i < width; ++i)
-                result |= uint32_t{ram[offset + i]} << (8 * i);
-            return result;
-        }
+            return load_ram(address, width);
         if (profile.rom.contains(address))
         {
             const uint32_t word = fetch(address) >> (8 * (address & 3));
@@ -67,15 +62,20 @@ class Bus
         }
         return load_device(address, width);
     }
-    [[gnu::always_inline]] void store(uint32_t address, unsigned width,
+    [[gnu::always_inline]] bool store(uint32_t address, unsigned width,
                                       uint32_t value)
     {
+        const bool in_ram = profile.ram.contains(address);
+        if (!in_ram && !profile.rom.contains(address) &&
+            !profile.uart.contains(address) && !profile.spi.contains(address) &&
+            !profile.dma.contains(address))
+            return false;
         if (address < watch_end && uint64_t{address} + width > watch_begin)
         {
             watch_hit = {address, width, value};
             yield_requested = true;
         }
-        if (profile.ram.contains(address))
+        if (in_ram)
         {
             const auto offset = address - profile.ram.base;
             for (unsigned i = 0; i < width; ++i)
@@ -83,6 +83,7 @@ class Bus
         }
         else
             store_device(address, width, value);
+        return true;
     }
     void tick()
     {
@@ -130,7 +131,15 @@ class Bus
         UartTransmit,
         SpiTransmitOrControl
     };
-    uint32_t load_device(uint32_t address, unsigned width);
+    uint32_t load_ram(uint32_t address, unsigned width) const
+    {
+        const auto offset = address - profile.ram.base;
+        uint32_t result = 0;
+        for (unsigned i = 0; i < width; ++i)
+            result |= uint32_t{ram[offset + i]} << (8 * i);
+        return result;
+    }
+    std::optional<uint32_t> load_device(uint32_t address, unsigned width);
     void store_device(uint32_t address, unsigned width, uint32_t value);
     void access_serial(SerialAccess access);
     bool dma_to_uart() const

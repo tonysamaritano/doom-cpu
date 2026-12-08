@@ -17,6 +17,12 @@ add_test(NAME firmware.stack-reservation COMMAND "${CMAKE_COMMAND}"
 set_tests_properties(firmware.stack-reservation PROPERTIES LABELS firmware-link)
 add_dependencies(firmware-test-inputs stack-rom llvm-mc lld)
 
+doom_cpu_add_firmware_image(unmapped-access-rom
+    PROFILE rd32i-base STARTUP OWN CONSOLE UART_TX
+    SOURCES unmapped_access.S ASM_INCLUDES report_ok.inc
+    TEST_CASE firmware.unmapped-access
+)
+
 doom_cpu_add_firmware_image(globals-rom
     PROFILE rd32i-base IMAGE globals STARTUP CRT0 CONSOLE UART_TX
     SOURCES globals/main.S

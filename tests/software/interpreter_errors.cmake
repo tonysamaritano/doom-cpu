@@ -31,24 +31,32 @@ foreach(watch IN ITEMS ":1" "0:" "0:0" "100000000:1" "ffffffff:2" "0:18446744073
 endforeach()
 expect_failure(1 "Usage:" --profile rd32i-base --watch "0:1" --watch "0:")
 
-# addi r1,r3,-1; sw r1,-4(r3); jal r0,0. The watch overlaps the last byte.
+# A watch on the last address is valid, but the unmapped store must fault.
 string(ASCII 131 128 241 255 11 174 17 254 store_at_end)
 file(WRITE "${rom}" "${store_at_end}${jump_to_self}")
+expect_failure(1 "Nested fault; trap PC=0x00000004 cause=7 value=0xfffffffc"
+    --profile rd32i-base --max-steps 3 --watch "ffffffff:1")
+
+# addi r17,r3,-1; sw r17,5(r17); jal r0,0. The store wraps to ROM address 4.
+# Watch its last byte to exercise overlap and snapshot a successful store.
+string(ASCII 131 136 241 255 139 162 24 1 store_in_rom)
+file(WRITE "${rom}" "${store_in_rom}${jump_to_self}")
 set(snapshot "${WORK}/snapshot.bin")
 file(REMOVE "${snapshot}")
 execute_process(COMMAND "${SIM}" --profile rd32i-base --max-steps 3
-    --watch "ffffffff:1" --snapshot "${snapshot}" "${rom}"
+    --watch "7:1" --snapshot "${snapshot}" "${rom}"
     RESULT_VARIABLE status OUTPUT_VARIABLE uart ERROR_VARIABLE diagnostic TIMEOUT 5)
 if(NOT status STREQUAL "0" OR NOT uart STREQUAL "" OR NOT diagnostic MATCHES
-    "WATCH frame=0 step=2 pc=0x00000004 address=0xfffffffc width=4 value=0xffffffff")
+    "WATCH frame=0 step=2 pc=0x00000004 address=0x00000004 width=4 value=0xffffffff")
     message(FATAL_ERROR "Unexpected watch result ${status}, UART [${uart}], stderr [${diagnostic}]")
 endif()
 
 file(SIZE "${snapshot}" snapshot_bytes)
 file(READ "${snapshot}" snapshot_header LIMIT 148 HEX)
-string(REPEAT "00000000" 30 other_registers)
-# Magic, PC=8, r0=0, r1=0xffffffff, remaining registers, SRAM at 0x10000000.
-set(expected_header "5244534e415031000800000000000000ffffffff${other_registers}0000001000400000")
+string(REPEAT "00000000" 17 low_registers)
+string(REPEAT "00000000" 14 high_registers)
+# Magic, PC=8, r17=0xffffffff, other registers zero, SRAM at 0x10000000.
+set(expected_header "5244534e4150310008000000${low_registers}ffffffff${high_registers}0000001000400000")
 if(NOT snapshot_header STREQUAL expected_header OR NOT snapshot_bytes EQUAL 16532)
     message(FATAL_ERROR "Unexpected snapshot size ${snapshot_bytes} or header ${snapshot_header}")
 endif()

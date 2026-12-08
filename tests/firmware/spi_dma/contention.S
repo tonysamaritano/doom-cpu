@@ -9,24 +9,20 @@ _start:
     li r7, SRAM0_BASE
 
     /* Stream accesses across different response sources. ROM loads share the
-       fetch port, while ROM stores and unmapped accesses get empty replies. */
+       fetch port, while ROM stores get empty replies. */
     la r12, .rom_word
-    li r13, 0x50000000
     li r14, 0x12345678
     sw r14, 4(r7)
-    sw r14, 0(r13)
     sw r0, 0(r12)
     lbu r15, 1(r12)
     lw r16, 4(r7)
     lbu r17, 3(r12)
-    lw r18, 0(r13)
     lw r19, 4(r4)
     li r20, 0x9a
     bne r15, r20, .failed
     bne r16, r14, .failed
     li r20, 0x7f
     bne r17, r20, .failed
-    bne r18, r0, .failed
     li r20, 1
     bne r19, r20, .failed
 
