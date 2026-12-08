@@ -61,8 +61,16 @@ def benchmark_inputs(args):
     }
 
 
-def benchmark_request(args):
+def invocation_sources():
     root = Path(__file__).resolve().parents[2]
+    return {
+        "doom_cpu": source_state(root),
+        "llvm": source_state(root / "toolchain/llvm-project"),
+        "doomgeneric": source_state(root / "third_party/doomgeneric"),
+    }
+
+
+def benchmark_request(args):
     return {
         "profile": args.profile,
         "memory_model": args.memory_model,
@@ -70,11 +78,6 @@ def benchmark_request(args):
         "warmup": args.warmup,
         "cycle_limit": args.cycle_limit_scale * (100_000_000 + (args.frames - 1) * 50_000_000),
         "require_tier1": args.require_tier1,
-        "invocation_sources": {
-            "doom_cpu": source_state(root),
-            "llvm": source_state(root / "toolchain/llvm-project"),
-            "doomgeneric": source_state(root / "third_party/doomgeneric"),
-        },
         "input_sha256": benchmark_inputs(args),
     }
 
@@ -118,10 +121,11 @@ def install_result_aliases(scratch, output, generations):
             pending.replace(result)
 
 
-def publish_results(staging, output, request, native_digest, completed):
+def publish_results(staging, output, request, native_digest, completed, sources=None):
     receipt = {
         "version": 1,
         "request": request,
+        "invocation_sources": sources,
         "native_frame_sha256": native_digest,
         "completion_marker_verified": completed,
         "output_sha256": {name: file_digest(staging / name) for name in RESULTS},
@@ -277,6 +281,7 @@ def main():
             print(f"Verified benchmark receipt {verify_receipt(args.output, request)}")
             return
 
+        sources = invocation_sources()
         args.output.mkdir(parents=True, exist_ok=True)
         addresses = symbol_addresses(args.objdump, args.elf)
         if args.require_tier1:
@@ -322,7 +327,7 @@ def main():
             staged_manifest.write_text("".join(hash_lines))
             if benchmark_inputs(args) != request["input_sha256"]:
                 raise ValueError("Benchmark inputs changed during the run")
-            publish_results(result, args.output, request, native_digest, completed)
+            publish_results(result, args.output, request, native_digest, completed, sources)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 
