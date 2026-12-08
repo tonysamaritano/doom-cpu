@@ -58,10 +58,6 @@ if("RISC_DOOM_UARCH_DATA_OUTSTANDING=1" IN_LIST design_DEFINES)
         --unreachable-point "${controller}" "wire issue_valid =" expr "(q_blocks_issue==1) => 0"
         --unreachable-point "${controller}" "wire q_push =" expr "(live==1 && m_done==1 && q_busy==1) => 1"
         --unreachable-point "${controller}" "wire x_load_ready =" expr "((q_head == x_load_slot)==0) => 0"
-        --unreachable-point "${controller}" "if (q_memory[slot])" branch "else"
-        --unreachable-point "${controller}" "!(slot == q_head && q_load_ready)" expr "((slot == q_head)==0) => 1"
-        --unreachable-point "${controller}" "!q_integer[slot], q_value[slot]" expr "(q_integer[slot+:1]==0) => 1"
-        --unreachable-point "${controller}" "!q_integer[slot], q_value[slot]" expr "(q_integer[slot+:1]==1) => 0"
         --unreachable-point "${controller}" "(m_taken || m_predicted) ||" expr "((m_class == 4'h0)==1) => 1"
         --unreachable-point "${controller}" "(m_taken || m_predicted) ||" expr "((m_class == 4'h8)==1 && (m_op != 4'h0)==1) => 1"
         --unreachable-point "${controller}" "(m_taken || m_predicted) ||" expr "(m_predicted==1) => 1"
@@ -70,6 +66,28 @@ if("RISC_DOOM_UARCH_DATA_OUTSTANDING=1" IN_LIST design_DEFINES)
         --unreachable-point "${controller}" "w_access_fault <= q_head_memory" expr "(q_head_memory==0) => 0"
         --unreachable-point "${controller}" "w_value <= q_head_memory" expr "(q_head_memory==0) => 0"
         --unreachable-point "${controller}" "w_value <= q_head_memory" branch "cond_else")
+endif()
+if("RISC_DOOM_UARCH_DATA_OUTSTANDING=1" IN_LIST design_DEFINES
+    AND "RISC_DOOM_UARCH_FORWARDING=1" IN_LIST design_DEFINES)
+    list(APPEND unreachable_points
+        --unreachable-point "${controller}" "if (q_memory[slot])" branch "else"
+        --unreachable-point "${controller}" "!(slot == q_head && q_load_ready)" expr "((slot == q_head)==0) => 1"
+        --unreachable-point "${controller}" "!q_integer[slot]," expr "(q_integer[slot+:1]==0) => 1"
+        --unreachable-point "${controller}" "!q_integer[slot]," expr "(q_integer[slot+:1]==1) => 0")
+endif()
+if("RISC_DOOM_UARCH_FORWARDING=0" IN_LIST design_DEFINES)
+    # The disabled-forwarding assertions in controller_properties.svh prove
+    # EX never receives an operand tagged for deferred completion.
+    list(APPEND unreachable_points
+        --unreachable-point "${controller}" "wire x_operands_ready =" expr "(x_defer_a==1 && x_load_ready==0) => 0"
+        --unreachable-point "${controller}" "wire x_operands_ready =" expr "(x_defer_b==1 && x_load_ready==0) => 0"
+        --unreachable-point "${controller}" "wire x_ready =" expr "(x_valid==1 && x_operands_ready==0) => 0"
+        --unreachable-point "${controller}" "assign x_operand_a =" expr "(x_defer_a==1) => 1"
+        --unreachable-point "${controller}" "assign x_operand_a =" branch "cond_then"
+        --unreachable-point "${controller}" "assign x_operand_b =" expr "(x_defer_b==1) => 1"
+        --unreachable-point "${controller}" "assign x_operand_b =" branch "cond_then"
+        --unreachable-point "${controller}" "m_valid <= x_valid && x_operands_ready" expr "(x_operands_ready==0) => 0"
+        --unreachable-point "${controller}" "if (x_valid && x_operands_ready)" expr "(x_operands_ready==0) => 0")
 endif()
 if("RISC_DOOM_UARCH_BRANCH_PREDICT=0" IN_LIST design_DEFINES)
     # The disabled-prediction assertions in controller_properties.svh prove

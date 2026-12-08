@@ -3,7 +3,7 @@
 // including any unaccepted offer that must stay stable on the address bus.
 module risc_doom_fetch
     #(parameter [31 : 0] RESET_PC = 32'h0000_0000,
-      parameter integer REDIRECT_OFFER = 1)
+      parameter integer REDIRECT_OFFER = 1, PIPELINED = 1)
     (input wire clk, reset,
      input wire redirect_valid,
      input wire [31 : 0] redirect_pc,
@@ -25,8 +25,10 @@ module risc_doom_fetch
     // Only registered occupancy grants new offers. In particular, neither
     // decode readiness nor a returning instruction is on the request path.
     wire [1 : 0] reserved = pending + buffered;
-    wire new_offer =
-             redirect_valid ? REDIRECT_OFFER != 0 && pending < 2 : reserved < 2;
+    localparam CAPACITY = PIPELINED != 0 ? 2'd2 : 2'd1;
+    wire available = redirect_valid ? REDIRECT_OFFER != 0 && pending < CAPACITY
+                                    : reserved < CAPACITY;
+    wire new_offer, push;
     assign req_valid = !reset && (held_offer || new_offer);
     assign req_addr =
                held_offer ? held_pc : (redirect_valid ? redirect_pc : next_pc);
@@ -34,12 +36,35 @@ module risc_doom_fetch
     wire discard_offer = held_offer && (stale_offer || redirect_valid);
     wire response = pending != 0 && rsp_valid;
     wire fresh = response && stale == 0;
-    assign out_valid = !reset && !redirect_valid && (buffered != 0 || fresh);
-    assign out_instruction = buffered != 0 ? words[head] : rsp_data;
     assign out_pc = delivery_pc;
     wire consume = out_valid && out_ready;
     wire pop = buffered != 0 && consume;
-    wire push = fresh && !redirect_valid && (buffered != 0 || !out_ready);
+
+    generate
+        if (PIPELINED == 0)
+        begin : serial
+            reg idle;
+            assign new_offer = available && !idle;
+            assign out_valid = !reset && !redirect_valid && buffered != 0;
+            assign out_instruction = words[head];
+            assign push = fresh && !redirect_valid;
+            // Every good response is buffered and the next offer has
+            // one idle cycle after consuming or discarding the old word.
+            always @(posedge clk)
+                idle <=
+                    !reset && ((buffered != 0 && (consume || redirect_valid)) ||
+                               (response && (!fresh || redirect_valid)));
+        end
+        else
+        begin : pipelined
+            assign new_offer = available;
+            assign out_valid =
+                       !reset && !redirect_valid && (buffered != 0 || fresh);
+            assign out_instruction = buffered != 0 ? words[head] : rsp_data;
+            assign push = fresh && !redirect_valid &&
+                          (buffered != 0 || !out_ready);
+        end
+    endgenerate
 
     always @(posedge clk)
     begin

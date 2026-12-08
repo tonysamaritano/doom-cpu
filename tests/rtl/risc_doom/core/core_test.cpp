@@ -163,6 +163,8 @@ class CoreTest
              {{0, 1, 7}, {4, 2, 14}, {8}, {12}, {16}, {16}});
         finish();
 
+        arithmetic_timing();
+
         // A one-cycle instruction ROM puts competing writers in EX/MEM/WB.
         fast_fetch = true;
         io_data = 0x80;
@@ -189,7 +191,8 @@ class CoreTest
                 return retired == 1;
             },
             "first forwarding retirement");
-        if (!TEST_UARCH_ICACHE_INDEX_BITS)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
+            TEST_UARCH_FORWARDING)
             for (unsigned count = 2; count <= 5; ++count)
             {
                 tick();
@@ -211,7 +214,8 @@ class CoreTest
             "dependent store offered");
         // The store waits in EX for the byte and offers its registered
         // MEM address and data on the edge after the response.
-        if (!TEST_UARCH_ICACHE_INDEX_BITS)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
+            TEST_UARCH_FORWARDING)
             expect_value(cycle - 1,
                          response_cycle + 1 + !TEST_UARCH_LOAD_BYPASS +
                              !TEST_UARCH_LSU_OFFER,
@@ -351,7 +355,8 @@ class CoreTest
         fast_data = false;
 
         interrupt_fetch();
-        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_BRANCH_PREDICT &&
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
+            TEST_UARCH_FORWARDING && TEST_UARCH_BRANCH_PREDICT &&
             TEST_UARCH_REDIRECT_OFFER)
             interrupt_prediction();
         interrupt_memory();
@@ -767,6 +772,35 @@ class CoreTest
         fast_fetch = false;
     }
 
+    void arithmetic_timing()
+    {
+        if (TEST_UARCH_ICACHE_INDEX_BITS)
+            return;
+        fast_fetch = true;
+        boot("independent ALU pair retirement window",
+             {addi(1, 0, 1), addi(2, 0, 2), addi(3, 0, 3), jal(0, 0)},
+             {{0, 1, 1}, {4, 2, 2}, {8, 3, 3}});
+        finish();
+        // Match the two-instruction window in docs/learning.md. The first
+        // ALU instruction warms the pipeline and marks the window start.
+        const unsigned spacing = TEST_UARCH_FETCH ? 1 : 4;
+        expect_value(retire_cycles[1] - retire_cycles[0], spacing,
+                     "first independent ALU retirement interval");
+        expect_value(retire_cycles[2] - retire_cycles[1], spacing,
+                     "second independent ALU retirement interval");
+        expect_value(retire_cycles[2] - retire_cycles[0], 2 * spacing,
+                     "independent ALU pair retirement window");
+
+        boot("dependent ALU retires after its producer",
+             {addi(1, 0, 2), addi(2, 1, 7), jal(0, 0)}, {{0, 1, 2}, {4, 2, 9}});
+        finish();
+        if (TEST_UARCH_FETCH)
+            expect_value(retire_cycles[1] - retire_cycles[0],
+                         TEST_UARCH_FORWARDING ? 1 : 4,
+                         "dependent ALU retirement interval");
+        fast_fetch = false;
+    }
+
     void fast_memory()
     {
         fast_fetch = true;
@@ -777,7 +811,8 @@ class CoreTest
              {{0, 1, io_word}, {4, 2, 0xffffff80u}, {8}, {12}, {12}},
              {{4, false, 1}, {8, true, 15, 0xffffff80u}});
         wait_for_retirements(1);
-        if (!TEST_UARCH_ICACHE_INDEX_BITS)
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
+            TEST_UARCH_FORWARDING)
             expect(data_responses.empty() != TEST_UARCH_LSU_OFFER,
                    "LSU offer timing at the preceding instruction retirement");
         for (unsigned count : {2u, 3u})
@@ -840,7 +875,8 @@ class CoreTest
               {28, false, 15, 0, sram_word},
               {32, true, 1, 0x34, sram_word}});
         finish();
-        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_LOAD_BYPASS &&
+        if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
+            TEST_UARCH_FORWARDING && TEST_UARCH_LOAD_BYPASS &&
             TEST_UARCH_LSU_OFFER)
         {
             const unsigned spacing = TEST_UARCH_DATA_OUTSTANDING == 1 ? 2 : 1;
@@ -966,6 +1002,30 @@ class CoreTest
         finish();
 
         block_data_response = true;
+        const unsigned queued_writer = TEST_UARCH_DATA_OUTSTANDING == 1 ? 2 : 3;
+        boot("dependent arithmetic waits for a queued load",
+             {lui(1, sram_word), load(2, 2, 1, 0), load(2, 3, 1, 0),
+              addi(4, queued_writer, 1), jal(0, 0)},
+             {{0, 1, sram_word},
+              {4, 2, ram_data},
+              {8, 3, ram_data},
+              {12, 4, ram_data + 1},
+              {16},
+              {16}},
+             {{4, false, 15, 0, sram_word}, {8, false, 15, 0, sram_word}});
+        wait_until(
+            [this]
+            {
+                return data_responses.size() == TEST_UARCH_DATA_OUTSTANDING;
+            },
+            "waiting for a queued destination register");
+        for (unsigned i = 0; i < 24; ++i)
+            tick();
+        expect_value(retired, 1, "retirement before queued load response");
+        block_data_response = false;
+        finish();
+
+        block_data_response = true;
         boot("dependent arithmetic waits for a queued CSR read behind SRAM",
              {lui(1, sram_word), load(2, 2, 1, 0), csrr(3, trap_vector),
               addi(4, 3, 1), jal(0, 0)},
@@ -1068,7 +1128,8 @@ class CoreTest
                   {20}},
                  {{16, true, 15, 0}});
             finish();
-            if (streaming && !TEST_UARCH_ICACHE_INDEX_BITS)
+            if (streaming && !TEST_UARCH_ICACHE_INDEX_BITS &&
+                TEST_UARCH_FETCH && TEST_UARCH_FORWARDING)
             {
                 const unsigned branch_interval =
                     TEST_UARCH_BRANCH_PREDICT ? 2 : 4;
@@ -1349,7 +1410,7 @@ class CoreTest
         {
             reset_address_reads += address == 0;
             const auto it = instructions.find(address);
-            expect(instruction_responses.size() < 2,
+            expect(instruction_responses.size() < (TEST_UARCH_FETCH ? 2u : 1u),
                    "instruction port exceeded its credits");
             instruction_responses.push_back(
                 {cycle + (fast_fetch ? 1u : 3u),

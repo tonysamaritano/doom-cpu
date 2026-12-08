@@ -324,6 +324,17 @@ begin
                     assert (x_operand_b == load_result);
             end
         end
+        if (FORWARDING == 0)
+        begin
+            assert (!lhs[33] && !rhs[33]);
+            if (x_valid)
+                assert (!x_defer_a && !x_defer_b);
+            if (watched_src != 0 &&
+                ((x_valid && watched_src == x_rd) ||
+                 (m_valid && watched_src == m_rd) || q_writer_found ||
+                 (wb_write && watched_src == wb_rd)))
+                assert (watched_operand[32] && !push);
+        end
         if (push)
         begin
             assert (f_count < STAGES || w_valid);

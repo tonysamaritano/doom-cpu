@@ -40,6 +40,39 @@ class FetchTest
 
     void run()
     {
+        if (TEST_PIPELINED)
+            pipelined_protocol();
+        else
+            serial_protocol();
+
+        scenario = "seeded memory delays, redirects, resets, and backpressure";
+        std::mt19937 rng(0x5eed);
+        for (unsigned i = 0; i < 4096; ++i)
+        {
+            Inputs inputs;
+            inputs.req_ready = (rng() % 4) != 0;
+            inputs.out_ready = (rng() % 4) == 0;
+            if ((rng() % 7) == 0)
+                inputs.redirect = rng() & 0xfffffffcu;
+            if (!outstanding.empty() && (rng() % 4) == 0)
+                inputs.response = rng();
+            inputs.reset = (rng() % 61) == 0;
+            inputs.inactive_pc = rng();
+            inputs.inactive_data = rng();
+            tick(inputs);
+        }
+
+        while (!outstanding.empty())
+            tick({false, true, {}, rng()});
+        for (unsigned i = 0; i < wait_limit; ++i)
+            tick({false, true});
+        expect(returned.empty(), "output stopped making progress");
+        dut.final();
+    }
+
+  private:
+    void pipelined_protocol()
+    {
         scenario = "one instruction per clock";
         reset({});
         take_request(0);
@@ -131,33 +164,50 @@ class FetchTest
         tick({false, false, {}, 0x5a5aa5a5u});
         wait_for_output(0, 0x5a5aa5a5u);
         tick({false, true});
-
-        scenario = "seeded memory delays, redirects, resets, and backpressure";
-        std::mt19937 rng(0x5eed);
-        for (unsigned i = 0; i < 4096; ++i)
-        {
-            Inputs inputs;
-            inputs.req_ready = (rng() % 4) != 0;
-            inputs.out_ready = (rng() % 4) == 0;
-            if ((rng() % 7) == 0)
-                inputs.redirect = rng() & 0xfffffffcu;
-            if (!outstanding.empty() && (rng() % 4) == 0)
-                inputs.response = rng();
-            inputs.reset = (rng() % 61) == 0;
-            inputs.inactive_pc = rng();
-            inputs.inactive_data = rng();
-            tick(inputs);
-        }
-
-        while (!outstanding.empty())
-            tick({false, true, {}, rng()});
-        for (unsigned i = 0; i < wait_limit; ++i)
-            tick({false, true});
-        expect(returned.empty(), "output stopped making progress");
-        dut.final();
     }
 
-  private:
+    void serial_protocol()
+    {
+        scenario =
+            "serial fetch buffers each response and inserts one idle edge";
+        reset({});
+        take_request(0);
+        const Inputs response{true, true, {}, 0x11223344u};
+        drive(response);
+        expect(!dut.out_valid, "serial response bypassed the buffer");
+        expect(!tick(response), "second request while serial response arrived");
+        drive({});
+        expect_output(0, *response.response);
+        expect(!tick({true, true}), "serial request while decode consumed");
+        expect(!tick({true, true}), "serial request on the idle edge");
+        take_request(4);
+
+        scenario = "serial redirect replaces the target on the selected edge";
+        reset({});
+        wait_for_request(0);
+        expect(tick({true, true, 0x100u}) == bool(TEST_REDIRECT_OFFER),
+               "wrong serial redirect offer timing");
+        if (!TEST_REDIRECT_OFFER)
+            take_request(0x100u);
+        tick({false, false, {}, 0x5678u});
+        wait_for_output(0x100u, 0x5678u);
+        tick({false, true});
+
+        scenario =
+            "serial redirect drains a stale held offer before the target";
+        reset({});
+        tick({false, false});
+        tick({false, true, 0x200u});
+        tick({true, true, 0x300u});
+        expect(!tick({true, true, {}, 0x9999u}),
+               "serial target overtook the stale response");
+        expect(!tick({true, true}), "stale response skipped the idle edge");
+        take_request(0x300u);
+        tick({false, false, {}, 0x9876u});
+        wait_for_output(0x300u, 0x9876u);
+        tick({false, true});
+    }
+
     static constexpr unsigned wait_limit = 16;
 
     void expect(bool condition, std::string_view message) const
@@ -239,6 +289,7 @@ class FetchTest
             held_output = false;
         }
 
+        const bool had_returned = !returned.empty();
         if (inputs.response)
         {
             expect(!outstanding.empty(),
@@ -256,7 +307,8 @@ class FetchTest
             if (inputs.req_ready)
             {
                 outstanding.push_back(request);
-                expect(outstanding.size() <= 2, "accepted a third read");
+                expect(outstanding.size() <= (TEST_PIPELINED ? 2u : 1u),
+                       "accepted a read without a reservation");
                 if (!request.stale)
                     next_pc = request.pc + 4u;
                 held_request.reset();
@@ -267,7 +319,9 @@ class FetchTest
             }
         }
 
-        expect(bool(dut.out_valid) == (!inputs.redirect && !returned.empty()),
+        const bool word_available =
+            TEST_PIPELINED ? !returned.empty() : had_returned;
+        expect(bool(dut.out_valid) == (!inputs.redirect && word_available),
                "missing or stale output");
         if (held_output)
             expect(dut.out_valid, "stalled output lost valid");

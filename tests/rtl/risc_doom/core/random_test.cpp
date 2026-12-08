@@ -485,7 +485,8 @@ class DifferentialTest
         if (TEST_UARCH_DATA_OUTSTANDING == 1)
             expect(!saw_data_overlap,
                    "single-credit data port accepted overlapping requests");
-        else if (!interrupts && !TEST_UARCH_ICACHE_INDEX_BITS)
+        else if (!interrupts && !TEST_UARCH_ICACHE_INDEX_BITS &&
+                 TEST_UARCH_FETCH && TEST_UARCH_FORWARDING)
             expect(saw_data_overlap, "no pair of outstanding data requests");
         expect(accepted_accesses == access_steps.size() &&
                    completed_accesses == access_steps.size(),

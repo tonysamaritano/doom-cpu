@@ -61,17 +61,28 @@ begin
 
     if (started)
     begin
-        assert ({1'b0, pending} + {1'b0, buffered} <= 3'd2 && stale <= pending);
+        assert ({1'b0, pending} + {1'b0, buffered} <= {1'b0, CAPACITY} &&
+                stale <= pending);
+        if (PIPELINED == 0)
+        begin
+            if (out_valid)
+                assert (buffered != 0);
+            if ($past(!reset &&
+                      ((buffered != 0 && (consume || redirect_valid)) ||
+                       (response && (!fresh || redirect_valid)))))
+                assert (!new_offer);
+        end
         assert ((head ^ tail) == buffered[0]);
         assert (!stale_offer || held_offer);
-        assert (!held_offer || reserved < 2);
+        assert (!held_offer || reserved < CAPACITY);
         assert (!held_offer || stale_offer || held_pc == next_pc);
         if (held_offer && stale_offer)
             assert (stale == pending && buffered == 0);
         assert (next_pc == delivery_pc + {27'd0, live_words, 2'b00});
         assert (delivery_pc[1 : 0] == 0);
         assert (!out_valid || (!reset && !redirect_valid &&
-                               (buffered != 0 || (response && stale == 0))));
+                               (buffered != 0 ||
+                                (PIPELINED != 0 && response && stale == 0))));
         if (watch == WAIT_MEMORY)
         begin
             assert (ahead < pending && ahead >= stale);

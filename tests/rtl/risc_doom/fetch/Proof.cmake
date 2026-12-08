@@ -28,3 +28,5 @@ endfunction()
 
 doom_cpu_add_fetch_proof(risc-doom-fetch-proof default)
 doom_cpu_add_fetch_proof(risc-doom-fetch-redirect-next-cycle-proof redirect-next-cycle)
+doom_cpu_add_fetch_proof(risc-doom-fetch-serial-proof serial)
+doom_cpu_add_fetch_proof(risc-doom-fetch-serial-next-cycle-proof serial-next-cycle)

@@ -80,8 +80,10 @@ module risc_doom_core
                    fetch_data = imem_rsp_data;
         end
     endgenerate
+    localparam PIPELINED_FETCH = `RISC_DOOM_UARCH_FETCH;
     localparam REDIRECT_OFFER = `RISC_DOOM_UARCH_REDIRECT_OFFER;
     risc_doom_fetch #(.RESET_PC(RESET_PC),
+                      .PIPELINED(PIPELINED_FETCH),
                       .REDIRECT_OFFER(REDIRECT_OFFER))
         fetch(.clk(clk),
               .reset(reset),
@@ -390,40 +392,81 @@ module risc_doom_core
     wire m_load_issued =
              m_class == `RD_CLASS_LOAD && dmem_req_valid && dmem_req_ready;
 
-    // Bit 33 defers an EX operand. Bit 32 interlocks when the youngest
-    // producer can neither supply the value nor reserve a deferred operand.
-    function [33 : 0] operand;
-        input [4 : 0] source;
-        input [31 : 0] stored;
-        integer age;
-        reg [QUEUE_BITS - 1 : 0] slot;
-        begin
-            operand = {2'b0, stored};
-            if (wb_write && wb_rd == source)
-                operand = {2'b0, wb_data};
-            slot = q_head;
-            for (age = 0; age < DATA_OUTSTANDING; age = age + 1)
-            begin
-                if (source != 0 && q_pending[slot] && q_rd[slot] == source)
+    localparam FORWARDING = `RISC_DOOM_UARCH_FORWARDING;
+    wire [33 : 0] lhs, rhs;
+    generate
+        if (FORWARDING != 0)
+        begin : with_forwarding
+            // Bit 33 defers an EX operand. Bit 32 interlocks when the youngest
+            // producer can neither supply the value nor reserve a deferred
+            // operand.
+            function [33 : 0] operand;
+                input [4 : 0] source;
+                input [31 : 0] stored;
+                integer age;
+                reg [QUEUE_BITS - 1 : 0] slot;
                 begin
-                    if (q_memory[slot])
-                        operand = {1'b0, !(slot == q_head && q_load_ready),
-                                   load_result};
-                    else
-                        operand = {1'b0, !q_integer[slot], q_value[slot]};
+                    operand = {2'b0, stored};
+                    if (wb_write && wb_rd == source)
+                        operand = {2'b0, wb_data};
+                    slot = q_head;
+                    for (age = 0; age < DATA_OUTSTANDING; age = age + 1)
+                    begin
+                        if (source != 0 && q_pending[slot] &&
+                            q_rd[slot] == source)
+                        begin
+                            if (q_memory[slot])
+                                operand = {1'b0,
+                                           !(slot == q_head && q_load_ready),
+                                           load_result};
+                            else
+                                operand = {1'b0, !q_integer[slot],
+                                           q_value[slot]};
+                        end
+                        slot = next_slot(slot);
+                    end
+                    if (source != 0 && m_valid && m_rd == source)
+                        operand = {m_load_issued,
+                                   !(m_integer_ready || m_load_issued),
+                                   m_integer_value};
+                    if (source != 0 && x_valid && x_rd == source)
+                        operand = {1'b0, !(x_early_result && x_operands_ready),
+                                   x_value};
                 end
-                slot = next_slot(slot);
-            end
-            if (source != 0 && m_valid && m_rd == source)
-                operand = {m_load_issued, !(m_integer_ready || m_load_issued),
-                           m_integer_value};
-            if (source != 0 && x_valid && x_rd == source)
-                operand = {1'b0, !(x_early_result && x_operands_ready),
-                           x_value};
+            endfunction
+            assign lhs = operand(source_a, d_lhs);
+            assign rhs = operand(source_b, d_rhs);
         end
-    endfunction
-    wire [33 : 0] lhs = operand(source_a, d_lhs);
-    wire [33 : 0] rhs = operand(source_b, d_rhs);
+        else
+        begin : without_forwarding
+            wire [DATA_OUTSTANDING - 1 : 0] queued_a, queued_b;
+            for (genvar slot = 0; slot < DATA_OUTSTANDING; slot = slot + 1)
+            begin : interlocked_slot
+                assign queued_a[slot] =
+                           q_pending[slot] && q_rd[slot] == source_a;
+                assign queued_b[slot] =
+                           q_pending[slot] && q_rd[slot] == source_b;
+            end
+
+            function [33 : 0] interlocked_operand;
+                input [4 : 0] source;
+                input [31 : 0] stored;
+                input queued;
+                reg blocked;
+                begin
+                    // Include a writer on the current WB edge. Decode can
+                    // sample the updated register file on the following cycle.
+                    blocked = queued || (wb_write && wb_rd == source) ||
+                              (m_valid && m_rd == source) ||
+                              (x_valid && x_rd == source);
+                    interlocked_operand = {1'b0, source != 0 && blocked,
+                                           stored};
+                end
+            endfunction
+            assign lhs = interlocked_operand(source_a, d_lhs, |queued_a);
+            assign rhs = interlocked_operand(source_b, d_rhs, |queued_b);
+        end
+    endgenerate
     wire hazard = lhs[32] || rhs[32];
     assign d_ready = live && x_ready && !hazard;
 
