@@ -121,7 +121,16 @@ def install_result_aliases(scratch, output, generations):
             pending.replace(result)
 
 
-def publish_results(staging, output, request, native_digest, completed, sources=None):
+def verify_expected_outputs(digests, expected_outputs, location):
+    if expected_outputs is None:
+        return
+    for name, expected in zip(RESULTS, expected_outputs):
+        if digests[name] != expected:
+            raise ValueError(f"{name} SHA-256 is {digests[name]}, expected {expected} in {location}")
+
+
+def publish_results(staging, output, request, native_digest, completed, sources=None,
+                    expected_outputs=None):
     receipt = {
         "version": 1,
         "request": request,
@@ -130,6 +139,7 @@ def publish_results(staging, output, request, native_digest, completed, sources=
         "completion_marker_verified": completed,
         "output_sha256": {name: file_digest(staging / name) for name in RESULTS},
     }
+    verify_expected_outputs(receipt["output_sha256"], expected_outputs, staging)
     staged_receipt = staging / RECEIPT
     staged_receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     for name in (*RESULTS, RECEIPT):
@@ -149,7 +159,7 @@ def publish_results(staging, output, request, native_digest, completed, sources=
             point_to_generation(scratch, output, generation)
 
 
-def verify_receipt(output, request):
+def verify_receipt(output, request, expected_outputs=None):
     # Resolve once so a concurrent publication cannot change any path below us.
     generation = (output / CURRENT).resolve(strict=True)
     path = generation / RECEIPT
@@ -164,6 +174,7 @@ def verify_receipt(output, request):
     for name, digest in receipt["output_sha256"].items():
         if file_digest(generation / name) != digest:
             raise ValueError(f"{name} does not match {path}")
+    verify_expected_outputs(receipt["output_sha256"], expected_outputs, path)
     return path
 
 
@@ -250,6 +261,8 @@ def main():
                         help="check for Tier 1 instructions in the intended Doom routines")
     parser.add_argument("--verify-receipt", action="store_true",
                         help="verify published outputs; repeat the run arguments to also check their identity")
+    parser.add_argument("--expect-output-sha256", nargs=2, metavar=("INTERVALS", "FRAMES"),
+                        help="require the interval CSV and frame manifest to match baseline hashes")
     args = parser.parse_args()
 
     request_fields = (*INPUTS, "frames", "warmup", "cycle_limit_scale", "profile", "memory_model")
@@ -278,7 +291,8 @@ def main():
             request = benchmark_request(args)
 
         if args.verify_receipt:
-            print(f"Verified benchmark receipt {verify_receipt(args.output, request)}")
+            receipt = verify_receipt(args.output, request, args.expect_output_sha256)
+            print(f"Verified benchmark receipt {receipt}")
             return
 
         sources = invocation_sources()
@@ -327,7 +341,8 @@ def main():
             staged_manifest.write_text("".join(hash_lines))
             if benchmark_inputs(args) != request["input_sha256"]:
                 raise ValueError("Benchmark inputs changed during the run")
-            publish_results(result, args.output, request, native_digest, completed, sources)
+            publish_results(result, args.output, request, native_digest, completed, sources,
+                            expected_outputs=args.expect_output_sha256)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 

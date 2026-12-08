@@ -3,12 +3,13 @@ include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomCore.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Uart.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Spi.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/TxDma.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/SramArbiter.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../Soc.cmake")
 
 doom_cpu_add_rtl_block(NAME risc_doom_soc SOURCES "../../rtl/soc/risc_doom_soc.v")
 doom_cpu_add_design(NAME risc_doom_soc ROOT risc_doom_soc TOP risc_doom_soc HDL verilog-2005)
 
-doom_cpu_add_rtl_block(NAME sram SOURCES "../../rtl/memory/sram.v")
+doom_cpu_add_rtl_block(NAME sram SOURCES "../../rtl/memory/sram.v" DEPENDS sram_arbiter)
 doom_cpu_add_rtl_block(NAME external_rom)
 doom_cpu_register_soc_rtl_instances(
     rom0=external_rom sram0=sram uart0=uart spi0=spi dma0=dma_controller)

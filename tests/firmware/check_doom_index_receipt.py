@@ -35,6 +35,17 @@ class ReceiptTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No matching successful benchmark receipt"):
             verify_receipt(self.output, requested)
 
+    def test_failed_parity_preserves_previous_receipt(self):
+        request = {"frames": 40}
+        baseline = self.stage("baseline")
+        expected = tuple(file_digest(baseline / name) for name in RESULTS)
+        publish_results(baseline, self.output, request, "digest", True, expected_outputs=expected)
+        previous_receipt = verify_receipt(self.output, request, expected)
+        incoming = self.stage("incoming")
+        with self.assertRaisesRegex(ValueError, r"intervals\.csv SHA-256"):
+            publish_results(incoming, self.output, request, "digest", True, expected_outputs=expected)
+        self.assertEqual(verify_receipt(self.output, request, expected), previous_receipt)
+
     def test_interrupted_pointer_update_preserves_previous_generation(self):
         previous = {"frames": 8}
         incoming = {"frames": 40}

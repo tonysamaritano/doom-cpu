@@ -43,7 +43,7 @@ module risc_doom_soc
     wire io_valid, io_cpu_ready, io_cpu_response, io_dma;
     wire [31 : 0] dma_destination, dma_read_address;
     wire [7 : 0] dma_byte;
-    wire dma_read, dma_read_grant, dma_read_response, dma_tx, dma_tx_ready;
+    wire dma_read, dma_read_ready, dma_read_response, dma_tx, dma_tx_ready;
     wire dma_uart = ENABLE_UART0 != 0 && dma_destination == UART0_BASE;
     wire dma_spi = ENABLE_SPI0 != 0 && dma_destination == SPI0_BASE;
     wire io_uart = io_dma ? dma_uart : uart_selected;
@@ -53,17 +53,13 @@ module risc_doom_soc
     wire [1 : 0] io_word = io_dma ? 2'b00 : address[3 : 2];
     wire [3 : 0] io_mask = io_dma ? 4'b0001 : mask;
     wire [31 : 0] io_data = io_dma ? {24'b0, dma_byte} : store_data;
-    // SRAM and ROM always accept the selected CPU access. Peripheral
-    // readiness comes from arbitration and device state, never from a reply.
-    assign ready = !reset && (cpu_io         ? io_cpu_ready
-                              : dma_selected ? dma_ready
-                                             : 1'b1);
-    wire cpu_sram_request = !reset && request && sram_selected;
-    wire dma_read_ready = !reset && !cpu_sram_request;
-    assign dma_read_grant = dma_read && dma_read_ready;
-    wire [31 : 0] ram_address = dma_read_grant ? dma_read_address : address;
-    wire ram_response;
-    wire sram_response;
+    wire sram_ready, sram_response;
+    // ROM is always ready. Peripheral readiness comes from arbitration and
+    // device state, never from a reply.
+    assign ready = !reset && (cpu_io          ? io_cpu_ready
+                              : dma_selected  ? dma_ready
+                              : sram_selected ? sram_ready
+                                              : 1'b1);
     wire [31 : 0] sram_data;
     wire [31 : 0] fetch_address;
     wire rom_selected = ENABLE_ROM0 != 0 && (address & ROM0_MASK) == ROM0_BASE;
@@ -133,13 +129,6 @@ module risc_doom_soc
     generate
         if (ENABLE_DMA0 != 0)
         begin : with_dma0
-            // CPU accesses have priority. Track each accepted access's owner
-            // independently of the next arbitration decision.
-            reg ram_owner_dma;
-            always @(posedge clk)
-                ram_owner_dma <= !reset && dma_read_grant;
-            assign sram_response = ram_response && !ram_owner_dma;
-            assign dma_read_response = ram_response && ram_owner_dma;
             tx_dma #(.MEMORY_BASE(SRAM0_BASE),
                      .MEMORY_MASK(SRAM0_MASK))
                 dma(.clk(clk),
@@ -191,7 +180,6 @@ module risc_doom_soc
             assign dma_read_address = 0;
             assign dma_destination = 0;
             assign dma_byte = 0;
-            assign sram_response = ram_response;
         end
         if (ENABLE_SPI0 != 0)
         begin : with_spi0
@@ -248,20 +236,45 @@ module risc_doom_soc
         if (ENABLE_SRAM0 != 0)
         begin : with_sram0
             localparam WORDS = ((~SRAM0_MASK) >> 2) + 1;
+            wire ram_request, ram_write, ram_response;
+            wire [31 : 0] ram_address, ram_store_data, ram_read_data;
+            wire [3 : 0] ram_mask;
+            // Requester zero takes CPU loads and stores, then TX DMA reads.
+            sram_arbiter #(.REQUESTERS(2))
+                arbiter(.clk(clk),
+                        .reset(reset),
+                        .req_valid({dma_read, request && sram_selected}),
+                        .req_write({1'b0, write}),
+                        .req_addr({dma_read_address, address}),
+                        .req_data({32'b0, store_data}),
+                        .req_mask({4'hf, mask}),
+                        .req_ready({dma_read_ready, sram_ready}),
+                        .rsp_valid({dma_read_response, sram_response}),
+                        .rsp_data(sram_data),
+                        .ram_req_valid(ram_request),
+                        .ram_req_write(ram_write),
+                        .ram_req_addr(ram_address),
+                        .ram_req_data(ram_store_data),
+                        .ram_req_mask(ram_mask),
+                        .ram_rsp_valid(ram_response),
+                        .ram_rsp_data(ram_read_data));
             sram #(.WORDS(WORDS))
                 ram(.clk(clk),
                     .reset(reset),
-                    .req_valid(cpu_sram_request || dma_read_grant),
-                    .req_write(!dma_read_grant && write),
+                    .req_valid(ram_request),
+                    .req_write(ram_write),
                     .word_address(ram_address[$clog2(WORDS) + 1 : 2]),
-                    .req_mask(dma_read_grant ? 4'hf : mask),
-                    .req_data(store_data),
+                    .req_mask(ram_mask),
+                    .req_data(ram_store_data),
                     .rsp_valid(ram_response),
-                    .rsp_data(sram_data));
+                    .rsp_data(ram_read_data));
         end
         else
         begin : without_sram0
-            assign ram_response = 1'b0;
+            assign sram_ready = 1'b0;
+            assign sram_response = 1'b0;
+            assign dma_read_ready = 1'b0;
+            assign dma_read_response = 1'b0;
             assign sram_data = 32'b0;
         end
     endgenerate
