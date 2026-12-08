@@ -55,9 +55,13 @@ def checked_receipt(path, request, frame_count, complete=False):
         raise ValueError(f"Expected a completed benchmark receipt at {receipt_path}")
     intervals_path = receipt_path.with_name("intervals.csv")
     with intervals_path.open(encoding="utf-8", newline="") as stream:
+        clock_field = "cpu_clocks" if receipt["request"].get("texel_metrics") else "cycles"
+        reader = csv.DictReader(stream)
+        if clock_field not in (reader.fieldnames or []):
+            raise ValueError(f"Missing required clock field {clock_field!r} in {intervals_path}")
         intervals = {
-            int(row["frame"]): (int(row["cycles"]), int(row["retired_instructions"]))
-            for row in csv.DictReader(stream)
+            int(row["frame"]): (int(row[clock_field]), int(row["retired_instructions"]))
+            for row in reader
         }
     if list(intervals) != list(range(2, frame_count + 1)):
         raise ValueError(f"Unexpected interval range in {intervals_path}")

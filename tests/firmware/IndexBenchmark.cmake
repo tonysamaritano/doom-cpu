@@ -86,3 +86,14 @@ doom_cpu_add_index_benchmark(rd32i-index-bench "-rd32i" 4
 doom_cpu_add_index_benchmark(rd32imd-index-bench "-rd32imd" 1
     BASELINE_INTERVALS_SHA256 338b006d3ff7493a026f5c2383e00efdb1d9ea0bd529fd00515f6b1162ab9283)
 doom_cpu_add_index_benchmark(rd32imd-tp-index-bench "-rd32imd-tp" 1)
+
+if(BUILD_TESTING AND TARGET doomgeneric_index_reference)
+    set_tests_properties(doom.index.acceptance-rd32imd-tp doom.index.receipt-parity-rd32imd
+        PROPERTIES FIXTURES_SETUP doom_sweep_receipts)
+    add_test(NAME doom.ladder.receipt-formats
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_sweep_receipts.py"
+            "${PROJECT_BINARY_DIR}/targets/rd32imd-tp-index-bench-sim/tests/acceptance"
+            "${PROJECT_BINARY_DIR}/targets/rd32imd-index-bench-sim/tests/receipt-parity")
+    set_tests_properties(doom.ladder.receipt-formats PROPERTIES LABELS doom
+        FIXTURES_REQUIRED doom_sweep_receipts)
+endif()
