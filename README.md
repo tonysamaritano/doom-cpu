@@ -89,6 +89,8 @@ cmake --build --preset default --target risc-doom-core-rd32imd-sim risc-doom-mul
 cmake --build --preset default --target benchmark-doom-index-rd32imd
 ```
 
+The LSU throughput baseline uses LLVM `c11305f23` and the RD32IMD renderer patch. With one-cycle ROM and SRAM responses, the Verilator run renders 40 indexed DEMO1 frames matching native Doom. Over intervals 2–40 it averages **1,465,537.3 clocks per frame**. Frame 18 is the slowest at **1,614,647 clocks** and **892,598 retired instructions**. These intervals cover game logic and rendering to the indexed framebuffer. Display scanout is outside the measurement. The benchmark writes the per-frame counts to `build/targets/rd32imd-index-bench-sim/benchmark/intervals.csv`.
+
 ## Explore the hardware
 
 Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45`, `risc-doom-core-nangate45` (RD32I), or `risc-doom-core-rd32im-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle’s extracted files in the [layout viewer](tools/html/index.html).
