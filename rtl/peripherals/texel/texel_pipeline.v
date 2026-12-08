@@ -4,7 +4,8 @@
 // the sequencer issues one memory operation at a time.
 module texel_pipeline
     #(parameter [31 : 0] SRAM_BASE = 32'h10000000, SRAM_MASK = 32'hfff80000,
-      parameter integer SPAN_TILE_BITS = 6)
+      parameter [31 : 0] STRIDE = 32'd320,
+      parameter integer SPAN_TILE_BITS = 6, COLUMN_WRAP_BITS = 7)
     (input wire clk, reset,
      input wire mmio_req_valid, mmio_req_write,
      input wire [4 : 0] mmio_req_addr,
@@ -25,10 +26,15 @@ module texel_pipeline
                        MAP_REQUEST = 3'd3, MAP_RESPONSE = 3'd4,
                        PIXEL_WRITE = 3'd5;
     localparam [3 : 0] QUEUE_DEPTH = 4'd8;
-    localparam integer COMMAND_BITS = 5 * 32 + 24;
+    localparam integer COMMAND_BITS = 1 + 5 * 32 + 24;
+    localparam [31 : 0] MAX_DEST_STEP = STRIDE > 1 ? STRIDE : 32'd1;
+    localparam integer DEST_HIGH_BITS = $clog2({1'b0, MAX_DEST_STEP} + 33'd1);
+    localparam integer DEST_END_BITS = 32 + DEST_HIGH_BITS;
     localparam [31 : 0] SRAM_LAST = SRAM_BASE | ~SRAM_MASK;
     localparam [31 : 0] SPAN_SOURCE_LAST =
                             32'hffffffff >> (32 - 2 * SPAN_TILE_BITS);
+    localparam [31 : 0] COLUMN_SOURCE_LAST =
+                            32'hffffffff >> (32 - COLUMN_WRAP_BITS);
 
     reg [31 : 0] shadow_dest, shadow_count, shadow_pos, shadow_step,
                  shadow_source;
@@ -38,6 +44,7 @@ module texel_pipeline
     reg [3 : 0] queue_level;
 
     reg [2 : 0] state;
+    reg column;
     reg [31 : 0] dest, count, position, step, source;
     reg [31 : 8] cmap_base;
     reg [7 : 0] texel, pixel;
@@ -53,6 +60,9 @@ module texel_pipeline
     wire status_selected = mmio_req_addr == `TEXEL_PIPELINE_REG_STATUS;
     wire span_go =
              mmio_req_write && mmio_req_addr == `TEXEL_PIPELINE_REG_SPAN_GO;
+    wire column_go =
+             mmio_req_write && mmio_req_addr == `TEXEL_PIPELINE_REG_COLUMN_GO;
+    wire go = span_go || column_go;
     wire field_write =
              mmio_req_write && (mmio_req_addr == `TEXEL_PIPELINE_REG_DEST ||
                                 mmio_req_addr == `TEXEL_PIPELINE_REG_COUNT ||
@@ -60,30 +70,40 @@ module texel_pipeline
                                 mmio_req_addr == `TEXEL_PIPELINE_REG_STEP ||
                                 mmio_req_addr == `TEXEL_PIPELINE_REG_SOURCE);
     wire word_access = (&mmio_req_mask);
-    // Only span commands are implemented at this stage.
     assign mmio_req_can_fault =
-               !(word_access && (status_selected || field_write || span_go));
-    assign mmio_req_ready = !reset && !(word_access && span_go && full);
+               !(word_access && (status_selected || field_write || go));
+    assign mmio_req_ready = !reset && !(word_access && go && full);
     wire mmio_accept = mmio_req_valid && mmio_req_ready;
     assign mmio_rsp_valid = !reset && mmio_pending;
 
-    // Widen the span endpoints before checking the window or colormap overlap.
-    wire [32 : 0] shadow_dest_last = {1'b0, shadow_dest} + {1'b0, shadow_count};
+    // The widened destination accommodates 0xffffffff * (MAX_DEST_STEP + 1),
+    // so neither the count product nor the endpoint can wrap before validation.
+    wire [DEST_END_BITS - 1 : 0] span_dest_delta = {{DEST_HIGH_BITS{1'b0}},
+                                                    shadow_count};
+    wire [DEST_END_BITS - 1 : 0] column_dest_delta = span_dest_delta * STRIDE;
+    wire [DEST_END_BITS - 1 : 0] shadow_dest_last = {{DEST_HIGH_BITS{1'b0}},
+                                                     shadow_dest} +
+                                                    (column_go
+                                                         ? column_dest_delta
+                                                         : span_dest_delta);
+    wire [31 : 0] source_last_offset =
+                      column_go ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST;
     wire [32 : 0] shadow_source_last = {1'b0, shadow_source} +
-                                       {1'b0, SPAN_SOURCE_LAST};
+                                       {1'b0, source_last_offset};
     wire [31 : 0] cmap_last = {mmio_req_data[31 : 8], 8'hff};
-    wire dest_in_sram =
-             shadow_dest >= SRAM_BASE && shadow_dest_last <= {1'b0, SRAM_LAST};
+    wire dest_in_sram = shadow_dest >= SRAM_BASE &&
+                        shadow_dest_last <= {{DEST_HIGH_BITS{1'b0}}, SRAM_LAST};
     wire source_in_sram = shadow_source >= SRAM_BASE &&
                           shadow_source_last <= {1'b0, SRAM_LAST};
     wire cmap_in_sram = mmio_req_data >= SRAM_BASE && cmap_last <= SRAM_LAST;
     wire cmap_aligned = mmio_req_data[7 : 0] == 0;
-    wire dest_overlaps_cmap = shadow_dest <= cmap_last &&
-                              shadow_dest_last >= {1'b0, mmio_req_data};
+    wire dest_overlaps_cmap =
+             shadow_dest <= cmap_last &&
+             shadow_dest_last >= {{DEST_HIGH_BITS{1'b0}}, mmio_req_data};
     wire command_valid = dest_in_sram && source_in_sram && cmap_in_sram &&
                          cmap_aligned && !dest_overlaps_cmap;
 
-    wire enqueue = mmio_accept && word_access && span_go && command_valid;
+    wire enqueue = mmio_accept && word_access && go && command_valid;
     wire dequeue = !reset && state == IDLE && queue_level != 0;
     always @(posedge clk)
     begin
@@ -124,7 +144,8 @@ module texel_pipeline
                             shadow_step <= mmio_req_data;
                         `TEXEL_PIPELINE_REG_SOURCE:
                             shadow_source <= mmio_req_data;
-                        `TEXEL_PIPELINE_REG_SPAN_GO:
+                        `TEXEL_PIPELINE_REG_SPAN_GO,
+                            `TEXEL_PIPELINE_REG_COLUMN_GO:
                             if (!command_valid)
                                 sticky_error <= 1;
                         `TEXEL_PIPELINE_REG_STATUS:
@@ -139,9 +160,13 @@ module texel_pipeline
             // a full FIFO ready on the following cycle.
             if (enqueue)
             begin
-                queue[queue_write] <=
-                    {shadow_dest, shadow_count,  shadow_pos,
-                     shadow_step, shadow_source, mmio_req_data[31 : 8]};
+                queue[queue_write] <= {column_go,
+                                       shadow_dest,
+                                       shadow_count,
+                                       shadow_pos,
+                                       shadow_step,
+                                       shadow_source,
+                                       mmio_req_data[31 : 8]};
                 queue_write <= queue_write + 1'b1;
             end
             if (dequeue)
@@ -157,10 +182,14 @@ module texel_pipeline
         end
     end
 
-    wire [31 : 0] spot = {{(32 - 2 * SPAN_TILE_BITS){1'b0}},
-                          position[15 -: SPAN_TILE_BITS],
-                          position[31 -: SPAN_TILE_BITS]};
+    wire [31 : 0] span_spot = {{(32 - 2 * SPAN_TILE_BITS){1'b0}},
+                               position[15 -: SPAN_TILE_BITS],
+                               position[31 -: SPAN_TILE_BITS]};
+    wire [31 : 0] column_spot = {{(32 - COLUMN_WRAP_BITS){1'b0}},
+                                 position[16 +: COLUMN_WRAP_BITS]};
+    wire [31 : 0] spot = column ? column_spot : span_spot;
     wire [31 : 0] texel_addr = source + spot;
+    wire [31 : 0] dest_step = column ? STRIDE : 32'd1;
     wire map_lookup_ready, map_lookup_rsp_valid, map_read_valid;
     wire [7 : 0] map_lookup_rsp_data;
     wire [31 : 2] map_read_address;
@@ -199,6 +228,7 @@ module texel_pipeline
         if (reset)
         begin
             state <= IDLE;
+            column <= 0;
             dest <= 0;
             count <= 0;
             position <= 0;
@@ -214,8 +244,8 @@ module texel_pipeline
                 IDLE:
                     if (dequeue)
                     begin
-                        {dest, count, position, step, source, cmap_base} <=
-                            queue[queue_read];
+                        {column, dest,   count,    position,
+                         step,   source, cmap_base} <= queue[queue_read];
                         state <= TEXEL_REQUEST;
                     end
                 TEXEL_REQUEST:
@@ -243,7 +273,7 @@ module texel_pipeline
                             state <= IDLE;
                         else
                         begin
-                            dest <= dest + 1'b1;
+                            dest <= dest + dest_step;
                             count <= count - 1'b1;
                             position <= position + step;
                             state <= TEXEL_REQUEST;

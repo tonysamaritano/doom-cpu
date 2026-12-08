@@ -1,13 +1,17 @@
 // An arbitrary payload bit represents every bit of every accepted command.
 // The reference FIFO shifts on removal; it has no circular read/write pointer.
-localparam FORMAL_PACKET_BITS = 5 * 32 + 24;
+localparam FORMAL_PACKET_BITS = 1 + 5 * 32 + 24;
 (* anyconst *) reg [$clog2(FORMAL_PACKET_BITS) - 1 : 0] watched_bit;
-wire [FORMAL_PACKET_BITS - 1 : 0] submitted_packet = {
-                                      shadow_dest,   shadow_count,
-                                      shadow_pos,    shadow_step,
-                                      shadow_source, mmio_req_data[31 : 8]};
-wire [FORMAL_PACKET_BITS - 1 : 0] active_packet = {dest, count,  position,
-                                                   step, source, cmap_base};
+wire [FORMAL_PACKET_BITS - 1 : 0] submitted_packet = {column_go,
+                                                      shadow_dest,
+                                                      shadow_count,
+                                                      shadow_pos,
+                                                      shadow_step,
+                                                      shadow_source,
+                                                      mmio_req_data[31 : 8]};
+wire [FORMAL_PACKET_BITS - 1 : 0] active_packet = {column,   dest, count,
+                                                   position, step, source,
+                                                   cmap_base};
 reg [7 : 0] expected_packets;
 reg [3 : 0] expected_level;
 reg have_previous = 0;
@@ -20,13 +24,30 @@ reg expected_active;
 
 function formal_dest_in_window;
     input [31 : 0] addr, remaining;
-    reg [32 : 0] endpoint;
+    input is_column;
+    reg [63 : 0] endpoint;
     begin
-        endpoint = {1'b0, addr} + {1'b0, remaining};
+        endpoint = {32'b0, addr} + (is_column ? {32'b0, remaining} * STRIDE
+                                              : {32'b0, remaining});
         formal_dest_in_window =
-            addr >= SRAM_BASE && endpoint <= {1'b0, SRAM_BASE | ~SRAM_MASK};
+            addr >= SRAM_BASE && endpoint <= {32'b0, SRAM_BASE | ~SRAM_MASK};
     end
 endfunction
+
+// Independent GO oracle in byte addresses and full-width arithmetic.
+wire [63 : 0] formal_last_pixel = {32'b0, shadow_dest} +
+                                  {32'b0, shadow_count} *
+                                      (column_go ? STRIDE : 32'd1);
+wire [63 : 0] formal_last_map_byte = {32'b0, mmio_req_data} + 64'd255;
+wire formal_legal_go =
+         formal_dest_in_window(shadow_dest, shadow_count, column_go) &&
+         formal_dest_in_window(
+             shadow_source, column_go ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST,
+             1'b0) &&
+         formal_dest_in_window(mmio_req_data, 32'd255, 1'b0) &&
+         mmio_req_data[7 : 0] == 0 &&
+         (formal_last_pixel < mmio_req_data ||
+          shadow_dest > formal_last_map_byte);
 
 always @(posedge clk)
 begin
@@ -68,10 +89,10 @@ begin
             if (dequeue)
                 assert (!reset && queue_level != 0 && !expected_active);
             assert (enqueue ==
-                    (mmio_accept && word_access && span_go && command_valid));
-            if ($past(mmio_accept && word_access && span_go && !command_valid))
+                    (mmio_accept && word_access && go && command_valid));
+            if ($past(mmio_accept && word_access && go && !command_valid))
                 assert (sticky_error);
-            if (full && word_access && span_go)
+            if (full && word_access && go)
                 assert (!mmio_req_ready);
             if (finished)
                 assert (expected_active);
@@ -79,23 +100,38 @@ begin
                 assert (active_packet[watched_bit] ==
                         $past(expected_packets[0]));
         end
+        begin : dropped_command
+            if (mmio_accept && word_access && go)
+                assert (enqueue == formal_legal_go);
+        end
         begin : valid_mmio_write
             if (mmio_accept && !mmio_req_can_fault && mmio_req_write)
-                assert (field_write || span_go || status_selected);
+                assert (field_write || go || status_selected);
         end
         begin : defined_status_bits
             assert ((status & ~32'h11f) == 0 &&
                     (mmio_rsp_data & ~32'h11f) == 0);
         end
+        begin : command_geometry
+            assert (span_dest_delta == shadow_count);
+            assert (column_dest_delta == {32'b0, shadow_count} * STRIDE);
+            assert (source_last_offset ==
+                    (column_go ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST));
+            assert (dest_step == (column ? STRIDE : 32'd1));
+            assert (spot == (column ? column_spot : span_spot));
+        end
         begin : fixed_address_bits
-            assert ((spot & ~SPAN_SOURCE_LAST) == 0);
+            assert ((span_spot & ~SPAN_SOURCE_LAST) == 0);
+            assert ((column_spot >> COLUMN_WRAP_BITS) == 0);
             assert (cmap_last[7 : 0] == 8'hff && sram_req_addr[1 : 0] == 0);
             assert (((dest | source | texel_addr | sram_req_addr |
                       {cmap_base, 8'b0} | {map_read_address, 2'b0}) &
                      (SRAM_MASK & ~SRAM_BASE)) == 0);
             assert ((count & SRAM_MASK) == 0);
             assert (source == 0 ||
-                    formal_dest_in_window(source, SPAN_SOURCE_LAST));
+                    formal_dest_in_window(
+                        source, column ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST,
+                        1'b0));
         end
         begin : map_request_ready
             if (!reset && state != MAP_RESPONSE)
@@ -107,7 +143,7 @@ begin
         end
         begin : transaction_safety
             if (expected_active)
-                assert (formal_dest_in_window(dest, count));
+                assert (formal_dest_in_window(dest, count, column));
             if (write_accept)
             begin
                 assert (expected_active && state == PIXEL_WRITE);
@@ -149,10 +185,11 @@ generate
             if (have_previous && formal_slot < queue_level)
             begin
                 assert (entry[watched_bit] == expected_packets[formal_slot]);
-                assert (
-                    formal_dest_in_window(entry[183 : 152], entry[151 : 120]));
-                assert (
-                    formal_dest_in_window(entry[55 : 24], SPAN_SOURCE_LAST));
+                assert (formal_dest_in_window(entry[183 : 152],
+                                              entry[151 : 120], entry[184]));
+                assert (formal_dest_in_window(
+                    entry[55 : 24],
+                    entry[184] ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST, 1'b0));
                 assert (({entry[23 : 0], 8'b0} & SRAM_MASK) == SRAM_BASE);
             end
     end

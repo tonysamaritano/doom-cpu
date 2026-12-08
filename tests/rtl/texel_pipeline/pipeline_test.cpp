@@ -2,13 +2,17 @@
 #include "Vtexel_pipeline.h"
 #include "texel_pipeline_regs.h"
 #include "verilated_cov.h"
+#include <algorithm>
 #include <cstdint>
+#include <deque>
+#include <iterator>
 #include <optional>
 #include <random>
 #include <vector>
 
 namespace
 {
+constexpr uint32_t screen_width = 320;
 constexpr uint32_t sram_base = 0x10000000;
 constexpr uint32_t sram_size = 0x80000;
 constexpr uint32_t sram_end = sram_base + sram_size - 1;
@@ -19,10 +23,44 @@ constexpr uint32_t cmap_c = sram_base + 0x6da00;
 constexpr uint32_t cmap_d = sram_base + 0x10500;
 constexpr uint32_t dest = sram_base + 0x403a0;
 
-struct Span
+enum class Draw
+{
+    span,
+    column
+};
+
+struct Command
 {
     uint32_t dest, count, pos, step, source, cmap;
+    Draw draw = Draw::span;
+
+    unsigned go_register() const
+    {
+        return draw == Draw::span ? TEXEL_PIPELINE_REG_SPAN_GO
+                                  : TEXEL_PIPELINE_REG_COLUMN_GO;
+    }
 };
+
+bool in_sram(uint64_t address)
+{
+    return address >= sram_base && address <= sram_end;
+}
+
+bool valid(Command command)
+{
+    const uint64_t last_pixel =
+        uint64_t{command.dest} +
+        uint64_t{command.count} *
+            (command.draw == Draw::span ? 1 : screen_width);
+    const uint64_t last_texture =
+        uint64_t{command.source} + (command.draw == Draw::span ? 4095 : 127);
+    const uint64_t last_cmap = uint64_t{command.cmap} + 255;
+    return in_sram(command.dest) && in_sram(last_pixel) &&
+           in_sram(command.source) && in_sram(last_texture) &&
+           in_sram(command.cmap) && in_sram(last_cmap) &&
+           (command.cmap % 256) == 0 &&
+           (last_pixel < command.cmap || last_cmap < command.dest);
+}
 
 struct Mmio
 {
@@ -65,11 +103,8 @@ class PipelineTest
   public:
     PipelineTest() : dut(&context), actual(sram_size), expected(sram_size)
     {
-        std::mt19937 random(37337);
-        for (auto &byte : actual)
-            byte = random() & 255;
-        expected = actual;
         reset();
+        seed_memory(37337);
     }
 
     CycleResult cycle(const CycleInput &input = {})
@@ -84,7 +119,9 @@ class PipelineTest
             dut.mmio_req_data = input.mmio->data;
             dut.mmio_req_mask = input.mmio->mask;
         }
-        dut.sram_req_ready = input.grant && !input.cpu_write;
+        const bool granted = input.grant && !input.cpu_write &&
+                             (!grant_rng || ((*grant_rng)() & 7) != 0);
+        dut.sram_req_ready = granted;
         dut.sram_rsp_valid = pending_sram && !input.reset;
         dut.sram_rsp_data = read_data;
         dut.sram_snoop_valid = 0;
@@ -98,6 +135,8 @@ class PipelineTest
         std::optional<MemoryRequest> snoop = input.cpu_write;
         if (accepted_sram && request->write)
             snoop = request;
+        if (request && !granted)
+            ++stalls;
         if (snoop)
         {
             dut.sram_snoop_valid = 1;
@@ -144,7 +183,12 @@ class PipelineTest
                   "engine SRAM request outside the aligned access contract");
             ++engine_accesses;
             if (request->write)
+            {
+                // Predict the next ordered write using the C reference and
+                // previously committed bytes, including writes before a reset.
+                check_pixel(*request);
                 engine_writes += store(actual, *request);
+            }
             else
             {
                 for (unsigned lane = 0; lane < 4; ++lane)
@@ -173,7 +217,23 @@ class PipelineTest
         CycleInput input;
         input.reset = true;
         cycle(input);
+        commands.clear();
         cycle();
+        check_image();
+    }
+
+    void seed_memory(uint32_t seed)
+    {
+        check(commands.empty(), "reseeded SRAM with work outstanding");
+        std::mt19937 random(seed);
+        for (auto &byte : actual)
+            byte = random() & 255;
+        expected = actual;
+    }
+
+    void randomize_grants(uint32_t seed)
+    {
+        grant_rng.emplace(seed);
     }
 
     void idle(bool grant = true)
@@ -214,38 +274,26 @@ class PipelineTest
         return value;
     }
 
-    void stage(Span span, bool grant = true)
+    void stage(Command command, bool grant = true)
     {
-        write(TEXEL_PIPELINE_REG_DEST, span.dest, grant);
-        write(TEXEL_PIPELINE_REG_COUNT, span.count, grant);
-        write(TEXEL_PIPELINE_REG_POS, span.pos, grant);
-        write(TEXEL_PIPELINE_REG_STEP, span.step, grant);
-        write(TEXEL_PIPELINE_REG_SOURCE, span.source, grant);
+        write(TEXEL_PIPELINE_REG_DEST, command.dest, grant);
+        write(TEXEL_PIPELINE_REG_COUNT, command.count, grant);
+        write(TEXEL_PIPELINE_REG_POS, command.pos, grant);
+        write(TEXEL_PIPELINE_REG_STEP, command.step, grant);
+        write(TEXEL_PIPELINE_REG_SOURCE, command.source, grant);
     }
 
-    void submit(Span span, bool grant = true)
+    void submit(Command command, bool grant = true)
     {
-        stage(span, grant);
-        write(TEXEL_PIPELINE_REG_SPAN_GO, span.cmap, grant);
-        model(span);
+        stage(command, grant);
+        write(command.go_register(), command.cmap, grant);
+        expect(command);
     }
 
-    void model(Span span)
+    void expect(Command command)
     {
-        if (!valid(span))
-            return;
-
-        // DoomGeneric's R_DrawSpan loop, using unsigned 32-bit positions.
-        do
-        {
-            const auto index = ((span.pos >> 4) & 0x0fc0) | (span.pos >> 26);
-            const auto texel = expected.at(span.source - sram_base + index);
-            expected.at(span.dest - sram_base) =
-                expected.at(span.cmap - sram_base + texel);
-            ++span.dest;
-            span.pos += span.step;
-            ++expected_writes;
-        } while (span.count--);
+        if (valid(command))
+            commands.push_back(command);
     }
 
     uint32_t drain()
@@ -257,6 +305,8 @@ class PipelineTest
             {
                 check((value & TEXEL_PIPELINE_STATUS_QUEUE_LEVEL_MASK) == 0,
                       "idle STATUS has queued work");
+                check(commands.empty(),
+                      "pipeline became idle before completing its commands");
                 check_image();
                 return value;
             }
@@ -269,6 +319,8 @@ class PipelineTest
     {
         check(engine_writes == expected_writes,
               "wrong number of accepted pixel writes");
+        if (actual == expected)
+            return;
         for (size_t i = 0; i < actual.size(); ++i)
         {
             if (actual[i] == expected[i])
@@ -276,7 +328,7 @@ class PipelineTest
             std::cerr << "SRAM mismatch at " << std::hex << (sram_base + i)
                       << std::dec << ", expected " << unsigned(expected[i])
                       << ", got " << unsigned(actual[i]) << '\n';
-            check(false, "SRAM differs from the R_DrawSpan reference");
+            check(false, "SRAM differs from the draw reference");
         }
     }
 
@@ -287,11 +339,11 @@ class PipelineTest
         cycle(input);
     }
 
-    unsigned accesses() const
+    uint64_t accesses() const
     {
         return engine_accesses;
     }
-    unsigned writes() const
+    uint64_t writes() const
     {
         return engine_writes;
     }
@@ -301,22 +353,50 @@ class PipelineTest
         context.coveragep()->write(path);
     }
 
-  private:
-    static bool in_sram(uint64_t address)
+    size_t remaining_commands() const
     {
-        return address >= sram_base && address <= sram_end;
+        return commands.size();
+    }
+    uint64_t stalled_cycles() const
+    {
+        return stalls;
     }
 
-    static bool valid(Span span)
+  private:
+    void check_pixel(const MemoryRequest &request)
     {
-        const uint64_t last_pixel = uint64_t{span.dest} + span.count;
-        const uint64_t last_texture = uint64_t{span.source} + 4095;
-        const uint64_t last_cmap = uint64_t{span.cmap} + 255;
-        return in_sram(span.dest) && in_sram(last_pixel) &&
-               in_sram(span.source) && in_sram(last_texture) &&
-               in_sram(span.cmap) && in_sram(last_cmap) &&
-               (span.cmap % 256) == 0 &&
-               (last_pixel < span.cmap || last_cmap < span.dest);
+        check(!commands.empty(),
+              "unexpected pixel write without an accepted command");
+        auto &command = commands.front();
+        // The pixel bodies of DoomGeneric's R_DrawSpan and R_DrawColumn.
+        const auto index =
+            command.draw == Draw::span
+                ? ((command.pos >> 4) & 0x0fc0) | (command.pos >> 26)
+                : (command.pos >> 16) & 127;
+        const auto texel = expected.at(command.source - sram_base + index);
+        const auto pixel = expected.at(command.cmap - sram_base + texel);
+        const unsigned lane = command.dest & 3;
+        const unsigned observed = (request.data >> (8 * lane)) & 255;
+        if (request.addr != (command.dest & ~3u) ||
+            request.mask != (1u << lane) || observed != pixel)
+        {
+            std::cerr << (command.draw == Draw::span ? "Span" : "Column")
+                      << " pixel at " << std::hex << command.dest << " value "
+                      << unsigned(pixel) << ", observed word at "
+                      << request.addr << " data " << request.data << " mask "
+                      << request.mask << std::dec << '\n';
+            check(false,
+                  "accepted pixel write differs from the draw reference");
+        }
+        expected.at(command.dest - sram_base) = pixel;
+        ++expected_writes;
+        if (command.count-- == 0)
+            commands.pop_front();
+        else
+        {
+            command.dest += command.draw == Draw::span ? 1 : screen_width;
+            command.pos += command.step;
+        }
     }
 
     static unsigned store(std::vector<uint8_t> &image, MemoryRequest request)
@@ -345,11 +425,14 @@ class PipelineTest
     VerilatedContext context;
     Vtexel_pipeline dut;
     std::vector<uint8_t> actual, expected;
+    std::deque<Command> commands;
+    std::optional<std::mt19937> grant_rng;
     std::optional<MemoryRequest> held_sram;
     std::optional<bool> pending_mmio_fault;
     bool pending_sram = false, pending_read = false;
     uint32_t read_data = 0;
-    unsigned engine_accesses = 0, engine_writes = 0, expected_writes = 0;
+    uint64_t engine_accesses = 0, engine_writes = 0, expected_writes = 0;
+    uint64_t stalls = 0;
 };
 
 void span_tests(PipelineTest &test)
@@ -372,13 +455,13 @@ void span_tests(PipelineTest &test)
 
     // Back-to-back GO requests share the shadow fields and supply distinct
     // colormaps. The second command intentionally rewrites the same pixels.
-    Span span{dest + 0xd00, 15, 0xfff00101, 0x2001c020, source, cmap_a};
+    Command span{dest + 0xd00, 15, 0xfff00101, 0x2001c020, source, cmap_a};
     test.stage(span);
     test.write(TEXEL_PIPELINE_REG_SPAN_GO, span.cmap);
-    test.model(span);
+    test.expect(span);
     span.cmap = cmap_b;
     test.write(TEXEL_PIPELINE_REG_SPAN_GO, span.cmap);
-    test.model(span);
+    test.expect(span);
     test.drain();
 
     // A drained CPU palette edit has to invalidate the cached map.
@@ -403,6 +486,55 @@ void span_tests(PipelineTest &test)
     check(test.drain() == 0, "drawing into another map was rejected");
 }
 
+void column_tests(PipelineTest &test)
+{
+    // Force a unique byte across the 127-to-0 wrap. The adjacent texel
+    // outside the column has a different palette entry.
+    test.cpu_edit(source, 2, 1);
+    test.cpu_edit(source + 124, 0x03000000, 8);
+    test.cpu_edit(source + 128, 4, 1);
+    test.cpu_edit(cmap_b, 0x30120000, 12);
+    test.cpu_edit(cmap_b + 4, 0xe5, 1);
+    test.submit(
+        {dest, 2, 0x007f0000, 0x00010000, source, cmap_b, Draw::column});
+    check(test.drain() == 0, "column wrap set STATUS error");
+    test.submit({dest + 3, 0, 0xff800000, 0, source, cmap_b, Draw::column});
+    check(test.drain() == 0, "one-pixel column set STATUS error");
+
+    // Tallest column, negative fraction wrapping to positive, and a
+    // negative step. Exercise both source and destination limits.
+    test.submit({dest + 1, 199, 0xfffef7e0, 0x00021ffb, source + 1, cmap_a,
+                 Draw::column});
+    test.submit({dest + 2, 32, 0x00021000, 0xfff68001, source + 2, cmap_c,
+                 Draw::column});
+    test.submit({sram_end - screen_width, 1, 0x007f0000, 0x10000,
+                 sram_end - 127, cmap_d, Draw::column});
+    check(test.drain() == 0, "valid columns set STATUS error");
+
+    // The first output edits the texel read by the next row. The palette
+    // remains disjoint from both the source and destination interval.
+    constexpr uint32_t alias = sram_base + 0x5400;
+    test.cpu_edit(alias + 4, 0x21, 1);
+    test.cpu_edit(alias + 8, 0x62, 1);
+    test.cpu_edit(cmap_b + 0x20, 0x00004300, 2);
+    test.cpu_edit(cmap_b + 0x40, 0xa7000000, 8);
+    test.cpu_edit(cmap_b + 0x60, 0x003d0000, 4);
+    test.submit(
+        {alias + 8, 1, 4u << 16, 4u << 16, alias, cmap_b, Draw::column});
+    check(test.drain() == 0,
+          "permitted column source/destination alias was rejected");
+
+    // Both GO modes share the queue and may change on back-to-back cycles.
+    Command queued{dest + 0x2800, 2, 0xffff0000, 0x10000, source, cmap_c};
+    test.stage(queued, false);
+    test.write(queued.go_register(), queued.cmap, false);
+    test.expect(queued);
+    queued.draw = Draw::column;
+    test.write(queued.go_register(), queued.cmap, false);
+    test.expect(queued);
+    check(test.drain() == 0, "mixed back-to-back GO sequence failed");
+}
+
 void queue_tests(PipelineTest &test)
 {
     // Stop SRAM after the first lookup and fill all eight waiting entries.
@@ -420,7 +552,8 @@ void queue_tests(PipelineTest &test)
            TEXEL_PIPELINE_STATUS_QUEUE_LEVEL_SHIFT) == 8,
           "full queue did not report its eight waiting commands");
 
-    const Span extra{dest + 0x1800, 4, 0xffc00000, 0xffc00, source + 1, cmap_c};
+    const Command extra{dest + 0x1800, 4,          0xffc00000,
+                        0xffc00,       source + 1, cmap_c};
     test.stage(extra, false);
     CycleInput input;
     input.mmio = Mmio{true, TEXEL_PIPELINE_REG_SPAN_GO, extra.cmap};
@@ -429,24 +562,24 @@ void queue_tests(PipelineTest &test)
         check(!test.cycle(input).mmio_accepted,
               "GO accepted into a full queue");
     test.send(*input.mmio);
-    test.model(extra);
+    test.expect(extra);
     check(test.drain() == 0, "queued valid spans set STATUS error");
 
     // Preserve accepted writes across reset while canceling the active span
     // and a younger command that is still waiting in the queue.
-    Span interrupted{dest + 0x2000, 31,         0xff0101ab,
-                     0x01020304,    source + 3, cmap_a};
+    const Command interrupted{dest + 0x2000, 31,     0xff0101ab,  0x01020304,
+                              source + 3,    cmap_a, Draw::column};
     test.stage(interrupted, false);
-    test.write(TEXEL_PIPELINE_REG_SPAN_GO, interrupted.cmap, false);
+    test.write(interrupted.go_register(), interrupted.cmap, false);
+    test.expect(interrupted);
     test.stage(extra, false);
     test.write(TEXEL_PIPELINE_REG_SPAN_GO, extra.cmap, false);
+    test.expect(extra);
     const auto before = test.writes();
     for (unsigned i = 0; i < 1000 && test.writes() < before + 3; ++i)
         test.idle();
     check(test.writes() == before + 3,
-          "could not interrupt the partially completed span");
-    interrupted.count = 2;
-    test.model(interrupted);
+          "could not interrupt the partially completed column");
     test.reset();
     check(test.drain() == 0, "reset left active work or an error");
 }
@@ -456,11 +589,13 @@ void reset_inflight_reads(PipelineTest &test)
     // Admit the largest span that fits before the last SRAM page and reset
     // it before issuing any write. Reset separately at the texel response,
     // map request, and map response phases.
-    const Span span{sram_base, sram_size - 257, 0, 0, source, sram_end - 255};
+    const Command span{sram_base, sram_size - 257, 0,
+                       0,         source,          sram_end - 255};
     for (unsigned elapsed = 0; elapsed < 3; ++elapsed)
     {
         test.stage(span, false);
         test.write(TEXEL_PIPELINE_REG_SPAN_GO, span.cmap, false);
+        test.expect(span);
         test.idle(false); // Move the queued span into the sequencer.
         test.idle();      // Accept the first texel read.
         for (unsigned i = 0; i < elapsed; ++i)
@@ -476,12 +611,12 @@ void access_tests(PipelineTest &test)
     test.send({false, TEXEL_PIPELINE_REG_DEST, 0, 15, true});
     test.send({true, TEXEL_PIPELINE_REG_DEST + 3, 0, 15, true});
     test.send({true, TEXEL_PIPELINE_REG_SPAN_GO, cmap_a, 3, true});
-    test.send({true, TEXEL_PIPELINE_REG_COLUMN_GO, cmap_a, 15, true});
+    test.send({false, TEXEL_PIPELINE_REG_COLUMN_GO, cmap_a, 15, true});
     test.send({false, TEXEL_PIPELINE_REG_STATUS, 0, 12, true});
     check(test.drain() == 0 && test.accesses() == 0,
           "malformed access changed STATUS or issued SRAM requests");
 
-    const Span invalid[] = {
+    const Command invalid[] = {
         {sram_base - 1, 0, 0, 0, source, cmap_a},
         {sram_end, 1, 0, 0, source, cmap_a},
         {dest, 0, 0, 0, sram_base - 4, cmap_a},
@@ -495,12 +630,19 @@ void access_tests(PipelineTest &test)
         {0xffffffff, 2, 0, 0, source, cmap_a},
         {dest, 0, 0, 0, 0xffffe000, cmap_a},
         {dest, 0, 0, 0, 0xfffff010, cmap_a},
+        {sram_end - screen_width + 1, 1, 0, 0, source, cmap_a, Draw::column},
+        {dest, 0, 0, 0, sram_end - 126, cmap_a, Draw::column},
+        {dest, 0x40000000, 0, 0, source, cmap_a, Draw::column},
+        {sram_base, 0xffffffff, 0, 0, source, cmap_b, Draw::column},
+        {cmap_a, 0, 0, 0, source, cmap_a, Draw::column},
+        {cmap_a - 1, 1, 0, 0, source, cmap_a, Draw::column},
+        {dest, 0, 0, 0, source, cmap_a + 1, Draw::column},
     };
 
-    for (Span span : invalid)
+    auto expect_rejected = [&test](Command command)
     {
         const auto before = test.accesses();
-        test.submit(span);
+        test.submit(command);
         check(test.drain() == TEXEL_PIPELINE_STATUS_ERROR,
               "bad span did not set sticky error");
         check(test.accesses() == before, "rejected span accessed SRAM");
@@ -512,6 +654,15 @@ void access_tests(PipelineTest &test)
               "write-one-to-clear did not clear sticky error");
         test.submit({dest, 1, 0xffffffff, 0x04000c00, source + 3, cmap_b});
         check(test.drain() == 0, "valid span failed after an error");
+    };
+    for (Command command : invalid)
+        expect_rejected(command);
+
+    // Exercise carries into every high bit of the widened column endpoint.
+    for (unsigned bit = 33; bit <= 40; ++bit)
+    {
+        const auto count = uint32_t((uint64_t{1} << bit) / screen_width + 1);
+        expect_rejected({dest, count, 0, 0, source, cmap_a, Draw::column});
     }
 
     test.submit(invalid[0]);
@@ -521,6 +672,123 @@ void access_tests(PipelineTest &test)
     test.reset();
     check(test.status() == 0, "reset did not clear sticky error");
 }
+constexpr uint32_t palettes[] = {cmap_a, cmap_b, cmap_c, cmap_d};
+
+Command random_command(std::mt19937 &random)
+{
+    Command command{};
+    do
+    {
+        command.draw = (random() & 1) ? Draw::span : Draw::column;
+        const unsigned stride = command.draw == Draw::span ? 1 : screen_width;
+        const unsigned texels = command.draw == Draw::span ? 4096 : 128;
+        const unsigned max_count = command.draw == Draw::span ? 319 : 199;
+        command.count = (random() & 127) == 0 ? max_count : random() % 8;
+        command.dest =
+            sram_base + random() % (sram_size - command.count * stride);
+        command.source = sram_base + random() % (sram_size - texels + 1);
+        command.cmap = palettes[random() % std::size(palettes)];
+        command.pos = random();
+        command.step = random();
+    } while (!valid(command));
+    return command;
+}
+
+void random_tests(PipelineTest &test)
+{
+    constexpr uint32_t seeds[] = {0x93502acf, 0xf08ac357, 0x1654de21,
+                                  0x6d27e154};
+    constexpr unsigned per_seed = 50000;
+    uint64_t drained_total = 0, accepted_total = 0, invalid_total = 0,
+             canceled_total = 0;
+    for (uint32_t seed : seeds)
+    {
+        std::cout << "Texel seed 0x" << std::hex << seed << std::dec
+                  << std::endl;
+        test.reset();
+        test.seed_memory(seed);
+        test.randomize_grants(seed ^ 0xfff162ac);
+        std::mt19937 random(seed ^ 0x616e8deb);
+        const auto stalls_before = test.stalled_cycles();
+        unsigned drained = 0, accepted = 0, invalid = 0, canceled = 0;
+        unsigned resets = 0, edits = 0;
+        uint64_t retained_pixels = 0;
+        while (drained < per_seed)
+        {
+            // A batch starts with drained SRAM, so CPU palette writes have
+            // a defined order relative to every command in this batch.
+            if ((random() & 3) == 0)
+            {
+                const uint32_t base = palettes[random() % std::size(palettes)];
+                const uint32_t offset = 4 * (random() % 64);
+                const uint32_t data = random();
+                const unsigned mask = 1 + random() % 15;
+                test.cpu_edit(base + offset, data, mask);
+                ++edits;
+            }
+            const unsigned batch =
+                std::min(2u + unsigned(random() % 7), per_seed - drained);
+            for (unsigned i = 0; i < batch; ++i)
+                test.submit(random_command(random));
+            accepted += batch;
+            drained += batch;
+
+            const bool reject_overlap = (random() & 31) == 0;
+            if (reject_overlap)
+            {
+                auto overlap = random_command(random);
+                overlap.dest = overlap.cmap + random() % 256;
+                overlap.count = random() % 8;
+                check(!valid(overlap), "random overlap case was not invalid");
+                test.submit(overlap);
+                ++invalid;
+            }
+            check(test.drain() ==
+                      (reject_overlap ? TEXEL_PIPELINE_STATUS_ERROR : 0),
+                  "random command batch reported wrong sticky error");
+            if (reject_overlap)
+                test.write(TEXEL_PIPELINE_REG_STATUS,
+                           TEXEL_PIPELINE_STATUS_ERROR);
+
+            if ((random() & 31) == 0)
+            {
+                const auto writes_before = test.writes();
+                const unsigned queued = 3 + random() % 5;
+                for (unsigned i = 0; i < queued; ++i)
+                    test.submit(random_command(random), false);
+                accepted += queued;
+                const unsigned clocks = random() % 640;
+                for (unsigned i = 0; i < clocks; ++i)
+                    test.idle();
+                canceled += test.remaining_commands();
+                retained_pixels += test.writes() - writes_before;
+                ++resets;
+                test.reset();
+                check(test.drain() == 0, "random reset left outstanding work");
+            }
+        }
+        const auto stalls = test.stalled_cycles() - stalls_before;
+        check(canceled && retained_pixels && invalid && edits && stalls,
+              "random run missed a reset, edit, rejection, or SRAM stall");
+        std::cout << "  " << accepted << " valid accepted, "
+                  << (accepted - canceled) << " completed (" << drained
+                  << " through normal drains), " << invalid
+                  << " rejected overlaps, " << canceled << " canceled by "
+                  << resets << " resets, " << retained_pixels
+                  << " pixels retained across reset, " << edits
+                  << " CPU edits, " << stalls << " SRAM stalls\n";
+        drained_total += drained;
+        accepted_total += accepted;
+        invalid_total += invalid;
+        canceled_total += canceled;
+    }
+    std::cout << "Texel totals: " << accepted_total << " valid accepted, "
+              << (accepted_total - canceled_total) << " completed, "
+              << drained_total << " through normal drains, " << invalid_total
+              << " rejected overlaps, " << canceled_total
+              << " reset cancellations\n";
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -530,6 +798,8 @@ int main(int argc, char **argv)
     const std::string_view mode = argv[1];
     if (mode == "span")
         span_tests(test);
+    else if (mode == "column")
+        column_tests(test);
     else if (mode == "queue")
     {
         queue_tests(test);
@@ -537,6 +807,8 @@ int main(int argc, char **argv)
     }
     else if (mode == "access")
         access_tests(test);
+    else if (mode == "random")
+        random_tests(test);
     else
         check(false, "unknown texel pipeline test");
     test.write_coverage(argv[2]);
