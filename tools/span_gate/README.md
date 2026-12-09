@@ -56,3 +56,37 @@ All eligible planes share the original painter order. Setup and pixels drain for
 The overlap summary gives the additional cycle savings relative to the fenced reference, concurrent CPU work, credit waits and final drain waits. Pixel service remains calibrated to the shipping RTL, with cold colormap cache per plane. The CPU grant mask is replayed at original inter-plane instruction timing and synthetic descriptor preparation uses the stated grant model. The experiment therefore projects service costs for a batching design rather than verifying the timing or memory safety of new firmware.
 
 Frames 2–40 supply the scored intervals. Their raw inter-plane CPU windows contain 2,895 clocks/frame, including two long cache allocation paths. Draining before those allocator entries leaves about 1,696 concurrent CPU clocks/frame at depth 2. Depths 2, 4 and all differ by under 60 clocks/frame in the replay, a small difference given the assumed descriptor preparation and arbitration timing.
+
+## Wall columns and mixed scheduling
+
+Capture the same ROM and compare to the same verified receipt. These commands also regenerate the independent span and wall commands and replay them together in the shipping TP0 FIFO.
+
+```sh
+wall=build/wall_gate
+python3 tools/span_gate/capture.py "$source" --output "$wall"
+python3 tools/span_gate/model.py "$wall"
+python3 tools/span_gate/wall_model.py "$wall"
+DOOM_SPAN_REPLAY="$PWD/$wall/predicted-spans.csv" \
+DOOM_WALL_REPLAY="$PWD/$wall/predicted-walls.csv" \
+    python3 tools/span_gate/capture.py "$source" --output "$wall/command-replay"
+python3 tools/span_gate/replay_wall.py "$wall" "$receipt/intervals.csv" "$wall/timing"
+python3 tools/span_gate/replay_wall.py "$wall" "$receipt/intervals.csv" \
+    "$wall/limited-pins" --pinned-kib 32 --scenario resident
+python3 tools/span_gate/mixed_handoff.py "$wall" "$wall/timing" \
+    --wall-timing "$wall/timing/wall_timing.csv"
+```
+
+`wall_timing.json` and `wall_timing.csv` summarize the scoring interval and each frame, respectively. `mixed_handoff.json` and `mixed_handoff.csv` compare the final regular plane to the first sprite columns with the earlier frame held fixed. The capture records allocator, CPU framebuffer routine, and fence entries throughout the benchmark. The audit verifies that the fence is the first such dependency after the final plane in all 39 scored frames. An optional archived retirement trace can cross-check these markers.
+
+The CPU still traverses and clips walls, determines visible tiers, updates `ceilingclip`, `floorclip` and visplane bounds, and handles empty draws. The CPU publishes a run context through 12 MMIO words and sends each visible tier in four MMIO words. The descriptor includes the clipped bounds, x coordinate and tier, scale, and source or texture context. The modeled hardware unpacks bounds from descriptor registers and uses ordered setup and pixel FIFOs of eight entries each. It holds each run context until its queued descriptors have consumed it. Retained CPU work replays observed SRAM grant positions and retains priority. New CPU preparation uses the stated synthetic grant patterns. Pixel SRAM requests have priority over setup requests. The existing wall texture math and `R_GetColumn` path remain available when an asset is cold or a column's texture offset is needed for masked drawing.
+
+The staged setup removes reciprocal, lighting and pixel dispatch work while the CPU still calculates the texture column for `R_GetColumn`. The resident setup also removes the measured texture-column math and hot per-column lookup for eligible tiers. Full texture-width pointer tables are built from the existing column offsets and previously resolved backing bases, using the following modeled costs.
+
+- The compact directory builder spends 16 clocks per entry and 32 clocks per protected backing. It reads the column directory and a resolved backing base, adds the offset, and writes one pointer. The alternative `resident_hot_api` scenario spends the measured hot `R_GetColumn` cost per entry plus six clocks for iteration and the pointer store.
+- Only already resolved resources qualify. The first-use composite remains in the original CPU path. A directory that would exceed the configured capacity, refer to a cold backing, or use a moving base falls back to staged setup. Default budgets are 16 KiB of pointer tables and 64 KiB of protected backing. DEMO1 uses 1,536 bytes of full-width pointer tables and 52,064 bytes of stable backing across four patch lumps and one composite. The model holds those buffers until the demo is done.
+- The hardware reads a 16 KiB SRAM copy of the ROM tangent table, estimated at 49,152 clocks to stage. At reference rates, modeled setup charges three shared SRAM reads for a staged tier or five for a resident tier, two cycles per dependent read, and 24 compute clocks per tier. The slow scenario changes descriptor preparation, setup latency and dependent-read cost. These rates are assumptions about an eventual implementation.
+- The column engine retains each observed command's grant and internal edge positions, excluding measured arbitration denials. All 27,833 column commands from frames 1–40 match three fixed clocks including dequeue, two grants per pixel, and 128 clocks on an observed colormap refill. The replay then reapplies CPU contention. Scenario differences do not assume a faster pixel datapath.
+
+For frames 2–40 the shipping baseline is 765,506 clocks/frame. Fenced regular spans alone give 669,191. Staged wall columns alone give 682,119. Resident wall columns give 542,068 alone, or 445,752 with fenced spans. The latter has 22.30% pixel busy and 28.83% combined setup and pixel busy. Slower setup gives 454,905 clocks/frame for the mixed path. Using the hot lookup API to fill the tables gives 446,238, and limiting protected backing to 32 KiB gives 462,331 with more staged fallbacks. The scored compact table construction adds 2,080 clocks in total. Warmup includes 4,224 additional directory and pin clocks and the tangent table upload.
+
+Serializing the same resident wall setup and pixel work per tier gives 497,302 clocks/frame in the mixed path. The matched comparison attributes about 51,550 clocks/frame to intra-wall CPU and TP0 overlap. The modeled wall pass drains before the regular-plane pass in all 39 scored frames, so removing that boundary wait saves zero clocks in this trace. Ordering sprite submissions behind the final plane gives 443,267 clocks/frame, with 22.52% pixel busy and 29.12% combined TP0 busy. The matched model saves 2,485 clocks/frame with an eight-entry sprite staging queue. It charges one clock per staged command and 24 clocks for pinning and unpinning the flat, and moves the original release behind the final fence. It preserves CPU SRAM priority and column painter order. Both schedules reach the fence idle and carry the same poll overhead. The integrated busy estimate uses the union of setup and pixel service, with queued sprite wait tracked separately. The forced sprite service matches the original busy window in every scored frame. These results use this workload's visibility, backing-buffer lifetimes, and calibrated column service under modeled descriptor timing.

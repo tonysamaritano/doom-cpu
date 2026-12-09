@@ -25,6 +25,25 @@ PINNED_ELF = "b37036385dd26d9f4f2d4bd2b7a41381b8f7f3cda036f92de4e389049d8e1184"
 PINNED_ROM = "68ef11b1f7715f4ab278ab3809d204c1b9edd396678ba55c0f5a968618ebfe5c"
 # Offsets correspond to the pinned ELF disassembly. Sampling is at retirement.
 SITES = {
+    "wall_begin": ("R_RenderSegLoop", 0),
+    "wall_end": ("R_RenderSegLoop", 0x5F8),
+    "wall_x": ("R_RenderSegLoop", 0x1DC),
+    "wall_math_begin": ("R_RenderSegLoop", 0x2E8),
+    "wall_math_split": ("R_RenderSegLoop", 0x34C),
+    "wall_math_end": ("R_RenderSegLoop", 0x3BC),
+    "wall_mid_get": ("R_RenderSegLoop", 0x138),
+    "wall_top_get": ("R_RenderSegLoop", 0x464),
+    "wall_bottom_get": ("R_RenderSegLoop", 0x558),
+    "wall_mid_draw": ("R_RenderSegLoop", 0x154),
+    "wall_top_draw": ("R_RenderSegLoop", 0x480),
+    "wall_bottom_draw": ("R_RenderSegLoop", 0x574),
+    "sprite_begin": ("R_DrawVisSprite", 0),
+    "sprite_end": ("R_DrawVisSprite", 0x1A4),
+    "masked_seg_begin": ("R_RenderMaskedSegRange", 0),
+    "masked_seg_end": ("R_RenderMaskedSegRange", 0x280),
+    "wall_lookup_base": ("R_GetColumn", 0xB0),
+    "wall_lookup_cache": ("R_GetColumn", 0x7C),
+    "wall_composite_build": ("R_GetColumn", 0xA0),
     "draw_planes_end": ("R_DrawPlanes", 0x408),
     "sky_begin": ("R_DrawPlanes", 0x23C),
     "masked_begin": ("R_DrawMasked", 0),
@@ -32,6 +51,15 @@ SITES = {
     "flat_cache_end": ("R_DrawPlanes", 0x308),
     "zone_alloc": ("Z_Malloc", 0),
     "zone_free": ("Z_Free", 0),
+    "texel_fence": ("tp_fence", 0),
+    "fuzz_column": ("R_DrawFuzzColumn", 0),
+    "fuzz_column_low": ("R_DrawFuzzColumnLow", 0),
+    "translated_column": ("R_DrawTranslatedColumn", 0),
+    "translated_column_low": ("R_DrawTranslatedColumnLow", 0),
+    "cpu_column_low": ("R_DrawColumnLow", 0),
+    "cpu_span_low": ("R_DrawSpanLow", 0),
+    "video_erase": ("R_VideoErase", 0),
+    "view_border": ("R_DrawViewBorder", 0),
     "normal_begin": ("R_DrawPlanes", 0x2DC),  # Regular branch, before caching flat
     "normal_release": ("R_DrawPlanes", 0x210),  # Call to release flat
     "normal_end": ("R_DrawPlanes", 0x214),  # Return from release
@@ -47,6 +75,12 @@ LOOKUPS = """
     basexscale baseyscale cachedheight cacheddistance cachedxstep cachedystep
     columnofs distscale ds_source finecosine finesine fixedcolormap planeheight
     planezlight viewx viewy viewz viewangle xtoviewangle ylookup yslope
+    bottomfrac bottomstep bottomtexture ceilingclip centery finetangent walllights
+    floorclip markceiling markfloor maskedtexture midtexture pixhigh pixhighstep
+    pixlow pixlowstep rw_bottomtexturemid rw_centerangle rw_distance rw_midtexturemid
+    rw_offset rw_scale rw_scalestep rw_stopx rw_toptexturemid rw_x segtextured
+    lumpinfo texturecolumnlump texturecolumnofs texturecompositesize texturewidthmask topfrac
+    topstep toptexture viewheight
 """.split()
 
 
@@ -181,6 +215,8 @@ def verify(output, baseline, sim, rom, elf, probe):
     }.items()}
     if replay := os.environ.get("DOOM_SPAN_REPLAY"):
         provenance["replay_commands"] = digest(Path(replay))
+    if replay := os.environ.get("DOOM_WALL_REPLAY"):
+        provenance["wall_replay_commands"] = digest(Path(replay))
     (output / "capture-verification.json").write_text(
         json.dumps({"frames_matched": 40, "intervals_matched": 39,
                     "sha256": provenance}, indent=2) + "\n")

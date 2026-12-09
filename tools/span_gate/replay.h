@@ -1,10 +1,11 @@
-// Replace a just-enqueued TP0 span with the independently generated command.
+// Replace a just-enqueued TP0 command with the independently generated command.
 // This keeps the observed CPU, bus and queue timing while replaying TP0 writes.
 #ifndef DOOM_CPU_SPAN_GATE_REPLAY_H
 #define DOOM_CPU_SPAN_GATE_REPLAY_H
 
 #include "Vrisc_doom_soc___024root.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -20,26 +21,43 @@ class SpanReplay
     {
         uint64_t frame;
         uint64_t cycle;
+        bool column;
         std::array<uint32_t, 6> fields;
     };
 
   public:
     SpanReplay()
     {
-        const char *path = std::getenv("DOOM_SPAN_REPLAY");
-        if (!path)
-            return;
+        if (const char *path = std::getenv("DOOM_SPAN_REPLAY"))
+        {
+            load(path, false);
+            check_spans = true;
+        }
+        if (const char *path = std::getenv("DOOM_WALL_REPLAY"))
+            load(path, true);
+        std::sort(commands.begin(), commands.end(),
+                  [](const Row &a, const Row &b)
+                  {
+                      return a.cycle < b.cycle;
+                  });
+    }
+
+  private:
+    void load(const char *path, bool column)
+    {
         std::ifstream file(path);
         if (!file)
-            throw std::runtime_error("cannot open predicted span command CSV");
+            throw std::runtime_error("cannot open predicted TP0 command CSV");
         std::string row;
         std::getline(file, row);
         if (!row.empty() && row.back() == '\r')
             row.pop_back();
-        if (row != "frame,plane,y,x1,x2,cycle,dest,count,position,step,source,"
-                   "colormap")
+        const std::string fields =
+            ",cycle,dest,count,position,step,source,colormap";
+        if (row !=
+            (column ? "frame,run,x,tier,y" : "frame,plane,y,x1,x2") + fields)
             throw std::runtime_error(
-                "unexpected predicted span command CSV columns");
+                "unexpected predicted TP0 command CSV columns");
         while (std::getline(file, row))
         {
             std::istringstream line(row);
@@ -49,11 +67,12 @@ class SpanReplay
                 std::string field;
                 if (!std::getline(line, field, ','))
                     throw std::runtime_error(
-                        "incomplete predicted span command row");
+                        "incomplete predicted TP0 command row");
                 cell = std::stoull(field);
             }
             commands.push_back({cells[0],
                                 cells[5],
+                                column,
                                 {uint32_t(cells[6]), uint32_t(cells[7]),
                                  uint32_t(cells[8]), uint32_t(cells[9]),
                                  uint32_t(cells[10]), uint32_t(cells[11])}});
@@ -61,17 +80,25 @@ class SpanReplay
         enabled = true;
     }
 
+  public:
     void sample(const Vrisc_doom_soc___024root &root, uint64_t frame,
                 uint64_t cycle)
     {
         if (!enabled ||
-            !root.risc_doom_soc__DOT__with_tp0__DOT__tp0__DOT__enqueue ||
-            root.risc_doom_soc__DOT__with_tp0__DOT__tp0__DOT__column_go)
+            !root.risc_doom_soc__DOT__with_tp0__DOT__tp0__DOT__enqueue)
             return;
-        if (used == commands.size() || commands[used].frame != frame ||
-            commands[used].cycle != cycle)
+        const bool column =
+            root.risc_doom_soc__DOT__with_tp0__DOT__tp0__DOT__column_go;
+        if (used == commands.size() || commands[used].cycle > cycle)
+        {
+            if (check_spans && !column)
+                throw std::runtime_error("unexpected retained span command");
+            return;
+        }
+        if (commands[used].frame != frame || commands[used].cycle != cycle ||
+            commands[used].column != column)
             throw std::runtime_error(
-                "predicted span command does not match its queue slot");
+                "predicted TP0 command does not match its queue slot");
         slot = root.risc_doom_soc__DOT__with_tp0__DOT__tp0__DOT__queue_write;
         pending = true;
     }
@@ -80,10 +107,12 @@ class SpanReplay
     {
         if (!pending)
             return;
-        const auto &[dest, count, position, step, source, colormap] =
-            commands[used++].fields;
-        const bool disjoint =
-            uint64_t(dest) + count < source || uint64_t(source) + 4095 < dest;
+        const auto &[frame, cycle, column, fields] = commands[used++];
+        const auto &[dest, count, position, step, source, colormap] = fields;
+        const uint64_t end =
+            uint64_t(dest) + uint64_t(count) * (column ? 320 : 1);
+        const uint64_t source_end = uint64_t(source) + (column ? 127 : 4095);
+        const bool disjoint = end < source || source_end < dest;
         auto &entry =
             root.risc_doom_soc__DOT__with_tp0__DOT__tp0__DOT__queue[slot];
         // FIFO layout is {overlap_safe, column, dest, count, position, step,
@@ -93,17 +122,19 @@ class SpanReplay
         entry[2] = (step >> 8) | (position << 24);
         entry[3] = (position >> 8) | (count << 24);
         entry[4] = (count >> 8) | (dest << 24);
-        entry[5] = (dest >> 8) | (uint32_t(disjoint) << 25);
+        entry[5] =
+            (dest >> 8) | (uint32_t(column) << 24) | (uint32_t(disjoint) << 25);
         pending = false;
     }
 
     void finish() const
     {
         if (used != commands.size())
-            throw std::runtime_error("unconsumed predicted span commands");
+            throw std::runtime_error("unconsumed predicted TP0 commands");
     }
 
   private:
+    bool check_spans = false;
     bool enabled = false;
     bool pending = false;
     unsigned slot = 0;
