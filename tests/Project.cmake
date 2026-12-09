@@ -86,7 +86,9 @@ endblock()
 
 include("${CMAKE_CURRENT_LIST_DIR}/physical/Tests.cmake")
 add_test(NAME viewer.def-lef
-    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/layout.cjs" "${PROJECT_SOURCE_DIR}/tools/html/layout.js")
+    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/layout.cjs" "${PROJECT_SOURCE_DIR}/tools/viewer/layout.js")
+add_test(NAME viewer.model
+    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/model.cjs" "${CMAKE_COMMAND}")
 add_test(NAME toolchain.configure-recovery COMMAND "${CMAKE_COMMAND}"
     "-DMODULE=${PROJECT_SOURCE_DIR}/cmake/LLVM.cmake"
     "-DWORK=${PROJECT_BINARY_DIR}/tests/llvm-recovery" -P "${CMAKE_CURRENT_LIST_DIR}/cmake/LlvmBuildRecovery.cmake")

@@ -1,0 +1,224 @@
+"use strict";
+
+// The film's on-screen layer, drawn on a 2D canvas over each rendered frame:
+// titles, captions, credits, the cycle/fetch/retire readouts, stage labels
+// hung from points on the die, and the five-slot pipeline strip. Every value
+// shown comes from the bake (readouts, retirements, occupancy) or the shot.
+function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stageColor }) {
+  const bake = activity.source;
+  const { stageOfCell } = activity;
+  const { centerX, centerY } = stack;
+  const smooth = smoother;
+  // ---- Readouts ------------------------------------------------------------
+  const readout = (name, tick) => {
+    const r = bake.readouts[name];
+    let value = r.initial;
+    for (const [t, v] of r.events) { if (t > tick) break; value = v; }
+    return value;
+  };
+  function lastRetire(tick) {
+    return bake.retirements.findLast(event => event.at <= tick);
+  }
+  const hex = n => "0x" + (n >>> 0).toString(16).padStart(8, "0");
+  const asmAt = (pc, absolute) =>
+    (edit.programs ?? []).find(p => absolute >= p.from && absolute < p.to)?.asm[String(pc)];
+
+  // Each stage's label sits over its densest patch of cells.
+  const anchors = (() => {
+    const bin = 10, grid = new Map();
+    layout.cells.forEach(([, master, x, y, w, h], cell) => {
+      if (fillerCell(master)) return;
+      const key = stageOfCell(cell) + "," + Math.floor((x + w / 2) / bin) + "," + Math.floor((y + h / 2) / bin);
+      grid.set(key, (grid.get(key) ?? 0) + 1);
+    });
+    return Array.from({ length: 7 }, (_, s) => {
+      let best = [0, centerX, centerY];
+      for (const [key] of grid) {
+        const [k, i, j] = key.split(",").map(Number);
+        if (k !== s) continue;
+        let n = 0;
+        for (let di = -1; di <= 1; ++di) for (let dj = -1; dj <= 1; ++dj) n += grid.get(s + "," + (i + di) + "," + (j + dj)) ?? 0;
+        if (n > best[0]) best = [n, (i + 0.5) * bin, (j + 0.5) * bin];
+      }
+      return best.slice(1);
+    });
+  })();
+  const css = (c, a = 1) => "rgba(" + c.map(v => Math.round(255 * Math.min(1, Math.pow(v, 0.8)))).join(",") + "," + a + ")";
+
+  function text(string, x, y, font, color, align = "left", alpha = 1) {
+    if (alpha <= 0.001 || !string) return;
+    ctx.globalAlpha = alpha;
+    ctx.font = font;
+    ctx.textAlign = align;
+    ctx.fillStyle = color;
+    ctx.fillText(string, x, y);
+    ctx.globalAlpha = 1;
+  }
+  const fadeIn = (t, a, b) => clamp01((t - a) / (b - a));
+  const shade = (y0, y1, a0, a1) => {
+    const g = ctx.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, "rgba(0,0,0," + a0 + ")");
+    g.addColorStop(1, "rgba(0,0,0," + a1 + ")");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y0, W, y1 - y0);
+  };
+  const sans = (weight, size) => weight + " " + size + "px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+  const mono = (weight, size) => weight + " " + size + "px Menlo, 'SF Mono', Consolas, monospace";
+  function rounded(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  }
+  // Labels hang from a point on each stage's layer.
+  function labels(t, stage) {
+    for (const label of edit.labels ?? []) {
+      const alpha = Math.min(fadeIn(t, label.from, label.from + 0.6), 1 - fadeIn(t, label.to - 0.6, label.to));
+      if (alpha <= 0.001) continue;
+      const s = label.stage, [ax, ay] = label.at ?? anchors[s];
+      const p = new THREE.Vector3(...stack.world(ax, ay, 0)).add(new THREE.Vector3(0, stage.lift[s] + lift(label.height ?? 1), 0));
+      const v = p.clone().project(camera);
+      if (v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) continue;
+      const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H;
+      const side = label.side ?? 1, reach = 70 * alpha;
+      const rise = label.rise ?? 70, ex = x + side * (40 + reach), ey = y - rise;
+      const color = stageColor[s];
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = css(color, 0.9);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + side * 40, ey);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      ctx.fillStyle = css(color);
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      const align = side > 0 ? "left" : "right", tx = ex + side * 12;
+      text(label.text, tx, ey + 10, sans(700, 34), css(color), align, alpha);
+      text(label.sub, tx, ey + 44, sans(400, 22), "rgba(236,230,216,0.8)", align, alpha);
+    }
+  }
+  // Five slots read from the pipeline registers. A word slides to the next
+  // stage on the clock edge that moves it.
+  const STAGE_TITLES = ["FETCH", "DECODE", "EXECUTE", "MEMORY", "WRITE BACK"];
+  function strip(t, tick) {
+    const alpha = Math.max(0, ...[].concat(edit.strip ?? []).map(w =>
+      Math.min(fadeIn(t, w.from, w.from + 0.8), 1 - fadeIn(t, w.to - 0.8, w.to))));
+    if (alpha <= 0.01) return;
+    const cycles = bake.pipeline;
+    let k = cycles.findIndex(c => c[0] > tick);
+    if (k < 0) k = cycles.length - 1;
+    const now = cycles[k], before = cycles[k - 1] ?? [now[0] - 2, -1, -1, -1, -1, -1];
+    const edge = before[0], a = smooth(clamp01((tick - edge) / 0.8));
+    const slotW = 262, slotH = 62, gap = 22, x0 = (W - 5 * slotW - 4 * gap) / 2, y0 = H - 122;
+    const slotX = s => x0 + s * (slotW + gap);
+    ctx.globalAlpha = alpha;
+    shade(H - 300, H, 0, 0.75);
+    for (let s = 0; s < 5; ++s) {
+      const c = stageColor[s], busy = now[1 + s] >= 0;
+      text(STAGE_TITLES[s], slotX(s) + 4, y0 - 14, sans(700, 19), css(c, busy ? 1 : 0.55), "left", alpha);
+      ctx.globalAlpha = alpha;
+      rounded(slotX(s), y0, slotW, slotH, 10);
+      ctx.fillStyle = "rgba(8,10,14,0.55)";
+      ctx.fill();
+      ctx.strokeStyle = css(c, busy ? 0.85 : 0.3);
+      ctx.lineWidth = busy ? 2.5 : 1.5;
+      ctx.stroke();
+      if (s < 4) {
+        const cx = slotX(s) + slotW + gap / 2, cy = y0 + slotH / 2;
+        ctx.strokeStyle = "rgba(236,230,216,0.35)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - 4, cy - 7);
+        ctx.lineTo(cx + 3, cy);
+        ctx.lineTo(cx - 4, cy + 7);
+        ctx.stroke();
+      }
+    }
+    const absolute = bake.from + now[0];
+    function pill(pc, position, colorFrom, colorTo, opacity, scale = 1) {
+      if (opacity <= 0.01) return;
+      const color = mixRGB(stageColor[colorFrom], stageColor[colorTo], clamp01(position - colorFrom));
+      const w = (slotW - 14) * scale, h = (slotH - 14) * scale;
+      const x = x0 + position * (slotW + gap) + (slotW - w) / 2, y = y0 + (slotH - h) / 2;
+      ctx.globalAlpha = alpha * opacity;
+      rounded(x, y, w, h, 8);
+      ctx.fillStyle = css(color, 0.92);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      const asm = asmAt(pc, absolute);
+      text(asm ?? hex(pc), x + w / 2, y + h / 2 + 8, mono(600, asm ? 22 : 19), asm ? "#0b0d10" : "rgba(11,13,16,0.6)",
+        "center", alpha * opacity);
+    }
+    for (let s = 0; s < 5; ++s) {
+      const pc = now[1 + s];
+      if (pc < 0) continue;
+      if (s > 0 && before[s] === pc && before[1 + s] !== pc) pill(pc, s - 1 + a, s - 1, s, 1);
+      else if (before[1 + s] === pc) pill(pc, s, s, s, 1);
+      else pill(pc, s - 0.35 * (1 - a), s, s, a, 0.85 + 0.15 * a);
+    }
+    for (let s = 0; s < 5; ++s) {
+      const pc = before[1 + s];
+      if (pc < 0 || now[1 + s] === pc || (s < 4 && now[2 + s] === pc)) continue;
+      // A finished word leaves to the right; a discarded one fades in place.
+      if (s === 4) pill(pc, 4 + 0.45 * a, 4, 4, 1 - a);
+      else pill(pc, s, s, s, (1 - a) * 0.8, 1 - 0.15 * a);
+    }
+    // Committed results rise out of write back.
+    for (const r of bake.retirements) {
+      const age = tick - r.at;
+      if (age < 0 || age > 2.4 || !r.write || !r.rd) continue;
+      const rise = smooth(clamp01(age / 2.4));
+      const value = Math.abs(r.data | 0) < 1e5 ? String(r.data | 0) : hex(r.data);
+      text("r" + r.rd + " ← " + value, slotX(4) + slotW, y0 - 50 - 40 * rise, mono(700, 34),
+        css(stageColor[4]), "right", alpha * (1 - rise * rise));
+    }
+    // The heartbeat: a pulse on every rising edge, and the cycle count.
+    const beat = Math.exp(-Math.max(0, tick - edge) * 2.2);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(243,196,122," + (0.25 + 0.75 * beat) + ")";
+    ctx.beginPath();
+    ctx.arc(x0 - 46, y0 + slotH / 2, 7 + 6 * beat, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    text("CYCLE " + String(Math.floor(absolute / 2)).padStart(3, "0"), x0 - 72, y0 + slotH / 2 + 9, mono(500, 24),
+      "rgba(236,230,216,0.85)", "right", alpha);
+  }
+  function hud(t, tick, stage) {
+    const ink = "#ece6d8", dim = "rgba(236,230,216,0.6)", accent = "#f3c47a";
+    shade(0, 260, 0.5, 0);
+    shade(H - 240, H, 0, 0.65);
+    for (const title of edit.titles ?? []) {
+      const alpha = Math.min(fadeIn(t, title.from, title.from + 1.1), 1 - fadeIn(t, title.to - 1, title.to));
+      text(title.text, 96, 140, sans(600, 58), ink, "left", alpha);
+      text(title.sub, 98, 192, sans(400, 26), dim, "left", alpha);
+    }
+    const readouts = edit.readouts;
+    const live = readouts ? Math.min(fadeIn(t, readouts.from, readouts.from + 0.8),
+      1 - fadeIn(t, readouts.to - 0.8, readouts.to)) : 0;
+    if (live > 0.01) {
+      const reset = readout("reset", tick);
+      text("CYCLE " + String(Math.floor((bake.from + tick) / 2)).padStart(4, "0") + (reset ? "   RESET" : ""), 96, H - 150,
+        mono(500, 26), reset ? accent : ink, "left", live);
+      text("FETCH " + hex(readout("imem_req_addr", tick)), 96, H - 112, mono(500, 26), dim, "left", live);
+      const r = lastRetire(tick);
+      if (r) {
+        const program = (edit.programs ?? []).find(p => r.at + bake.from >= p.from && r.at + bake.from < p.to);
+        const asm = program?.asm[String(r.pc)] ?? "";
+        const fresh = Math.exp(-2 * (tick - r.at) / Math.max(1, edit.glow.captionTicks)) > 0.2;
+        text("RETIRE " + hex(r.pc) + "  " + asm, 96, H - 74, mono(500, 26), ink, "left", live);
+        if (r.write && r.rd) text("r" + r.rd + " ← " + (r.data | 0), W - 96, H - 74, mono(600, 44),
+          fresh ? accent : ink, "right", live);
+      }
+      (edit.credits ?? []).forEach((line, i) => text(line, W - 96, 64 + 28 * i, sans(400, 20), dim, "right", live));
+    }
+    labels(t, stage);
+    strip(t, tick);
+    for (const caption of edit.captions ?? []) {
+      const alpha = Math.min(fadeIn(t, caption.from, caption.from + 0.5), 1 - fadeIn(t, caption.to - 0.5, caption.to));
+      text(caption.text, W / 2, edit.captionY ?? 196, sans(500, 34), ink, "center", alpha);
+    }
+  }
+  return hud;
+}

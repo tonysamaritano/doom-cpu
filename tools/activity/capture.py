@@ -71,7 +71,8 @@ def capture(args, work):
         sdk_flags = ["-CFLAGS", sysroot, "-LDFLAGS", sysroot]
     subprocess.run([args.verilator.resolve(), "--cc", "--exe", "--build", "-j", "4", "--trace-vcd", "--trace-underscore",
                     "--trace-depth", "1", "--top-module", "risc_doom_core", "-Wno-fatal",
-                    "-CFLAGS", "-DCORE_CAPTURE_VCD=1 -DTEST_ICACHE=0 -DTEST_RD32IM=0 -std=c++17",
+                    "-CFLAGS", " ".join(["-DCORE_CAPTURE_VCD=1 -DTEST_ICACHE=0 -DTEST_RD32IM=0 -std=c++17",
+                                         *("-D" + d for d in args.define)]),
                     *sdk_flags, args.netlist.resolve(), "cells.v", args.harness.resolve()], cwd=work, check=True, env=environment)
 
     with TemporaryDirectory(prefix="capture-", dir=work) as directory:
@@ -85,7 +86,7 @@ def capture(args, work):
             raise ValueError("Capture harness or its inputs changed during capture")
         receipt = {"bundle": bundle_hash, "vcd": file_digest(pending),
                    "mapped": hashes["risc_doom_core.v"], "liberty": hashes[args.liberty.name],
-                   "harness": harness_hash, "run": inputs, "log": file_digest(log)}
+                   "harness": harness_hash, "defines": args.define, "run": inputs, "log": file_digest(log)}
         temporary = Path(directory) / "capture-source.json"
         temporary.write_text(json.dumps(receipt, indent=2) + "\n")
         pending.replace(work / "capture.vcd")
@@ -97,6 +98,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("bundle", "provenance", "netlist", "liberty", "harness", "work", "yosys", "verilator"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--define", action="append", default=[],
+                        help="NAME=VALUE for the harness build, such as the configuration's TEST_* switches")
     parser.add_argument("run", nargs="*", help="extra arguments for the harness after the VCD path")
     args = parser.parse_args()
     work = args.work.resolve()

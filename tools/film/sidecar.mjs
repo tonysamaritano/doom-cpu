@@ -9,20 +9,20 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
-import shotModule from "./shot.js";
+import viewer from "../viewer/node.cjs";
 
 const [activityPath, shotPath, outPath] = process.argv.slice(2);
 if (!outPath) throw Error("usage: sidecar.mjs ACTIVITY.json SHOT.json OUT.json");
 const activity = JSON.parse(await readFile(activityPath, "utf8"));
 const shot = JSON.parse(await readFile(shotPath, "utf8"));
 const defaults = JSON.parse(await readFile(new URL("defaults.json", import.meta.url), "utf8"));
-const edit = shotModule.resolveFilmShot(defaults, shot, activity);
+const edit = viewer.resolveFilmShot(defaults, shot, activity);
 if (!activity.pipeline) throw Error("Bake has no pipeline occupancy");
 const keys = edit.time;
 if (keys.some(([, tick], i) => i > 0 && tick < keys[i - 1][1]))
   throw Error("Pipeline sidecar requires nondecreasing trace ticks");
-const firstTick = shotModule.filmTickAt(keys, 0);
-const lastTick = shotModule.filmTickAt(keys, edit.duration);
+const firstTick = viewer.filmTickAt(keys, 0);
+const lastTick = viewer.filmTickAt(keys, edit.duration);
 
 // Shot time keys map seconds to ticks; invert the piecewise-linear map.
 function seconds(tick) {

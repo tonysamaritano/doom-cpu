@@ -1,24 +1,22 @@
 // Pack one routed layout, its baked activity, a shot and the film runtime into
 // a single HTML page that plays in a browser and exports frame by frame.
 import { readFile, writeFile, rename, rm } from "node:fs/promises";
-import { gzipSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
-import { readBundle, digest } from "../activity/inputs.mjs";
-import shotModule from "./shot.js";
+import viewer from "../viewer/node.cjs";
+const { readBundle, digest, packEmbedded: pack, resolveFilmShot, modules, source } = viewer;
 
 const [bundle, activityFile, editFile, output] = process.argv.slice(2);
 if (!output) throw Error("Usage: node build.mjs viewer.zip activity.json shot.json film.html");
 const { def, libraries } = readBundle(bundle);
 const files = [def, ...libraries];
-const pack = text => gzipSync(Buffer.from(text), { level: 9 }).toString("base64");
 const defaults = JSON.parse(await readFile(new URL("defaults.json", import.meta.url), "utf8"));
 const shot = JSON.parse(await readFile(editFile, "utf8"));
 const activityText = await readFile(activityFile, "utf8");
 const baked = JSON.parse(activityText);
 if (baked.sources?.bundle !== await digest(bundle)) throw Error("Activity belongs to a different physical bundle");
-const edit = shotModule.resolveFilmShot(defaults, shot, baked);
-const source = async path => readFile(new URL(path, import.meta.url), "utf8");
-const scripts = await Promise.all(["../html/vendor/three.min.js", "../html/layout.js", "shot.js", "nangate45.js", "scene.js", "film.js"].map(source));
+const edit = resolveFilmShot(defaults, shot, baked);
+// The film page runs the viewer's scripts, in the order modules.js declares.
+const scripts = [...modules.model, ...modules.core, ...modules.film].map(source);
 const json = value => JSON.stringify(value).replaceAll("<", "\\u003c");
 const geometry = pack(JSON.stringify(files));
 const activity = pack(activityText);

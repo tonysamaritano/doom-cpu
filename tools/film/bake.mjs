@@ -6,8 +6,8 @@
 // that cell's input net, which covers the clock tree and repair buffers.
 import { readFile, writeFile, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import layoutModule from "../html/layout.js";
-import { readBundle, digest } from "../activity/inputs.mjs";
+import viewer from "../viewer/node.cjs";
+const { readBundle, digest, parseLayout } = viewer;
 import { scanVcd } from "../activity/trace.mjs";
 import { STAGE_NAMES, pipelineStages, pipelineOccupancy } from "./stages.mjs";
 
@@ -25,7 +25,7 @@ if (receiptFile) {
   sources.capture = { mapped, liberty, harness, run, log };
 }
 const { def, libraries } = readBundle(bundle);
-const layout = layoutModule.parseLayout(def, libraries, true);
+const layout = parseLayout(def, libraries, true);
 // Logical equivalences for Nangate45 post-mapping buffer insertion.
 function bufferFunction(master) {
   if (/^(BUF|CLKBUF)_X\d+$/.test(master)) return "same";

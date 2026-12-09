@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import shotModule from "../../tools/film/shot.js";
-import nangate45 from "../../tools/film/nangate45.js";
+import viewer from "../../tools/viewer/node.cjs";
+const shotModule = viewer, nangate45 = viewer;
 assert.deepEqual(nangate45.representativeFrontEnd([], 1), { diffusion: [], poly: [], contacts: [] });
 const front = nangate45.representativeFrontEnd([[0.1, 0.15, 0.2, 0.45], [0.48, 0.15, 0.58, 0.45]], 1);
 assert.equal(front.poly.length, 1);
@@ -227,12 +227,13 @@ $upscope`).replace("$dumpvars", "$dumpvars\n0c\n1v\nb0000 p")
   assert.match(invocation([pack[0], "reroute.zip", ...pack.slice(2)]).stderr, /different physical bundle/);
   assert.deepEqual(readFileSync(join(root, "film.html")), original);
   if (process.argv.includes("--video")) {
-    const viewer = new URL("../../tools/html/", import.meta.url);
-    const document = readFileSync(new URL("index.html", viewer), "utf8");
-    const inputs = JSON.stringify({ def, lef, html }).replaceAll("<", "\\u003c");
+    const viewerDir = new URL("../../tools/viewer/", import.meta.url);
+    const document = readFileSync(new URL("index.html", viewerDir), "utf8");
+    const zip = readFileSync(join(root, "layout.zip")).toString("base64");
+    const inputs = JSON.stringify({ zip, html }).replaceAll("<", "\\u003c");
     const smoke = `<script>addEventListener("load", async () => {
       try {
-        const { def, lef, html } = ${inputs};
+        const { zip, html } = ${inputs};
         function choose(id, name, data) {
           const target = window.document.getElementById(id);
           const files = new DataTransfer();
@@ -249,8 +250,7 @@ $upscope`).replace("$dumpvars", "$dumpvars\n0c\n1v\nb0000 p")
         }
         const el = id => window.document.getElementById(id);
         window.loadWaferSurface = async () => { throw Error("test surface decode"); };
-        choose("defFile","layout.def",def);
-        choose("lefFiles","tech.lef",lef);
+        choose("bundleFiles","layout.zip",Uint8Array.from(atob(zip), c => c.charCodeAt(0)));
         el("loader").requestSubmit();
         await waitFor(() => el("viewport").querySelector("canvas"));
         if (!el("message").textContent.includes("test surface decode")) throw Error("missing surface warning");
@@ -271,7 +271,7 @@ $upscope`).replace("$dumpvars", "$dumpvars\n0c\n1v\nb0000 p")
       } catch (error) { window.document.body.dataset.smoke = error.message; }
     });</script>`;
     const testPage = join(root, "viewer-test.html");
-    writeFileSync(testPage, document.replace("<head>", '<head><base href="' + viewer.href + '">')
+    writeFileSync(testPage, document.replace("<head>", '<head><base href="' + viewerDir.href + '">')
       .replace("</body>", () => smoke + "</body>"));
     const chrome = process.env.CHROME || (process.platform === "darwin" ?
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "chromium");

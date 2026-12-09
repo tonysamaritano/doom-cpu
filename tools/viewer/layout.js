@@ -11,8 +11,15 @@ function placementTransform(layout, index) {
   return [a, b, c, d, x + (a < 0 || c < 0 ? w : 0), y + (b < 0 || d < 0 ? h : 0)];
 }
 
+// Physical-only cells: fill, well taps and antenna diodes carry no logic.
+const fillerCell = master => /^(FILLCELL|TAPCELL|ANTENNA)/.test(master);
+
 // Read the rectilinear geometry emitted by OpenROAD. Coordinates in the
 // returned model are microns; layer indices follow technology LEF stack order.
+// Every placed instance is a cell, whatever its LEF CLASS: standard cells,
+// pad and corner cells, hard macros such as SRAMs, and artwork blocks.
+// `macroClass` keeps the class so a renderer can treat them differently, and
+// `obstructions` keeps OBS shapes, which describe blocked area, not devices.
 function parseLayout(def, lefFiles, selectedNets) {
   const clean = text => text.replace(/#[^\n]*/g, "");
   def = clean(def);
@@ -24,6 +31,10 @@ function parseLayout(def, lefFiles, selectedNets) {
   const pinDirections = new Map();
   const terminals = new Map();
   const cellArtwork = new Map();
+  const obstructions = new Map();
+  const macroClass = new Map();
+  // Cut width between routing layer i and i + 1, indexed by the lower layer.
+  const cuts = [null];
   const orientations = [];
   const viaLayers = new Map();
 
@@ -46,7 +57,11 @@ function parseLayout(def, lefFiles, selectedNets) {
         thickness: thick ? Number(thick[1]) : 0.13,
         estimated: !bottom || !thick
       });
+    } else if (kind === "LAYER" && /\bTYPE\s+CUT\s*;/.test(body)) {
+      const width = body.match(/\bWIDTH\s+([\d.eE+-]+)\s*;/);
+      if (layers.length > 1 && width) cuts[layers.length - 1] = Number(width[1]);
     } else if (kind === "MACRO") {
+      macroClass.set(name, body.match(/^\s*CLASS\s+(\w+)/m)?.[1].toUpperCase() ?? "CORE");
       const size = body.match(/\bSIZE\s+(\S+)\s+BY\s+(\S+)\s*;/);
       if (selectedNets) {
         const directions = new Map();
@@ -72,6 +87,18 @@ function parseLayout(def, lefFiles, selectedNets) {
           }
         }
         cellArtwork.set(name, shapes);
+        const blocked = [];
+        for (const [, obs] of body.matchAll(/^\s*OBS\s*$([\s\S]*?)^\s*END\s*$/gm)) {
+          let layer;
+          for (const [, kind, args] of obs.matchAll(/\b(LAYER|RECT)\s+([^;]+);/g)) {
+            if (kind === "LAYER") layer = args.trim().split(/\s+/)[0];
+            else {
+              const coords = args.trim().split(/\s+/).map(Number);
+              if (layer && coords.length === 4 && coords.every(Number.isFinite)) blocked.push({ layer, coords });
+            }
+          }
+        }
+        if (blocked.length) obstructions.set(name, blocked);
       }
     } else if (kind === "VIA") {
       viaLayers.set(name, Array.from(body.matchAll(/\bLAYER\s+(\S+)\s*;/g), m => m[1]));
@@ -196,8 +223,6 @@ function parseLayout(def, lefFiles, selectedNets) {
       nets.push([net, section === "SPECIALNETS", segments, vias]);
     }
   }
-  return { name, die, layers, cells, pins, fills, nets, terminals, cellArtwork, orientations };
+  return { name, die, layers, cuts, cells, pins, fills, nets, terminals, cellArtwork, obstructions, macroClass,
+    orientations };
 }
-
-// The offline clip compiler consumes the same physical model as the viewer.
-if (typeof module !== "undefined") module.exports = { parseLayout };

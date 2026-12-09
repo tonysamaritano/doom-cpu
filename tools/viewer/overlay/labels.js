@@ -1,9 +1,10 @@
 "use strict";
 
-function makePinLabels(pins, die, layerFor) {
+// Pin labels: one sprite per top-level pin, placed on screen beside the die
+// edge nearest the pin without overlapping other labels, with a leader line.
+// `planeOf(layer)` gives the scene height of a layer, or null when hidden.
+function makePinLabels(pins, die, world, planeOf) {
   const [x0, y0, x1, y1] = die;
-  const centerX = (x0 + x1) / 2;
-  const centerY = (y0 + y1) / 2;
   const scene = new THREE.Scene();
   const height = 22;
   const colors = { INPUT: "#a0dfff", OUTPUT: "#ffd295" };
@@ -74,10 +75,7 @@ function makePinLabels(pins, die, layerFor) {
   function arrange(camera, w, h, mode, toolbarBottom) {
     camera.updateMatrixWorld();
     const view = [mode, w, h, toolbarBottom, ...camera.matrixWorld.elements,
-      ...camera.projectionMatrix.elements, ...labels.map(({ layer }) => {
-        const group = layerFor(layer);
-        return group.visible ? group.position.y : "-";
-      })].join(",");
+      ...camera.projectionMatrix.elements, ...labels.map(({ layer }) => planeOf(layer) ?? "-")].join(",");
     if (view === lastView) return;
     lastView = view;
     occupied.length = 0;
@@ -87,15 +85,15 @@ function makePinLabels(pins, die, layerFor) {
     for (const label of labels) {
       const { x, y, layer, out, width, sprite, normal, color } = label;
       sprite.visible = false;
-      const group = layerFor(layer);
+      const layerPlane = planeOf(layer);
       if (mode === "overview" && (occupied.length >= 8 || /\[(?!0\])\d+\]/.test(label.name))) continue;
-      if (mode === "off" || !group.visible || (mode === "outputs" && !out) || (mode === "inputs" && label.direction !== "INPUT")) continue;
-      const plane = group.position.y + 0.4;
-      anchor.set(x - centerX, plane, centerY - y).project(camera);
+      if (mode === "off" || layerPlane === null || (mode === "outputs" && !out) || (mode === "inputs" && label.direction !== "INPUT")) continue;
+      const plane = layerPlane + 0.4;
+      anchor.set(...world(x, y, plane)).project(camera);
       const px = (anchor.x + 1) * w / 2;
       const py = (1 - anchor.y) * h / 2;
       if (anchor.z < -1 || anchor.z > 1 || px < 0 || px > w || py < 0 || py > h) continue;
-      tip.set(x - centerX + normal[0], plane, centerY - y + normal[1]).project(camera);
+      tip.set(...world(x, y, plane)).add(new THREE.Vector3(normal[0], 0, normal[1])).project(camera);
       const dx = (tip.x - anchor.x) * w;
       const dy = (anchor.y - tip.y) * h;
       const magnitude = Math.hypot(dx, dy);
@@ -129,7 +127,7 @@ function makePinLabels(pins, die, layerFor) {
       const endX = THREE.MathUtils.clamp(px, placed.x0, placed.x1);
       const endY = THREE.MathUtils.clamp(py, placed.y0, placed.y1);
       tip.set(2 * endX / w - 1, 1 - 2 * endY / h, anchor.z).unproject(camera);
-      position.setXYZ(vertices, x - centerX, plane, centerY - y);
+      position.setXYZ(vertices, ...world(x, y, plane));
       position.setXYZ(vertices + 1, tip.x, tip.y, tip.z);
       colorsBuffer.setXYZ(vertices, color.r, color.g, color.b);
       colorsBuffer.setXYZ(vertices + 1, color.r, color.g, color.b);

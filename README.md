@@ -189,7 +189,7 @@ The core areas are given in the preceding table. The shared tp0 peripheral occup
 
 ## Explore the hardware
 
-Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45`, `risc-doom-core-nangate45` (RD32I), or `risc-doom-core-rd32im-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle’s extracted files in the [layout viewer](tools/html/index.html).
+Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45`, `risc-doom-core-nangate45` (RD32I), or `risc-doom-core-rd32im-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle ZIP in the [layout viewer](tools/viewer/index.html) ([docs](docs/architecture/viewer.md)).
 
 Build `risc-doom-core-rd32i-nangate45-characterization` or `risc-doom-core-rd32imd-nangate45-characterization` to extract timing with the two-SRAM fixture. Each target publishes `timing-receipt.json` beside the viewer bundle. Its `closed` field reports whether the typical-corner analysis passed its clock, constraint, setup, hold, slew, and capacitance checks. A completed analysis with violations still produces a receipt and detailed logs. The receipt binds the routed database, timing models, constraints, extraction rules, timing report, and SPEF by SHA-256.
 

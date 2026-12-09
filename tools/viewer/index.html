@@ -5,14 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Physical layout viewer</title>
   <link rel="stylesheet" href="style.css">
-  <script defer src="vendor/three.min.js"></script>
-  <script defer src="layout.js"></script>
-  <script defer src="surfaces/rd32i-wafer.js"></script>
-  <script defer src="effects.js"></script>
-  <script defer src="io-labels.js"></script>
-  <script defer src="activity-time.js"></script>
-  <script defer src="activity-overlay.js"></script>
-  <script defer src="viewer.js"></script>
+  <script src="modules.js"></script>
+  <script>
+    // Load the viewer's scripts in the order modules.js declares.
+    for (const file of [...VIEWER_MODULES.model, ...VIEWER_MODULES.core, ...VIEWER_MODULES.app]) {
+      const script = document.createElement("script");
+      script.src = file;
+      script.async = false;
+      document.head.append(script);
+    }
+  </script>
 </head>
 <body>
   <header>
@@ -20,11 +22,10 @@
     <dl class="stats" id="stats"></dl>
   </header>
   <form id="loader">
-    <label>Routed DEF <input id="defFile" type="file" accept=".def" required></label>
-    <div>
-      <label>Add technology and cell LEFs <input id="lefFiles" type="file" accept=".lef,.tlef" multiple></label>
-      <ul id="libraries" aria-label="Selected LEFs"></ul>
-    </div>
+    <label>Physical bundle ZIP, or a routed DEF and its LEFs
+      <input id="bundleFiles" type="file" accept=".zip,.def,.lef,.tlef" multiple required></label>
+    <label>Activity (optional): a film bake JSON or a compiled clip HTML
+      <input id="activityFile" type="file" accept=".json,.html"></label>
     <button type="submit">Open layout</button>
     <output id="message" role="status"></output>
   </form>
@@ -34,6 +35,7 @@
       <div id="viewport" tabindex="0" aria-label="3D viewport. Arrow keys orbit, plus and minus zoom."></div>
       <div class="view-toolbar">
         <div class="camera">
+          <span id="modes" role="group" aria-label="Mode"></span>
           <button id="top" type="button" aria-pressed="true">Wafer</button>
           <button id="perspective" type="button" aria-pressed="false">Layered</button>
           <button id="reset" type="button">Reset view</button>
@@ -57,9 +59,8 @@
       </div>
     </section>
     <aside>
-      <details class="stack-controls"><summary>Circuit activity</summary>
-        <label>Compiled clip <input id="activityFile" type="file" accept=".html"></label>
-        <div id="activityControls" hidden><button id="activityPlay">Play</button>
+      <details class="stack-controls" id="activityPanel"><summary>Circuit activity</summary>
+        <div id="activityControls" hidden><button id="activityPlay" type="button">Play</button>
           <input id="activityFrame" type="range" min="0" value="0" aria-label="Activity frame">
         </div>
         <output id="activityStatus" aria-live="polite"></output>

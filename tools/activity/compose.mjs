@@ -1,9 +1,8 @@
 // Compile a verified physical ZIP, a VCD, and an edit into a portable player.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, rm } from "node:fs/promises";
-import { readBundle, digest } from "./inputs.mjs";
-import layoutModule from "../html/layout.js";
-const { parseLayout } = layoutModule;
+import viewer from "../viewer/node.cjs";
+const { readBundle, digest, parseLayout, source } = viewer;
 import { readTrace } from "./trace.mjs";
 
 const [bundle, vcd, editFile, output, receiptFile] = process.argv.slice(2);
@@ -73,8 +72,8 @@ for (const [key, expected] of Object.entries(edit.sha256 ?? {})) {
   if (data.sources[key] !== expected) throw Error("Input digest mismatch: " + key);
 }
 const template = await readFile(new URL("player.html", import.meta.url), "utf8");
-const player = (await Promise.all(["../html/activity-time.js", "player.js"].map(name =>
-  readFile(new URL(name, import.meta.url), "utf8")))).join("\n");
+// The player shares the viewer's frame-to-tick mapping.
+const player = [source("timeline.js"), await readFile(new URL("player.js", import.meta.url), "utf8")].join("\n");
 const tmp = output + "." + randomUUID() + ".tmp";
 try {
   await writeFile(tmp, template.replace("/*PLAYER*/", () => player)

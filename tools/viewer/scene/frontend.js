@@ -46,5 +46,3 @@ function representativeFrontEnd(rects, width) {
     [Math.max(0.03, columns[0] - 0.075), b0, Math.min(width - 0.03, columns.at(-1) + 0.075), b1]) : [];
   return { diffusion, poly, contacts };
 }
-
-if (typeof module !== "undefined") module.exports = { representativeFrontEnd };

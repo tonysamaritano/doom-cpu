@@ -1,119 +1,156 @@
 "use strict";
 
-// Keep the sharp layout at display resolution. Only the light halo is softened.
-function makeBloom(renderer) {
-  const plate = new THREE.WebGLRenderTarget(1, 1);
-  plate.samples = renderer.capabilities.isWebGL2 ? Math.min(4, renderer.capabilities.maxSamples) : 0;
-  const blurX = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
-  const blurY = blurX.clone();
-  const quadScene = new THREE.Scene();
-  const quadCamera = new THREE.Camera();
-  const vertexShader = `
-    varying vec2 coord;
-    void main() {
-      coord = uv;
-      gl_Position = vec4(position.xy, 0.0, 1.0);
-    }`;
-  const blur = new THREE.ShaderMaterial({
-    vertexShader, depthTest: false, depthWrite: false,
-    uniforms: { source: { value: null }, stride: { value: new THREE.Vector2() }, extract: { value: false } },
-    fragmentShader: `
-      varying vec2 coord;
-      uniform sampler2D source;
-      uniform vec2 stride;
-      uniform bool extract;
-      vec3 sampleLight(float offset) {
-        vec3 c = texture2D(source, coord + offset * stride).rgb;
-        float peak = max(max(c.r, c.g), c.b);
-        return extract ? c * smoothstep(0.14, 0.55, peak) : c;
-      }
-      void main() {
-        vec3 glow = 0.227027 * sampleLight(0.0);
-        glow += 0.316216 * (sampleLight(1.385) + sampleLight(-1.385));
-        glow += 0.070270 * (sampleLight(3.231) + sampleLight(-3.231));
-        gl_FragColor = vec4(glow, 1.0);
-      }`
-  });
-  const composite = new THREE.ShaderMaterial({
-    vertexShader, depthTest: false, depthWrite: false,
-    uniforms: { plate: { value: plate.texture }, glow: { value: blurY.texture } },
-    fragmentShader: `
-      varying vec2 coord;
-      uniform sampler2D plate;
-      uniform sampler2D glow;
-      void main() {
-        vec3 color = texture2D(plate, coord).rgb + 1.1 * texture2D(glow, coord).rgb;
-        gl_FragColor = vec4(color, 1.0);
-        #include <colorspace_fragment>
-      }`
-  });
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blur);
-  quad.frustumCulled = false;
-  quadScene.add(quad);
-  const size = new THREE.Vector2();
-  return function render(scene, camera) {
-    renderer.getDrawingBufferSize(size);
-    plate.setSize(size.x, size.y);
-    const w = Math.max(1, Math.ceil(size.x / 2));
-    const h = Math.max(1, Math.ceil(size.y / 2));
-    blurX.setSize(w, h);
-    blurY.setSize(w, h);
-    renderer.setRenderTarget(plate);
-    renderer.render(scene, camera);
-    quad.material = blur;
-    const radius = 2 * renderer.getPixelRatio();
-    blur.uniforms.stride.value.set(radius / size.x, 0);
-    blur.uniforms.source.value = plate.texture;
-    blur.uniforms.extract.value = true;
-    renderer.setRenderTarget(blurX);
-    renderer.render(quadScene, quadCamera);
-    blur.uniforms.stride.value.set(0, radius / size.y);
-    blur.uniforms.source.value = blurX.texture;
-    blur.uniforms.extract.value = false;
-    renderer.setRenderTarget(blurY);
-    renderer.render(quadScene, quadCamera);
-    quad.material = composite;
-    renderer.setRenderTarget(null);
-    renderer.render(quadScene, quadCamera);
+// The micrograph material: an optical illustration of the exposed stack, as a
+// reflected-light microscope shows it, with thin-film interference colour per
+// layer. Film thicknesses are art-directed in nanometres; DEF/LEF supplies
+// geometry, not optical process parameters. It draws the same instanced wire
+// and via specs as the stack look, plus a block per cell and the die.
+//
+// Per-instance finish comes from the layer table (stack.js): the vertex stage
+// looks up colour, film and reflectance by the instance's layer and kind.
+// `wafer` blends the eye toward a straight-down view for the orthographic
+// lens; `stackTop` and `opticalDensity` attenuate buried metal.
+
+function micrographUniforms(layout, stack, surface) {
+  const id = [...Array(16).keys()];
+  const layer = i => stack.layers[i];
+  const color = c => new THREE.Color(c);
+  return {
+    dieSize: { value: stack.size }, wafer: { value: 1 },
+    stackTop: { value: 0 }, opticalDensity: { value: 0 },
+    uScale: { value: 1 }, uH1: { value: stack.H1 },
+    uLayerColor: { value: id.map(i => color(layer(i)?.color ?? 0)) },
+    uLayerFilm: { value: id.map(i => layer(i)?.film ?? 0) },
+    // Visibility: per routing layer, and per kind (signal, power, fill, cell
+    // metal, via, power via, pin; see KIND in stack.js).
+    uLayerOn: { value: id.map(() => 1) }, uKindOn: { value: Object.keys(KIND).map(() => 1) },
+    uSignal: { value: MICROGRAPH.signal.reflectance },
+    uPower: { value: color(MICROGRAPH.power.color) }, uPowerRefl: { value: MICROGRAPH.power.reflectance },
+    uVia: { value: color(MICROGRAPH.via.color) }, uViaFilm: { value: MICROGRAPH.via.film },
+    uViaRefl: { value: MICROGRAPH.via.reflectance },
+    uPin: { value: color(MICROGRAPH.pin.color) }, uPinFilm: { value: MICROGRAPH.pin.film },
+    uPinRefl: { value: MICROGRAPH.pin.reflectance },
+    uNetGlow: { value: null }, uCellGlow: { value: null }, uGlowWidth: { value: 256 },
+    ...(surface && { surfaceImage: { value: surface }, surfaceWeight: { value: 1 } })
   };
 }
 
-// Optical illustration of the exposed stack. Film thicknesses are art-directed
-// in nanometres; DEF/LEF supplies geometry, not optical process parameters.
-function dieMaterial(color, dieSize, thickness, reflectance, wafer, optics, surface, pins) {
+const MICROGRAPH_VARYINGS = `
+  varying vec3 point;
+  varying vec3 face;
+  varying vec3 base;
+  varying float thickness, reflectance, owner;
+  varying vec2 localMicrons;
+  varying vec2 halfSpan;`;
+const MICROGRAPH_COMMON = `
+  uniform float uScale, uH1;
+  uniform vec3 uLayerColor[16];
+  uniform float uLayerFilm[16], uLayerOn[16], uKindOn[${Object.keys(KIND).length}];
+  uniform float uSignal, uPowerRefl, uViaFilm, uViaRefl, uPinFilm, uPinRefl;
+  uniform vec3 uPower, uVia, uPin;
+  ${MICROGRAPH_VARYINGS}
+  float liftY(float y) { return y <= uH1 ? y : uH1 + (y - uH1) * uScale; }
+  float layerOn(float layer) {
+    int l = int(layer + 0.5);
+    float on = 0.;
+    for (int k = 0; k < 16; ++k) if (k == l) on = uLayerOn[k];
+    return on;
+  }
+  float kindOn(int kind) {
+    float on = 0.;
+    for (int k = 0; k < ${Object.keys(KIND).length}; ++k) if (k == kind) on = uKindOn[k];
+    return on;
+  }
+  // Layer and kind pick the finish; a hidden instance collapses off screen.
+  bool finishOf(vec2 tag) {
+    int kind = int(tag.y + 0.5);
+    vec3 layerColor = uLayerColor[0];
+    float film = 0.;
+    for (int k = 0; k < 16; ++k) if (float(k) == tag.x) { layerColor = uLayerColor[k]; film = uLayerFilm[k]; }
+    base = layerColor; thickness = film; reflectance = uSignal;
+    float on = layerOn(tag.x) * kindOn(kind);
+    if (kind == ${KIND.power}) { base = uPower; reflectance = uPowerRefl; }
+    if (kind == ${KIND.via} || kind == ${KIND.powerVia}) {
+      base = uVia; thickness = uViaFilm; reflectance = uViaRefl;
+      // A via shows with the layer it lands on; power vias also need power.
+      on = layerOn(tag.x + 1.) * kindOn(${KIND.via}) * (kind == ${KIND.powerVia} ? kindOn(${KIND.power}) : 1.);
+    }
+    if (kind == ${KIND.fill}) on = layerOn(tag.x) * kindOn(${KIND.signal});
+    if (kind == ${KIND.pin}) { base = uPin; thickness = uPinFilm; reflectance = uPinRefl; }
+    return on > 0.5;
+  }`;
+const HIDDEN = "gl_Position = vec4(2., 2., 2., 1.); return;";
+
+// Vertex programs over the spec attributes of specs.js.
+const MICROGRAPH_VERTEX = {
+  lines: `${MICROGRAPH_COMMON}
+    attribute vec4 box;
+    attribute vec3 slab;
+    attribute vec2 tag;
+    void main() {
+      if (!finishOf(tag)) { ${HIDDEN} }
+      owner = slab.z;
+      point = vec3(box.x + position.x * box.z, liftY(slab.x) + position.y * slab.y, box.y + position.z * box.w);
+      halfSpan = 0.5 * box.zw;
+      localMicrons = position.xz * box.zw;
+      face = normal;
+      gl_Position = projectionMatrix * viewMatrix * vec4(point, 1.0);
+    }`,
+  vias: `${MICROGRAPH_COMMON}
+    attribute vec4 cut, span;
+    attribute vec2 tag;
+    void main() {
+      if (!finishOf(tag)) { ${HIDDEN} }
+      owner = cut.w;
+      float bottom = liftY(span.x) + 0.5 * span.y - 0.02;
+      float top = liftY(span.z) - 0.5 * span.w + 0.02;
+      point = vec3(cut.x + position.x * cut.z, mix(bottom, top, position.y + 0.5), cut.y + position.z * cut.z);
+      halfSpan = vec2(0.5 * cut.z);
+      localMicrons = position.xz * cut.z;
+      face = normal;
+      gl_Position = projectionMatrix * viewMatrix * vec4(point, 1.0);
+    }`,
+  // Cell footprints from specs.js, raised into blocks standing on the die.
+  cells: `${MICROGRAPH_VARYINGS}
+    uniform vec3 uCellColor, uFillerColor;
+    uniform float uCellFilm, uCellRefl, uCellHeight, uFillerHeight;
+    attribute vec4 cell, meta;
+    void main() {
+      bool filler = meta.y > 0.5;
+      owner = meta.z;
+      base = filler ? uFillerColor : uCellColor;
+      thickness = uCellFilm; reflectance = uCellRefl;
+      point = vec3(cell.x + position.x * cell.z, position.y * (filler ? uFillerHeight : uCellHeight), cell.y + position.z * cell.w);
+      halfSpan = 0.5 * cell.zw;
+      localMicrons = position.xz * cell.zw;
+      face = normal;
+      gl_Position = projectionMatrix * viewMatrix * vec4(point, 1.0);
+    }`,
+  // An ordinary mesh: the die body.
+  plain: `${MICROGRAPH_VARYINGS}
+    uniform vec3 uBase;
+    uniform float uFilm, uRefl;
+    void main() {
+      vec4 world = modelMatrix * vec4(position, 1.0);
+      point = world.xyz;
+      halfSpan = 0.5 * vec2(modelMatrix[0].x, modelMatrix[2].z);
+      localMicrons = position.xz * 2.0 * halfSpan;
+      face = normal;
+      base = uBase; thickness = uFilm; reflectance = uRefl; owner = -1.;
+      gl_Position = projectionMatrix * viewMatrix * world;
+    }`
+};
+
+function micrographMaterial(uniforms, program, extra = {}, defines = {}) {
   return new THREE.ShaderMaterial({
-    defines: { ...(pins && { CELL_SURFACE: 1 }), ...(surface && { DIE_SURFACE: 1 }) },
-    uniforms: {
-      ...pins,
-      ...optics,
-      ...surface,
-      base: { value: new THREE.Color(color) },
-      dieSize: { value: dieSize },
-      thickness: { value: thickness },
-      reflectance: { value: reflectance },
-      wafer
-    },
-    extensions: { derivatives: true },
-    vertexShader: `
-      varying vec3 point;
-      varying vec3 face;
-      varying vec3 tint;
-      varying vec2 localMicrons;
-      varying vec2 halfSpan;
-      void main() {
-        vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
-        point = world.xyz;
-        halfSpan = 0.5 * vec2(instanceMatrix[0].x, instanceMatrix[2].z);
-        localMicrons = position.xz * 2.0 * halfSpan;
-        // All layout boxes are axis aligned, including the stretched vias.
-        face = normal;
-        tint = vec3(1.0);
-        #ifdef USE_INSTANCING_COLOR
-          tint = instanceColor;
-        #endif
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }`,
-    fragmentShader: `
+    defines: { ...defines, ...(uniforms.surfaceImage && { DIE_SURFACE: 1 }) },
+    uniforms: { ...uniforms, ...extra },
+    vertexShader: MICROGRAPH_VERTEX[program],
+    fragmentShader: `${MICROGRAPH_FRAGMENT}`
+  });
+}
+
+const MICROGRAPH_FRAGMENT = `
       #ifdef CELL_SURFACE
         uniform sampler2D pinArtwork;
         uniform vec2 extent;
@@ -123,11 +160,12 @@ function dieMaterial(color, dieSize, thickness, reflectance, wafer, optics, surf
         uniform sampler2D surfaceImage;
         uniform float surfaceWeight;
       #endif
-      uniform vec3 base;
-      uniform float dieSize, thickness, reflectance, wafer, stackTop, opticalDensity;
+      uniform float dieSize, wafer, stackTop, opticalDensity, uGlowWidth;
+      uniform sampler2D uNetGlow, uCellGlow;
       varying vec3 point;
       varying vec3 face;
-      varying vec3 tint;
+      varying vec3 base;
+      varying float thickness, reflectance, owner;
       varying vec2 localMicrons;
       varying vec2 halfSpan;
       void main() {
@@ -166,7 +204,7 @@ function dieMaterial(color, dieSize, thickness, reflectance, wafer, optics, surf
         float rolled = clamp(1.0 - min(inset.x, inset.y) / max(0.001, min(0.18, width * 0.60)), 0., 1.);
         float bevel = rolled * sign(inset.x < inset.y ? localMicrons.x : -localMicrons.y);
         float glint = smoothstep(0.08, 0.86, bevel) * max(face.y, 0.);
-        vec3 body = mix(base * tint, vec3(0.92, 0.68, 0.32), metal) * (0.18 + 0.82 * film);
+        vec3 body = mix(base, vec3(0.92, 0.68, 0.32), metal) * (0.18 + 0.82 * film);
         vec3 lamp = mix(vec3(1.22, 1.02, 0.74), vec3(0.85, 0.96, 1.15),
                         smoothstep(-0.3, 0.45, uv.x + 0.25 * uv.y));
         vec3 light = body * (0.48 + 0.72 * field)
@@ -218,11 +256,20 @@ function dieMaterial(color, dieSize, thickness, reflectance, wafer, optics, surf
           float blend = surfaceWeight * smoothstep(0.5, 1., wafer) * max(face.y, 0.);
           light = mix(light, relief, blend);
         #endif
+        // Activity and highlights paint over the finish: rgb is the paint,
+        // alpha how much of it covers the surface.
+        if (owner >= 0.) {
+          int i = int(owner + 0.5), w = int(uGlowWidth);
+          #ifdef CELL_SURFACE
+            vec4 g = texelFetch(uCellGlow, ivec2(i - (i / w) * w, i / w), 0);
+          #else
+            vec4 g = texelFetch(uNetGlow, ivec2(i - (i / w) * w, i / w), 0);
+          #endif
+          light = mix(light, g.rgb, clamp(g.a, 0., 1.));
+        }
         gl_FragColor = vec4(light, 1.);
         #include <colorspace_fragment>
-      }`
-  });
-}
+      }`;
 
 // Rasterize the first routing layer's cell pins once. Mipmaps integrate
 // subpixel metal coverage in the overview while retaining the pin silhouettes.
