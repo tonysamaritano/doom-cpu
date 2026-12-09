@@ -57,7 +57,8 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
     seen_stable = set()
     unreachable = set()
     unreachable_locations = {}
-    for filename, statement, kind, name in unreachable_points:
+    # Independent configuration knobs can declare the same exclusion.
+    for filename, statement, kind, name in dict.fromkeys(map(tuple, unreachable_points)):
         source = Path(filename).resolve()
         text = source.read_text(encoding="utf-8")
         pattern = r"\s+".join(re.escape(token) for token in statement.split())
