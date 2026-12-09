@@ -32,6 +32,8 @@ block()
         doom_cpu_add_index_display_target(view-doom-index-${suffix} ${profile}-sim ${live_image}
             --framebuffer-window)
     endforeach()
+    doom_cpu_add_index_display_target(view-doom-index-rd32imd-tp1 rd32imd-tp1-index-bench-sim
+        doom-index-live-rd32imd-tp1 --framebuffer-window)
     doom_cpu_add_index_display_target(capture-doom-index-rd32imd-tp rd32imd-tp-index-bench-sim ${benchmark_image}
         --framebuffer-out "${PROJECT_BINARY_DIR}/targets/rd32imd-tp-index-bench-sim/doom-frame.ppm")
 

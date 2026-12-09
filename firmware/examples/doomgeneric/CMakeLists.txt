@@ -9,6 +9,7 @@ if(NOT EXISTS "${engine}/doomgeneric.c")
     add_custom_target(doom-index-uncompressed-rd32imd-tp DEPENDS doomgeneric-source)
     add_custom_target(doom-index-uncompressed-rd32imd-tp1 DEPENDS doomgeneric-source)
     add_custom_target(doom-index-live-rd32imd-tp DEPENDS doomgeneric-source)
+    add_custom_target(doom-index-live-rd32imd-tp1 DEPENDS doomgeneric-source)
     return()
 endif()
 
@@ -112,12 +113,13 @@ if(BUILD_TESTING)
     set_tests_properties(doom.tp1.zone-pressure PROPERTIES LABELS doom)
 endif()
 
-
-doom_cpu_add_firmware_image(doom-index-live-rd32imd-tp
-    PROFILE rd32imd-tp-index-bench STARTUP CRT0 CONSOLE STDIO
-    SOURCES live_platform.c benchmark_markers.S wad.S
-    LIBRARIES doomgeneric-tp libc builtins ASM_INCLUDES "${doomgeneric_wad}"
-    C_HEADERS stdio.h stdlib.h string.h
-    C_OPTIONS -ffunction-sections -fdata-sections
-    LINK_OPTIONS --gc-sections --defsym=__stack_reserve=65536)
-add_dependencies(doom-index-live-rd32imd-tp doomgeneric-headers doomgeneric-wad)
+foreach(tp IN ITEMS tp tp1)
+    doom_cpu_add_firmware_image(doom-index-live-rd32imd-${tp}
+        PROFILE rd32imd-${tp}-index-bench STARTUP CRT0 CONSOLE STDIO
+        SOURCES live_platform.c benchmark_markers.S wad.S
+        LIBRARIES doomgeneric-${tp} libc builtins ASM_INCLUDES "${doomgeneric_wad}"
+        C_HEADERS stdio.h stdlib.h string.h
+        C_OPTIONS -ffunction-sections -fdata-sections
+        LINK_OPTIONS --gc-sections --defsym=__stack_reserve=65536)
+    add_dependencies(doom-index-live-rd32imd-${tp} doomgeneric-headers doomgeneric-wad)
+endforeach()

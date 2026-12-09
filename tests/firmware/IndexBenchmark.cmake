@@ -73,17 +73,25 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
                     "${doomgeneric_wad}" "${directory}/tests")
             set_tests_properties(doom.index.memory-display-rd32imd-tp
                 PROPERTIES LABELS doom TIMEOUT ${timeout})
-            set(live_image doom-index-live-rd32imd-tp)
+        endif()
+        set(live_image "doom-index-live${suffix}")
+        if(TARGET ${live_image})
+            get_property(instances GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.INSTANCES")
+            if("tp1" IN_LIST instances)
+                set(engine TP1)
+            else()
+                set(engine TP0)
+            endif()
             get_target_property(live_rom ${live_image} DOOM_CPU_FIRMWARE_ROM)
             get_target_property(live_elf ${live_image} DOOM_CPU_FIRMWARE_ELF)
             add_dependencies(doom-test-inputs ${live_image})
-            add_test(NAME doom.index.live-rd32imd-tp
+            add_test(NAME doom.index.live${suffix}
                 COMMAND "${Python3_EXECUTABLE}" -B
                     "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_doom_index_live.py"
                     "${simulator}" "${live_rom}" "${live_elf}"
                     "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
-                    "${directory}/tests")
-            set_tests_properties(doom.index.live-rd32imd-tp PROPERTIES LABELS doom TIMEOUT 300)
+                    "${directory}/tests" --engine "${engine}")
+            set_tests_properties(doom.index.live${suffix} PROPERTIES LABELS doom TIMEOUT 300)
         endif()
         if(benchmark_BASELINE_INTERVALS_SHA256)
             set(parity_test "doom.index.receipt-parity${suffix}")

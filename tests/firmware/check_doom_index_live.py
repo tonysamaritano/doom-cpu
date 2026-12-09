@@ -1,4 +1,4 @@
-"""Verify that the live TP0 Doom ROM renders past the benchmark limit."""
+"""Verify that the live Doom ROM renders past the benchmark limit."""
 
 import argparse
 from pathlib import Path
@@ -13,6 +13,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("sim", "rom", "elf", "objdump", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--engine", choices=("TP0", "TP1"), default="TP0")
     args = parser.parse_args()
     addresses = symbol_addresses(args.objdump, args.elf)
     frame_count = 64
@@ -28,13 +29,13 @@ def main():
         if unique_frames <= 40 or len(set(hashes[40:])) <= 1:
             raise ValueError(f"Live Doom rendered {unique_frames} distinct indexed frames "
                              f"in {frame_count} markers or stopped animating after marker 40")
-        check_stats(report, frame_count)
+        check_stats(report, frame_count, args.engine)
         print(f"Verified {frame_count} frame markers and {unique_frames} distinct indexed frames")
         print(report, end="")
 
 
-def check_stats(report, frame_count):
-    headers = ("Frame", "Clocks/frame", "CPI", "MHz @ 35 fps", "TP0 busy", "Host fps")
+def check_stats(report, frame_count, engine):
+    headers = ("Frame", "Clocks/frame", "CPI", "MHz @ 35 fps", f"{engine} busy", "Host fps")
     lines = report.strip().splitlines()
     if len(lines) < 2 or not all(heading in lines[0] for heading in headers):
         raise ValueError(f"Missing live timing table headings:\n{report}")
@@ -53,7 +54,7 @@ def check_stats(report, frame_count):
             raise ValueError(f"Clock projection does not match clocks per frame: {line}")
         previous_frame = frame
     if previous_frame != frame_count or busy <= 0:
-        raise ValueError(f"Missing final live timing counters with TP0 activity: {lines[-1]}")
+        raise ValueError(f"Missing final live timing counters with {engine} activity: {lines[-1]}")
 
 
 if __name__ == "__main__":
