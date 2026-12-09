@@ -26,11 +26,13 @@ set(coverage_exclusions
 foreach(signal IN ITEMS command_ready command_error direct_accept)
     list(APPEND coverage_exclusions --stable-bit "${source}" "${signal}")
 endforeach()
-foreach(signal IN ITEMS go_dest go_count go_pos go_step go_source go_cmap go_column)
-    set(anchor "${signal} = DIRECT_COMMANDS != 0")
-    if(signal STREQUAL "go_source")
-        set(anchor "DIRECT_COMMANDS != 0 ? command_source : shadow_source")
-    endif()
+# Match each full mux expression so wrapped declarations still identify
+# the exact branch and expression counters on the right-hand side.
+foreach(fields IN ITEMS "dest;shadow_dest" "count;shadow_count" "pos;shadow_pos"
+        "step;shadow_step" "source;shadow_source" "cmap;mmio_req_data" "column;column_go")
+    list(GET fields 0 field)
+    list(GET fields 1 legacy)
+    set(anchor "go_${field} = DIRECT_COMMANDS != 0 ? command_${field} : ${legacy}")
     list(APPEND coverage_exclusions
         --unreachable-point "${source}" "${anchor}" branch cond_then
         --unreachable-point "${source}" "${anchor}" expr "((DIRECT_COMMANDS != 32'sh0)==1) => 1")

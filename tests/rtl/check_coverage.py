@@ -56,14 +56,25 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
     }
     seen_stable = set()
     unreachable = set()
+    unreachable_locations = {}
     for filename, statement, kind, name in unreachable_points:
         source = Path(filename).resolve()
-        lines = source.read_text(encoding="utf-8").splitlines()
-        matches = [line for line, text in enumerate(lines, start=1) if statement in text]
+        text = source.read_text(encoding="utf-8")
+        pattern = r"\s+".join(re.escape(token) for token in statement.split())
+        matches = list(re.finditer(pattern, text))
         if len(matches) != 1:
             raise ValueError(f"{source}: expected one statement matching {statement!r}")
-        unreachable.add((source, matches[0], kind, name))
-    seen_unreachable = set()
+        match = matches[0]
+        first = text.count("\n", 0, match.start()) + 1
+        last = first + match.group().count("\n")
+        exclusion = (source, first, last, kind, name)
+        unreachable.add(exclusion)
+        for line in range(first, last + 1):
+            location = (source, line, kind, name)
+            if location in unreachable_locations:
+                raise ValueError(f"{source}:{line}: overlapping unreachable exclusions for {kind} {name}")
+            unreachable_locations[location] = exclusion
+    seen_unreachable = {}
     for key, hits in counts.items():
         fields = dict(field.split("\x02", 1) for field in key.split("\x01")[1:])
         source = Path(fields["f"]).resolve()
@@ -80,11 +91,11 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
             seen_stable.add(point)
             continue
         line = int(fields["l"])
-        exception = (source, line, kind, point[1])
-        if exception in unreachable:
+        exception = unreachable_locations.get((source, line, kind, point[1]))
+        if exception is not None:
             if hits or exception in seen_unreachable:
                 raise ValueError(f"Expected one unreachable counter: {source.name}:{line} {kind} {point[1]}")
-            seen_unreachable.add(exception)
+            seen_unreachable[exception] = (source, line, kind, point[1])
             continue
         if hits:
             covered[kind] += 1
@@ -110,7 +121,7 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
     if seen_unreachable:
         summary.append(f"Expected unreachable points: {len(seen_unreachable)}")
         summary.extend(f"  {source.name}:{line} {kind} {name}"
-                       for source, line, kind, name in sorted(seen_unreachable))
+                       for source, line, kind, name in sorted(seen_unreachable.values()))
     details = [
         f"{source}:{line}:{column} {kind} {point}"
         for source, line, column, kind, point in sorted(misses)
@@ -131,8 +142,8 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
         raise ValueError(f"{len(failures)} uncovered coverage points. See {output_dir / 'report.txt'}")
     if seen_stable != stable_points:
         raise ValueError(f"Expected stable coverage points missing: {sorted(stable_points - seen_stable)}")
-    if seen_unreachable != unreachable:
-        raise ValueError(f"Expected unreachable coverage points missing: {sorted(unreachable - seen_unreachable)}")
+    if seen_unreachable.keys() != unreachable:
+        raise ValueError(f"Expected unreachable coverage points missing: {sorted(unreachable - seen_unreachable.keys())}")
 
 
 if __name__ == "__main__":
