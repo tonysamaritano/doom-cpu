@@ -1,5 +1,7 @@
 # doom-cpu
 
+![RISC-DOOM logo](assets/logos/risc-heavy-v2.png)
+
 RISC-DOOM is a custom 32-bit CPU targeting Doom. The repository contains the Verilog core and SoC, its LLVM toolchain, freestanding firmware, and host simulators.
 
 ## Run C Hello World
