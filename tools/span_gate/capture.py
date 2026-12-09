@@ -25,6 +25,13 @@ PINNED_ELF = "b37036385dd26d9f4f2d4bd2b7a41381b8f7f3cda036f92de4e389049d8e1184"
 PINNED_ROM = "68ef11b1f7715f4ab278ab3809d204c1b9edd396678ba55c0f5a968618ebfe5c"
 # Offsets correspond to the pinned ELF disassembly. Sampling is at retirement.
 SITES = {
+    "draw_planes_end": ("R_DrawPlanes", 0x408),
+    "sky_begin": ("R_DrawPlanes", 0x23C),
+    "masked_begin": ("R_DrawMasked", 0),
+    "flat_cache_begin": ("R_DrawPlanes", 0x304),
+    "flat_cache_end": ("R_DrawPlanes", 0x308),
+    "zone_alloc": ("Z_Malloc", 0),
+    "zone_free": ("Z_Free", 0),
     "normal_begin": ("R_DrawPlanes", 0x2DC),  # Regular branch, before caching flat
     "normal_release": ("R_DrawPlanes", 0x210),  # Call to release flat
     "normal_end": ("R_DrawPlanes", 0x214),  # Return from release

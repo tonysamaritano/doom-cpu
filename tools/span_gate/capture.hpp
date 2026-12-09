@@ -199,6 +199,29 @@ class SpanCapture
         case render_end:
             event("render_end");
             break;
+        case draw_planes_end:
+            event("draw_planes_end");
+            break;
+        case sky_begin:
+            event("sky_begin");
+            break;
+        case masked_begin:
+            event("masked_begin");
+            break;
+        case flat_cache_begin:
+            event("flat_cache_begin", plane_, reg(3), reg(4));
+            break;
+        case flat_cache_end:
+            event("flat_cache_end", plane_, reg(3));
+            break;
+        case zone_alloc:
+            if (visplane_)
+                event("zone_alloc", plane_, reg(3), reg(4));
+            break;
+        case zone_free:
+            if (visplane_)
+                event("zone_free", plane_, reg(3));
+            break;
         case normal_begin:
             if (visplane_)
                 throw std::runtime_error("A normal visplane was already open");

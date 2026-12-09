@@ -224,7 +224,7 @@ def pixel_cost(command, cache, rate):
     return reads + stores, miss
 
 
-def simulate_plane(plane, rate, local_rows, entry_drain):
+def simulate_plane(plane, rate, local_rows, entry_drain, cpu_request=None):
     counters = defaultdict(int)
     descriptor = rate.descriptor_prepare + rate.descriptor_words * rate.descriptor_word_cycles
     counters["entry_drain"] = entry_drain
@@ -254,10 +254,11 @@ def simulate_plane(plane, rate, local_rows, entry_drain):
             pixel = next(pixel_edges)
         counters["modeled_plane_clocks"] += 1
         counters["pixel_busy"] += int(pixel is not None or bool(fifo))
-        # CPU owns SRAM during retained CPU and descriptor preparation
-        # intervals. In this interval it waits in an MMIO poll and the
-        # captured workload has no DMA requests.
-        pixel_uses_sram = pixel is True
+        # The fenced path polls via MMIO. The batched path may run retained
+        # CPU work here and gets first priority on the single SRAM port.
+        cpu_uses_sram = cpu_request is not None and cpu_request()
+        pixel_uses_sram = pixel is True and not cpu_uses_sram
+        counters["pixel_cpu_stall"] += int(pixel is True and cpu_uses_sram)
         if pixel is not None and (not pixel or pixel_uses_sram):
             pixel = next(pixel_edges, None)
 
@@ -274,7 +275,7 @@ def simulate_plane(plane, rate, local_rows, entry_drain):
                 counters["fifo_stall"] += 1
         elif task:
             uses_sram, clocks, command = task
-            if uses_sram and pixel_uses_sram:
+            if uses_sram and (cpu_uses_sram or pixel_uses_sram):
                 counters["setup_port_stall"] += 1
             else:
                 counters["setup_sram_clocks" if uses_sram else "setup_compute_clocks"] += int(clocks > 0)

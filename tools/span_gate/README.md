@@ -40,3 +40,19 @@ The timing model replaces the measured `normal_ready` through `normal_release` i
 Scenario constants live in `RATES` in `replay_timing.py`. The reference uses 40 descriptor-preparation cycles, 3 cycles per MMIO word, two 12-cycle polling overheads per plane, three scanner compute cycles per column, and 9 or 15 compute cycles per emitted span on a row-cache hit or miss. Shared SRAM accesses add to compute time and wait for available grants. The shipping eight-entry FIFO plus active command preserves submission order. The service model charges one texel read per pixel, one store per covered destination word, three fixed edges per command including dequeue, and 64 request/response pairs per colormap miss. It uses the shipping two-way LRU within each plane and starts each plane cold. The calibration script checks traffic and service against trace observations using real cache misses and SRAM requests. The candidate still approximates the placement of pixel and setup SRAM requests and assumes the stated compute rates.
 
 Both pixel-only and combined setup-plus-pixel busy count elapsed clocks. Setup and pixel work overlap, so their busy counts cannot be added. A higher busy percentage can come from a shorter frame even if absolute busy clocks fall. The experiment measures frames 2–40 and supports an RTL follow-up. It establishes neither the offload's clock frequency and area nor its cycle count on other demos.
+
+## Consecutive-plane batches
+
+Using the same capture invocation above with the current probe, replay bounded CPU overlap.
+
+```sh
+python3 tools/span_gate/replay_overlap.py "$capture" "$receipt/intervals.csv" "$capture/overlap"
+```
+
+The default descriptor depths are 1, 2, 4 and all eligible planes in a batch. Use repeatable `--depth` options to run other configurations. Depth counts the active plane and descriptors waiting to start. The eight-entry pixel span FIFO remains separate. Depth 1 checks frame-by-frame equality with the fenced timing replay.
+
+All eligible planes share the original painter order. Setup and pixels drain for each plane before hardware starts the next queued descriptor. The batch also drains before any sky or column path, masked rendering, the end of the plane pass, a frame boundary, or an observed zone allocation/free. The CPU replays the measured SRAM grant pattern for retained work between planes and has arbitration priority. For new descriptor preparation the model charges one CPU SRAM edge every four cycles. The batch holds each flat cache block at its original `PU_STATIC` tag until the batch drains, keeps the original release calls and clocks in order after the drain, and charges a 12-cycle pin record and 12-cycle release-list bookkeeping cost per plane. Repeated references keep the same block pinned. The allocator barriers avoid assuming the measured allocation path would be identical if additional flats stayed pinned.
+
+The overlap summary gives the additional cycle savings relative to the fenced reference, concurrent CPU work, credit waits and final drain waits. Pixel service remains calibrated to the shipping RTL, with cold colormap cache per plane. The CPU grant mask is replayed at original inter-plane instruction timing and synthetic descriptor preparation uses the stated grant model. The experiment therefore projects service costs for a batching design rather than verifying the timing or memory safety of new firmware.
+
+Frames 2–40 supply the scored intervals. Their raw inter-plane CPU windows contain 2,895 clocks/frame, including two long cache allocation paths. Draining before those allocator entries leaves about 1,696 concurrent CPU clocks/frame at depth 2. Depths 2, 4 and all differ by under 60 clocks/frame in the replay, a small difference given the assumed descriptor preparation and arbitration timing.

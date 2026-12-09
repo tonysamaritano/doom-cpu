@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import re
 
+from replay_timing import PIXEL_FIXED_CLOCKS
+
 TP_GRANT, WRITE, ACTIVE_SPAN, TP_REQUEST = 4, 16, 64, 128
 
 
@@ -45,7 +47,7 @@ def calibrate(directory):
             raise ValueError(f"Unexpected SRAM traffic for span at clock {row['cycle']}")
         # Use actual refill occurrence to isolate service time from the
         # distinction between the replay's cold cache and the baseline cache.
-        estimated = 5 + count + 1 + writes + 2 * extra_reads
+        estimated = PIXEL_FIXED_CLOCKS + count + 1 + writes + 2 * extra_reads
         actual = len(block) + 1  # include the required dequeue clock
         key = f"{'contended' if denied else 'uncontended'}_{'miss' if extra_reads else 'hit'}"
         group = groups.setdefault(key, Counter())
@@ -58,8 +60,8 @@ def calibrate(directory):
         group["actual_over_estimated"] = group["actual"] / group["estimated"]
         adjusted = group["actual"] - group["denied"]
         group["adjusted_over_estimated"] = adjusted / group["estimated"]
-        group["adjusted_minus_calibrated"] = adjusted - (group["estimated"] - 2 * group["spans"])
-    return {"spans": len(spans), "service": groups,
+        group["adjusted_minus_estimated"] = adjusted - group["estimated"]
+    return {"spans": len(spans), "fixed_clocks": PIXEL_FIXED_CLOCKS, "service": groups,
             "uncontended_difference_histogram": dict(sorted(differences.items())),
             "denial_adjusted_difference_histogram": dict(sorted(corrected.items()))}
 
