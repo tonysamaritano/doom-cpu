@@ -31,6 +31,7 @@ function micrographUniforms(layout, stack, surface) {
     uPin: { value: color(MICROGRAPH.pin.color) }, uPinFilm: { value: MICROGRAPH.pin.film },
     uPinRefl: { value: MICROGRAPH.pin.reflectance },
     uNetGlow: { value: null }, uCellGlow: { value: null }, uGlowWidth: { value: 256 },
+    uPaintActivity: { value: true },
     ...(surface && { surfaceImage: { value: surface }, surfaceWeight: { value: 1 } })
   };
 }
@@ -162,6 +163,7 @@ const MICROGRAPH_FRAGMENT = `
       #endif
       uniform float dieSize, wafer, stackTop, opticalDensity, uGlowWidth;
       uniform sampler2D uNetGlow, uCellGlow;
+      uniform bool uPaintActivity;
       varying vec3 point;
       varying vec3 face;
       varying vec3 base;
@@ -258,7 +260,7 @@ const MICROGRAPH_FRAGMENT = `
         #endif
         // Activity and highlights paint over the finish: rgb is the paint,
         // alpha how much of it covers the surface.
-        if (owner >= 0.) {
+        if (uPaintActivity && owner >= 0.) {
           int i = int(owner + 0.5), w = int(uGlowWidth);
           #ifdef CELL_SURFACE
             vec4 g = texelFetch(uCellGlow, ivec2(i - (i / w) * w, i / w), 0);

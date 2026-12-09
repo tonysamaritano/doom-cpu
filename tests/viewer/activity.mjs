@@ -135,6 +135,7 @@ b1 !
   writeFileSync(join(root, "film.vcd"), binary);
   execFileSync(process.execPath, bake, { cwd: root });
   const baked = JSON.parse(readFileSync(join(root, "activity.json"), "utf8"));
+  assert.deepEqual(baked.sources.geometry, model.geometry);
   assert.deepEqual(baked.nets[0].slice(1), [0, [2, 10], 0]);
   assert.match(invocation([...bake.slice(0, -2), "13", "top"]).stderr, /exceeds/);
   assert.match(invocation([...bake.slice(0, -1), "missing"]).stderr, /scope/);

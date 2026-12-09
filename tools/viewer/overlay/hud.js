@@ -101,7 +101,8 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
   }
   // Five slots read from the pipeline registers. A word slides to the next
   // stage on the clock edge that moves it.
-  const STAGE_TITLES = ["FETCH", "DECODE", "EXECUTE", "MEMORY", "WRITE BACK"];
+  const STAGE_TITLES = bake.pipelineLabels?.map(label => label.toUpperCase()) ??
+    ["FETCH", "DECODE", "EXECUTE", "MEMORY", "WRITE BACK"];
   function strip(t, tick) {
     const alpha = Math.max(0, ...[].concat(edit.strip ?? []).map(w =>
       Math.min(fadeIn(t, w.from, w.from + 0.8), 1 - fadeIn(t, w.to - 0.8, w.to))));
@@ -154,13 +155,13 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
     for (let s = 0; s < 5; ++s) {
       const pc = now[1 + s];
       if (pc < 0) continue;
-      if (s > 0 && before[s] === pc && before[1 + s] !== pc) pill(pc, s - 1 + a, s - 1, s, 1);
+      if (!bake.pipelineLabels && s > 0 && before[s] === pc && before[1 + s] !== pc) pill(pc, s - 1 + a, s - 1, s, 1);
       else if (before[1 + s] === pc) pill(pc, s, s, s, 1);
       else pill(pc, s - 0.35 * (1 - a), s, s, a, 0.85 + 0.15 * a);
     }
     for (let s = 0; s < 5; ++s) {
       const pc = before[1 + s];
-      if (pc < 0 || now[1 + s] === pc || (s < 4 && now[2 + s] === pc)) continue;
+      if (pc < 0 || now[1 + s] === pc || (!bake.pipelineLabels && s < 4 && now[2 + s] === pc)) continue;
       // A finished word leaves to the right; a discarded one fades in place.
       if (s === 4) pill(pc, 4 + 0.45 * a, 4, 4, 1 - a);
       else pill(pc, s, s, s, (1 - a) * 0.8, 1 - 0.15 * a);

@@ -223,7 +223,6 @@ add_custom_command(OUTPUT "${signed_dir}/signed-viewer.zip" "${signed_dir}/risc_
 add_custom_target(${cache_target}-signed DEPENDS "${signed_dir}/signed-viewer.zip")
 add_dependencies(${cache_target}-signed ${cache_target})
 
-include(cmake/flows/CircuitActivity.cmake)
 
 doom_cpu_add_platform(data45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/data-sram-assets.cmake"
     FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
@@ -249,6 +248,18 @@ add_custom_target(doom-video-layouts DEPENDS rd32imd-tp1-chip-nangate45)
 foreach(config IN LISTS video_cores)
     add_dependencies(doom-video-layouts risc-doom-core-${config}-nangate45-characterization)
 endforeach()
+
+get_target_property(chip_bundle rd32imd-tp1-chip-nangate45 DOOM_CPU_VIEWER_BUNDLE)
+cmake_path(GET chip_bundle PARENT_PATH chip_output)
+file(GLOB_RECURSE anchor_scripts CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tools/viewer/*.js"
+    "${PROJECT_SOURCE_DIR}/tools/viewer/*.cjs")
+add_custom_command(OUTPUT "${chip_output}/viewer-anchors.json"
+    COMMAND node "${PROJECT_SOURCE_DIR}/tools/viewer/anchors.mjs" "${chip_bundle}" "${chip_output}/viewer-anchors.json"
+    DEPENDS "${chip_bundle}" "${PROJECT_SOURCE_DIR}/tools/viewer/anchors.mjs" ${anchor_scripts} VERBATIM)
+add_custom_target(rd32imd-tp1-chip-anchors DEPENDS "${chip_output}/viewer-anchors.json")
+add_dependencies(rd32imd-tp1-chip-nangate45 rd32imd-tp1-chip-anchors)
+
+include(cmake/flows/CircuitActivity.cmake)
 
 if(BUILD_TESTING)
     include(tests/Project.cmake)

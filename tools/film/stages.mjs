@@ -1,3 +1,6 @@
+import viewer from "../viewer/node.cjs";
+const { netlistGraph, registerGroups } = viewer;
+
 // Recover the RISC-DOOM pipeline stages from a flattened, routed netlist, and
 // the instruction in each stage on every clock from the gate-level trace.
 //
@@ -23,82 +26,12 @@ const REGISTERS = [
   [/^(commit\.|retire_|wb_|halted$)/, WB, MEM],
   [/^regfile\./, RF, WB]
 ];
-const isFlop = master => /^(DFF|SDFF|DLH|DLL)/.test(master);
-const clockPin = pin => /^(CK|CLK|G|GN)$/.test(pin);
-
-export function pipelineStages(layout) {
-  const cellIndex = new Map(layout.cells.map((cell, i) => [cell[0], i]));
-  const netIndex = new Map(), driver = new Map(), outputs = new Map(), inputs = new Map(), loads = new Map();
-  layout.nets.forEach(([name, special], index) => {
-    if (special) return;
-    const key = name.replace(/\\([\[\]])/g, "$1");
-    netIndex.set(key, index);
-    for (const [terminal,,, role] of layout.terminals.get(key) ?? []) {
-      const slash = terminal.lastIndexOf("/");
-      const cell = slash < 0 ? undefined : cellIndex.get(terminal.slice(0, slash));
-      if (cell === undefined) continue;
-      const pin = terminal.slice(slash + 1);
-      const add = (map, k, v) => (map.get(k) ?? map.set(k, []).get(k)).push(v);
-      if (role === "source") { driver.set(index, cell); add(outputs, cell, index); }
-      else { add(inputs, cell, [index, pin]); add(loads, index, cell); }
-    }
-  });
-  const master = cell => layout.cells[cell][1];
-  const plainName = index => layout.nets[index][0].replace(/\\([\[\]])/g, "$1");
-  // A register's name may sit one buffer past its flip-flop.
-  function registerName(cell) {
-    const nets = outputs.get(cell) ?? [];
-    const named = nets.map(plainName).find(n => !n.startsWith("_"));
-    if (named) return named;
-    for (const net of nets)
-      for (const load of loads.get(net) ?? [])
-        if (/^(BUF|CLKBUF)_/.test(master(load))) {
-          const name = (outputs.get(load) ?? []).map(plainName).find(n => !n.startsWith("_"));
-          if (name) return name;
-        }
-  }
-
-  const cells = new Int8Array(layout.cells.length).fill(OTHER);
-  const unclassified = [];
-  const seeds = [];
-  layout.cells.forEach((_, cell) => {
-    if (!isFlop(master(cell))) return;
-    const name = registerName(cell);
-    const rule = name && REGISTERS.find(([pattern]) => pattern.test(name));
-    if (!rule) { unclassified.push(name ?? layout.cells[cell][0]); return; }
-    cells[cell] = rule[1];
-    for (const [net, pin] of inputs.get(cell) ?? []) if (!clockPin(pin)) seeds.push([net, rule[2]]);
-  });
-  // Breadth-first from every register input back through combinational logic.
-  const visited = new Set();
-  let frontier = seeds.map(([net, stage]) => [net, 1 << stage]);
-  while (frontier.length) {
-    const claims = new Map();
-    for (const [net, stages] of frontier) {
-      const cell = driver.get(net);
-      if (cell === undefined || visited.has(cell) || isFlop(master(cell)) || /^CLKBUF/.test(master(cell))) continue;
-      claims.set(cell, (claims.get(cell) ?? 0) | stages);
-    }
-    const next = [];
-    for (const [cell, stages] of claims) {
-      visited.add(cell);
-      if ((stages & (stages - 1)) === 0) cells[cell] = Math.log2(stages);
-      for (const [input] of inputs.get(cell) ?? []) next.push([input, stages]);
-    }
-    frontier = next;
-  }
-
-  // A net belongs to its driver; an undriven input to its loads if they agree.
-  const nets = new Int8Array(layout.nets.length).fill(OTHER);
-  for (const [, index] of netIndex) {
-    const d = driver.get(index);
-    if (d !== undefined) { nets[index] = cells[d]; continue; }
-    const stages = new Set((loads.get(index) ?? []).map(c => cells[c]));
-    if (stages.size === 1) nets[index] = [...stages][0];
-  }
+export function pipelineStages(layout, graph = netlistGraph(layout, { packagePorts: false })) {
+  const { cells, nets, unclassified } = registerGroups(layout, graph, REGISTERS, OTHER, new Map(),
+    name => name.replace(/^soc\.core\./, ""));
   const counts = Object.fromEntries([...STAGE_NAMES, "other"].map((name, s) => [name,
-    cells.reduce((n, c, i) => n + (c === s && !/^(FILLCELL|TAPCELL)/.test(master(i))), 0)]));
-  return { cells, nets, counts, unclassified, netIndex };
+    cells.reduce((n, c, i) => n + (c === s && !/^(FILLCELL|TAPCELL)/.test(layout.cells[i][1])), 0)]));
+  return { cells, nets, counts, unclassified, netIndex: graph.netIndex };
 }
 
 // The instruction in each stage during every clock cycle, from pipeline

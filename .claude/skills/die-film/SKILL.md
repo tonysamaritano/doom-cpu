@@ -27,7 +27,7 @@ A clip is one JSON shot in `tools/film/shots/<name>.json`. CMake turns it into
 
 ## Camera rules of thumb
 
-- Coordinates are `[DEF x µm, DEF y µm, height]`; the die is 250 × 250 µm.
+- Coordinates are `[DEF x µm, DEF y µm, height]`; the bare core is 250 × 250 µm and the padded chip is 800 × 800 µm.
 - Heights above metal1 (0.37 µm) scale with `spacing`. Use spacing 1 for true
   proportions from far away, 4 for gate-level glides at height ~1, 6–8 to fly
   between upper metal layers. Ease spacing between keys; never jump it near the
@@ -64,3 +64,20 @@ releases at tick 2. The first writes become valid at ticks 17 and 27 and commit
 at ticks 19 and 29. Use a `firstWrite` time key for a narrated register write;
 the shot resolver gets its tick from the bake. The second reset is at tick 90.
 The wiring and metal1 are real layout. The front end is inferred from each cell's metal1 and is representative.
+
+## Directing the padded chip
+
+Build `film-tour` for the chip example. Its `design` field selects the padded
+chip capture. Read `build/targets/rd32imd-tp1-chip-nangate45/viewer-anchors.json`
+for camera targets and DEF bounds in microns. A key such as
+`{"t":3,"anchor":"pad:tx","distance":430,"elevation":65,"azimuth":25}`
+aims at the centre of that pad. Angles are degrees. Zero azimuth places the
+camera south of the target. Elevation is measured from the die plane.
+Interpolated distance is logarithmic between keys on the same anchor.
+
+Set `mode` on a camera key to cut between silicon, stack, subsystems, io,
+cycle, power-up, die and wafer. Set `io` to a pad or pin anchor. Animate
+`explode` and `progress` from zero to one for subsystem separation and
+illustrated power propagation. The trace time keys still control playback.
+Create a review sheet with
+`node tools/viewer/stills.mjs build/targets/film/tour.html build/film/tour.png 45,105,150,255,345,435,495,570,825`.

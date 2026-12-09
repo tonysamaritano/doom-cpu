@@ -14,13 +14,6 @@
 //   pickHeight          the plane cells are picked on
 //   dispose()
 //
-// Planned modes register the same way: "die" (pad ring, bond pads, seal ring
-// and passivation over the routed die; reads layout.macroClass and
-// layout.obstructions), "wafer" (die instances and an impostor beyond a few
-// dies), "subsystems" (cells grouped by hierarchical instance name, coloured
-// and lifted through the stack look's per-owner aux table, as stages are), and
-// "io" (a pad, its route and its driving cells highlighted through the owner
-// tables). Camera targets resolve through layoutAnchor().
 const VIEWER_MODES = {
   silicon: {
     label: "Silicon", lens: "top", labels: true,
@@ -28,7 +21,10 @@ const VIEWER_MODES = {
       const silicon = buildMicrographScene(model, tables, { renderer, surface });
       return {
         silicon, pickHeight: MICROGRAPH.cell.height / 2,
-        view: settings => silicon.update(settings),
+        view(settings) {
+          if (silicon.manufactured) silicon.manufactured.visible = false;
+          return silicon.update(settings);
+        },
         render(camera) { renderer.setRenderTarget(null); renderer.render(silicon.scene, camera); },
         dispose: () => silicon.dispose()
       };
@@ -36,35 +32,48 @@ const VIEWER_MODES = {
   },
   stack: {
     label: "Stack", lens: "layered", labels: true,
-    build(model, tables, { renderer, look, width, height, bloom }) {
-      const silicon = buildStackScene(model, tables, look);
+    build(model, tables, { renderer, look, width, height, bloom, layerFilters }) {
+      const silicon = buildStackScene(model, tables, look, { layerFilters });
       const post = bloomPost(renderer, width, height, bloom);
       return {
         silicon, post, pickHeight: model.stack.H1,
-        view({ scale = 1, wafer = 0, strip = 1e3 }, camera) {
+        view(settings, camera) {
+          const { scale = 1, wafer = 0, strip = 1e3 } = settings;
           const s = THREE.MathUtils.lerp(scale, 1, wafer);
-          silicon.update(camera, s, undefined, undefined, strip);
+          silicon.update(camera, s, undefined, undefined, strip, settings);
           return s;
         },
         render(camera, settings) { post.render(silicon.scene, camera, settings); },
         resize: (w, h) => post.setSize(w, h),
-        dispose() {}
+        dispose() { silicon.dispose(); post.dispose(); }
       };
     }
   }
 };
 
-// Named places on the die for cameras and selection: "die", "pin:<name>",
-// "cell:<instance>", and "<class>:<instance>" for any LEF macro class such as
-// "pad:" or "block:". Returns [xmin, ymin, xmax, ymax] in DEF microns.
-function layoutAnchor(layout, name) {
-  if (name === "die") return layout.die;
-  const [kind, id] = [name.slice(0, name.indexOf(":")), name.slice(name.indexOf(":") + 1)];
-  if (kind === "pin") {
-    const pin = layout.pins.find(p => p[0] === id);
-    return pin && [pin[1], pin[2], pin[1], pin[2]];
+Object.assign(VIEWER_MODES, {
+  die: { label: "Die", lens: "top", build: (...args) => buildManufacturedScene(...args) },
+  wafer: { label: "Wafer", lens: "top", build: (...args) => buildWaferScene(...args) }
+});
+for (const [name, label] of Object.entries({ subsystems: "Subsystems", io: "I/O", cycle: "Cycles", "power-up": "Power-up" }))
+  VIEWER_MODES[name] = { ...VIEWER_MODES.stack, label, scene: "stack", signals: true };
+
+// One instance per preset scene. Signal modes share the stack, and the
+// manufactured modes draw over the same live micrograph.
+function modeScenes(model, tables, context) {
+  const built = new Map();
+  function get(name) {
+    const preset = VIEWER_MODES[name];
+    if (!preset?.build) throw Error("Unknown viewer mode " + name);
+    const scene = preset.scene ?? name;
+    if (!built.has(scene)) built.set(scene, preset.build(model, tables, { ...context, getScene: get }));
+    return built.get(scene);
   }
-  const cell = layout.cells.find(c => c[0] === id &&
-    (kind === "cell" || layout.macroClass?.get(c[1])?.toLowerCase() === kind));
-  return cell && [cell[2], cell[3], cell[2] + cell[4], cell[3] + cell[5]];
+  return {
+    get,
+    dispose() {
+      for (const instance of [...built.values()].reverse()) instance.dispose();
+      built.clear();
+    }
+  };
 }

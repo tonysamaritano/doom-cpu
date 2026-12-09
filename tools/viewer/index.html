@@ -33,11 +33,12 @@
     <section class="stage" aria-label="Chip layout">
       <div class="scene-frame">
       <div id="viewport" tabindex="0" aria-label="3D viewport. Arrow keys orbit, plus and minus zoom."></div>
+      <canvas id="waveforms" hidden aria-label="Trace waveforms at the current tick"></canvas>
       <div class="view-toolbar">
         <div class="camera">
           <span id="modes" role="group" aria-label="Mode"></span>
-          <button id="top" type="button" aria-pressed="true">Wafer</button>
-          <button id="perspective" type="button" aria-pressed="false">Layered</button>
+          <button id="top" type="button" aria-pressed="true">Top</button>
+          <button id="perspective" type="button" aria-pressed="false">Orbit</button>
           <button id="reset" type="button">Reset view</button>
         </div>
         <label class="label-filter" for="ioLabelMode">
@@ -59,6 +60,17 @@
       </div>
     </section>
     <aside>
+      <section id="subsystemPanel" hidden>
+        <label for="explode">Explode subsystems</label>
+        <input id="explode" type="range" min="0" max="1" step="0.01" value="0.45">
+        <ul id="legend"></ul>
+      </section>
+      <label id="ioPanel" hidden>Inspect I/O <select id="ioChoice"></select></label>
+      <section id="powerPanel" hidden>
+        <button id="replayPower" type="button">Replay power-up</button>
+        <input id="powerProgress" type="range" min="0" max="1" step="0.001" value="0" aria-label="Power-up progress">
+      </section>
+      <p id="modeNote" class="aside-note"></p>
       <details class="stack-controls" id="activityPanel"><summary>Circuit activity</summary>
         <div id="activityControls" hidden><button id="activityPlay" type="button">Play</button>
           <input id="activityFrame" type="range" min="0" value="0" aria-label="Activity frame">

@@ -27,13 +27,13 @@ function layoutPicker(layout, stack, bin = 5) {
   return {
     layoutHit,
     // The cell under a screen point on the plane at `height`, or -1.
-    cell(camera, ndcX, ndcY, height) {
+    cell(camera, ndcX, ndcY, height, accept) {
       const hit = layoutHit(camera, ndcX, ndcY, height);
       if (!hit) return -1;
       const [px, py] = hit;
       for (const index of grid.get(key(Math.floor(px / bin), Math.floor(py / bin))) ?? []) {
         const [, , x, y, w, h] = layout.cells[index];
-        if (px >= x && px <= x + w && py >= y && py <= y + h) return index;
+        if (px >= x && px <= x + w && py >= y && py <= y + h && (!accept || accept(index))) return index;
       }
       return -1;
     }

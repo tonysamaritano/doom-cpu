@@ -8,7 +8,7 @@ const colors = ["#73e5c4", "#ffbb78", "#95b8ff", "#e6a2ed", "#d8dc82", "#fb968a"
 const plate = document.createElement("canvas");
 plate.width = canvas.width;
 plate.height = canvas.height;
-let shotIndex = -1, paths, frame = 0, animation, terminalPoints, worldPoint;
+let shotIndex = -1, paths, frame = 0, terminalPoints, worldPoint;
 const framing = new Map();
 const { starts, count } = shotTimeline(edit);
 for (const [i, shot] of edit.shots.entries()) document.querySelector("#shots").add(new Option(shot.title, i));
@@ -140,29 +140,19 @@ function render(requested) {
   document.querySelector("#position").value = (frame + 1) + " / " + count;
 }
 
-function pause() {
-  cancelAnimationFrame(animation);
-  animation = undefined;
-  document.querySelector("#play").textContent = "Play";
-}
-function jump(f) { pause(); render(f); }
+const loop = frameLoop(() => {});
+const playback = transport(loop, count, edit.fps, next => {
+  render(next);
+  document.querySelector("#play").textContent = playback.playing ? "Pause" : "Play";
+});
+function pause() { playback.pause(); }
+function jump(f) { pause(); playback.seek(f); }
 document.querySelector("#seek").max = count - 1;
 document.querySelector("#seek").oninput = event => jump(Number(event.target.value));
 document.querySelector("#back").onclick = () => jump(frame - 1);
 document.querySelector("#forward").onclick = () => jump(frame + 1);
 document.querySelector("#shots").onchange = event => jump(starts[event.target.selectedIndex]);
-document.querySelector("#play").onclick = () => {
-  if (animation !== undefined) return pause();
-  const initial = frame === count - 1 ? 0 : frame;
-  const start = performance.now();
-  document.querySelector("#play").textContent = "Pause";
-  function next(now) {
-    render(initial + Math.floor((now - start) * edit.fps / 1000));
-    if (frame === count - 1) pause();
-    else animation = requestAnimationFrame(next);
-  }
-  animation = requestAnimationFrame(next);
-};
+document.querySelector("#play").onclick = () => playback.toggle();
 document.querySelector("#sources").textContent = [
   "Scope  " + edit.scope + "    VCD timescale  " + project.timescale,
   ...Object.entries({ ...project.sources, ...project.capture }).map(([key, digest]) => key + " SHA-256  " + digest),
@@ -170,7 +160,7 @@ document.querySelector("#sources").textContent = [
 ].join("\n");
 render(0);
 // The encoder calls the same frame renderer as the timeline controls.
-window.circuitClip = { count, fps: edit.fps, render };
+publishClip({ count, fps: edit.fps, render });
 
 function pointer(event) {
   const bounds = canvas.getBoundingClientRect();

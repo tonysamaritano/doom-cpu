@@ -11,12 +11,18 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import viewer from "../viewer/node.cjs";
 
-const [activityPath, shotPath, outPath] = process.argv.slice(2);
-if (!outPath) throw Error("usage: sidecar.mjs ACTIVITY.json SHOT.json OUT.json");
+const [activityPath, shotPath, outPath, bundlePath] = process.argv.slice(2);
+if (!outPath) throw Error("usage: sidecar.mjs ACTIVITY.json SHOT.json OUT.json [viewer.zip]");
 const activity = JSON.parse(await readFile(activityPath, "utf8"));
 const shot = JSON.parse(await readFile(shotPath, "utf8"));
 const defaults = JSON.parse(await readFile(new URL("defaults.json", import.meta.url), "utf8"));
-const edit = viewer.resolveFilmShot(defaults, shot, activity);
+let layout;
+if (bundlePath) {
+  if (await viewer.digest(bundlePath) !== activity.sources.bundle) throw Error("Activity belongs to a different bundle");
+  const { def, libraries } = viewer.readBundle(bundlePath);
+  layout = viewer.parseLayout(def, libraries, true);
+}
+const edit = viewer.resolveFilmShot(defaults, shot, activity, layout);
 if (!activity.pipeline) throw Error("Bake has no pipeline occupancy");
 const keys = edit.time;
 if (keys.some(([, tick], i) => i > 0 && tick < keys[i - 1][1]))
@@ -54,7 +60,7 @@ const data = {
   format: "doom-cpu.pipeline-sidecar.v1",
   duration: edit.duration,
   fps: edit.fps,
-  stages: ["Fetch", "Decode", "Execute", "Memory", "Write back"],
+  stages: activity.pipelineLabels ?? ["Fetch", "Decode", "Execute", "Memory", "Write back"],
   source: {
     activity: basename(activityPath),
     design: activity.design,

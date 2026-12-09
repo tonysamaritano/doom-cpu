@@ -1,0 +1,34 @@
+{
+  "title": "Inside the RD32I die",
+  "design": "rd32imd-tp1-chip",
+  "duration": 28,
+  "captionY": 105,
+  "trace": { "from": 0, "to": 79 },
+  "programs": [],
+  "time": [[0,0], [4,8], [9,24], [15,54], [21,79], [28,79]],
+  "camera": [
+    { "t": 0, "mode": "power-up", "anchor": "die", "distance": 1250, "elevation": 68, "progress": 0 },
+    { "t": 2.8, "progress": 1 },
+    { "t": 3, "mode": "silicon", "anchor": "die", "distance": 1300, "elevation": 78 },
+    { "t": 4, "mode": "stack", "surface": 1, "grid": 1, "anchor": "die", "distance": 1120, "elevation": 42, "spacing": 5 },
+    { "t": 6, "mode": "subsystems", "surface": 0.30, "grid": 0.09, "explode": 0 },
+    { "t": 9, "anchor": "subsystem:execute", "distance": 1000, "targetHeight": 125, "elevation": 28, "explode": 0.78, "fog": 0.001 },
+    { "t": 10, "mode": "cycle", "anchor": "subsystem:execute", "distance": 770, "elevation": 66 },
+    { "t": 13, "mode": "io", "io": "pad:tx", "anchor": "pad:tx", "distance": 630, "elevation": 63 },
+    { "t": 16, "mode": "die", "anchor": "macro:sram0", "distance": 370, "elevation": 72, "spacing": 1 },
+    { "t": 19, "anchor": "art:doom", "distance": 470, "elevation": 85 },
+    { "t": 21, "mode": "wafer", "anchor": "die", "distance": 1250, "elevation": 89.9 },
+    { "t": 27.5, "anchor": "die", "distance": 460000, "elevation": 89.9 }
+  ],
+  "captions": [
+    { "from": 0, "to": 3, "text": "Power-up · illustrated supply propagation" },
+    { "from": 3, "to": 4, "text": "Reflected-light silicon view" },
+    { "from": 4, "to": 6, "text": "Routed metal stack" },
+    { "from": 6, "to": 10, "text": "Core and peripherals · exploded by subsystem" },
+    { "from": 10, "to": 13, "text": "One trace cursor follows the pipeline and buses" },
+    { "from": 13, "to": 16, "text": "UART TX · pad and connected logic" },
+    { "from": 16, "to": 18.5, "text": "SRAM bank · illustrated interior" },
+    { "from": 18.5, "to": 21, "text": "Silicon artwork · routed die, top metal" },
+    { "from": 22, "to": 28, "text": "300 mm wafer · illustrative exposure pattern" }
+  ]
+}

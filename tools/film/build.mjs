@@ -14,7 +14,8 @@ const shot = JSON.parse(await readFile(editFile, "utf8"));
 const activityText = await readFile(activityFile, "utf8");
 const baked = JSON.parse(activityText);
 if (baked.sources?.bundle !== await digest(bundle)) throw Error("Activity belongs to a different physical bundle");
-const edit = resolveFilmShot(defaults, shot, baked);
+const needsLayout = shot.camera?.some(k => "anchor" in k || "io" in k);
+const edit = resolveFilmShot(defaults, shot, baked, needsLayout ? viewer.parseLayout(def, libraries, true) : undefined);
 // The film page runs the viewer's scripts, in the order modules.js declares.
 const scripts = [...modules.model, ...modules.core, ...modules.film].map(source);
 const json = value => JSON.stringify(value).replaceAll("<", "\\u003c");

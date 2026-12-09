@@ -18,6 +18,7 @@ function load(file) {
 }
 for (const file of modules.model) load(file);
 load("bundle.js");
+load("modes.js");
 const symbol = name => vm.runInThisContext(name);
 
 // Read a bundle ZIP from disk: { def, libraries, names }.
@@ -45,6 +46,11 @@ const packEmbedded = text => gzipSync(Buffer.from(text), { level: 9 }).toString(
 const source = file => readFileSync(join(__dirname, file), "utf8");
 
 module.exports = {
+  layoutAnchors: symbol("layoutAnchors"), layoutAnchor: symbol("layoutAnchor"),
+  netlistGraph: symbol("netlistGraph"), registerGroups: symbol("registerGroups"),
+  subsystemGroups: symbol("subsystemGroups"), subsystemBounds: symbol("subsystemBounds"),
+  SUBSYSTEMS: symbol("SUBSYSTEMS"), clockTreeDepth: symbol("clockTreeDepth"), routeDistances: symbol("routeDistances"),
+  clipRouteSegment: symbol("clipRouteSegment"), ioList: symbol("ioList"), ioSelection: symbol("ioSelection"),
   readBundle, digest, packEmbedded, source, modules,
   parseLayout: symbol("parseLayout"), placementTransform: symbol("placementTransform"),
   fillerCell: symbol("fillerCell"), layerStack: symbol("layerStack"), KIND: symbol("KIND"),

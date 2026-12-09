@@ -114,6 +114,47 @@ function cellSpecs(layout, stack) {
   return out;
 }
 
+// Non-core macros drawn as metal, one owner per instance (the cell index):
+//   internal  pad-cell metal below the top layer (ring rails, ESD, driver)
+//   bond      pad metal on the top layer (bond pads)
+//   art       the silicon-art macro's top-layer shapes
+//   edge      seal-ring band shapes on the top layer
+// Pads draw their PORT and OBS shapes; the art and seal ring draw only their
+// top-layer OBS, which is the drawn artwork (lower OBS layers are keepouts).
+// Every look reads these, so the pad ring and art are present in every mode.
+function macroSpecs(layout, stack) {
+  const topLayer = stack.layers.findLast(Boolean);
+  const out = { internal: [], bond: [], art: [], edge: [] };
+  function metal(list, rect, transform, layer, index) {
+    const [x1, y1, x2, y2] = rect;
+    const [a, b, c, d, ox, oy] = transform;
+    const [wx, , wz] = stack.world(ox + a * (x1 + x2) / 2 + c * (y1 + y2) / 2,
+      oy + b * (x1 + x2) / 2 + d * (y1 + y2) / 2);
+    list.push([wx, wz, Math.abs(a) * (x2 - x1) + Math.abs(c) * (y2 - y1),
+      Math.abs(b) * (x2 - x1) + Math.abs(d) * (y2 - y1), layer.height + layer.thickness * 0.51, layer.thickness,
+      index, layer.id, KIND.signal]);
+  }
+  layout.cells.forEach(([, master], index) => {
+    const kind = layout.macroClass.get(master);
+    if (!kind || kind === "CORE") return;
+    const transform = placementTransform(layout, index);
+    const blocked = layout.obstructions.get(master) ?? [];
+    if (kind === "PAD" || /(?:^|_)BOND(?:_|$)/.test(master)) {
+      for (const { layer, coords } of [...blocked, ...(layout.cellArtwork.get(master) ?? [])]) {
+        const slab = stack.layers.find(l => l?.name === layer);
+        if (!slab) continue;
+        for (const rect of polygonRectangles(coords))
+          metal(slab === topLayer ? out.bond : out.internal, rect, transform, slab, index);
+      }
+    } else if (master === "RD_SILICON_ART" || /^RD_SEALRING_/.test(master)) {
+      for (const { layer, coords } of blocked)
+        if (layer === topLayer.name)
+          metal(master === "RD_SILICON_ART" ? out.art : out.edge, coords, transform, topLayer, index);
+    }
+  });
+  return out;
+}
+
 // Top-level pins: a square pad on the pin's layer, as a line spec.
 function pinSpecs(layout, stack) {
   return layout.pins.map(([, x, y, layer]) => {

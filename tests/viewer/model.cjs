@@ -100,6 +100,19 @@ END DESIGN
     assert.deepEqual(JSON.parse(JSON.stringify(layout.obstructions.get("PAD_IO"))), [{ layer: "m2", coords: [0, 0, 20, 40] }]);
     assert.deepEqual(layout.cuts, [null, 0.07]);
 
+    const manifest = viewer.layoutAnchors(layout);
+    assert.deepEqual(manifest["pad:tx"], [0, 0, 20, 40]);
+    assert.deepEqual(manifest["pin:tx"], [50, 0, 50, 0]);
+    assert.deepEqual(viewer.layoutAnchor(layout, "cell:u0", manifest), [10, 20, 11, 21.4]);
+    const shot = { trace: { from: 0, to: 2 }, width: 200, height: 100, fps: 30, duration: 1,
+      time: [[0, 0]], camera: [{ t: 0, anchor: "pad:tx", distance: 100, elevation: 90 }] };
+    const bake = { ...shot.trace, format: "doom-cpu.film-activity.v3" };
+    const [pose] = viewer.resolveFilmShot({}, shot, bake, layout).camera;
+    assert.deepEqual(pose.look, [10, 20, 0]);
+    assert.ok(Math.abs(pose.pos[1] - 20) < 1e-8 && pose.pos[2] === 100);
+    shot.camera[0].anchor = "pad:missing";
+    assert.throws(() => viewer.resolveFilmShot({}, shot, bake, layout), /Unknown camera anchor/);
+
     // One layer table: world mapping, height exaggeration and slabs.
     const stack = viewer.layerStack(layout);
     assert.equal(stack.centerX, 50);

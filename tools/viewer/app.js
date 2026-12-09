@@ -35,17 +35,30 @@ async function readLayoutFiles(files) {
 // Activity: a film bake (doom-cpu.film-activity.v3) or a compiled 2D clip
 // (doom-cpu.activity.v1) whose geometry digests must match the open layout.
 async function readActivity(text, files, layout, owners) {
+  async function matchGeometry(geometry) {
+    const hashes = await Promise.all([files.def, ...files.libraries].map(t => sha256Hex(new TextEncoder().encode(t))));
+    return geometry?.def === hashes[0] && JSON.stringify(geometry.lefs) === JSON.stringify(hashes.slice(1).sort());
+  }
   const block = /<script id="project" type="application\/json">([\s\S]*?)<\/script>/.exec(text);
-  if (!block) return activityFromBake(JSON.parse(text), layout, owners);
+  if (!block) {
+    const bake = JSON.parse(text);
+    if (files.bytes && bake.sources?.bundle && bake.sources.bundle !== await sha256Hex(files.bytes))
+      throw Error("This activity was captured on a different physical bundle.");
+    if (!files.bytes && bake.sources?.geometry && !await matchGeometry(bake.sources.geometry))
+      throw Error("This activity belongs to a different DEF or LEF set.");
+    const activity = activityFromBake(bake, layout, owners);
+    activity.verifiedGeometry = Boolean(files.bytes ? bake.sources?.bundle : bake.sources?.geometry);
+    return activity;
+  }
   const project = JSON.parse(block[1]);
   if (project.format !== "doom-cpu.activity.v1") throw Error("Unsupported activity clip format.");
-  const hashes = await Promise.all([files.def, ...files.libraries].map(t => sha256Hex(new TextEncoder().encode(t))));
-  if (project.geometry?.def !== hashes[0] || JSON.stringify(project.geometry.lefs) !== JSON.stringify(hashes.slice(1).sort()))
+  if (!await matchGeometry(project.geometry))
     throw Error("This clip belongs to a different DEF or LEF set.");
   return activityFromClip(project, layout, owners);
 }
 
-function openLayout(layout, files, surfaceTexture, renderer, palette) {
+function openLayout(layout, files, surfaceTexture, renderer) {
+  const palette = STACK_RENDER_DEFAULTS;
   const viewport = document.getElementById("viewport");
   const model = sceneModel(layout);
   const { stack } = model;
@@ -60,17 +73,68 @@ function openLayout(layout, files, surfaceTexture, renderer, palette) {
   const el = id => document.getElementById(id);
 
   // ---- Modes ----------------------------------------------------------------
-  const instances = new Map();
+  const scenes = modeScenes(model, tables, { renderer, surface: surfaceTexture, look: palette.look,
+    width: 1, height: 1, bloom: palette.bloom, layerFilters: true });
+  let signals, stopPower;
+  const explode = el("explode"), powerProgress = el("powerProgress"), ioChoice = el("ioChoice");
+  const waveforms = el("waveforms"), note = el("modeNote");
+  function prepareSignals() {
+    if (signals) return;
+    signals = signalViews(model, tables);
+    for (const pin of signals.io) ioChoice.add(new Option(pin.name, pin.anchor));
+    if (signals.io.some(pin => pin.anchor === "pad:tx")) ioChoice.value = "pad:tx";
+    const { ids, labels, colors, counts } = signals.groups;
+    ids.forEach((_, index) => {
+      if (!counts[index]) return;
+      const row = document.createElement("li"), swatch = document.createElement("i");
+      swatch.className = "swatch";
+      swatch.style.setProperty("--swatch", new THREE.Color(...colors[index]).getStyle());
+      row.append(swatch, labels[index]);
+      el("legend").append(row);
+    });
+  }
+  function runPower() {
+    stopPower?.();
+    const start = performance.now();
+    stopPower = loop.animate(now => {
+      const t = clamp01((now - start) / 6500);
+      powerProgress.value = t;
+      loop.redraw();
+      return t < 1;
+    });
+  }
+  el("replayPower").addEventListener("click", runPower);
+  powerProgress.addEventListener("input", () => { stopPower?.(); loop.redraw(); });
+  for (const control of [explode, ioChoice]) control.addEventListener("input", () => loop.redraw());
   let modeName = "silicon", mode;
   const renderSize = new THREE.Vector2();
   function useMode(name) {
+    stopPower?.();
+    const previous = mode;
+    mode = scenes.get(name);
+    if (previous?.silicon.uniforms?.uNeutral) clearStack(tables, previous.silicon.uniforms);
+    if (previous && signals) signals.pulses(previous.silicon.scene, "", {});
     modeName = name;
-    if (!instances.has(name)) {
-      renderer.getDrawingBufferSize(renderSize);
-      instances.set(name, VIEWER_MODES[name].build(model, tables, { renderer, surface: surfaceTexture,
-        look: palette?.look, width: Math.max(1, renderSize.x), height: Math.max(1, renderSize.y), bloom: palette?.bloom }));
+    painter = null;
+    if (mode.silicon.uniforms.uSurface) {
+      mode.silicon.uniforms.uSurface.value = VIEWER_MODES[name].signals ? 0.40 : 1;
+      mode.silicon.uniforms.uNeutral.value.x = VIEWER_MODES[name].signals ? 0.18 : 1;
     }
-    mode = instances.get(name);
+    if (VIEWER_MODES[name].signals) prepareSignals();
+    el("subsystemPanel").hidden = name !== "subsystems";
+    el("ioPanel").hidden = name !== "io";
+    el("powerPanel").hidden = name !== "power-up";
+    waveforms.hidden = !["cycle", "io"].includes(name);
+    note.textContent = ({
+      die: "Metal artwork follows the LEF. Passivation and macro interiors are illustrated.",
+      wafer: "Illustrated 300 mm wafer. Zoom into the central die to inspect the routed layout.",
+      subsystems: "Colours follow placed instances and the registers their logic feeds.",
+      io: "Choose a pad or pin to follow its connections.",
+      cycle: "Gold marks switching logic. Teal marks a held high level. Pulse motion illustrates routed connectivity."
+    })[name] ?? "";
+    view.overview(name === "wafer" ? Math.min(1, stack.size / WAFER_DIAMETER) : 1);
+    if (name === "power-up") runPower();
+    if (outline.visible) mode.silicon.scene.add(outline);
     for (const button of el("modes").children) button.setAttribute("aria-pressed", String(button.dataset.mode === name));
     view.setView(VIEWER_MODES[name].lens === "top", loop, applyView);
     applyView();
@@ -160,8 +224,9 @@ function openLayout(layout, files, surfaceTexture, renderer, palette) {
     mode.resize?.(renderSize.x, renderSize.y);
     mode.view(settings(), view.camera);
     paint();
+    if (selected >= 0) outline.position.y = 0.22 + cellLift(selected);
     mode.render(view.camera, {});
-    pinLabels.render(renderer, view.camera, w, h, labels, toolbar.offsetTop + toolbar.offsetHeight + 6);
+    pinLabels.render(renderer, view.camera, w, h, mode.isLive && !mode.isLive(view.camera) ? "off" : labels, toolbar.offsetTop + toolbar.offsetHeight + 6);
   }
 
   // ---- Stats -----------------------------------------------------------------------
@@ -194,6 +259,7 @@ function openLayout(layout, files, surfaceTexture, renderer, palette) {
     new THREE.LineBasicMaterial({ color: 0xffefbf, depthTest: false }));
   outline.visible = false;
   outline.renderOrder = 9;
+  const cellLift = cell => modeName === "subsystems" ? tables.cellAux.image.data[4 * cell + 1] : 0;
   function clearSelection() {
     selected = -1;
     outline.visible = false;
@@ -201,16 +267,29 @@ function openLayout(layout, files, surfaceTexture, renderer, palette) {
   }
   function inspect(x, y) {
     clearSelection();
+    if (mode.isLive && !mode.isLive(view.camera)) return;
     const bounds = viewport.getBoundingClientRect();
     const pin = pinLabels.at(x - bounds.left, y - bounds.top);
     if (pin) {
+      if (modeName === "io") ioChoice.value = "pin:" + pin.name;
       selection.textContent = pin.name + " · " + pin.direction + " · " + layout.layers[pin.layer].name + " · " +
         pin.x.toFixed(2) + ", " + pin.y.toFixed(2) + " µm";
     } else if (shown.cells) {
       const nx = (x - bounds.left) / bounds.width * 2 - 1, ny = 1 - (y - bounds.top) / bounds.height * 2;
-      selected = pick.cell(view.camera, nx, ny, mode.pickHeight);
+      if (modeName === "subsystems") {
+        const lifts = new Set();
+        for (let i = 0; i < layout.cells.length; ++i) lifts.add(cellLift(i));
+        for (const lift of [...lifts].sort((a, b) => b - a)) {
+          selected = pick.cell(view.camera, nx, ny, mode.pickHeight + lift, i => cellLift(i) === lift);
+          if (selected >= 0) break;
+        }
+      } else selected = pick.cell(view.camera, nx, ny, mode.pickHeight);
       if (selected >= 0) {
         const [name, master, cx, cy, w, h] = layout.cells[selected];
+        if (modeName === "io") {
+          const choice = signals.io.find(item => item.anchor === "pad:" + padName(name));
+          if (choice) ioChoice.value = choice.anchor;
+        }
         outline.position.set(...stack.world(cx + w / 2, cy + h / 2, 0.22));
         outline.scale.set(w, 0.58, h);
         outline.visible = true;
@@ -271,40 +350,58 @@ function openLayout(layout, files, surfaceTexture, renderer, palette) {
 
   // ---- Activity --------------------------------------------------------------------
   // A bake plays one frame per trace tick; a clip plays its own shots.
-  let activity = null, clip = null, painter = null;
+  let activity = null, clip = null, painter = null, framesPerTick = 1;
   const slider = el("activityFrame"), play = el("activityPlay"), status = el("activityStatus");
   function paint() {
-    const highlight = picker.value === "" ? [] : [model.owners.netOwner.get(Number(picker.value))].filter(o => o !== undefined);
+    const frame = clip?.frame ?? 0;
+    const shotFrame = activity?.timeline && activity.shotAt(frame);
+    const tick = shotFrame ? shotFrame.tick : frame / framesPerTick;
+    const owner = picker.value === "" ? undefined : model.owners.netOwner.get(Number(picker.value));
+    const highlight = owner === undefined ? [] : [owner];
+    if (VIEWER_MODES[modeName].signals) {
+      const options = { activity, tick, scale, ceiling: settings().ceiling,
+        explode: +explode.value, progress: +powerProgress.value, io: ioChoice.value };
+      const caption = signals.paint(modeName, options);
+      signals.pulses(mode.silicon.scene, modeName, options);
+      if (caption) note.textContent = caption;
+      if (!waveforms.hidden) signals.overlay(waveforms, modeName, activity, tick, options);
+    } else if (modeName === "stack" && activity && !shotFrame) {
+      painter ??= stackPainter(activity, tables, mode.silicon.uniforms, palette);
+      const stage = { focus: Array(7).fill(1), lift: Array(7).fill(0), tint: 0, wash: 0, surface: 1, grid: 1 };
+      painter.arrange(stage);
+      painter.paint(tick, palette.glow.minTau, 1, stage);
+    } else {
+      const only = shotFrame?.shot.signals.flatMap(name => activity.signals.get(name));
+      paintLogic(tables, activity, tick, { only, highlight, flash: shotFrame ? 0 : 1.5 });
+    }
+    if (owner !== undefined && mode.silicon.uniforms.uNeutral)
+      tables.netGlow.image.data.set([4, 4, 4], 4 * owner);
+  }
+  function syncControls() {
     const frame = clip?.frame ?? 0;
     if (activity?.timeline) {
       const { shot, tick } = activity.shotAt(frame);
-      paintLogic(tables, activity, tick, { only: shot.signals.flatMap(name => activity.signals.get(name)), highlight });
       status.textContent = shot.title + " · tick " + tick;
     } else if (activity) {
-      const tick = Math.min(activity.to - activity.from, frame);
-      if (modeName === "stack" && palette) {
-        painter ??= stackPainter(activity, tables, mode.silicon.uniforms, palette);
-        const stage = { focus: Array(7).fill(1), lift: Array(7).fill(0), tint: 0, wash: 0, surface: 1, grid: 1 };
-        painter.arrange(stage);
-        painter.paint(tick, palette.glow.minTau, 1, stage);
-        for (const owner of highlight) tables.netGlow.image.data.set([4, 4, 4], owner * 4);
-      } else paintLogic(tables, activity, tick, { highlight, flash: 1.5 });
-      status.textContent = "Trace tick " + (activity.from + tick) + " of " + activity.to;
-    } else {
-      paintLogic(tables, null, 0, { highlight });
-      if (modeName === "stack") for (const owner of highlight) tables.netGlow.image.data.set([4, 4, 4, 0], owner * 4);
+      const tick = activity.from + Math.floor(frame / framesPerTick);
+      status.textContent = "Trace tick " + tick + " of " + activity.to;
     }
-    slider.value = frame;
+    if (activity?.verifiedGeometry === false) status.textContent += " · layout identity unverified";
+    slider.value = Math.floor(frame / framesPerTick);
     play.textContent = clip?.playing ? "Pause" : "Play";
+    loop.redraw();
   }
   function attachActivity(next) {
     clip?.pause();
     activity = next;
-    const count = next.timeline ? next.timeline.count : next.to - next.from + 1;
-    // Paint now so the status line follows the slider; draw on the next frame.
-    clip = transport(loop, count, next.fps ?? 15, () => { paint(); loop.redraw(); });
+    // Sampled values change on their recorded ticks. Between samples the
+    // presentation can move a pulse along the route at display frame rate.
+    framesPerTick = next.timeline ? 1 : 4;
+    const last = next.timeline ? next.timeline.count - 1 : next.to - next.from;
+    clip = transport(loop, last * framesPerTick + 1, (next.fps ?? 15) * framesPerTick, syncControls);
+    syncControls();
     painter = null;
-    slider.max = count - 1;
+    slider.max = last;
     el("activityControls").hidden = false;
     el("activityPanel").open = true;
     loop.redraw();
@@ -312,7 +409,7 @@ function openLayout(layout, files, surfaceTexture, renderer, palette) {
   slider.addEventListener("input", () => {
     const frame = Number(slider.value);
     clip.pause();
-    clip.seek(frame);
+    clip.seek(frame * framesPerTick);
   });
   play.addEventListener("click", () => clip?.toggle());
 
@@ -325,7 +422,8 @@ function openLayout(layout, files, surfaceTexture, renderer, palette) {
     close() {
       observer.disconnect();
       loop.stop();
-      for (const instance of instances.values()) instance.dispose();
+      signals?.dispose();
+      scenes.dispose();
       surfaceTexture?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
@@ -337,13 +435,10 @@ function openLayout(layout, files, surfaceTexture, renderer, palette) {
 const form = document.getElementById("loader");
 const message = document.getElementById("message");
 const template = document.querySelector("main").cloneNode(true);
-// The film's palette and look, for activity in the stack mode. Served pages
-// read them from tools/film; opened from disk, the stack mode shows no bake light.
-const filmDefaults = fetch("../film/defaults.json").then(r => r.ok ? r.json() : null).catch(() => null);
 let current;
 
 async function open(files, activityText) {
-  const layout = parseLayout(files.def, files.libraries);
+  const layout = parseLayout(files.def, files.libraries, true);
   let texture, warning = "";
   try {
     texture = await loadWaferSurface(files.def, layout.name);
@@ -360,7 +455,7 @@ async function open(files, activityText) {
   let renderer, opened;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true });
-    opened = openLayout(layout, files, texture, renderer, await filmDefaults);
+    opened = openLayout(layout, files, texture, renderer);
   } catch (error) {
     renderer?.dispose();
     renderer?.forceContextLoss();

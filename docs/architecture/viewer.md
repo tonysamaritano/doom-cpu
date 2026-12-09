@@ -24,11 +24,37 @@ layout, the activity and the selection.
 |---|---|
 | Silicon | The micrograph: thin-film colour per metal layer, cells as blocks showing their metal1 pins, the die. |
 | Stack | The film's cross-section: tapered copper, the dielectric medium, the inferred front end, bloom. |
+| Die | The placed pads, bond windows, seal and top-metal art. SRAM and pad interiors and the passivation finish are illustrative. |
+| Wafer | A stylized 300 mm wafer patterned with the open die. Zoom at its centre to move from repeated exposures to live layout geometry. |
+| Subsystems | Hierarchy and register connectivity assign colours. The slider separates the groups vertically. |
+| I/O | Choose a signal or supply pad to inspect its bond pad and connected metal. Signal probes show recorded levels and neighbouring drivers and loads. |
+| Cycles | A trace cursor drives the waveform strip, pipeline occupancy, switching light and directional pulses along real routes. Pulse speed illustrates connectivity. |
+| Power-up | Replay or scrub an illustrated supply ramp from the placed pads, reset release, clock-buffer depth and the first observed fetch. |
 
-Later modes (die with pad ring, wafer, subsystems, IO) register in
-[modes.js](../../tools/viewer/modes.js). The layout model already keeps each macro's LEF `CLASS`
-(`layout.macroClass`) and its `OBS` shapes (`layout.obstructions`). `layoutAnchor` resolves names
-such as `pin:tx`, `cell:<instance>` or `pad:<instance>` to bounds.
+## Direct a camera tour
+
+Build `film-tour` to render the padded chip. The shot selects its capture with
+`"design": "rd32imd-tp1-chip"`. Its camera keys select modes and set `explode`, `io` and
+`progress`. The shared clock maps the camera and waveform to the same trace tick.
+The matching activity file for the interactive viewer is
+`build/targets/rd32imd-tp1-chip-activity/activity.json`. The trace covers 40 cycles from reset through an SRAM round trip and UART TX.
+The chip strip shows accepted fetches, candidates at the decode input before
+redirect qualification, and valid/PC observations for execute, memory and commit.
+The SRAM waveform uses actual bank enables and write pins. The core capture also
+exposes the retirement interface. Build `rd32imd-tp1-chip-activity` for a verified
+`build/targets/rd32imd-tp1-chip-activity/activity.json` to load into the viewer.
+
+Each padded chip build writes `viewer-anchors.json` beside the bundle. Its bounds
+are DEF microns and its digest identifies the ZIP. Use an anchor such as `pad:tx`,
+`pin:clk`, `macro:sram0`, `art:doom` or `subsystem:execute` with `distance` in
+microns and `azimuth` and `elevation` in degrees. Optional `targetHeight` raises
+the look point for an exploded view. Absolute `pos` and `look` keys remain supported.
+The tour uses a logarithmic pull-back between poses on the same target.
+
+```sh
+cmake --build --preset default --target film-tour
+node tools/viewer/stills.mjs build/targets/film/tour.html build/film/tour.png 45,105,150,255,345,435,495,570,825
+```
 
 ## Modules
 
@@ -58,5 +84,6 @@ mid-plane moves up and its thickness stays.
 ## Verification
 
 `viewer.def-lef` checks the parser, `viewer.model` the bundle reader, layer table and specs, and
-`viewer.circuit-activity` the compilers and film packaging. `node tests/viewer/activity.mjs cmake --video`
+`viewer.signal-modes` checks group bounds, I/O selection and routed pulse distances.
+`viewer.circuit-activity` checks the compilers and film packaging. `node tests/viewer/activity.mjs cmake --video`
 also opens the app on a bundle ZIP in headless Chrome, attaches a clip, scrubs it and exports video.

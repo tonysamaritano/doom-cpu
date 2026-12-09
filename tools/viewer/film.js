@@ -13,8 +13,8 @@
   const embedded = id => JSON.parse(document.getElementById(id).textContent);
   const shot = params.get("edit") ? await (await fetch(params.get("edit"), { cache: "no-store" })).json()
     : embedded("film-edit");
-  const edit = resolveFilmShot(embedded("film-defaults"), shot, bake);
-  const layout = parseLayout(def, lefs);
+  const layout = parseLayout(def, lefs, shot.camera?.some(k => k.mode || k.anchor || k.io) || undefined);
+  const edit = resolveFilmShot(embedded("film-defaults"), shot, bake, layout);
   const model = sceneModel(layout);
   const activity = activityFromBake(bake, layout, model.owners);
   const W = edit.width, H = edit.height, fps = edit.fps;
@@ -24,11 +24,12 @@
   renderer.setPixelRatio(1);
   renderer.setSize(W, H, false);
   const tables = ownerTables(model);
-  const mode = VIEWER_MODES.stack.build(model, tables, { renderer, look: edit.look, width: W, height: H,
+  const scenes = modeScenes(model, tables, { renderer, look: edit.look, width: W, height: H,
     bloom: edit.bloom });
-  const { silicon, post } = mode;
+  const { silicon } = scenes.get("stack");
+  let signals, lastScene, lastMode;
   const camera = new THREE.PerspectiveCamera(40, W / H, 0.05, 8000);
-  const painter = stackPainter(activity, tables, silicon.uniforms, edit);
+  let painter = stackPainter(activity, tables, silicon.uniforms, edit);
   const keys = cameraKeys(edit.camera);
 
   const output = document.getElementById("film");
@@ -37,6 +38,9 @@
   const ctx = output.getContext("2d");
   const hud = filmHud(ctx, W, H, { edit, activity, layout, stack: model.stack, camera, lift: silicon.lift,
     stageColor: painter.stageColor });
+  const waveformStrip = document.createElement("canvas");
+  waveformStrip.width = W;
+  waveformStrip.height = H;
   const OTHER = OTHER_STAGE;
   let director = null;
   let last = { t: 0, tick: 0, spacing: 1 };
@@ -48,19 +52,54 @@
     const spacing = keys.scalar("spacing", t, 1);
     if (director?.on) director.apply();
     else poseCamera(camera, keys, t, model.stack.world);
+    const name = keys.step("mode", t, "stack");
+    const mode = scenes.get(name);
+    if (name === "stack" && lastMode && lastMode !== name) {
+      clearStack(tables, silicon.uniforms);
+      painter = stackPainter(activity, tables, silicon.uniforms, edit);
+    }
+    lastMode = name;
+    camera.far = name === "wafer" ? WAFER_DIAMETER * 5 : 8000;
     fitClipPlanes(camera);
     silicon.update(camera, spacing, keys.scalar("gain", t, undefined), keys.scalar("fog", t, undefined),
       keys.scalar("strip", t, 1e3));
     const stage = { focus: keys.vector("focus", t, [1, 1, 1, 1, 1, 1, 1]), lift: keys.vector("lift", t, [0, 0, 0, 0, 0, 0, 0]),
       tint: keys.scalar("tint", t, 0), wash: keys.scalar("wash", t, 0), surface: keys.scalar("surface", t, 1) };
     stage.grid = keys.scalar("grid", t, stage.focus[OTHER]);
-    painter.arrange(stage);
-    painter.paint(tick, tau, keys.scalar("power", t, 1), stage);
-    post.render(silicon.scene, camera, { strength: keys.scalar("bloom", t, 1), fade: keys.scalar("fade", t, 1),
+    if (name === "stack") {
+      painter.arrange(stage);
+      painter.paint(tick, tau, keys.scalar("power", t, 1), stage);
+    } else if (!VIEWER_MODES[name].signals) paintLogic(tables, activity, tick, { flash: 1.5 });
+    if (lastScene && signals && lastScene !== mode) signals.pulses(lastScene.silicon.scene, "", {});
+    lastScene = mode;
+    const options = { activity, tick, scale: spacing, explode: keys.scalar("explode", t, 0),
+      progress: keys.scalar("progress", t, 0), io: keys.step("io", t, "") };
+    let phase;
+    if (VIEWER_MODES[name].signals) {
+      painter.arrange(stage);
+      signals ??= signalViews(model, tables);
+      phase = signals.paint(name, options);
+    }
+    if (signals) signals.pulses(mode.silicon.scene, name, options);
+    if (mode.silicon !== silicon) mode.view({ scale: spacing, wafer: 1 }, camera);
+    mode.render(camera, { strength: keys.scalar("bloom", t, 1), fade: keys.scalar("fade", t, 1),
       haze: keys.scalar("haze", t, 1), seed: frame % 97 });
     ctx.drawImage(renderer.domElement, 0, 0, W, H);
     hud(t, tick, stage);
-    last = { t, tick, spacing };
+    if (phase) {
+      ctx.save();
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#ece6d8";
+      ctx.font = "500 25px Menlo, monospace";
+      ctx.fillText(phase, 56, H - 50);
+      ctx.restore();
+    }
+    if (name === "cycle" || name === "io") {
+      const strip = waveformStrip;
+      signals.overlay(strip, name, activity, tick, { ...options, width: W, height: H, dpi: 1 });
+      ctx.drawImage(strip, 0, 0);
+    }
+    last = { t, tick, spacing, mode: name, explode: options.explode, progress: options.progress, io: options.io };
   }
 
   publishClip({ count, fps, canvas: output, render, silicon, camera });
@@ -75,7 +114,10 @@
   director = freeFlight(output, camera, {
     layoutPoint: model.stack.layoutPoint, ignore: e => e.target === log,
     onKey(key) {
-      const entry = { t: +last.t.toFixed(2), ...key, spacing: +last.spacing.toFixed(2) };
+      const entry = { t: +last.t.toFixed(2), ...key, spacing: +last.spacing.toFixed(2), mode: last.mode ?? "stack" };
+      if (last.mode === "subsystems") entry.explode = last.explode;
+      if (last.mode === "power-up") entry.progress = last.progress;
+      if (last.mode === "io") entry.io = last.io;
       log.value += JSON.stringify(entry) + ",\n";
       navigator.clipboard?.writeText(JSON.stringify(entry)).catch(() => {});
     }

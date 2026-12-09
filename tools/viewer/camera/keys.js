@@ -31,6 +31,20 @@ function cameraKeys(keys) {
     const p = k => new THREE.Vector3(...list[Math.min(list.length - 1, Math.max(0, k))][name]);
     const s = list[i].ease === false ? clamp01(u) : smooth(clamp01(u));
     const [p0, p1, p2, p3] = [p(i - 1), p(i), p(j), p(j + 1)];
+    if (list[i].anchor || list[j].anchor) {
+      if (name === "pos" && list[i].anchor && list[i].anchor === list[j].anchor &&
+          list[i].targetHeight === list[j].targetHeight) {
+        const target = new THREE.Vector3(...list[i].look);
+        const a = list[i], b = list[j], rad = Math.PI / 180;
+        const yaw = (a.azimuth ?? 0) * rad, turn = (b.azimuth ?? 0) * rad - yaw;
+        const angle = yaw + s * Math.atan2(Math.sin(turn), Math.cos(turn));
+        const pitch = THREE.MathUtils.lerp(a.elevation ?? 55, b.elevation ?? 55, s) * rad;
+        const radius = Math.exp(THREE.MathUtils.lerp(Math.log(a.distance), Math.log(b.distance), s));
+        return target.add(new THREE.Vector3(Math.cos(pitch) * Math.sin(angle),
+          -Math.cos(pitch) * Math.cos(angle), Math.sin(pitch)).multiplyScalar(radius));
+      }
+      return p1.lerp(p2, s);
+    }
     const s2 = s * s, s3 = s2 * s;
     return p1.clone().multiplyScalar(2)
       .add(p2.clone().sub(p0).multiplyScalar(s))
@@ -38,7 +52,8 @@ function cameraKeys(keys) {
       .add(p1.clone().multiplyScalar(3).sub(p0).sub(p2.clone().multiplyScalar(3)).add(p3).multiplyScalar(s3))
       .multiplyScalar(0.5);
   }
-  return { scalar, vector, spline };
+  const step = (name, t, fallback) => keys.findLast(key => key.t <= t && name in key)?.[name] ?? fallback;
+  return { scalar, vector, spline, step };
 }
 
 // Place a perspective camera on the keyed path at time t. `world` maps a

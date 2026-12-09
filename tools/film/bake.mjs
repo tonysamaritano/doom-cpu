@@ -5,9 +5,9 @@
 // VCD declaration; a net driven by a buffer or inverter inherits the value of
 // that cell's input net, which covers the clock tree and repair buffers.
 import { readFile, writeFile, rename, rm } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import viewer from "../viewer/node.cjs";
-const { readBundle, digest, parseLayout } = viewer;
+const { readBundle, digest, parseLayout, netlistGraph, clockTreeDepth } = viewer;
 import { scanVcd } from "../activity/trace.mjs";
 import { STAGE_NAMES, pipelineStages, pipelineOccupancy } from "./stages.mjs";
 
@@ -20,11 +20,13 @@ if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <
 const sources = { bundle: await digest(bundle), vcd: await digest(vcd), scope };
 if (receiptFile) {
   const receipt = JSON.parse(await readFile(receiptFile, "utf8"));
-  if (receipt.bundle !== sources.bundle || receipt.vcd !== sources.vcd) throw Error("Capture provenance mismatch");
-  const { mapped, liberty, harness, run, log } = receipt;
-  sources.capture = { mapped, liberty, harness, run, log };
+  const { bundle: capturedBundle, vcd: capturedVcd, ...capture } = receipt;
+  if (capturedBundle !== sources.bundle || capturedVcd !== sources.vcd) throw Error("Capture provenance mismatch");
+  sources.capture = capture;
 }
 const { def, libraries } = readBundle(bundle);
+const hashText = text => createHash("sha256").update(text).digest("hex");
+sources.geometry = { def: hashText(def), lefs: libraries.map(hashText).sort() };
 const layout = parseLayout(def, libraries, true);
 // Logical equivalences for Nangate45 post-mapping buffer insertion.
 function bufferFunction(master) {
@@ -33,34 +35,21 @@ function bufferFunction(master) {
   return null;
 }
 
-const cellIndex = new Map(layout.cells.map((cell, i) => [cell[0], i]));
-const netIndex = new Map(), driver = new Map(), inputsOf = new Map();
-layout.nets.forEach(([name, special], index) => {
-  if (special) return;
-  const key = name.replace(/\\([\[\]])/g, "$1");
-  if (netIndex.has(key)) throw Error("Ambiguous physical net: " + key);
-  netIndex.set(key, index);
-  for (const [terminal,,, role] of layout.terminals.get(key)) {
-    const slash = terminal.lastIndexOf("/");
-    const cell = slash < 0 ? undefined : cellIndex.get(terminal.slice(0, slash));
-    if (cell === undefined) continue;
-    if (role === "source") driver.set(index, cell);
-    else if (role === "cell") {
-      if (!inputsOf.has(cell)) inputsOf.set(cell, []);
-      inputsOf.get(cell).push(index);
-    }
-  }
-});
-
+const chip = layout.name === "risc_doom_chip";
+const graph = netlistGraph(layout, { packagePorts: chip });
+const { netIndex, driver, inputs } = graph;
 const traced = new Map();
-const readoutNames = ["clk", "reset", "retire_valid", "retire_pc", "wb_write", "wb_rd", "wb_data", "imem_req_addr"];
+const readoutNames = new Set(["clk", "reset", "retire_valid", "retire_pc", "wb_write", "wb_rd", "wb_data",
+  "imem_req_addr", "imem_req_valid", "imem_req_ready", "imem_rsp_valid", "dmem_req_addr", "dmem_req_valid",
+  "dmem_req_ready", "dmem_rsp_valid"]);
+if (chip) for (const [name] of layout.pins) readoutNames.add(name);
 const readouts = new Map();
 const live = {};
 const retirements = [];
 let prior, sampleTick = -1;
 const { end } = await scanVcd(vcd, scope, to, channel => {
   const { name, width, keys, left, right } = channel;
-  if (readoutNames.includes(name)) readouts.set(name, { initial: null, events: [] });
+  if (readoutNames.has(name)) readouts.set(name, { initial: null, events: [] });
   channel.bits = Array.from({ length: width }, (_, i) => {
     const key = keys?.[i] ?? (width === 1 ? name : name + "[" + (left + Math.sign(right-left)*i) + "]");
     const index = netIndex.get(key);
@@ -107,7 +96,7 @@ for (let changed = true; changed;) {
   for (const [index, cell] of driver) {
     if (valueOf(index)) continue;
     const kind = bufferFunction(layout.cells[cell][1]);
-    const source = kind && inputsOf.get(cell)?.length === 1 && valueOf(inputsOf.get(cell)[0]);
+    const source = kind && inputs.get(cell)?.length === 1 && valueOf(inputs.get(cell)[0][0]);
     if (!source) continue;
     derived.set(index, { value: kind === "invert" ? 1 - source.value : source.value,
       toggles: source.toggles, derived: true });
@@ -117,15 +106,71 @@ for (let changed = true; changed;) {
 
 const nets = [];
 const clock = [];
+const chipClock = chip && clockTreeDepth(layout, graph).nets;
 let toggles = 0;
 for (const [index, net] of [...traced, ...derived].sort((a, b) => a[0] - b[0])) {
   if (!layout.nets[index][2].length) continue;
   nets.push([index, net.value, net.toggles.map(t => t - from), driver.get(index) ?? -1]);
   toggles += net.toggles.length;
-  if (/^clk$|clknet_/.test(layout.nets[index][0])) clock.push(index);
+  if (chipClock ? chipClock.has(index) : /^clk$|clknet_/.test(layout.nets[index][0])) clock.push(index);
 }
-// Pipeline stages of the routed cells, and the instruction in each stage.
-const stages = pipelineStages(layout);
+// Build complete readouts from flattened bit nets. The ROM port exports
+// byte-offset bits [13:2]; its two omitted low bits are zero by interface.
+function packReadout(indices, scale = 1, combine = values => values.reduce((sum, bit, i) => sum + bit * 2 ** i, 0)) {
+  const members = indices.map(valueOf);
+  if (!members.length || members.some(n => !n)) return null;
+  const values = members.map(n => n.value);
+  const initial = combine(values) * scale, changes = new Map();
+  members.forEach((n, i) => {
+    for (const tick of n.toggles) {
+      if (!changes.has(tick)) changes.set(tick, []);
+      changes.get(tick).push(i);
+    }
+  });
+  const events = [];
+  let prior = initial;
+  for (const [at, flips] of [...changes].sort(([a], [b]) => a - b)) {
+    for (const i of flips) values[i] ^= 1;
+    const value = combine(values) * scale;
+    if (value !== prior) { events.push([at - from, value]); prior = value; }
+  }
+  return { initial, events };
+}
+function routedReadout(name, routed, width = 1, low = 0) {
+  const indices = width === 1 ? [netIndex.get(routed)] :
+    Array.from({ length: width }, (_, i) => netIndex.get(routed + "[" + (i + low) + "]"));
+  const readout = packReadout(indices, 2 ** low);
+  if (readout) readouts.set(name, readout);
+  return readout;
+}
+if (chip) {
+  routedReadout("fetch_accepted", "soc.core.fetch.accepted");
+  routedReadout("imem_rsp_valid", "soc.core.fetch.rsp_valid");
+  routedReadout("rom_byte_offset", "rom_address", 12, 2);
+  routedReadout("commit_valid", "soc.core.commit.valid");
+  routedReadout("commit_pc", "soc.core.commit.pc", 32);
+  // The generic data-port handshake has been optimized away. Each SRAM bank
+  // retains an active-high chip enable, so these are observed SRAM requests.
+  const banks = [];
+  for (const [cell, inputs] of graph.inputs) if (/^fakeram/i.test(layout.cells[cell][1])) {
+    const pins = new Map(inputs.map(([index, pin]) => [pin, index]));
+    banks.push([pins.get("ce_in"), pins.get("we_in")]);
+  }
+  const enables = [...new Set(banks.map(([enable]) => enable))];
+  const sram = packReadout(enables, 1, values => Number(values.includes(1)));
+  if (sram) readouts.set("sram_request", sram);
+  const writes = packReadout(banks.flat(), 1, values =>
+    Number(banks.some((_, i) => values[i * 2] && values[i * 2 + 1])));
+  if (writes) readouts.set("sram_write", writes);
+  for (const [display, net, width] of [
+    ["decode_pc", "d_pc", 32], ["execute_valid", "x_valid", 1], ["execute_pc", "execute.pc", 32],
+    ["memory_valid", "m_valid", 1], ["memory_pc", "m_pc", 32],
+    ["fetch_buffered", "fetch.buffered", 2], ["fetch_pending", "fetch.pending", 2], ["fetch_stale", "fetch.stale", 2]
+  ]) routedReadout(display, "soc.core." + net, width);
+}
+
+// Existing core films retain their historical occupancy reconstruction.
+// The chip uses the stage state, fetch queue and handshakes that survive mapping.
 const valueAt = (index, tick) => {
   const n = traced.get(index);
   if (!n) return undefined;
@@ -135,16 +180,43 @@ const valueAt = (index, tick) => {
 };
 const clk = readouts.get("clk");
 const edges = clk ? clk.events.filter(([, v]) => v === 1).map(([t]) => t + from) : [];
-const pipeline = pipelineOccupancy((name, tick) => {
-  const index = netIndex.get(name);
-  return index === undefined ? undefined : valueAt(index, tick);
-}, edges)?.map(([edge, ...slots]) => [edge - from, ...slots]) ?? null;
+const readAt = (name, tick) => {
+  const r = readouts.get(name);
+  const event = r?.events.findLast(([at]) => at <= tick - from);
+  return event?.[1] ?? r?.initial;
+};
+function chipOccupancy() {
+  const names = ["reset", "fetch_accepted", "rom_byte_offset", "fetch_buffered", "fetch_pending", "fetch_stale",
+    "imem_rsp_valid", "decode_pc", "execute_valid", "execute_pc", "memory_valid", "memory_pc",
+    "commit_valid", "commit_pc"];
+  if (!edges.length || names.some(name => readouts.get(name)?.initial == null)) return null;
+  return edges.map(edge => {
+    // Values at the preceding tick are those presented to this rising edge.
+    const get = name => readAt(name, edge - 1);
+    if (get("reset")) return [edge - from, -1, -1, -1, -1, -1];
+    const fresh = get("fetch_pending") && get("imem_rsp_valid") && !get("fetch_stale");
+    const buffered = get("fetch_buffered");
+    // These are candidates visible at the fetch/decode interface. Redirect
+    // qualification and decode consumption do not survive flattening.
+    return [edge - from,
+      get("fetch_accepted") ? get("rom_byte_offset") : -1,
+      buffered || fresh ? get("decode_pc") : -1,
+      get("execute_valid") ? get("execute_pc") : -1,
+      get("memory_valid") ? get("memory_pc") : -1,
+      get("commit_valid") ? get("commit_pc") : -1];
+  });
+}
+const stages = pipelineStages(layout, graph);
+const pipeline = chip ? chipOccupancy() :
+  pipelineOccupancy((name, tick) => valueAt(netIndex.get(name), tick), edges)
+    ?.map(([edge, ...slots]) => [edge - from, ...slots]) ?? null;
+const pipelineLabels = chip ? ["Fetch accepted", "Decode candidate", "Execute", "Memory", "Commit"] : undefined;
 
 const routed = layout.nets.filter(n => !n[1] && n[2].length).length;
 const result = { format: "doom-cpu.film-activity.v3", sources, retirements, design: layout.name, from, to, nets, clock,
   readouts: Object.fromEntries(readouts),
   stages: { names: STAGE_NAMES, cells: [...stages.cells], nets: [...stages.nets], counts: stages.counts },
-  pipeline };
+  pipeline, pipelineLabels };
 const temp = output + "." + randomUUID() + ".tmp";
 try {
   await writeFile(temp, JSON.stringify(result));

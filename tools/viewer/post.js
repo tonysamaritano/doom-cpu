@@ -11,7 +11,7 @@ function bloomPost(renderer, width, height, { threshold = 0.95 } = {}) {
   const levels = divisors.map(d => [0, 1].map(() =>
     new THREE.WebGLRenderTarget(Math.ceil(width / d), Math.ceil(height / d), { ...hdr, depthBuffer: false })));
   const quadScene = new THREE.Scene(), quadCamera = new THREE.Camera();
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), []);
   quad.frustumCulled = false;
   quadScene.add(quad);
   const vertexShader = "varying vec2 uv0; void main() { uv0 = uv; gl_Position = vec4(position.xy, 0., 1.); }";
@@ -68,6 +68,13 @@ function bloomPost(renderer, width, height, { threshold = 0.95 } = {}) {
     renderer.render(quadScene, quadCamera);
   }
   return {
+    dispose() {
+      plate.dispose();
+      for (const pair of levels) for (const target of pair) target.dispose();
+      quad.geometry.dispose();
+      blur.dispose();
+      composite.dispose();
+    },
     setSize(w, h) {
       if (w === plate.width && h === plate.height) return;
       plate.setSize(w, h);

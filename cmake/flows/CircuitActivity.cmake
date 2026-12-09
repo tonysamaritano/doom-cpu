@@ -2,9 +2,8 @@
 block()
     set(physical risc-doom-core-nangate45)
     get_target_property(bundle ${physical} DOOM_CPU_VIEWER_BUNDLE)
-    get_target_property(provenance ${physical} DOOM_CPU_PHYSICAL_PROVENANCE)
-    get_target_property(netlist ${physical}-synth DOOM_CPU_MAPPED_NETLIST)
     set(src "${PROJECT_SOURCE_DIR}/tools/activity")
+    set(film_src "${PROJECT_SOURCE_DIR}/tools/film")
     set(out "${PROJECT_BINARY_DIR}/targets/core-activity")
     set(harness "${PROJECT_SOURCE_DIR}/tests/rtl/risc_doom/core/core_test.cpp")
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -20,40 +19,58 @@ block()
     # same configuration switches the core simulator uses for this design.
     get_target_property(core_design ${physical}-synth DOOM_CPU_DESIGN)
     get_target_property(core_config ${physical}-synth DOOM_CPU_CONFIG)
-    if(NOT core_design OR NOT core_config)
-        set(core_design risc_doom_core)
-        set(core_config default)
-    endif()
     doom_cpu_resolve_design("${core_design}" "${core_config}" core)
+    doom_cpu_core_test_defines("${core_DEFINES}" test_microarch test_extensions)
     set(capture_defines)
-    get_property(knobs GLOBAL PROPERTY DOOM_CPU_CORE_MICROARCH)
-    foreach(knob IN LISTS knobs)
-        get_property(macro GLOBAL PROPERTY "DOOM_CPU_CORE_MICROARCH.${knob}.DEFINE")
-        foreach(define IN LISTS core_DEFINES)
-            if(define MATCHES "^${macro}=([0-9]+)$")
-                string(TOUPPER "${knob}" test_knob)
-                list(APPEND capture_defines --define "TEST_UARCH_${test_knob}=${CMAKE_MATCH_1}")
-            endif()
-        endforeach()
+    foreach(define IN LISTS test_microarch test_extensions)
+        list(APPEND capture_defines --define "${define}")
     endforeach()
-    foreach(feature IN ITEMS MULDIV DFIX DSPOT DLBUX)
-        set(enabled 0)
-        if("RISC_DOOM_ENABLE_${feature}" IN_LIST core_DEFINES)
-            set(enabled 1)
-        endif()
-        list(APPEND capture_defines --define "TEST_${feature}=${enabled}")
-    endforeach()
-    function(add_activity_capture directory driver)
+    function(add_activity_capture physical directory driver)
         cmake_parse_arguments(CAPTURE "" "" "INPUTS;ARGS" ${ARGN})
+        get_target_property(bundle ${physical} DOOM_CPU_VIEWER_BUNDLE)
+        get_target_property(provenance ${physical} DOOM_CPU_PHYSICAL_PROVENANCE)
+        get_target_property(netlist ${physical}-synth DOOM_CPU_MAPPED_NETLIST)
         add_custom_command(OUTPUT "${directory}/capture.vcd" "${directory}/capture-source.json" "${directory}/capture.log"
-            COMMAND "${Python3_EXECUTABLE}" "${src}/capture.py" ${capture_defines} "${bundle}" "${provenance}"
+            COMMAND "${Python3_EXECUTABLE}" "${src}/capture.py" ${CAPTURE_ARGS} "${bundle}" "${provenance}"
                 "${netlist}" "${DOOM_CPU_NANGATE45_LIBERTY}" "${driver}" "${directory}"
-                "${yosys_bin}" "${verilator_bin}" ${CAPTURE_ARGS}
+                "${yosys_bin}" "${verilator_bin}"
             DEPENDS ${physical} verilator "${bundle}" "${provenance}" "${netlist}" "${driver}"
                 "${DOOM_CPU_NANGATE45_LIBERTY}" "${yosys_bin}" "${verilator_bin}" "${src}/capture.py"
                 ${CAPTURE_INPUTS} VERBATIM)
     endfunction()
-    add_activity_capture("${out}" "${harness}")
+    add_activity_capture("${physical}" "${out}" "${harness}" ARGS ${capture_defines})
+
+    # The packaged hero chip: RD32IMD + TP1 with its data and colormap SRAMs.
+    set(chip_physical rd32imd-tp1-chip-nangate45)
+    set(chip_out "${PROJECT_BINARY_DIR}/targets/rd32imd-tp1-chip-activity")
+    get_target_property(chip_bundle ${chip_physical} DOOM_CPU_VIEWER_BUNDLE)
+    get_target_property(chip_pad_lib ${chip_physical}-synth DOOM_CPU_PAD_LIBERTY)
+    get_target_property(chip_macro_libs ${chip_physical}-synth DOOM_CPU_MACRO_LIBERTY)
+    set(chip_wrapper "${src}/chip_capture_top.v")
+    set(chip_models)
+    set(chip_model_args)
+    foreach(macro_lib IN LISTS chip_macro_libs)
+        cmake_path(GET macro_lib STEM macro)
+        set(model "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/${macro}-sim.v")
+        list(APPEND chip_models "${model}")
+        list(APPEND chip_model_args --model-liberty "${macro_lib}" --model "${model}")
+    endforeach()
+    add_activity_capture("${chip_physical}" "${chip_out}" "${src}/chip_capture.cpp"
+        INPUTS "${chip_pad_lib}" ${chip_macro_libs} "${chip_wrapper}" ${chip_models}
+        ARGS --cell-liberty "${chip_pad_lib}" ${chip_model_args} --wrapper "${chip_wrapper}")
+    set(chip_scope TOP.chip_capture_top.risc_doom_chip)
+    set(chip_activity "${chip_out}/activity.json")
+    set(chip_verified "${chip_out}/trace-verified.stamp")
+    set(chip_trace_test "${PROJECT_SOURCE_DIR}/tests/viewer/chip-trace.mjs")
+    add_custom_command(OUTPUT "${chip_activity}" "${chip_verified}"
+        COMMAND node "${film_src}/bake.mjs" "${chip_bundle}" "${chip_out}/capture.vcd" "${chip_activity}"
+            0 79 "${chip_scope}" "${chip_out}/capture-source.json"
+        COMMAND node "${chip_trace_test}" "${chip_bundle}" "${chip_out}/capture.vcd" "${chip_activity}" "${chip_scope}"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${chip_verified}"
+        DEPENDS "${chip_bundle}" "${chip_out}/capture.vcd" "${chip_out}/capture-source.json" "${chip_trace_test}"
+            "${film_src}/bake.mjs" "${film_src}/stages.mjs" "${src}/trace.mjs" ${viewer_scripts} VERBATIM)
+    add_custom_target(rd32imd-tp1-chip-activity DEPENDS "${chip_activity}" "${chip_verified}" "${chip_out}/capture.log")
+
     add_custom_command(OUTPUT "${out}/program.html"
         COMMAND node "${src}/compose.mjs" "${bundle}" "${out}/capture.vcd" "${src}/program.json"
             "${out}/program.html" "${out}/capture-source.json"
@@ -67,9 +84,7 @@ block()
 
     # Die films: every JSON shot in tools/film/shots/ becomes `film-<shot>` (a
     # self-contained HTML page with the director) and `film-<shot>-video` (MP4).
-    # A shot's `trace` window (or the one in defaults.json) selects the baked ticks; shots that share a window
-    # share one bake.
-    set(film_src "${PROJECT_SOURCE_DIR}/tools/film")
+    # Shots select one capture by design and reuse bakes for matching tick windows.
     set(film_root "${PROJECT_BINARY_DIR}/targets/film")
     set(film_scripts "${film_src}/build.mjs" "${film_src}/defaults.json" ${viewer_scripts})
     file(GLOB shots CONFIGURE_DEPENDS "${film_src}/shots/*.json")
@@ -81,6 +96,21 @@ block()
     foreach(shot_file IN LISTS shots)
         get_filename_component(shot "${shot_file}" NAME_WE)
         file(READ "${shot_file}" shot_json)
+        set(shot_bundle "${bundle}")
+        set(shot_out "${out}")
+        set(shot_scope TOP.risc_doom_core)
+        set(activity_prefix activity)
+        string(JSON design ERROR_VARIABLE missing GET "${shot_json}" design)
+        if(NOT missing)
+            if(design STREQUAL "rd32imd-tp1-chip")
+                set(shot_bundle "${chip_bundle}")
+                set(shot_out "${chip_out}")
+                set(shot_scope "${chip_scope}")
+                set(activity_prefix rd32imd-tp1-chip-activity)
+            else()
+                message(FATAL_ERROR "Unknown film design '${design}' in ${shot_file}")
+            endif()
+        endif()
         foreach(bound IN ITEMS from to)
             string(JSON ${bound} ERROR_VARIABLE missing GET "${shot_json}" trace ${bound})
             if(missing)
@@ -94,19 +124,23 @@ block()
             add_custom_target(film-${shot}-video DEPENDS film-${shot})
             continue()
         endif()
-        set(activity "${film_root}/activity-${from}-${to}.json")
-        if(NOT "${activity}" IN_LIST windows)
+        set(activity "${film_root}/${activity_prefix}-${from}-${to}.json")
+        set(activity_validation)
+        if(shot_scope STREQUAL chip_scope AND from STREQUAL "0" AND to STREQUAL "79")
+            set(activity "${chip_activity}")
+            set(activity_validation "${chip_verified}")
+        elseif(NOT "${activity}" IN_LIST windows)
             list(APPEND windows "${activity}")
             add_custom_command(OUTPUT "${activity}"
                 COMMAND "${CMAKE_COMMAND}" -E make_directory "${film_root}"
-                COMMAND node "${film_src}/bake.mjs" "${bundle}" "${out}/capture.vcd" "${activity}" ${from} ${to}
-                    TOP.risc_doom_core "${out}/capture-source.json"
-                DEPENDS "${out}/capture-source.json" "${src}/trace.mjs" "${out}/capture.vcd" "${bundle}" "${film_src}/bake.mjs" "${film_src}/stages.mjs"
+                COMMAND node "${film_src}/bake.mjs" "${shot_bundle}" "${shot_out}/capture.vcd" "${activity}" ${from} ${to}
+                    ${shot_scope} "${shot_out}/capture-source.json"
+                DEPENDS "${shot_out}/capture-source.json" "${src}/trace.mjs" "${shot_out}/capture.vcd" "${shot_bundle}" "${film_src}/bake.mjs" "${film_src}/stages.mjs"
                     ${viewer_scripts} VERBATIM)
         endif()
         add_custom_command(OUTPUT "${film_root}/${shot}.html"
-            COMMAND node "${film_src}/build.mjs" "${bundle}" "${activity}" "${shot_file}" "${film_root}/${shot}.html"
-            DEPENDS "${activity}" "${bundle}" "${shot_file}" ${film_scripts} VERBATIM)
+            COMMAND node "${film_src}/build.mjs" "${shot_bundle}" "${activity}" "${shot_file}" "${film_root}/${shot}.html"
+            DEPENDS "${activity}" ${activity_validation} "${shot_bundle}" "${shot_file}" ${film_scripts} VERBATIM)
         add_custom_target(film-${shot} DEPENDS "${film_root}/${shot}.html")
         add_custom_command(OUTPUT "${film_root}/${shot}.mp4"
             COMMAND "${CMAKE_COMMAND}" -E env CHROME_GPU=1

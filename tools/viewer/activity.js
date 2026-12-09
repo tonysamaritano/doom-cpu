@@ -35,7 +35,7 @@ function activityFromBake(bake, layout, owners) {
   const nets = bake.nets.map(([index, initial, toggles, driver]) =>
     ({ index, owner: owners.netOwner.get(index), initial, toggles, driver, clock: clock.has(index),
       stage: stageOfNet(index), driverStage: driver >= 0 ? stageOfCell(driver) : OTHER_STAGE }));
-  return { source: bake, from: bake.from, to: bake.to, nets, stageOfNet, stageOfCell,
+  return { byIndex: new Map(nets.map(n => [n.index, n])), source: bake, from: bake.from, to: bake.to, nets, stageOfNet, stageOfCell,
     ownerStages: owners.ownedNets.map(stageOfNet) };
 }
 
@@ -71,7 +71,7 @@ function activityFromClip(project, layout, owners) {
     const shot = project.edit.shots[i];
     return { index: i, shot, tick: traceTick(shot, frame - timeline.starts[i]) };
   };
-  return { source: project, nets, signals, timeline, shotAt, fps: project.edit.fps,
+  return { byIndex: new Map(nets.map(n => [n.index, n])), source: project, nets, signals, timeline, shotAt, fps: project.edit.fps,
     stageOfNet: () => OTHER_STAGE, stageOfCell: () => OTHER_STAGE };
 }
 

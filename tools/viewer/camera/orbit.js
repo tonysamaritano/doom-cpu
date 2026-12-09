@@ -6,14 +6,22 @@
 // target plane, so blending between them keeps the framing stable.
 function orbitCamera(size) {
   const camera = new THREE.Camera();
-  const distance = size * 1.25, near = 0.1, far = size * 12;
+  const dieDistance = size * 1.25;
+  let overview = 1;
   const perspective = new THREE.Matrix4();
   const target = new THREE.Vector3();
   const home = { theta: -0.33, phi: 0.70 };
   const state = { theta: 0, phi: 0, zoom: 1, blend: 1, top: true, layered: { ...home }, viewHeight: size, animation: null };
 
+  // Keep the wafer in front of the perspective lens as it pulls back.
+  // Below the die scale, further zoom is normal lens magnification.
+  const distanceOf = () => overview < 1 ? dieDistance / Math.min(1, state.zoom) : dieDistance;
+
   // framing: the fraction of the die's size shown at zoom 1.
   function project(w, h, framing) {
+    const distance = distanceOf();
+    const near = overview < 1 ? Math.max(0.1, distance * 0.005) : 0.1;
+    const far = overview < 1 ? Math.max(size * 12, size / overview + distance + target.length()) : size * 12;
     const aspect = w / h;
     const halfHeight = size * (framing + 0.23 * (1 - state.blend)) / (Math.min(aspect, 1) * state.zoom);
     state.viewHeight = 2 * halfHeight;
@@ -31,7 +39,7 @@ function orbitCamera(size) {
     camera.projectionMatrixInverse.copy(projection).invert();
   }
   function place() {
-    const offset = new THREE.Vector3().setFromSphericalCoords(distance, Math.max(0.0001, state.phi), state.theta);
+    const offset = new THREE.Vector3().setFromSphericalCoords(distanceOf(), Math.max(0.0001, state.phi), state.theta);
     camera.position.copy(target).add(offset);
     camera.lookAt(target);
     camera.updateMatrixWorld();
@@ -41,7 +49,15 @@ function orbitCamera(size) {
     get blend() { return state.blend; },
     get top() { return state.top; },
     project, place,
-    zoom(factor) { state.zoom = THREE.MathUtils.clamp(state.zoom * factor, 0.55, 18); },
+    overview(zoom) {
+      if (zoom === overview) return;
+      overview = zoom;
+      orbit.reset();
+    },
+    zoom(factor) {
+      state.zoom = THREE.MathUtils.clamp(state.zoom * factor, 0.55 * overview, 18);
+      if (overview < 1) place();
+    },
     pan(dx, dy, viewportHeight) {
       const scale = state.viewHeight / Math.max(1, viewportHeight);
       const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
@@ -84,7 +100,7 @@ function orbitCamera(size) {
     reset() {
       state.animation?.();
       state.animation = null;
-      state.zoom = 1;
+      state.zoom = overview;
       target.set(0, 0, 0);
       state.layered = { ...home };
       state.theta = state.top ? 0 : home.theta;

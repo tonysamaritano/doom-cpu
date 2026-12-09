@@ -31,14 +31,15 @@ function unculled(mesh) {
 }
 
 // ---- Copper lines ------------------------------------------------------------
-function copperLines({ uniforms, common, finish }, geometry, table, aux) {
+function copperLines({ uniforms, common, finish, routeFilter }, geometry, table, aux) {
   const lineVertex = `
-    ${common}
+    ${common}${routeFilter}
     attribute vec4 box;   // world x, world z, size x, size z
     attribute vec3 slab;  // real centre height, real thickness, owner
     varying vec3 vP, vN, vL, vAux;
     varying float vOwner, vAcross;
-    void main() {
+    void main() {${routeFilter ? `
+      if (!visibleRoute()) { gl_Position = vec4(2., 2., 2., 1.); return; }` : ""}
       vAux = auxOf(slab.z, ${aux});
       float t = slab.y * uGain;
       float inset = uTaper * t;
@@ -89,13 +90,14 @@ function copperFragment(common, finish, table) {
 }
 
 // ---- Vias ----------------------------------------------------------------------
-function copperVias({ uniforms, common, finish }, geometry) {
+function copperVias({ uniforms, common, finish, routeFilter }, geometry) {
   const vertexShader = `
-    ${common}
+    ${common}${routeFilter}
     attribute vec4 cut, span;
     varying vec3 vP, vN, vL, vAux;
     varying float vOwner, vAcross;
-    void main() {
+    void main() {${routeFilter ? `
+      if (!visibleRoute()) { gl_Position = vec4(2., 2., 2., 1.); return; }` : ""}
       vAux = auxOf(cut.w, uNetAux);
       float bottom = liftY(span.x) + 0.5 * span.y * uGain - 0.02;
       float top = liftY(span.z) - 0.5 * span.w * uGain + 0.02;

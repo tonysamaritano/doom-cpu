@@ -106,3 +106,14 @@ button:disabled:hover { background: var(--bg); color: var(--text); border-color:
 #libraries { list-style: none; padding: 0; margin: .35rem 0 0; }
 #libraries li { font: .78rem/1.7 var(--mono); overflow-wrap: anywhere; }
 #libraries button { padding: .1rem .4rem; }
+
+#modes, .camera { display: flex; flex-wrap: wrap; gap: .3rem; }
+#legend { list-style: none; padding: 0; display: grid; gap: .25rem; }
+#legend li { display: flex; align-items: center; gap: .6rem; font-size: .8rem; }
+#ioChoice { display: block; width: 100%; }
+#waveforms { position: absolute; inset: 0; pointer-events: none; }
+.scene-frame:has(#waveforms:not([hidden])) .stage-footer { display: none; }
+@media (min-width: 701px) {
+  main { height: clamp(35rem, 72vh, 75rem); }
+  aside { min-height: 0; overflow-y: auto; }
+}

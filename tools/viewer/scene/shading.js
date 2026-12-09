@@ -4,7 +4,7 @@
 // shot animates, and the GLSL for height exaggeration, the dielectric medium,
 // the environment light and the activity tables. Each pass copies `uniforms`
 // by reference, so one update reaches all of them.
-function stackShading(layout, stack, look = {}) {
+function stackShading(layout, stack, look = {}, layerFilters = false) {
   const [x0, y0, x1, y1] = layout.die;
   const { centerX, centerY, H1 } = stack;
   // The dielectric reaches a little above the top metal.
@@ -95,7 +95,25 @@ function stackShading(layout, stack, look = {}) {
       return mix(uHeld, c, uTint);
     }`
   const finish = "gl_FragColor = vec4(color, 1.);\n#include <colorspace_fragment>";
-  return { uniforms, common, finish, topReal };
+  const routeFilter = layerFilters ? `
+    attribute vec2 tag;
+    uniform float uRouteLayers[16], uRouteKinds[${Object.keys(KIND).length}];
+    bool visibleRoute() {
+      int layer = int(tag.x + 0.5), kind = int(tag.y + 0.5);
+      bool via = kind == ${KIND.via} || kind == ${KIND.powerVia};
+      float lower = 0., upper = 0., shown = 0.;
+      for (int i = 0; i < 16; ++i) {
+        if (i == layer) lower = uRouteLayers[i];
+        if (i == layer + 1) upper = uRouteLayers[i];
+      }
+      for (int i = 0; i < ${Object.keys(KIND).length}; ++i) if (i == kind) shown = uRouteKinds[i];
+      return lower * shown > 0.5 && (!via || upper > 0.5);
+    }` : "";
+  if (layerFilters) {
+    uniforms.uRouteLayers = { value: Array(16).fill(1) };
+    uniforms.uRouteKinds = { value: Object.keys(KIND).map(() => 1) };
+  }
+  return { uniforms, common, finish, topReal, routeFilter };
 }
 
 // The activity tables: one RGBA float texel per owner, 256 owners per row.

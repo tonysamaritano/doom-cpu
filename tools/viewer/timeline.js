@@ -10,14 +10,14 @@
 // ---- Die-film shots ---------------------------------------------------------
 // Merge a shot over the defaults and check it against the bake it will play.
 // Shared by the packager and the director's live shot reload.
-function resolveFilmShot(defaults, shot, activity) {
+function resolveFilmShot(defaults, shot, activity, layout) {
   const object = v => v !== null && typeof v === "object" && !Array.isArray(v);
   function merge(base, override) {
     if (!object(base) || !object(override)) return override;
     return Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(override)])]
       .map(key => [key, Object.hasOwn(override, key) ? merge(base[key], override[key]) : base[key]]));
   }
-  const edit = merge(defaults, shot);
+  const edit = merge(merge(STACK_RENDER_DEFAULTS, defaults), shot);
   if (activity.format !== "doom-cpu.film-activity.v3" ||
       edit.trace?.from !== activity.from || edit.trace?.to !== activity.to)
     throw Error("Shot needs a different activity bake. Rebuild its film target.");
@@ -49,6 +49,21 @@ function resolveFilmShot(defaults, shot, activity) {
     (i && t <= edit.time[i-1][0]))) throw Error("Invalid time keys for this bake");
   if (!Array.isArray(edit.camera) || !edit.camera.length || edit.camera.some((key, i) =>
     !Number.isFinite(key.t) || (i && key.t <= edit.camera[i-1].t))) throw Error("Invalid camera key times");
+  for (const key of edit.camera) {
+    if ("mode" in key && !Object.hasOwn(VIEWER_MODES, key.mode)) throw Error("Unknown viewer mode " + key.mode);
+    for (const name of ["explode", "progress"])
+      if (name in key && (!Number.isFinite(key[name]) || key[name] < 0 || key[name] > 1))
+        throw Error("Camera " + name + " must be between 0 and 1");
+  }
+  if (edit.camera.some(k => "anchor" in k || "io" in k)) {
+    if (!layout) throw Error("Camera anchors require the physical layout");
+    const anchors = layoutAnchors(layout);
+    for (const key of edit.camera) {
+      if ("io" in key && (typeof key.io !== "string" || !/^(pad|pin):/.test(key.io) ||
+          !layoutAnchor(layout, key.io, anchors))) throw Error("Unknown I/O target " + key.io);
+    }
+    edit.camera = edit.camera.map(k => "anchor" in k ? anchoredKey(k, layout, anchors) : k);
+  }
   for (const name of ["pos", "look"]) {
     const keys = edit.camera.filter(k => name in k);
     if (!keys.length || keys.some(k => !Array.isArray(k[name]) || k[name].length !== 3 ||

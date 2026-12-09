@@ -28,7 +28,7 @@ function parseLayout(def, lefFiles, selectedNets) {
   const layers = [null];
   const layerIds = new Map();
   const macros = new Map();
-  const pinDirections = new Map();
+  const pinDirections = new Map(), pinCentres = new Map();
   const terminals = new Map();
   const cellArtwork = new Map();
   const obstructions = new Map();
@@ -65,8 +65,20 @@ function parseLayout(def, lefFiles, selectedNets) {
       const size = body.match(/\bSIZE\s+(\S+)\s+BY\s+(\S+)\s*;/);
       if (selectedNets) {
         const directions = new Map();
-        for (const [, pin, details] of body.matchAll(/^\s*PIN\s+(\S+)\s*$(.*?)^\s*END\s+\1\s*$/gms))
+        const centres = new Map();
+        for (const [, pin, details] of body.matchAll(/^\s*PIN\s+(\S+)\s*$(.*?)^\s*END\s+\1\s*$/gms)) {
           directions.set(pin, details.match(/\bDIRECTION\s+(\w+)/)?.[1]);
+          let layer;
+          for (const [, kind, args] of details.matchAll(/\b(LAYER|RECT)\s+([^;]+);/g)) {
+            if (kind === "LAYER") layer = layerIds.get(args.trim().split(/\s+/)[0]);
+            else if (layer !== undefined && !centres.has(pin)) {
+              const [x0, y0, x1, y1] = args.trim().split(/\s+/).map(Number);
+              if ([x0, y0, x1, y1].every(Number.isFinite))
+                centres.set(pin, [(x0 + x1) / 2, (y0 + y1) / 2, layer]);
+            }
+          }
+        }
+        pinCentres.set(name, centres);
         pinDirections.set(name, directions);
       }
       if (size) {
@@ -157,7 +169,7 @@ function parseLayout(def, lefFiles, selectedNets) {
       row.matchAll(/\+\s+LAYER\s+(\S+)\s+WIDTH\s+(\d+)/g), m => [m[1], m[2] / units])));
   }
 
-  const instances = selectedNets && new Map(cells.map(c => [c[0], c]));
+  const instances = selectedNets && new Map(cells.map((cell, i) => [cell[0], i]));
   const ports = selectedNets && new Map(pins.map(p => [p[0], p]));
   const fills = [];
   for (const row of entries("FILLS")) {
@@ -181,11 +193,23 @@ function parseLayout(def, lefFiles, selectedNets) {
         for (const [, inst, pin] of row.split("+", 1)[0].matchAll(/\(\s+(\S+)\s+(\S+)\s+\)/g)) {
           if (inst === "PIN") {
             const port = ports.get(pin);
-            if (port) ends.push([pin, port[1], port[2], port[4] === "INPUT" ? "source" : "port"]);
+            if (port) {
+              const end = [pin, port[1], port[2], port[4] === "INPUT" ? "source" : "port"];
+              if (selectedNets === true) end.push(port[3]);
+              ends.push(end);
+            }
           } else {
-            const cell = instances.get(inst);
-            if (cell) ends.push([inst + "/" + pin, cell[2] + cell[4] / 2, cell[3] + cell[5] / 2,
-              pinDirections.get(cell[1])?.get(pin) === "OUTPUT" ? "source" : "cell"]);
+            const index = instances.get(inst);
+            if (index === undefined) continue;
+            const [, master, x, y, w, h] = cells[index];
+            const role = pinDirections.get(master)?.get(pin) === "OUTPUT" ? "source" : "cell";
+            const centre = pinCentres.get(master)?.get(pin);
+            if (centre && selectedNets === true) {
+              const [u, v, layer] = centre;
+              const [a, b, c, d] = placementAxes[orientations[index]];
+              ends.push([inst + "/" + pin, x + (a < 0 || c < 0 ? w : 0) + a * u + c * v,
+                y + (b < 0 || d < 0 ? h : 0) + b * u + d * v, role, layer]);
+            } else ends.push([inst + "/" + pin, x + w / 2, y + h / 2, role]);
           }
         }
         terminals.set(key, ends);

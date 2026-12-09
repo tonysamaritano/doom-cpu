@@ -68,7 +68,7 @@ cmake --build --preset default --target film-silicon-video
 
 ### Shot format
 
-A shot overrides [defaults.json](../../tools/film/defaults.json). Nested objects merge and arrays replace. Shared settings live in `defaults.json`: frame size, palette, glow decay, bloom, material look, the program listing for retire captions, and the baked `trace` window. A shot needs only these keys:
+A shot overrides [defaults.json](../../tools/film/defaults.json). Nested objects merge and arrays replace. The film defaults hold frame size, the program listing for retire captions, and the baked `trace` window. Films and the interactive Stack mode share the palette, glow decay, bloom and material finish in [render-defaults.js](../../tools/viewer/render-defaults.js). A shot needs only these keys:
 
 - `duration`: length in seconds.
 - `time`: `[second, tick]` or `[second, cue]` pairs. Film time maps piecewise linearly to offsets from `trace.from`. The cycle display uses absolute capture ticks. One clock cycle is two ticks. Reset releases at tick 2. The first program asserts writeback at ticks 17 and 27. The core commits the two results on rising edges 19 and 29.
@@ -90,7 +90,7 @@ Stage keys interpolate like other camera properties. Arrays hold seven values: f
 
 - `focus`: visibility per stage. It scales a stage's surfaces and light. A value under 0.01 removes the stage.
 - `lift`: height per stage in scene units. Distinct lifts give an exploded view of the stages.
-- `tint` (0–1): switching and held light take the stage colours from `defaults.json` instead of gold and teal.
+- `tint` (0–1): switching and held light take the stage colours from `render-defaults.js` instead of gold and teal.
 - `wash`: a steady glow in the stage colour, which paints each region.
 - `surface`: the brightness of bare metal and silicon. Lower it so stage light reads.
 - `grid`: visibility of power straps and fill metal. It defaults to the last `focus` value.
