@@ -2,11 +2,22 @@
 // The reference FIFO shifts on removal; it has no circular read/write pointer.
 localparam FORMAL_PACKET_BITS = 2 + 5 * 32 + 24;
 (* anyconst *) reg [$clog2(FORMAL_PACKET_BITS) - 1 : 0] watched_bit;
+wire formal_direct_mode = DIRECT_COMMANDS != 0;
+wire formal_is_column = formal_direct_mode ? command_column : column_go;
+wire [31 : 0] formal_dest = formal_direct_mode ? command_dest : shadow_dest;
+wire [31 : 0] formal_count = formal_direct_mode ? command_count : shadow_count;
+wire [31 : 0] formal_pos = formal_direct_mode ? command_pos : shadow_pos;
+wire [31 : 0] formal_step = formal_direct_mode ? command_step : shadow_step;
+wire [31 : 0] formal_source =
+                  formal_direct_mode ? command_source : shadow_source;
+wire [31 : 0] formal_cmap = formal_direct_mode ? command_cmap : mmio_req_data;
+wire formal_submit = formal_direct_mode ? (command_valid && command_ready)
+                                        : (mmio_accept && word_access && go);
 wire [FORMAL_PACKET_BITS - 1 : 0] submitted_packet = {
-                                      overlap_safe_go, column_go,
-                                      shadow_dest,     shadow_count,
-                                      shadow_pos,      shadow_step,
-                                      shadow_source,   mmio_req_data[31 : 8]};
+                                      overlap_safe_go, formal_is_column,
+                                      formal_dest,     formal_count,
+                                      formal_pos,      formal_step,
+                                      formal_source,   formal_cmap[31 : 8]};
 wire [FORMAL_PACKET_BITS - 1 : 0] active_packet = {active_overlap_safe,
                                                    column,
                                                    write_dest,
@@ -38,19 +49,19 @@ function formal_dest_in_window;
 endfunction
 
 // Independent GO oracle in byte addresses and full-width arithmetic.
-wire [63 : 0] formal_last_pixel = {32'b0, shadow_dest} +
-                                  {32'b0, shadow_count} *
-                                      (column_go ? STRIDE : 32'd1);
-wire [63 : 0] formal_last_map_byte = {32'b0, mmio_req_data} + 64'd255;
+wire [63 : 0] formal_last_pixel = {32'b0, formal_dest} +
+                                  {32'b0, formal_count} *
+                                      (formal_is_column ? STRIDE : 32'd1);
+wire [63 : 0] formal_last_map_byte = {32'b0, formal_cmap} + 64'd255;
 wire formal_legal_go =
-         formal_dest_in_window(shadow_dest, shadow_count, column_go) &&
+         formal_dest_in_window(formal_dest, formal_count, formal_is_column) &&
          formal_dest_in_window(
-             shadow_source, column_go ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST,
-             1'b0) &&
-         formal_dest_in_window(mmio_req_data, 32'd255, 1'b0) &&
-         mmio_req_data[7 : 0] == 0 &&
-         (formal_last_pixel < mmio_req_data ||
-          shadow_dest > formal_last_map_byte);
+             formal_source,
+             formal_is_column ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST, 1'b0) &&
+         formal_dest_in_window(formal_cmap, 32'd255, 1'b0) &&
+         formal_cmap[7 : 0] == 0 &&
+         (formal_last_pixel < formal_cmap ||
+          formal_dest > formal_last_map_byte);
 
 always @(posedge clk)
 begin
@@ -58,10 +69,18 @@ begin
     if (!have_previous)
         assume (reset);
     assume (watched_bit < FORMAL_PACKET_BITS);
-    // The single-port SRAM acknowledges each accepted request one edge later.
+    // Reads return on the next edge. The SoC also acknowledges stores;
+    // the direct port also supports an adapter that replies only to reads.
     if (have_previous)
-        assume (sram_rsp_valid ==
-                (!reset && $past(read_accept || write_accept)));
+    begin
+        if (reset)
+            assume (!sram_rsp_valid);
+        else if ($past(read_accept) ||
+                 (!formal_direct_mode && $past(write_accept)))
+            assume (sram_rsp_valid);
+        else if (!$past(write_accept))
+            assume (!sram_rsp_valid);
+    end
     if (reset)
     begin
         expected_level <= 0;
@@ -84,6 +103,24 @@ begin
 
     if (have_previous)
     begin
+        begin : command_port_mode
+            if (formal_direct_mode)
+            begin
+                assert (command_ready == (!reset && expected_level < 8));
+                assert (command_busy == busy &&
+                        command_queue_level == expected_level);
+                assert (!mmio_req_ready && !mmio_rsp_valid);
+                assert (!reset || !sram_req_valid);
+            end
+            else
+            begin
+                assert (!command_ready && !command_error && !direct_accept);
+                assert ({go_column, go_dest, go_count, go_pos, go_step,
+                         go_source, go_cmap} ==
+                        {column_go, shadow_dest, shadow_count, shadow_pos,
+                         shadow_step, shadow_source, mmio_req_data});
+            end
+        end
         begin : command_conservation
             assert (expected_level == queue_level && queue_level <= 8);
             assert (queue_write == 3'(queue_read + queue_level));
@@ -91,9 +128,8 @@ begin
             assert (busy == (expected_level != 0 || expected_active));
             if (dequeue)
                 assert (!reset && queue_level != 0 && !expected_active);
-            assert (enqueue ==
-                    (mmio_accept && word_access && go && command_valid));
-            if ($past(mmio_accept && word_access && go && !command_valid))
+            assert (enqueue == (formal_submit && command_legal));
+            if ($past(mmio_accept && word_access && go && !command_legal))
                 assert (sticky_error);
             if (full && word_access && go)
                 assert (!mmio_req_ready);
@@ -104,8 +140,10 @@ begin
                         $past(expected_packets[0]));
         end
         begin : dropped_command
-            if (mmio_accept && word_access && go)
+            if (formal_submit)
                 assert (enqueue == formal_legal_go);
+            if (formal_direct_mode)
+                assert (command_error == (formal_submit && !formal_legal_go));
         end
         begin : valid_mmio_write
             if (mmio_accept && !mmio_req_can_fault && mmio_req_write)
@@ -121,17 +159,17 @@ begin
             assert (pixel_shift[2 : 0] == 0);
             if (COMBINE_SPANS == 0)
                 assert (!combine_span && !continue_buffering);
-            if (go && command_valid)
+            if (formal_submit && command_legal)
                 assert (overlap_safe_go ==
-                        (formal_last_pixel < shadow_source ||
-                         {32'b0, shadow_source} + source_last_offset <
-                             shadow_dest));
+                        (formal_last_pixel < formal_source ||
+                         {32'b0, formal_source} + source_last_offset <
+                             formal_dest));
         end
         begin : command_geometry
-            assert (span_dest_delta == shadow_count);
-            assert (column_dest_delta == {32'b0, shadow_count} * STRIDE);
+            assert (span_dest_delta == formal_count);
+            assert (column_dest_delta == {32'b0, formal_count} * STRIDE);
             assert (source_last_offset ==
-                    (column_go ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST));
+                    (formal_is_column ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST));
             assert (dest_step == (column ? STRIDE : 32'd1));
             assert (spot == (column ? column_spot : span_spot));
         end

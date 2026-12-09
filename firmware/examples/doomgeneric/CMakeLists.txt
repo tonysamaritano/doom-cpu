@@ -7,6 +7,7 @@ if(NOT EXISTS "${engine}/doomgeneric.c")
     add_custom_target(doom-index-uncompressed-rd32i DEPENDS doomgeneric-source)
     add_custom_target(doom-index-uncompressed-rd32imd DEPENDS doomgeneric-source)
     add_custom_target(doom-index-uncompressed-rd32imd-tp DEPENDS doomgeneric-source)
+    add_custom_target(doom-index-uncompressed-rd32imd-tp1 DEPENDS doomgeneric-source)
     add_custom_target(doom-index-live-rd32imd-tp DEPENDS doomgeneric-source)
     return()
 endif()
@@ -41,6 +42,7 @@ function(add_doomgeneric_image profile image)
     set(library doomgeneric)
     set(source_headers ${doomgeneric_port_headers})
     set(sources ${doomgeneric_sources})
+    set(image_options "")
     if("tp0" IN_LIST instances)
         set(library doomgeneric-tp)
         set(sources ${doomgeneric_tp_sources})
@@ -48,6 +50,20 @@ function(add_doomgeneric_image profile image)
             "-I${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}" "-I${output}")
         list(APPEND source_headers "${output}/soc.h"
             "${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}/texel_pipeline_regs.h")
+    elseif("tp1" IN_LIST instances)
+        set(library doomgeneric-tp1)
+        set(sources ${doomgeneric_tp1_sources})
+        set(tp1_platform "${PROJECT_SOURCE_DIR}/firmware/platforms/tp1")
+        # Zone diagnostics embed __FILE__. Normalize both upstream and staged
+        # sources so the benchmark ROM and its timing receipt can be reproduced.
+        set(image_options "-ffile-prefix-map=${PROJECT_SOURCE_DIR}/="
+            "-ffile-prefix-map=${PROJECT_BINARY_DIR}/=build/")
+        list(APPEND options ${image_options})
+        list(APPEND options "-I${tp1_platform}" "-I${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
+            "-I${CMAKE_CURRENT_SOURCE_DIR}" "-I${output}")
+        list(APPEND source_headers "${output}/soc.h" "${tp1_platform}/texel_pipeline_v1.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/doom_tp1.h"
+            "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}/texel_pipeline_v1_regs.h")
     elseif(arch STREQUAL "rd32imd")
         set(sources ${doomgeneric_d_sources})
     endif()
@@ -72,7 +88,7 @@ function(add_doomgeneric_image profile image)
         SOURCES "${benchmark_platform}" benchmark_markers.S wad.S
         LIBRARIES ${library} libc builtins ASM_INCLUDES "${doomgeneric_wad}"
         C_HEADERS stdio.h stdlib.h string.h
-        C_OPTIONS ${defines} -ffunction-sections -fdata-sections
+        C_OPTIONS ${defines} ${image_options} -ffunction-sections -fdata-sections
         LINK_OPTIONS --gc-sections --defsym=__stack_reserve=65536)
     add_dependencies(${image} doomgeneric-headers doomgeneric-wad)
 endfunction()
@@ -81,6 +97,21 @@ add_doomgeneric_image(rd32im-index-bench doom-index-uncompressed)
 add_doomgeneric_image(rd32i-index-bench doom-index-uncompressed-rd32i)
 add_doomgeneric_image(rd32imd-index-bench doom-index-uncompressed-rd32imd)
 add_doomgeneric_image(rd32imd-tp-index-bench doom-index-uncompressed-rd32imd-tp)
+add_doomgeneric_image(rd32imd-tp1-index-bench doom-index-uncompressed-rd32imd-tp1)
+
+if(BUILD_TESTING)
+    set(tp1_image "${PROJECT_BINARY_DIR}/targets/doom-index-uncompressed-rd32imd-tp1")
+    add_executable(doom-tp1-zone-test EXCLUDE_FROM_ALL
+        "${PROJECT_SOURCE_DIR}/tests/software/doom_tp1_zone.c" "${tp1_prepared}/z_zone.c")
+    target_include_directories(doom-tp1-zone-test PRIVATE "${engine}" "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${PROJECT_SOURCE_DIR}/firmware/platforms/tp1" "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}" "${tp1_image}")
+    target_compile_features(doom-tp1-zone-test PRIVATE c_std_17)
+    set_target_properties(doom-tp1-zone-test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/doom-tp1-zone-test")
+    add_test(NAME doom.tp1.zone-pressure COMMAND doom-tp1-zone-test)
+    set_tests_properties(doom.tp1.zone-pressure PROPERTIES LABELS doom)
+endif()
+
 
 doom_cpu_add_firmware_image(doom-index-live-rd32imd-tp
     PROFILE rd32imd-tp-index-bench STARTUP CRT0 CONSOLE STDIO

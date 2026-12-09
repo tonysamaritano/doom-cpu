@@ -247,7 +247,8 @@ void texel_device(const rd::Profile &p)
     {
         check(bus.store(base + offset, 4, value), "valid texel register write");
     };
-    check(p.texel.size == 32 && bus.load(base + status, 4) == 0,
+    check((p.texel.size == 32 || p.texel.size == 64) &&
+              bus.load(base + status, 4) == 0,
           "texel profile window or reset status");
 
     const auto *profile_without_texel = rd::find_profile("rd32i-base");
@@ -325,6 +326,75 @@ void texel_device(const rd::Profile &p)
           "sticky texel error blocked valid work or cleared on completion");
     write(status, error);
     check(bus.load(base + status, 4) == 0, "texel W1C did not restore idle");
+}
+
+// Exercise the binary layout independently of the generated driver constants.
+void texel_setup_device(const rd::Profile &p)
+{
+    rd::Bus bus(p, {0});
+    const uint32_t base = p.ram.base;
+    const uint32_t setup = p.texel.base;
+    const uint32_t source = base + 65536, map = source + 4096;
+    const uint32_t lights = map + 256, table = lights + 512;
+    const uint32_t descriptor = table + 40960, bounds = descriptor + 64;
+    auto issue = [&](uint32_t offset, uint32_t value)
+    {
+        check(bus.store(setup + offset, 4, value), "TP1 register write fault");
+    };
+    for (unsigned offset = 32; offset < 64; offset += 4)
+        check(!bus.load(setup + offset, 4), "write-only TP1 register");
+    check(!bus.store(setup + 60, 4, 0), "reserved TP1 register");
+    issue(0x34, source);
+    check(bus.load(setup + 28, 4) == 256, "incomplete wall context");
+    issue(28, 256);
+    bus.store(map, 1, 7);
+    bus.store(lights, 4, map);
+    const uint32_t wall[] = {base, 100, table, table, 0, 0, 0, lights, 0, 0, 0};
+    issue(0x24, 0);
+    for (auto word : wall)
+        issue(0x28, word);
+    issue(0x2c, 12u | (7u << 9) | (9u << 17) | (1u << 25));
+    issue(0x30, 1);
+    issue(0x34, source);
+    check(bus.load(base + 7 * 320 + 12, 1) == 7 &&
+              bus.load(base + 9 * 320 + 12, 1) == 7 &&
+              bus.load(setup + 28, 4) == 0,
+          "staged wall setup");
+    const uint32_t plane[] = {base,
+                              source,
+                              bounds,
+                              bounds + 320,
+                              317u | (319u << 9),
+                              65536,
+                              0,
+                              0,
+                              0,
+                              0,
+                              0,
+                              table,
+                              table,
+                              table,
+                              table,
+                              map | 1u};
+    for (unsigned i = 0; i < 16; ++i)
+        bus.store(descriptor + 4 * i, 4, plane[i]);
+    for (unsigned x = 317; x < 320; ++x)
+    {
+        bus.store(bounds + x, 1, 198);
+        bus.store(bounds + 320 + x, 1, x == 318 ? 199 : 198);
+    }
+    issue(0x38, 1);
+    issue(0x20, descriptor);
+    check(bus.load(base + 198 * 320 + 317, 1) == 7 &&
+              bus.load(base + 198 * 320 + 319, 1) == 7 &&
+              bus.load(base + 199 * 320 + 317, 1) == 0 &&
+              bus.load(base + 199 * 320 + 318, 1) == 7 &&
+              bus.load(base + 199 * 320 + 319, 1) == 0 &&
+              bus.load(setup + 28, 4) == 0,
+          "visplane span closure at the screen edge");
+    bus.store(descriptor + 8, 4, 0xffffff00);
+    issue(0x20, descriptor);
+    check(bus.load(setup + 28, 4) == 256, "wrapped plane byte-array pointer");
 }
 
 void control(const rd::Profile &p)
@@ -821,6 +891,8 @@ int main(int argc, char **argv)
     }
     if (p->texel.size)
         texel_device(*p);
+    if (p->texel.size == 64)
+        texel_setup_device(*p);
     if (p->ram.size < 4 || p->uart.size < 8 || p->spi.size < 16 ||
         p->dma.size < 16)
         return 0;

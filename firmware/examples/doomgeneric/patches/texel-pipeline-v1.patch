@@ -1,0 +1,513 @@
+--- a/r_data.c
++++ b/r_data.c
+@@ -38,6 +38,7 @@
+ 
+ 
+ #include "r_data.h"
++#include "doom_tp1.h"
+ 
+ //
+ // Graphics.
+@@ -151,6 +152,116 @@
+ short**			texturecolumnlump;
+ unsigned short**	texturecolumnofs;
+ byte**			texturecomposite;
++
++
++enum
++{
++    TP1_DIRECTORY_WORDS = 4096,
++    TP1_BACKING_BYTES = 64 * 1024,
++    TP1_BACKING_SLOTS = 32,
++    TP1_COLUMN_BYTES = 1 << TEXEL_PIPELINE_V1_COLUMN_WRAP_BITS,
++};
++
++struct tp1_backing
++{
++    byte *base;
++    unsigned length;
++};
++
++static struct tp1_wall_directory *tp1_directories;
++static uint32_t tp1_columns[TP1_DIRECTORY_WORDS];
++static byte *tp1_backings[TP1_BACKING_SLOTS];
++static unsigned tp1_column_count;
++static unsigned tp1_backing_count;
++static unsigned tp1_backing_bytes;
++
++static struct tp1_backing R_WallBacking(int texture, int lump)
++{
++    if (lump <= 0)
++        return (struct tp1_backing){texturecomposite[texture], texturecompositesize[texture]};
++
++    // Keep first-use WAD reads and composite generation on the classic path.
++    if ((unsigned)lump >= numlumps)
++        return (struct tp1_backing){0};
++    return (struct tp1_backing){lumpinfo[lump].cache, W_LumpLength(lump)};
++}
++
++const struct tp1_wall_directory *R_ResolveWallDirectory(int texture)
++{
++    struct tp1_wall_directory *directory = &tp1_directories[texture];
++    if (directory->columns)
++        return directory;
++
++    unsigned width = texturewidthmask[texture] + 1;
++    if (width > TP1_DIRECTORY_WORDS - tp1_column_count)
++        return NULL;
++
++    uint32_t *columns = tp1_columns + tp1_column_count;
++    unsigned backs = tp1_backing_count;
++    unsigned bytes = tp1_backing_bytes;
++    const short *lumps = texturecolumnlump[texture];
++    const unsigned short *offsets = texturecolumnofs[texture];
++    struct tp1_backing backing = {0};
++    int previous_lump = -2;
++
++    for (unsigned x = 0; x < width; ++x)
++    {
++        int lump = lumps[x] > 0 ? lumps[x] : -1;
++        if (lump != previous_lump)
++        {
++            backing = R_WallBacking(texture, lump);
++            if (!backing.base || backing.length < TP1_COLUMN_BYTES)
++                return NULL;
++
++            unsigned i = 0;
++            while (i < backs && tp1_backings[i] != backing.base)
++                ++i;
++
++            if (i == backs)
++            {
++                if (backs == TP1_BACKING_SLOTS || backing.length > TP1_BACKING_BYTES - bytes)
++                    return NULL;
++                tp1_backings[backs++] = backing.base;
++                bytes += backing.length;
++            }
++            previous_lump = lump;
++        }
++        if (offsets[x] > backing.length - TP1_COLUMN_BYTES)
++            return NULL;
++        columns[x] = (uintptr_t)(backing.base + offsets[x]);
++    }
++
++    for (unsigned i = tp1_backing_count; i < backs; ++i)
++        Z_TP1Pin(tp1_backings[i], TP1_PIN_WALL);
++    tp1_column_count += width;
++    tp1_backing_count = backs;
++    tp1_backing_bytes = bytes;
++
++    unsigned log_width = 0;
++    for (; width > 1; width >>= 1)
++        ++log_width;
++    directory->geometry = (1u << TEXEL_PIPELINE_V1_WALL_RESIDENT_SHIFT)
++                          | (log_width << TEXEL_PIPELINE_V1_WALL_DIRECTORY_BITS_SHIFT);
++    directory->columns = columns;
++    return directory;
++}
++
++int R_ReleaseWallDirectories(void)
++{
++    if (!tp1_backing_count)
++        return 0;
++
++    tp_fence();
++    for (unsigned i = 0; i < tp1_backing_count; ++i)
++        Z_TP1Unpin(tp1_backings[i], TP1_PIN_WALL);
++    memset(tp1_directories, 0, numtextures * sizeof(*tp1_directories));
++    tp1_column_count = 0;
++    tp1_backing_count = 0;
++    tp1_backing_bytes = 0;
++    return 1;
++}
++
++
+ 
+ // for global animation
+ int*		flattranslation;
+@@ -525,6 +636,8 @@
+     texturecolumnofs = Z_Malloc (numtextures * sizeof(*texturecolumnofs), PU_STATIC, 0);
+     texturecomposite = Z_Malloc (numtextures * sizeof(*texturecomposite), PU_STATIC, 0);
+     texturecompositesize = Z_Malloc (numtextures * sizeof(*texturecompositesize), PU_STATIC, 0);
++    tp1_directories = Z_Malloc(numtextures * sizeof(*tp1_directories), PU_STATIC, NULL);
++    memset(tp1_directories, 0, numtextures * sizeof(*tp1_directories));
+     texturewidthmask = Z_Malloc (numtextures * sizeof(*texturewidthmask), PU_STATIC, 0);
+     textureheight = Z_Malloc (numtextures * sizeof(*textureheight), PU_STATIC, 0);
+ 
+--- a/r_draw.c
++++ b/r_draw.c
+@@ -35,11 +35,10 @@
+ 
+ // State.
+ #include "doomstat.h"
+-#include "texel_pipeline.h"
+-#include "texel_pipeline_regs.h"
+-
+-_Static_assert(SCREENWIDTH == TEXEL_PIPELINE_STRIDE && FRACBITS == 16 &&
+-                   TEXEL_PIPELINE_SPAN_TILE_BITS == 6 && TEXEL_PIPELINE_COLUMN_WRAP_BITS == 7,
++#include "doom_tp1.h"
++
++_Static_assert(SCREENWIDTH == TEXEL_PIPELINE_V1_STRIDE && FRACBITS == 16 &&
++                   TEXEL_PIPELINE_V1_SPAN_TILE_BITS == 6 && TEXEL_PIPELINE_V1_COLUMN_WRAP_BITS == 7,
+                "texel pipeline geometry must match the 64x64 flats and 128-texel columns");
+ 
+ 
+@@ -919,6 +918,7 @@
+ 
+     if (background_buffer != NULL)
+     {
++        tp_fence();
+         memcpy(I_VideoBuffer + ofs, background_buffer + ofs, count); 
+     }
+ } 
+--- a/r_main.c
++++ b/r_main.c
+@@ -34,7 +34,7 @@
+ 
+ #include "r_local.h"
+ #include "r_sky.h"
+-#include "texel_pipeline.h"
++#include "doom_tp1.h"
+ 
+ void R_EngineColumn(void);
+ void R_EngineSpan(void);
+--- a/r_plane.c
++++ b/r_plane.c
+@@ -31,6 +31,7 @@
+ 
+ #include "r_local.h"
+ #include "r_sky.h"
++#include "doom_tp1.h"
+ 
+ 
+ 
+@@ -93,7 +94,7 @@
+ //
+ void R_InitPlanes (void)
+ {
+-  // Doh!
++    tp1_init_tables();
+ }
+ 
+ 
+@@ -192,6 +193,8 @@
+     
+     // texture calculation
+     memset (cachedheight, 0, sizeof(cachedheight));
++    if (!detailshift)
++        tp1_notify(TEXEL_PIPELINE_V1_REG_CONTROL, TEXEL_PIPELINE_V1_CONTROL_ROW_CACHE_CLEAR);
+ 
+     // left to right mapping
+     angle = (viewangle-ANG90)>>ANGLETOFINESHIFT;
+@@ -415,6 +418,8 @@
+ 	
+ 	// regular flat
+         lumpnum = firstflat + flattranslation[pl->picnum];
++        if (!detailshift)
++            tp1_prepare_plane();
+ 	ds_source = W_CacheLumpNum(lumpnum, PU_STATIC);
+ 	
+ 	planeheight = abs(pl->height-viewz);
+@@ -427,6 +432,34 @@
+ 	    light = 0;
+ 
+ 	planezlight = zlight[light];
++
++        if (!detailshift)
++        {
++            struct tp1_plane *plane = tp1_acquire_plane(lumpnum, ds_source);
++            *plane = (struct tp1_plane){
++                .framebuffer = tp1_framebuffer(),
++                .source = (uintptr_t)ds_source,
++                .top = (uintptr_t)pl->top,
++                .bottom = (uintptr_t)pl->bottom,
++                .range = ((unsigned)pl->minx << TEXEL_PIPELINE_V1_PLANE_MINX_SHIFT)
++                         | ((unsigned)pl->maxx << TEXEL_PIPELINE_V1_PLANE_MAXX_SHIFT),
++                .height = planeheight,
++                .viewx = viewx,
++                .viewy = viewy,
++                .viewangle = viewangle,
++                .basexscale = basexscale,
++                .baseyscale = baseyscale,
++                .yslope = (uintptr_t)yslope,
++                .distscale = (uintptr_t)distscale,
++                .xtoviewangle = (uintptr_t)xtoviewangle,
++                .finesine = (uintptr_t)tp1_finesine,
++                .light = fixedcolormap
++                    ? (uintptr_t)fixedcolormap | TEXEL_PIPELINE_V1_PLANE_FIXED_LIGHT
++                    : (uintptr_t)planezlight,
++            };
++            tp1_publish_plane(plane);
++            continue;
++        }
+ 
+ 	pl->top[pl->maxx+1] = 0xff;
+ 	pl->top[pl->minx-1] = 0xff;
+--- a/r_segs.c
++++ b/r_segs.c
+@@ -31,6 +31,7 @@
+ 
+ #include "r_local.h"
+ #include "r_sky.h"
++#include "doom_tp1.h"
+ 
+ 
+ // OPTIMIZE: closed two sided lines as single sided
+@@ -196,6 +197,46 @@
+ #define HEIGHTBITS		12
+ #define HEIGHTUNIT		(1<<HEIGHTBITS)
+ 
++static void R_BeginWallSetup(void)
++{
++    tp1_notify(TEXEL_PIPELINE_V1_REG_WALL_CONTEXT_BEGIN, 0);
++    tp1_wall_context_word(tp1_framebuffer());
++    tp1_wall_context_word(centery);
++    tp1_wall_context_word((uintptr_t)xtoviewangle);
++    tp1_wall_context_word((uintptr_t)tp1_finetangent);
++    tp1_wall_context_word(rw_offset);
++    tp1_wall_context_word(rw_distance);
++    tp1_wall_context_word(rw_centerangle);
++    tp1_wall_context_word((uintptr_t)walllights);
++    tp1_wall_context_word(rw_midtexturemid);
++    tp1_wall_context_word(rw_toptexturemid);
++    tp1_wall_context_word(rw_bottomtexturemid);
++}
++
++static inline void R_DrawOpaqueWallTier(int lo, int hi, int texture, int column, fixed_t texturemid,
++                                        enum tp1_wall_tier tier, int wall_setup,
++                                        const struct tp1_wall_directory *directory)
++{
++    if (hi < lo)
++        return;
++
++    if (wall_setup)
++    {
++        // A staged tier can evict the directories while loading its source.
++        if (directory && directory->columns)
++            tp1_submit_wall(rw_x, lo, hi, tier, directory->geometry, rw_scale, directory->columns);
++        else
++            tp1_submit_wall(rw_x, lo, hi, tier, 0, rw_scale, R_GetColumn(texture, column));
++        return;
++    }
++
++    dc_yl = lo;
++    dc_yh = hi;
++    dc_texturemid = texturemid;
++    dc_source = R_GetColumn(texture, column);
++    colfunc();
++}
++
+ void R_RenderSegLoop (void)
+ {
+     angle_t		angle;
+@@ -206,6 +247,22 @@
+     fixed_t		texturecolumn;
+     int			top;
+     int			bottom;
++    int wall_setup = !detailshift && (midtexture || toptexture || bottomtexture);
++    const struct tp1_wall_directory *solid = NULL, *upper = NULL, *lower = NULL;
++
++    if (wall_setup)
++    {
++        if (midtexture)
++            solid = R_ResolveWallDirectory(midtexture);
++        if (toptexture)
++            upper = R_ResolveWallDirectory(toptexture);
++        if (bottomtexture)
++            lower = R_ResolveWallDirectory(bottomtexture);
++        R_BeginWallSetup();
++    }
++    // Any staged tier that can allocate also keeps the CPU texture column.
++    int need_column = segtextured && (!wall_setup || maskedtexture
++        || (midtexture && !solid) || (toptexture && !upper) || (bottomtexture && !lower));
+ 
+     for ( ; rw_x < rw_stopx ; rw_x++)
+     {
+@@ -249,13 +306,15 @@
+ 	    }
+ 	}
+ 	
+-	// texturecolumn and lighting are independent of wall tiers
+-	if (segtextured)
+-	{
+-	    // calculate texture offset
+-	    angle = (rw_centerangle + xtoviewangle[rw_x])>>ANGLETOFINESHIFT;
+-	    texturecolumn = rw_offset-FixedMul(finetangent[angle],rw_distance);
+-	    texturecolumn >>= FRACBITS;
++        texturecolumn = 0;
++        if (need_column)
++        {
++            angle = (rw_centerangle + xtoviewangle[rw_x]) >> ANGLETOFINESHIFT;
++            texturecolumn = (rw_offset - FixedMul(finetangent[angle], rw_distance)) >> FRACBITS;
++        }
++
++        if (!wall_setup && segtextured)
++        {
+ 	    // calculate lighting
+ 	    index = rw_scale>>LIGHTSCALESHIFT;
+ 
+@@ -266,22 +325,13 @@
+ 	    dc_x = rw_x;
+ 	    dc_iscale = 0xffffffffu / (unsigned)rw_scale;
+ 	}
+-        else
+-        {
+-            // purely to shut up the compiler
+-
+-            texturecolumn = 0;
+-        }
+ 	
+ 	// draw the wall tiers
+ 	if (midtexture)
+ 	{
+ 	    // single sided line
+-	    dc_yl = yl;
+-	    dc_yh = yh;
+-	    dc_texturemid = rw_midtexturemid;
+-	    dc_source = R_GetColumn(midtexture,texturecolumn);
+-	    colfunc ();
++            R_DrawOpaqueWallTier(yl, yh, midtexture, texturecolumn, rw_midtexturemid,
++                                 TP1_WALL_SOLID, wall_setup, solid);
+ 	    ceilingclip[rw_x] = viewheight;
+ 	    floorclip[rw_x] = -1;
+ 	}
+@@ -299,11 +349,8 @@
+ 
+ 		if (mid >= yl)
+ 		{
+-		    dc_yl = yl;
+-		    dc_yh = mid;
+-		    dc_texturemid = rw_toptexturemid;
+-		    dc_source = R_GetColumn(toptexture,texturecolumn);
+-		    colfunc ();
++                    R_DrawOpaqueWallTier(yl, mid, toptexture, texturecolumn, rw_toptexturemid,
++                                         TP1_WALL_UPPER, wall_setup, upper);
+ 		    ceilingclip[rw_x] = mid;
+ 		}
+ 		else
+@@ -328,12 +375,8 @@
+ 		
+ 		if (mid <= yh)
+ 		{
+-		    dc_yl = mid;
+-		    dc_yh = yh;
+-		    dc_texturemid = rw_bottomtexturemid;
+-		    dc_source = R_GetColumn(bottomtexture,
+-					    texturecolumn);
+-		    colfunc ();
++                    R_DrawOpaqueWallTier(mid, yh, bottomtexture, texturecolumn, rw_bottomtexturemid,
++                                         TP1_WALL_LOWER, wall_setup, lower);
+ 		    floorclip[rw_x] = mid;
+ 		}
+ 		else
+--- a/z_zone.c
++++ b/z_zone.c
+@@ -20,7 +20,7 @@
+ #include "z_zone.h"
+ #include "i_system.h"
+ #include "doomtype.h"
+-#include "texel_pipeline.h"
++#include "doom_tp1.h"
+ 
+ 
+ //
+@@ -36,6 +36,7 @@
+  
+ #define MEM_ALIGN sizeof(void *)
+ #define ZONEID	0x1d4a11
++#define TP1_PINS (TP1_PIN_WALL | TP1_PIN_PLANE)
+ 
+ typedef struct memblock_s
+ {
+@@ -134,8 +135,10 @@
+     if (block->id != ZONEID)
+ 	I_Error ("Z_Free: freed a pointer without ZONEID");
+ 
+-    // Queued draws may still be reading texture data from the lump cache.
+-    if (block->tag >= PU_PURGELEVEL)
++    // Finish draws before a referenced block can be reused.
++    if (block->tag & TP1_PIN_WALL)
++        R_ReleaseWallDirectories();
++    else if ((block->tag & TP1_PIN_PLANE) || (block->tag & ~TP1_PINS) >= PU_PURGELEVEL)
+         tp_fence();
+ 
+     if (block->tag != PU_FREE && block->user != NULL)
+@@ -199,6 +202,8 @@
+     memblock_t*	base;
+     void *result;
+ 
++    // Release finished plane pins before the allocator scans its cache.
++    tp1_fence_planes();
+     size = (size + MEM_ALIGN - 1) & ~(MEM_ALIGN - 1);
+     
+     // scan through the block list,
+@@ -209,6 +214,7 @@
+     // account for size of block header
+     size += sizeof(memblock_t);
+     
++retry:
+     // if there is a free block behind the rover,
+     //  back up over them
+     base = mainzone->rover;
+@@ -223,13 +229,19 @@
+     {
+         if (rover == start)
+         {
+-            // scanned all the way around the list
++            // Optional wall residency must give way to ordinary allocations.
++            if (R_ReleaseWallDirectories())
++            {
++                // The block just before the old rover may now be purgeable.
++                mainzone->rover = mainzone->blocklist.next;
++                goto retry;
++            }
+             I_Error ("Z_Malloc: failed on allocation of %i bytes", size);
+         }
+ 	
+         if (rover->tag != PU_FREE)
+         {
+-            if (rover->tag < PU_PURGELEVEL)
++            if (rover->tag < PU_PURGELEVEL || (rover->tag & TP1_PINS))
+             {
+                 // hit a block that can't be purged,
+                 // so move base past it
+@@ -318,7 +330,8 @@
+ 	if (block->tag == PU_FREE)
+ 	    continue;
+ 	
+-	if (block->tag >= lowtag && block->tag <= hightag)
++        int tag = block->tag & ~TP1_PINS;
++        if (tag >= lowtag && tag <= hightag)
+ 	    Z_Free ( (byte *)block+sizeof(memblock_t));
+     }
+ }
+@@ -445,7 +458,19 @@
+         I_Error("%s:%i: Z_ChangeTag: an owner is required "
+                 "for purgable blocks", file, line);
+ 
+-    block->tag = tag;
++    block->tag = tag | (block->tag & TP1_PINS);
++}
++
++void Z_TP1Pin(void *ptr, int pin)
++{
++    memblock_t *block = (memblock_t *)((byte *)ptr - sizeof(memblock_t));
++    block->tag |= pin;
++}
++
++void Z_TP1Unpin(void *ptr, int pin)
++{
++    memblock_t *block = (memblock_t *)((byte *)ptr - sizeof(memblock_t));
++    block->tag &= ~pin;
+ }
+ 
+ void Z_ChangeUser(void *ptr, void **user)
+@@ -479,6 +504,7 @@
+          block != &mainzone->blocklist;
+          block = block->next)
+     {
+-        if (block->tag == PU_FREE || block->tag >= PU_PURGELEVEL)
++        if (block->tag == PU_FREE
++            || (block->tag >= PU_PURGELEVEL && !(block->tag & TP1_PINS)))
+             free += block->size;
+     }

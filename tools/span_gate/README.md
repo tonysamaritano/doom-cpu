@@ -90,3 +90,21 @@ The staged setup removes reciprocal, lighting and pixel dispatch work while the 
 For frames 2–40 the shipping baseline is 765,506 clocks/frame. Fenced regular spans alone give 669,191. Staged wall columns alone give 682,119. Resident wall columns give 542,068 alone, or 445,752 with fenced spans. The latter has 22.30% pixel busy and 28.83% combined setup and pixel busy. Slower setup gives 454,905 clocks/frame for the mixed path. Using the hot lookup API to fill the tables gives 446,238, and limiting protected backing to 32 KiB gives 462,331 with more staged fallbacks. The scored compact table construction adds 2,080 clocks in total. Warmup includes 4,224 additional directory and pin clocks and the tangent table upload.
 
 Serializing the same resident wall setup and pixel work per tier gives 497,302 clocks/frame in the mixed path. The matched comparison attributes about 51,550 clocks/frame to intra-wall CPU and TP0 overlap. The modeled wall pass drains before the regular-plane pass in all 39 scored frames, so removing that boundary wait saves zero clocks in this trace. Ordering sprite submissions behind the final plane gives 443,267 clocks/frame, with 22.52% pixel busy and 29.12% combined TP0 busy. The matched model saves 2,485 clocks/frame with an eight-entry sprite staging queue. It charges one clock per staged command and 24 clocks for pinning and unpinning the flat, and moves the original release behind the final fence. It preserves CPU SRAM priority and column painter order. Both schedules reach the fence idle and carry the same poll overhead. The integrated busy estimate uses the union of setup and pixel service, with queued sprite wait tracked separately. The forced sprite service matches the original busy window in every scored frame. These results use this workload's visibility, backing-buffer lifetimes, and calibrated column service under modeled descriptor timing.
+
+## TP1 RTL command replay
+
+Run the span and wall models above to generate `predicted-spans.csv` and
+`predicted-walls.csv` in the supplied capture directory. Then replay those
+descriptors and wall contexts in the standalone TP1 Verilator model.
+
+```sh
+cmake --build --preset default --target texel-pipeline-v1-sim
+python3 tools/span_gate/replay_rtl.py "$wall"
+```
+
+The harness checks each accepted pixel command against the TP0-derived
+reference, including destination, count, position, step, texture pointer and
+colormap pointer. It uses an always-ready SRAM with next-cycle read data and
+drains before reusing setup buffers. It writes build output and command tapes
+under `build/targets/texel-pipeline-v1-command-replay/`. Use the indexed
+benchmark receipt to compare complete frames and gameplay timing.

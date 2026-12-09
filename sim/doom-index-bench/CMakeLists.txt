@@ -8,7 +8,11 @@ add_subdirectory(../common common)
 add_executable(doom_index_bench main.cpp)
 target_compile_definitions(doom_index_bench PRIVATE
     "RD32I_ROM_SIZE=${rom_size}" "RD32I_SRAM_BASE=${sram_base}" "RD32I_SRAM_SIZE=${sram_size}")
-if(texel_size)
+get_property(tp1_size GLOBAL PROPERTY "${profile}.WINDOW.TP1.SIZE")
+if(tp1_size)
+    target_compile_definitions(doom_index_bench PRIVATE DOOM_INDEX_TP1_METRICS)
+endif()
+if(texel_size OR tp1_size)
     target_compile_definitions(doom_index_bench PRIVATE DOOM_INDEX_TEXEL_METRICS)
 endif()
 target_link_libraries(doom_index_bench PRIVATE ${model_target}

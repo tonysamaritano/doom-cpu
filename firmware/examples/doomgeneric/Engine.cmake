@@ -77,6 +77,30 @@ add_custom_command(OUTPUT ${tp_outputs}
     VERBATIM)
 list(APPEND doomgeneric_tp_sources ${tp_outputs})
 
+# Keep the TP0 renderer's raw column and span hooks in TP1, and add its
+# setup, directory, and asynchronous lifetime handling in a separate patch.
+set(tp1_prepared "${prepared}/rd32imd-tp1")
+set(tp1_staging "${tp1_prepared}/patch-input")
+set(tp1_patch "${patches}/texel-pipeline-v1.patch")
+set(tp1_inputs ${tp_outputs} "${engine}/r_plane.c" "${engine}/r_segs.c")
+set(doomgeneric_tp1_sources ${doomgeneric_tp_sources})
+set(tp1_outputs "")
+set(tp1_staged_sources "")
+foreach(input IN LISTS tp1_inputs)
+    cmake_path(GET input FILENAME name)
+    list(REMOVE_ITEM doomgeneric_tp1_sources "${input}")
+    list(APPEND tp1_outputs "${tp1_prepared}/${name}")
+    list(APPEND tp1_staged_sources "${tp1_staging}/${name}")
+endforeach()
+add_custom_command(OUTPUT ${tp1_outputs}
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${tp1_staging}"
+    COMMAND "${CMAKE_COMMAND}" -E copy ${tp1_inputs} "${tp1_staging}"
+    COMMAND "${DOOM_CPU_PATCH}" -d "${tp1_staging}" -f -F 0 -p1 -i "${tp1_patch}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${tp1_staged_sources} "${tp1_prepared}"
+    DEPENDS ${tp1_inputs} "${tp1_patch}"
+    VERBATIM)
+list(APPEND doomgeneric_tp1_sources ${tp1_outputs} "${CMAKE_CURRENT_LIST_DIR}/doom_tp1.c")
+
 set(doomgeneric_defines CMAP256 DOOMGENERIC_RESX=320 DOOMGENERIC_RESY=200 NDEBUG)
 set(doomgeneric_compile_options -fwrapv -fno-strict-aliasing)
 # Upstream uses compatibility hooks, partial initializers, and signed indices.

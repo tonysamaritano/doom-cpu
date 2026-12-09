@@ -261,19 +261,21 @@ bool Bus::store_texel(uint32_t offset, unsigned width, uint32_t value)
         break;
     case TEXEL_PIPELINE_REG_SPAN_GO:
     case TEXEL_PIPELINE_REG_COLUMN_GO:
-        draw_texels(offset == TEXEL_PIPELINE_REG_COLUMN_GO, value);
+        texel_error |=
+            !draw_texels(texel, offset == TEXEL_PIPELINE_REG_COLUMN_GO, value);
         break;
     case TEXEL_PIPELINE_REG_STATUS:
         if (value & TEXEL_PIPELINE_STATUS_ERROR)
             texel_error = false;
         break;
     default:
-        return false;
+        return profile.texel.size == 64 && store_texel_v1(offset, value);
     }
     return true;
 }
 
-void Bus::draw_texels(bool column, uint32_t colormap)
+bool Bus::draw_texels(const TexelRegisters &registers, bool column,
+                      uint32_t colormap)
 {
     // The SoC instantiates the generated default stride and texture geometry.
     constexpr uint32_t column_stride = TEXEL_PIPELINE_STRIDE;
@@ -284,7 +286,7 @@ void Bus::draw_texels(bool column, uint32_t colormap)
     constexpr uint32_t span_last = (1u << (2 * tile_bits)) - 1;
     constexpr uint32_t colormap_last_offset = 255;
     const uint32_t stride = column ? column_stride : 1;
-    auto command = texel;
+    auto command = registers;
     const uint32_t ram_base = profile.ram.base;
     const uint64_t ram_end = uint64_t{ram_base} + profile.ram.size;
     const uint64_t dest_last =
@@ -303,8 +305,7 @@ void Bus::draw_texels(bool column, uint32_t colormap)
     if (!dest_in_ram || !source_in_ram || !colormap_in_ram ||
         (colormap & colormap_last_offset) || colormap_overlaps_dest)
     {
-        texel_error = true;
-        return;
+        return false;
     }
 
     const uint32_t texture_offset = command.source - ram_base;
@@ -323,6 +324,7 @@ void Bus::draw_texels(bool column, uint32_t colormap)
         command.position += command.step;
         dest_offset += stride;
     } while (command.count-- != 0);
+    return true;
 }
 
 void Bus::store_device(uint32_t address, unsigned width, uint32_t value)

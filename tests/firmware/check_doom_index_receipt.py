@@ -24,6 +24,14 @@ class FrameIntervalTest(unittest.TestCase):
         self.assertEqual(frame_intervals(markers, 3, 2, True),
                          [(3, 25, 6, 18, 2, 11, 4, 4, 16)])
 
+    def test_tp1_overlapping_setup_and_pixel_work(self):
+        first = "100,50,30,15,5,25,10,25,20,22"
+        last = "120,64,40,31,9,28,12,32,27,28"
+        self.assertEqual(frame_intervals(f"{first}\n{last}\n", 2, 1, True, True),
+                         [(2, 20, 14, 10, 16, 4, 3, 2, 7, 7, 6)])
+        with self.assertRaisesRegex(ValueError, "setup/pixel"):
+            frame_intervals(f"{first}\n{last[:-2]}23\n", 2, 1, True, True)
+
     def test_texel_rejects_bad_marker_shape_or_invalid_counters(self):
         first = "100,50,30,15,5,25,10,25"
         for last in (

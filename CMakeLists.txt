@@ -35,6 +35,7 @@ include(tests/rtl/risc_doom/muldiv/Proof.cmake)
 doom_cpu_add_simulation(sram-arbiter-sim DESIGN sram_arbiter CONFIG default)
 doom_cpu_add_simulation(texel-colormap-cache-sim DESIGN texel_colormap_cache CONFIG default)
 doom_cpu_add_simulation(texel-pipeline-sim DESIGN texel_pipeline CONFIG default)
+doom_cpu_add_simulation(texel-pipeline-v1-sim DESIGN texel_pipeline_v1 CONFIG default)
 doom_cpu_add_simulation(texel-pipeline-no-combine-sim DESIGN texel_pipeline CONFIG no-combine)
 doom_cpu_add_simulation(risc-doom-lsu-sim DESIGN risc_doom_lsu CONFIG default)
 foreach(config IN ITEMS registered-load registered-offer registered-load-offer)
@@ -135,6 +136,7 @@ doom_cpu_bind_memory_macro(nangate45 texel_colormap_bank
     MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/colormap-bank.v"
     LIBERTY "${DOOM_CPU_COLORMAP45_MACRO_LIB}" LEF "${DOOM_CPU_COLORMAP45_MACRO_LEF}")
 doom_cpu_add_synthesis(texel-colormap-cache-nangate45-synth DESIGN texel_colormap_cache CONFIG default PLATFORM nangate45)
+doom_cpu_add_synthesis(texel-pipeline-v1-nangate45-synth DESIGN texel_pipeline_v1 CONFIG default PLATFORM nangate45)
 doom_cpu_add_synthesis(texel-pipeline-nangate45-synth DESIGN texel_pipeline CONFIG default PLATFORM nangate45)
 
 include(cmake/flows/Physical.cmake)
@@ -178,6 +180,8 @@ doom_cpu_bind_memory_macro(nangate45 instruction_cache_bank
 set(cache_target risc-doom-core-rd32im-icache-nangate45)
 doom_cpu_add_synthesis(${cache_target}-synth DESIGN risc_doom_core CONFIG rd32im-icache PLATFORM nangate45)
 doom_cpu_add_platform(xc7-estimate cmake/platforms/xc7-estimate/synth.ys ESTIMATE_ONLY)
+doom_cpu_add_synthesis_estimate(texel-pipeline-v1-xc7-estimate-synth
+    DESIGN texel_pipeline_v1 CONFIG default PLATFORM xc7-estimate)
 doom_cpu_add_synthesis_estimate(texel-pipeline-xc7-estimate-synth
     DESIGN texel_pipeline CONFIG default PLATFORM xc7-estimate)
 doom_cpu_add_synthesis_estimate(risc-doom-core-rd32imd-xc7-estimate-synth

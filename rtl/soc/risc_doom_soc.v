@@ -2,10 +2,11 @@
 module risc_doom_soc
     #(parameter integer ENABLE_UART0 = 0, ENABLE_SRAM0 = 0, ENABLE_ROM0 = 0,
       parameter integer ENABLE_SPI0 = 0, ENABLE_DMA0 = 0, ENABLE_TP0 = 0,
+      parameter integer ENABLE_TP1 = 0,
       parameter integer SPI0_HALF_PERIOD = 2,
       parameter [31 : 0] SPI0_BASE = 0, SPI0_MASK = 0, DMA0_BASE = 0,
                          DMA0_MASK = 0,
-      parameter [31 : 0] TP0_BASE = 0, TP0_MASK = 0,
+      parameter [31 : 0] TP0_BASE = 0, TP0_MASK = 0, TP1_BASE = 0, TP1_MASK = 0,
       parameter [31 : 0] ROM0_BASE = 0, ROM0_MASK = 0,
       parameter [31 : 0] UART0_BASE = 0, UART0_MASK = 0,
       parameter [31 : 0] SRAM0_BASE = 0, SRAM0_MASK = 0,
@@ -18,7 +19,8 @@ module risc_doom_soc
      output wire retire_valid,
      output wire [31 : 0] retire_pc,
      output wire sim_texel_busy, sim_texel_status_poll,
-     output wire sim_texel_submit_stall,
+     output wire sim_texel_submit_stall, sim_texel_pixel_busy,
+                 sim_texel_setup_busy,
      output wire [2 : 0] sim_sram_grants,
 `endif
      output wire tx, halted,
@@ -40,7 +42,9 @@ module risc_doom_soc
              ENABLE_SRAM0 != 0 && (address & SRAM0_MASK) == SRAM0_BASE;
     wire spi_selected = ENABLE_SPI0 != 0 && (address & SPI0_MASK) == SPI0_BASE;
     wire dma_selected = ENABLE_DMA0 != 0 && (address & DMA0_MASK) == DMA0_BASE;
-    wire tp0_selected = ENABLE_TP0 != 0 && (address & TP0_MASK) == TP0_BASE;
+    wire texel_selected =
+             (ENABLE_TP0 != 0 && (address & TP0_MASK) == TP0_BASE) ||
+             (ENABLE_TP1 != 0 && (address & TP1_MASK) == TP1_BASE);
     wire cpu_io = uart_selected || spi_selected;
     wire spi_ready, spi_response, dma_ready, dma_response, dma_irq;
     wire [31 : 0] spi_data, dma_data;
@@ -68,11 +72,11 @@ module risc_doom_soc
     wire sram_ready, sram_response;
     // ROM is always ready. Peripheral readiness comes from arbitration and
     // device state, never from a reply.
-    assign ready = !reset && (cpu_io          ? io_cpu_ready
-                              : dma_selected  ? dma_ready
-                              : tp0_selected  ? tp0_ready
-                              : sram_selected ? sram_ready
-                                              : 1'b1);
+    assign ready = !reset && (cpu_io           ? io_cpu_ready
+                              : dma_selected   ? dma_ready
+                              : texel_selected ? tp0_ready
+                              : sram_selected  ? sram_ready
+                                               : 1'b1);
 `ifdef VERILATOR
     // Count accepted requests at the same edge as the SRAM arbiter.
     assign sim_sram_grants = {tp0_sram_request && tp0_sram_ready,
@@ -80,15 +84,15 @@ module risc_doom_soc
                               request && sram_selected && sram_ready};
     // STATUS is the only legal texel register read.
     assign sim_texel_status_poll =
-               request && ready && tp0_selected && !write && !tp0_can_fault;
+               request && ready && texel_selected && !write && !tp0_can_fault;
     // A GO held by a full queue stalls the CPU's ordered data port.
-    assign sim_texel_submit_stall = request && !ready && tp0_selected;
+    assign sim_texel_submit_stall = request && !ready && texel_selected;
 `endif
     wire [31 : 0] sram_data;
     wire [31 : 0] fetch_address;
     wire rom_selected = ENABLE_ROM0 != 0 && (address & ROM0_MASK) == ROM0_BASE;
     wire mapped = rom_selected || sram_selected || cpu_io || dma_selected ||
-                  tp0_selected;
+                  texel_selected;
     wire read_rom = !reset && request && rom_selected && !write;
     wire fetch_ready = !reset && !read_rom;
     reg rom_response;
@@ -132,7 +136,7 @@ module risc_doom_soc
              .dmem_req_mask(mask),
              .dmem_req_data(store_data),
              .dmem_req_ready(ready),
-             .dmem_req_can_fault(!mapped || (tp0_selected && tp0_can_fault)),
+             .dmem_req_can_fault(!mapped || (texel_selected && tp0_can_fault)),
              .dmem_rsp_valid(!reset &&
                              (io_cpu_response || dma_response || tp0_response ||
                               sram_response || rom_response ||
@@ -264,6 +268,10 @@ module risc_doom_soc
             localparam [31 : 0] TP0_SRAM_MASK = ENABLE_SRAM0 != 0
                                                     ? SRAM0_MASK
                                                     : 32'hffffffff;
+`ifdef VERILATOR
+            assign sim_texel_pixel_busy = sim_texel_busy;
+            assign sim_texel_setup_busy = 1'b0;
+`endif
             texel_pipeline #(.SRAM_BASE(SRAM0_BASE),
                              .SRAM_MASK(TP0_SRAM_MASK))
                 tp0(
@@ -272,9 +280,56 @@ module risc_doom_soc
 `endif
                         .clk(clk),
                         .reset(reset),
-                        .mmio_req_valid(request && tp0_selected),
+                        .command_valid(1'b0),
+                        .command_column(1'b0),
+                        .command_dest(32'b0),
+                        .command_count(32'b0),
+                        .command_pos(32'b0),
+                        .command_step(32'b0),
+                        .command_source(32'b0),
+                        .command_cmap(32'b0),
+                        .command_ready(),
+                        .command_error(),
+                        .command_busy(),
+                        .command_queue_level(),
+                        .mmio_req_valid(request && texel_selected),
                         .mmio_req_write(write),
                         .mmio_req_addr(address[4 : 0]),
+                        .mmio_req_mask(mask),
+                        .mmio_req_data(store_data),
+                        .mmio_req_ready(tp0_ready),
+                        .mmio_req_can_fault(tp0_can_fault),
+                        .mmio_rsp_valid(tp0_response),
+                        .mmio_rsp_fault(tp0_fault),
+                        .mmio_rsp_data(tp0_data),
+                        .sram_req_valid(tp0_sram_request),
+                        .sram_req_ready(tp0_sram_ready),
+                        .sram_req_write(tp0_sram_write),
+                        .sram_req_addr(tp0_sram_address),
+                        .sram_req_mask(tp0_sram_mask),
+                        .sram_req_data(tp0_sram_data),
+                        .sram_rsp_valid(tp0_sram_response),
+                        .sram_rsp_data(sram_data),
+                        .sram_snoop_valid(sram_snoop_valid),
+                        .sram_snoop_base(sram_snoop_base),
+                        .sram_snoop_mask(sram_snoop_mask));
+        end
+        else if (ENABLE_TP1 != 0)
+        begin : with_tp1
+            texel_pipeline_v1 #(.SRAM_BASE(SRAM0_BASE),
+                                .SRAM_MASK(ENABLE_SRAM0 != 0 ? SRAM0_MASK
+                                                             : 32'hffffffff))
+                tp1(
+`ifdef VERILATOR
+                        .sim_busy(sim_texel_busy),
+                        .sim_pixel_busy(sim_texel_pixel_busy),
+                        .sim_setup_busy(sim_texel_setup_busy),
+`endif
+                        .clk(clk),
+                        .reset(reset),
+                        .mmio_req_valid(request && texel_selected),
+                        .mmio_req_write(write),
+                        .mmio_req_addr(address[5 : 0]),
                         .mmio_req_mask(mask),
                         .mmio_req_data(store_data),
                         .mmio_req_ready(tp0_ready),
@@ -298,6 +353,8 @@ module risc_doom_soc
         begin : without_tp0
 `ifdef VERILATOR
             assign sim_texel_busy = 1'b0;
+            assign sim_texel_pixel_busy = 1'b0;
+            assign sim_texel_setup_busy = 1'b0;
 `endif
             assign tp0_ready = 1'b0;
             assign tp0_can_fault = 1'b0;

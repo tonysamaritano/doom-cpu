@@ -22,6 +22,31 @@ set(coverage_exclusions
     # valid_mmio_write proves that legal writes reach only implemented registers.
     --unreachable-point "${source}" "Guarded by legal MMIO write decode." line case)
 
+# command_port_mode proves the direct mode is disabled in both test variants.
+foreach(signal IN ITEMS command_ready command_error direct_accept)
+    list(APPEND coverage_exclusions --stable-bit "${source}" "${signal}")
+endforeach()
+foreach(signal IN ITEMS go_dest go_count go_pos go_step go_source go_cmap go_column)
+    set(anchor "${signal} = DIRECT_COMMANDS != 0")
+    if(signal STREQUAL "go_source")
+        set(anchor "DIRECT_COMMANDS != 0 ? command_source : shadow_source")
+    endif()
+    list(APPEND coverage_exclusions
+        --unreachable-point "${source}" "${anchor}" branch cond_then
+        --unreachable-point "${source}" "${anchor}" expr "((DIRECT_COMMANDS != 32'sh0)==1) => 1")
+endforeach()
+list(APPEND coverage_exclusions
+    --unreachable-point "${source}" "assign command_ready = DIRECT_COMMANDS" expr
+        "((DIRECT_COMMANDS != 32'sh0)==1 && reset==0 && full==0) => 1"
+    --unreachable-point "${source}" "wire direct_accept =" expr
+        "(command_valid==1 && command_ready==1) => 1"
+    --unreachable-point "${source}" "assign mmio_req_ready = DIRECT_COMMANDS" expr
+        "((DIRECT_COMMANDS == 32'sh0)==0) => 0"
+    --unreachable-point "${source}" "assign command_error = direct_accept" expr
+        "(direct_accept==1 && command_legal==0) => 1"
+    --unreachable-point "${source}" "wire enqueue = (direct_accept" expr
+        "(direct_accept==1 && command_legal==1) => 1")
+
 # combine_eligibility proves the fixed byte alignment and the paths gated by
 # COMBINE_SPANS. Each model elaborates the parameter to its declared value.
 foreach(bit RANGE 0 2)

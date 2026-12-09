@@ -12,7 +12,9 @@ function(doom_cpu_index_benchmark_flags profile output)
     get_property(instances GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.INSTANCES")
     get_property(extensions GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.EXTENSIONS")
     set(flags "")
-    if("tp0" IN_LIST instances)
+    if("tp1" IN_LIST instances)
+        list(APPEND flags --texel-metrics tp1)
+    elseif("tp0" IN_LIST instances)
         list(APPEND flags --texel-metrics)
     endif()
     if("dfix" IN_LIST extensions AND "dspot" IN_LIST extensions AND "dlbux" IN_LIST extensions)
@@ -106,10 +108,15 @@ doom_cpu_add_index_benchmark(rd32i-index-bench "-rd32i" 4
     BASELINE_INTERVALS_SHA256 c200bf33feea12e4cc3930ea84f687008b1ef403932f3f1a5f4a73dd44c3cc94)
 doom_cpu_add_index_benchmark(rd32imd-index-bench "-rd32imd" 1
     BASELINE_INTERVALS_SHA256 338b006d3ff7493a026f5c2383e00efdb1d9ea0bd529fd00515f6b1162ab9283)
+doom_cpu_add_index_benchmark(rd32imd-tp1-index-bench "-rd32imd-tp1" 1
+    BASELINE_INTERVALS_SHA256 2c7a3bd49592fcfefdaa61b43ee8b13a23c669bfdb4c10367f9d2c33efbb469f)
 doom_cpu_add_index_benchmark(rd32imd-tp-index-bench "-rd32imd-tp" 1
     BASELINE_INTERVALS_SHA256 fc43fb25d77f09f51eff84135bdd5ab42753a0c342a371b72f18084b680a8370)
 
 if(BUILD_TESTING)
+    if(TARGET doom-tp1-zone-test)
+        add_dependencies(doom-test-inputs doom-tp1-zone-test)
+    endif()
     block()
         set(image doom-index-uncompressed-rd32imd-tp)
         if(TARGET doomgeneric_index_reference)

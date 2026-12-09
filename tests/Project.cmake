@@ -3,6 +3,7 @@
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/sram_arbiter/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_colormap_cache/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline/Proof.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline_v1/Proof.cmake")
 get_property(simulations GLOBAL PROPERTY DOOM_CPU_TEST_SIMULATIONS)
 add_executable(spi-lcd-test "${CMAKE_CURRENT_LIST_DIR}/software/spi_lcd.cpp")
 target_link_libraries(spi-lcd-test PRIVATE rd32-sim-io)

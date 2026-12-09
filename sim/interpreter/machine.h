@@ -149,7 +149,14 @@ class Bus
     std::optional<uint32_t> load_device(uint32_t address, unsigned width);
     void store_device(uint32_t address, unsigned width, uint32_t value);
     bool store_texel(uint32_t offset, unsigned width, uint32_t value);
-    void draw_texels(bool column, uint32_t colormap);
+    struct TexelRegisters;
+    bool draw_texels(const TexelRegisters &command, bool column,
+                     uint32_t colormap);
+    bool store_texel_v1(uint32_t offset, uint32_t value);
+    bool setup_range(uint64_t base, uint32_t bytes,
+                     uint32_t alignment = 1) const;
+    bool draw_wall(uint32_t source);
+    bool draw_plane(uint32_t descriptor);
     void access_serial(SerialAccess access);
     bool dma_to_uart() const
     {
@@ -190,6 +197,15 @@ class Bus
         uint32_t dest, count, position, step, source;
     };
     TexelRegisters texel{};
+    struct PlaneRow
+    {
+        uint32_t height, distance, xstep, ystep;
+    };
+    std::array<PlaneRow, 200> plane_rows{};
+    std::array<uint32_t, 11> wall_context{};
+    unsigned wall_words = 0;
+    bool wall_started = false;
+    uint32_t wall_geometry = 0, wall_scale = 0;
     bool texel_error = false;
 };
 

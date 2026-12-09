@@ -115,6 +115,17 @@ class PipelineTest
         dut.clk = 0;
         dut.reset = input.reset;
         dut.mmio_req_valid = input.mmio.has_value();
+        // The standalone MMIO configuration ignores the direct command port.
+        const bool direct_pattern = (cycles & 1) != 0;
+        const auto direct_word = direct_pattern ? UINT32_MAX : 0u;
+        dut.command_valid = direct_pattern;
+        dut.command_column = direct_pattern;
+        dut.command_dest = direct_word;
+        dut.command_count = direct_word;
+        dut.command_pos = direct_word;
+        dut.command_step = direct_word;
+        dut.command_source = direct_word;
+        dut.command_cmap = direct_word;
         if (input.mmio)
         {
             dut.mmio_req_write = input.mmio->write;

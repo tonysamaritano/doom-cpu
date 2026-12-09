@@ -47,6 +47,8 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
     totals = Counter()
     covered = Counter()
     misses = []
+    totals_by_source = Counter()
+    covered_by_source = Counter()
     stable_points = {
         (Path(source).resolve(), f"{bit}:{direction}")
         for source, bit in stable_bits
@@ -70,6 +72,7 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
         files_seen.add(source)
         kind = fields["t"]
         totals[kind] += 1
+        totals_by_source[source, kind] += 1
         point = (source, fields.get("o", ""))
         if kind == "toggle" and point in stable_points:
             if hits:
@@ -85,6 +88,7 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
             continue
         if hits:
             covered[kind] += 1
+            covered_by_source[source, kind] += 1
         else:
             misses.append(
                 (source.name, line, int(fields.get("n", 0)), kind, point[1])
@@ -95,6 +99,11 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
     (output_dir / "merged.dat").write_text("\n".join(merged) + "\n", encoding="utf-8")
 
     summary = [f"{kind}: {covered[kind]}/{total}" for kind, total in sorted(totals.items())]
+    if len(expected_files) > 1:
+        summary.extend(
+            f"  {source.name} {kind}: {covered_by_source[source, kind]}/{total}"
+            for (source, kind), total in sorted(totals_by_source.items())
+        )
     if seen_stable:
         summary.append(f"Expected stable toggle points: {len(seen_stable)}")
         summary.extend(f"  {source.name} {point}" for source, point in sorted(seen_stable))

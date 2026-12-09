@@ -81,6 +81,10 @@ struct TexelMetrics
         if (soc.sim_texel_status_poll)
             fence_active = soc.sim_texel_busy;
         busy_clocks += soc.sim_texel_busy;
+#ifdef DOOM_INDEX_TP1_METRICS
+        pixel_clocks += soc.sim_texel_pixel_busy;
+        setup_clocks += soc.sim_texel_setup_busy;
+#endif
         fence_wait_clocks += fence_active;
         submit_stall_clocks += soc.sim_texel_submit_stall;
         for (size_t owner = 0; owner < sram_grants.size(); ++owner)
@@ -93,10 +97,16 @@ struct TexelMetrics
                     ",%" PRIu64,
                     busy_clocks, fence_wait_clocks, submit_stall_clocks,
                     sram_grants[0], sram_grants[1], sram_grants[2]);
+#ifdef DOOM_INDEX_TP1_METRICS
+        std::printf(",%" PRIu64 ",%" PRIu64, pixel_clocks, setup_clocks);
+#endif
     }
 
     uint64_t busy_clocks = 0, fence_wait_clocks = 0, submit_stall_clocks = 0;
     std::array<uint64_t, 3> sram_grants{}; // CPU, DMA, TP0
+#ifdef DOOM_INDEX_TP1_METRICS
+    uint64_t pixel_clocks = 0, setup_clocks = 0;
+#endif
     bool fence_active = false;
 };
 #endif
@@ -132,8 +142,13 @@ struct LiveStats
         const double clocks_per_frame = clocks / frames;
         if (!printed_header)
         {
+#ifdef DOOM_INDEX_TP1_METRICS
+            constexpr const char *busy_label = "TP1 busy";
+#else
+            constexpr const char *busy_label = "TP0 busy";
+#endif
             std::printf("%8s %14s %8s %14s %10s %10s\n", "Frame",
-                        "Clocks/frame", "CPI", "MHz @ 35 fps", "TP0 busy",
+                        "Clocks/frame", "CPI", "MHz @ 35 fps", busy_label,
                         "Host fps");
             printed_header = true;
         }

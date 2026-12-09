@@ -55,3 +55,80 @@ With `COMBINE_SPANS = 1` (the default), adjacent outputs of one span may share a
 Every accepted SRAM write is snooped, including CPU and DMA writes and the texel pipeline's own writes to other maps. A write invalidates any cached colormap whose 256-byte interval contains a byte selected by the write mask. The next lookup for an invalidated map refills it from SRAM. A matching accepted write takes priority over a lookup or refill completion on the same edge. If the map was being refilled, discard the partial data, drain any outstanding reply, and retry the lookup. A pixel whose colormap value was already selected keeps that value. Firmware requires no cache-invalidation register or command.
 
 Shared synchronous reset suppresses handshakes, clears the shadow registers, queue, active command, error bit and cached colormaps, and cancels refills and outstanding replies. Any pixel write SRAM accepted before reset remains performed.
+
+## TP1 wall and visplane setup
+
+The `rd32imd-tp1-index-bench` profile installs TP1 at `0x40000040` with a
+64-byte window. The first eight registers accept the TP0 interface. The CPU
+retains BSP traversal, wall clipping, visplane construction and painter order.
+It can submit the next wall, plane or legacy sprite command as soon as its
+inputs are ready. Each submission joins the same ordered stream. The setup
+unit computes pixel commands while the pixel engine draws earlier work.
+
+| Offset | Write register | Payload |
+|---|---|---|
+| `0x20` | `PLANE_GO` | Aligned SRAM address of a 16-word plane descriptor |
+| `0x24` | `WALL_CONTEXT_BEGIN` | Open a context bank and restart its word index |
+| `0x28` | `WALL_CONTEXT_DATA` | Next of eleven context words |
+| `0x2c` | `WALL_GEOMETRY` | x in bits 8–0, inclusive low and high y in 16–9 and 24–17, tier in 26–25, resident flag in 27, log₂ directory size in 31–28 |
+| `0x30` | `WALL_SCALE` | Nonzero unsigned wall scale |
+| `0x34` | `WALL_GO` | Absolute staged column address or resident directory address |
+| `0x38` | `CONTROL` | Write 1 to queue a plane row-cache key clear |
+| `0x3c` | Reserved | Access fault |
+
+Plane descriptor words, in order, are framebuffer, flat source, top and bottom
+byte arrays indexed from x=0, packed range (`minx | maxx << 9`), absolute
+height relative to the view, view x, view y, view angle, base x scale, base y
+scale, y slope, distance scale, x-to-view-angle table, fine sine table, and
+lighting. The light word points to 128 colormap addresses or holds a fixed
+colormap address tagged with bit 0. A covered column has inclusive bounds
+within 0–199. A top value above its bottom marks an empty column. The setup
+unit closes open spans at the right edge. Its 200 cached rows hold distance
+and steps for a plane height. Clearing their keys each view retains the values
+Doom uses on a zero-height hit.
+
+Wall context words, in order, are framebuffer, center y, x-to-view-angle
+table, fine tangent table, wall offset, distance, center angle, 48-entry
+light table, and middle, top and bottom texture midpoints. Tiers 1, 2 and 3
+select those midpoints. Resident mode looks up the wrapped texture column in
+a directory of absolute source addresses. Staged mode takes the supplied
+source directly. Both compute the reciprocal step, initial texture position,
+lighting and destination in hardware.
+
+STATUS busy covers setup, waiting commands and pixel drain. The queue count
+saturates at 15. Firmware keeps SRAM descriptors, tables, texture bytes and
+colormaps valid until idle. It fences before recycling those objects or
+accessing framebuffer bytes with an ordering dependency. Queue backpressure
+can hold a GO store. Both wall context banks being referenced can hold a
+context BEGIN. Unsupported MMIO accesses fault. A malformed command sets the
+sticky status error. Valid pixel commands already emitted by that plane drain
+in order. The interpreter executes the same commands synchronously.
+
+Build `texel-pipeline-v1-sim` and `texel-pipeline-v1-proof` for block-level
+verification. `check-doom-index-rd32imd-tp1` runs the gameplay check.
+`benchmark-doom-index-rd32imd-tp1` compares 40 rendered frames against native
+Doom and reports combined busy, pixel busy, setup busy, fence waits, submit
+stalls and SRAM grants. Setup busy includes commands waiting in the setup FIFO.
+Pixel busy covers the pixel engine and its queue. A cycle can count toward
+both counters. Combined busy counts that cycle once.
+
+### Measured on indexed DEMO1
+
+The one-cycle ROM/SRAM RTL benchmark compares 40 frame hashes with native
+Doom. Frames 2–40 give these means with the same RD32IMD core.
+
+| Per-frame measurement | TP0 | TP1 |
+|---|---:|---:|
+| CPU clocks | 765,506 | 440,551 |
+| Retired instructions | 496,024 | 277,616 |
+| Pixel engine busy / frame clocks | 15.11% | 23.78% |
+| Either setup or pixel engine busy / frame clocks | 15.11% | 26.75% |
+| Fence wait clocks | 0 | 28,569 |
+| Submission stall clocks | 0 | 20,898 |
+
+The TP1 setup path and pixel engine were simultaneously busy for 59,098 clocks
+per frame. A legacy TP0 ROM on the TP1 board reproduces the TP0 frame timings.
+Nangate45 mapped area for the standalone peripheral rose from 20,169 to
+94,000 µm², including two 64×32 SRAM banks on TP0 and fourteen on TP1.
+These are cycle and mapped-area measurements. Wall-clock throughput on a
+physical device also depends on its achieved clock frequency.

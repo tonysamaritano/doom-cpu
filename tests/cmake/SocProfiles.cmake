@@ -308,6 +308,16 @@ if(NOT slow_core_DEFINES STREQUAL expected_defines OR NOT slow_soc_DEFINES STREQ
     message(FATAL_ERROR "Microarchitecture defaults and overrides must reach both RTL designs")
 endif()
 
+# The two texel generations occupy the same address on separate boards.
+doom_cpu_resolve_design(risc_doom_soc rd32imd-tp1-index-bench tp1_board)
+doom_cpu_resolve_design(risc_doom_soc rd32imd-tp-index-bench tp0_board)
+file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../rtl/peripherals/texel/texel_pipeline_v1.v" tp1_top)
+if(NOT "ENABLE_TP1=1" IN_LIST tp1_board_PARAMETERS OR NOT "TP1_BASE=1073741888" IN_LIST tp1_board_PARAMETERS
+    OR NOT "TP1_MASK=4294967232" IN_LIST tp1_board_PARAMETERS OR NOT tp1_top IN_LIST tp1_board_SOURCES
+    OR "ENABLE_TP0=1" IN_LIST tp1_board_PARAMETERS OR tp1_top IN_LIST tp0_board_SOURCES)
+    message(FATAL_ERROR "Invalid TP1 profile or unexpected TP1 RTL in the TP0 design")
+endif()
+
 # The footage compares arithmetic timing on a single board and ISA.
 doom_cpu_resolve_design(risc_doom_soc rd32imd-tp-index-bench video_reference)
 list(FILTER video_reference_DEFINES EXCLUDE REGEX "^RISC_DOOM_UARCH_(MULTIPLIER|DIVIDER)=")

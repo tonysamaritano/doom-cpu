@@ -28,6 +28,7 @@ INPUTS = ("sim", "rom", "elf", "objdump", "reference", "wad")
 RESULTS = ("intervals.csv", "frames.sha256")
 TEXEL_COUNTERS = ("engine_busy_clocks", "fence_wait_clocks", "submit_stall_clocks",
                   "cpu_sram_grants", "dma_sram_grants", "tp0_sram_grants")
+TP1_COUNTERS = (*TEXEL_COUNTERS[:-1], "tp1_sram_grants", "pixel_busy_clocks", "setup_busy_clocks")
 RECEIPT = "receipt.json"
 CURRENT = ".current"
 GENERATIONS = ".generations"
@@ -88,6 +89,8 @@ def benchmark_request(args):
     }
     if args.texel_metrics:
         request["texel_metrics"] = True
+        if args.texel_metrics == "tp1":
+            request["texel_version"] = 1
     return request
 
 
@@ -224,7 +227,9 @@ def validate_timing_counters(counters, frame):
     if not 0 < instructions <= cycles:
         raise ValueError(f"Invalid timing counters at frame {frame}")
     if texel:
-        busy, fence_wait, submit_stall, cpu, dma, tp0 = texel
+        busy, fence_wait, submit_stall, cpu, dma, tp0, *units = texel
+        if units and not (0 <= min(units) <= max(units) <= busy <= sum(units)):
+            raise ValueError(f"Invalid TP1 setup/pixel counters at frame {frame}")
         if (not 0 <= busy <= cycles or not 0 <= fence_wait <= cycles
                 or not 0 <= submit_stall <= busy
                 or fence_wait + submit_stall > cycles
@@ -233,11 +238,11 @@ def validate_timing_counters(counters, frame):
             raise ValueError(f"Invalid texel timing counters at frame {frame}")
 
 
-def frame_intervals(totals, frames, warmup, texel_metrics=False):
+def frame_intervals(totals, frames, warmup, texel_metrics=False, tp1=False):
     markers = [tuple(map(int, line.split(","))) for line in totals.splitlines()]
     if len(markers) != frames:
         raise ValueError(f"Recorded {len(markers)} frame markers, expected {frames}")
-    width = 2 + (len(TEXEL_COUNTERS) if texel_metrics else 0)
+    width = 2 + (len(TP1_COUNTERS if tp1 else TEXEL_COUNTERS) if texel_metrics else 0)
     if any(len(marker) != width for marker in markers):
         if texel_metrics:
             raise ValueError(f"Each texel frame marker must give {width} counter totals")
@@ -256,8 +261,8 @@ def frame_intervals(totals, frames, warmup, texel_metrics=False):
 def add_profile_options(parser):
     parser.add_argument("--require-tier1", action="store_true",
                         help="check for Tier 1 instructions in the intended Doom routines")
-    parser.add_argument("--texel-metrics", action="store_true",
-                        help="record the TP0 runner’s per-frame busy, fence, submit-stall and SRAM grant counters")
+    parser.add_argument("--texel-metrics", nargs="?", const="tp0", choices=("tp0", "tp1"),
+                        help="record engine, fence, stall and SRAM counters, plus setup and pixel clocks for TP1")
 
 
 def benchmark_command(options, output):
@@ -268,6 +273,8 @@ def benchmark_command(options, output):
         command.append("--require-tier1")
     if options.texel_metrics:
         command.append("--texel-metrics")
+        if options.texel_metrics == "tp1":
+            command.append("tp1")
     return [*command, "--output", str(output)]
 
 
@@ -351,13 +358,14 @@ def main():
                 if digest != reference:
                     raise ValueError(f"Frame {frame} SHA-256 is {digest}, "
                                      f"native Doom rendered {reference}")
-            intervals = frame_intervals(totals, args.frames, args.warmup, args.texel_metrics)
+            tp1 = args.texel_metrics == "tp1"
+            intervals = frame_intervals(totals, args.frames, args.warmup, args.texel_metrics, tp1)
             result = staging / "results"
             result.mkdir()
             staged_report = result / report.name
             with staged_report.open("w", newline="") as csvfile:
                 writer = csv.writer(csvfile)
-                columns = (("frame", "cpu_clocks", "retired_instructions", *TEXEL_COUNTERS)
+                columns = (("frame", "cpu_clocks", "retired_instructions", *(TP1_COUNTERS if tp1 else TEXEL_COUNTERS))
                            if args.texel_metrics else ("frame", "cycles", "retired_instructions"))
                 writer.writerow(columns)
                 writer.writerows(intervals)
@@ -381,10 +389,15 @@ def main():
     print(f"Cycle range {min(cycles):,}–{max(cycles):,}")
     if args.texel_metrics:
         means = [statistics.mean(values) for values in zip(*(row[3:] for row in intervals))]
-        busy, fence, stall, cpu, dma, tp0 = means
-        print(f"Per frame, TP0 was busy for {busy:,.1f} clocks, fences waited {fence:,.1f} clocks "
+        busy, fence, stall, cpu, dma, grants, *units = means
+        device = 'TP1' if tp1 else 'TP0'
+        print(f"Per frame, {device} was busy for {busy:,.1f} clocks, fences waited {fence:,.1f} clocks "
               f"and full-queue submissions stalled {stall:,.1f} clocks")
-        print(f"Mean SRAM grants per frame were {cpu:,.1f} CPU, {dma:,.1f} DMA and {tp0:,.1f} TP0")
+        print(f"Mean SRAM grants per frame were {cpu:,.1f} CPU, {dma:,.1f} DMA and {grants:,.1f} {device}")
+        if units:
+            pixel, setup = units
+            print(f"TP1 pixel engine {pixel:,.1f} clocks/frame, setup {setup:,.1f}, "
+                  f"overlapping {pixel + setup - busy:,.1f}")
     print(f"Per-frame measurements in {report}")
     print(f"Verified frame hashes in {manifest}")
     print(f"Benchmark receipt in {args.output / RECEIPT}")

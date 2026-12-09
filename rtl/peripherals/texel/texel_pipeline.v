@@ -7,7 +7,8 @@ module texel_pipeline
       parameter [31 : 0] STRIDE = `TEXEL_PIPELINE_STRIDE,
       parameter integer SPAN_TILE_BITS = `TEXEL_PIPELINE_SPAN_TILE_BITS,
       parameter integer COLUMN_WRAP_BITS = `TEXEL_PIPELINE_COLUMN_WRAP_BITS,
-      parameter integer COMBINE_SPANS = 1)
+      parameter integer COMBINE_SPANS = 1,
+      parameter integer DIRECT_COMMANDS = 0)
     (input wire clk, reset,
      input wire mmio_req_valid, mmio_req_write,
      input wire [4 : 0] mmio_req_addr,
@@ -16,6 +17,11 @@ module texel_pipeline
      output wire mmio_req_ready, mmio_req_can_fault, mmio_rsp_valid,
      output reg mmio_rsp_fault,
      output reg [31 : 0] mmio_rsp_data,
+     input wire command_valid, command_column,
+     input wire [31 : 0] command_dest, command_count, command_pos, command_step,
+                         command_source, command_cmap,
+     output wire command_ready, command_error, command_busy,
+     output wire [3 : 0] command_queue_level,
      output wire sram_req_valid, sram_req_write,
      output wire [31 : 0] sram_req_addr, sram_req_data,
      output wire [3 : 0] sram_req_mask,
@@ -59,6 +65,18 @@ module texel_pipeline
 `ifdef VERILATOR
     assign sim_busy = busy;
 `endif
+    assign command_busy = busy;
+    assign command_queue_level = queue_level;
+    assign command_ready = DIRECT_COMMANDS != 0 && !reset && !full;
+    wire direct_accept = command_valid && command_ready;
+    wire [31 : 0] go_dest = DIRECT_COMMANDS != 0 ? command_dest : shadow_dest;
+    wire [31 : 0] go_count =
+                      DIRECT_COMMANDS != 0 ? command_count : shadow_count;
+    wire [31 : 0] go_pos = DIRECT_COMMANDS != 0 ? command_pos : shadow_pos;
+    wire [31 : 0] go_step = DIRECT_COMMANDS != 0 ? command_step : shadow_step;
+    wire [31 : 0] go_source =
+                      DIRECT_COMMANDS != 0 ? command_source : shadow_source;
+    wire [31 : 0] go_cmap = DIRECT_COMMANDS != 0 ? command_cmap : mmio_req_data;
     wire [31 : 0] status =
                       (busy ? `TEXEL_PIPELINE_STATUS_BUSY : 32'b0) |
                       ({28'b0, queue_level}
@@ -71,6 +89,7 @@ module texel_pipeline
     wire column_go =
              mmio_req_write && mmio_req_addr == `TEXEL_PIPELINE_REG_COLUMN_GO;
     wire go = span_go || column_go;
+    wire go_column = DIRECT_COMMANDS != 0 ? command_column : column_go;
     wire field_write =
              mmio_req_write && (mmio_req_addr == `TEXEL_PIPELINE_REG_DEST ||
                                 mmio_req_addr == `TEXEL_PIPELINE_REG_COUNT ||
@@ -80,44 +99,47 @@ module texel_pipeline
     wire word_access = (&mmio_req_mask);
     assign mmio_req_can_fault =
                !(word_access && (status_selected || field_write || go));
-    assign mmio_req_ready = !reset && !(word_access && go && full);
+    assign mmio_req_ready =
+               DIRECT_COMMANDS == 0 && !reset && !(word_access && go && full);
     wire mmio_accept = mmio_req_valid && mmio_req_ready;
     assign mmio_rsp_valid = !reset && mmio_pending;
 
     // The widened destination accommodates 0xffffffff * (MAX_DEST_STEP + 1),
     // so neither the count product nor the endpoint can wrap before validation.
     wire [DEST_END_BITS - 1 : 0] span_dest_delta = {{DEST_HIGH_BITS{1'b0}},
-                                                    shadow_count};
+                                                    go_count};
     wire [DEST_END_BITS - 1 : 0] column_dest_delta = span_dest_delta * STRIDE;
     wire [DEST_END_BITS - 1 : 0] shadow_dest_last = {{DEST_HIGH_BITS{1'b0}},
-                                                     shadow_dest} +
-                                                    (column_go
+                                                     go_dest} +
+                                                    (go_column
                                                          ? column_dest_delta
                                                          : span_dest_delta);
     wire [31 : 0] source_last_offset =
-                      column_go ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST;
-    wire [32 : 0] shadow_source_last = {1'b0, shadow_source} +
+                      go_column ? COLUMN_SOURCE_LAST : SPAN_SOURCE_LAST;
+    wire [32 : 0] shadow_source_last = {1'b0, go_source} +
                                        {1'b0, source_last_offset};
-    wire [31 : 0] cmap_last = {mmio_req_data[31 : 8], 8'hff};
-    wire dest_in_sram = shadow_dest >= SRAM_BASE &&
+    wire [31 : 0] cmap_last = {go_cmap[31 : 8], 8'hff};
+    wire dest_in_sram = go_dest >= SRAM_BASE &&
                         shadow_dest_last <= {{DEST_HIGH_BITS{1'b0}}, SRAM_LAST};
-    wire source_in_sram = shadow_source >= SRAM_BASE &&
-                          shadow_source_last <= {1'b0, SRAM_LAST};
-    wire cmap_in_sram = mmio_req_data >= SRAM_BASE && cmap_last <= SRAM_LAST;
-    wire cmap_aligned = mmio_req_data[7 : 0] == 0;
+    wire source_in_sram =
+             go_source >= SRAM_BASE && shadow_source_last <= {1'b0, SRAM_LAST};
+    wire cmap_in_sram = go_cmap >= SRAM_BASE && cmap_last <= SRAM_LAST;
+    wire cmap_aligned = go_cmap[7 : 0] == 0;
     wire dest_overlaps_cmap =
-             shadow_dest <= cmap_last &&
-             shadow_dest_last >= {{DEST_HIGH_BITS{1'b0}}, mmio_req_data};
-    wire command_valid = dest_in_sram && source_in_sram && cmap_in_sram &&
+             go_dest <= cmap_last &&
+             shadow_dest_last >= {{DEST_HIGH_BITS{1'b0}}, go_cmap};
+    wire command_legal = dest_in_sram && source_in_sram && cmap_in_sram &&
                          cmap_aligned && !dest_overlaps_cmap;
 
     // A command may read pixels it wrote earlier. Issue only one pixel at
     // a time when any of its destination bytes can alias its source.
     wire overlap_safe_go =
-             shadow_dest_last < {{DEST_HIGH_BITS{1'b0}}, shadow_source} ||
-             shadow_source_last < {1'b0, shadow_dest};
+             shadow_dest_last < {{DEST_HIGH_BITS{1'b0}}, go_source} ||
+             shadow_source_last < {1'b0, go_dest};
 
-    wire enqueue = mmio_accept && word_access && go && command_valid;
+    assign command_error = direct_accept && !command_legal;
+    wire enqueue = (direct_accept || (mmio_accept && word_access && go)) &&
+                   command_legal;
     wire dequeue = !reset && !active && queue_level != 0;
     always @(posedge clk)
     begin
@@ -160,7 +182,7 @@ module texel_pipeline
                             shadow_source <= mmio_req_data;
                         `TEXEL_PIPELINE_REG_SPAN_GO,
                             `TEXEL_PIPELINE_REG_COLUMN_GO:
-                            if (!command_valid)
+                            if (!command_legal)
                                 sticky_error <= 1;
                         `TEXEL_PIPELINE_REG_STATUS:
                             if (|(mmio_req_data & `TEXEL_PIPELINE_STATUS_ERROR))
@@ -174,10 +196,9 @@ module texel_pipeline
             // a full FIFO ready on the following cycle.
             if (enqueue)
             begin
-                queue[queue_write] <= {overlap_safe_go, column_go,
-                                       shadow_dest,     shadow_count,
-                                       shadow_pos,      shadow_step,
-                                       shadow_source,   mmio_req_data[31 : 8]};
+                queue[queue_write] <=
+                    {overlap_safe_go, go_column, go_dest,   go_count,
+                     go_pos,          go_step,   go_source, go_cmap[31 : 8]};
                 queue_write <= queue_write + 1'b1;
             end
             if (dequeue)
