@@ -68,6 +68,30 @@ When the firmware retires its frame-ready marker, the simulator can read the com
 
 All memory is local to the simulation. SRAM lives in the SoC model, and the harness serves the firmware and embedded IWAD through the SoC’s one-cycle ROM interface.
 
+### Compare the three arithmetic builds
+
+Build the three simulators and their shared live and benchmark ROMs from the repository root.
+
+```sh
+git submodule update --init toolchain/llvm-project third_party/doomgeneric
+cmake --preset default
+cmake --build --preset default --target doom-index-video
+```
+
+On macOS, run `cmake --build --preset default --target <launch-target>` to open the continuous Doom demo. The three cores use the same RD32IMD instruction set, `tp0` peripheral, memory map, and one-cycle ROM and SRAM. Only the multiplier and divider selections differ.
+
+| Multiplier | Divider | macOS launch target |
+|---|---|---|
+| Iterative radix-2 | Iterative radix-2 | `view-doom-index-rd32imd-multiplier-radix2-tp` |
+| Iterative radix-4 Booth | Iterative radix-2 | `view-doom-index-rd32imd-tp` |
+| Two-stage Booth | 19-stage pipeline | `view-doom-index-rd32imd-pipelined-final-div19-tp` |
+
+```sh
+cmake --build --preset default --target check-doom-index-video
+```
+
+The headless check runs one benchmark ROM on all three cores and verifies the 40 native frame hashes and the per-frame retirement counts for intervals 2–40. The timing table is in `build/targets/doom-index-video/replay/table.md`. Each profile's subdirectory contains its receipt, frame hashes, and clock and retirement counts.
+
 ## Iterate on firmware with the interpreter
 
 The interpreter runs the same raw ROM as Verilator. Select the firmware's SoC profile to use its memory map, devices, and ISA features.

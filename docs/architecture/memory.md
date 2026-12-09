@@ -60,7 +60,7 @@ At a rising edge, `retire_valid` identifies a successful instruction at `retire_
 
 ## Micro-architecture knobs
 
-The sections above describe the default selection of every `RISC_DOOM_UARCH_*` knob. Each other value adds latency without changing architectural results, the interface rules above, or the instruction stream a program retires.
+The sections above describe the default selection of every `RISC_DOOM_UARCH_*` knob. The other values change timing while preserving architectural results, memory ordering, and the instruction stream a program retires.
 
 | Knob value | Timing difference from the default |
 |---|---|
@@ -70,6 +70,8 @@ The sections above describe the default selection of every `RISC_DOOM_UARCH_*` k
 | `lsu_offer=registered` | An idle LSU registers a legal request and offers it to the bus on the next cycle. Issue is still acknowledged only when the bus accepts it. |
 | `redirect_offer=next-cycle` | A redirect records its target, and fetch offers it on the following cycle. |
 | `multiplier=radix2` | Multiplication adds one partial product per iteration and registers its result on the 33rd clock, like division. |
+| `multiplier=pipelined-final` | EX registers the two remaining Booth reduction rows. MEM adds them and forwards the selected product word, including bits 47:16 for `d.fixmul`. Independent products can issue on successive clocks. |
+| `divider=pipe19` | A 19-stage radix-4 pipeline accepts independent divides on successive clocks. Dependencies wait for the earlier destination, and other instruction classes wait for the divide burst to drain. Backpressure holds operands and instruction metadata together. A flush discards younger results. |
 | `data_outstanding=1` | The LSU and completion queue hold one data access. The next access waits for its completion. |
 | `branch_predict=none` | Backward branches resolve at WB like every other taken transfer. |
 

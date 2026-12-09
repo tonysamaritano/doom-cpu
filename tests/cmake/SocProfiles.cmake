@@ -300,9 +300,30 @@ foreach(field IN ITEMS MARCH MATTR)
 endforeach()
 set(expected_defines RISC_DOOM_ENABLE_MULDIV RISC_DOOM_UARCH_FETCH=0
     RISC_DOOM_UARCH_FORWARDING=1 RISC_DOOM_UARCH_LOAD_BYPASS=1 RISC_DOOM_UARCH_LSU_OFFER=1
-    RISC_DOOM_UARCH_REDIRECT_OFFER=1 RISC_DOOM_UARCH_MULTIPLIER=1 RISC_DOOM_UARCH_BRANCH_PREDICT=1
+    RISC_DOOM_UARCH_REDIRECT_OFFER=1 RISC_DOOM_UARCH_MULTIPLIER=1 RISC_DOOM_UARCH_DIVIDER=0
+    RISC_DOOM_UARCH_BRANCH_PREDICT=1
     RISC_DOOM_UARCH_DATA_OUTSTANDING=1 RISC_DOOM_UARCH_ICACHE_INDEX_BITS=0)
 if(NOT slow_core_DEFINES STREQUAL expected_defines OR NOT slow_soc_DEFINES STREQUAL expected_defines
     OR slow_core_PARAMETERS OR NOT slow_soc_PARAMETERS STREQUAL base_PARAMETERS)
     message(FATAL_ERROR "Microarchitecture defaults and overrides must reach both RTL designs")
 endif()
+
+# The footage compares arithmetic timing on a single board and ISA.
+doom_cpu_resolve_design(risc_doom_soc rd32imd-tp-index-bench video_reference)
+list(FILTER video_reference_DEFINES EXCLUDE REGEX "^RISC_DOOM_UARCH_(MULTIPLIER|DIVIDER)=")
+get_property(video_profiles GLOBAL PROPERTY DOOM_CPU_INDEX_VIDEO_PROFILES)
+set(multiplier_modes 0 1 2)
+set(divider_modes 0 0 1)
+foreach(profile multiplier divider IN ZIP_LISTS video_profiles multiplier_modes divider_modes)
+    doom_cpu_resolve_design(risc_doom_soc "${profile}" video)
+    if(NOT "RISC_DOOM_UARCH_MULTIPLIER=${multiplier}" IN_LIST video_DEFINES OR
+        NOT "RISC_DOOM_UARCH_DIVIDER=${divider}" IN_LIST video_DEFINES)
+        message(FATAL_ERROR "Unexpected arithmetic mode for ${profile}")
+    endif()
+    list(FILTER video_DEFINES EXCLUDE REGEX "^RISC_DOOM_UARCH_(MULTIPLIER|DIVIDER)=")
+    if(NOT video_DEFINES STREQUAL video_reference_DEFINES OR
+        NOT video_PARAMETERS STREQUAL video_reference_PARAMETERS OR
+        NOT video_SOURCES STREQUAL video_reference_SOURCES)
+        message(FATAL_ERROR "${profile} changes the reference board or non-arithmetic core configuration")
+    endif()
+endforeach()

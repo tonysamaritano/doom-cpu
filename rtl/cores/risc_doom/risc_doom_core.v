@@ -259,12 +259,19 @@ module risc_doom_core
                .out_misaligned(lsu_misaligned),
                .out_access_fault(lsu_access_fault));
 
-    // The extension unit keeps the MEM slot while executing and only starts
+    // Iterative arithmetic keeps the MEM slot while executing and only starts
     // once all older queued instructions have reached WB.
     wire m_extension, ext_valid, ext_ready, ext_done;
     wire [31 : 0] ext_result;
     wire m_integer_ready;
     wire d_indexed_load, x_indexed_load, x_early_result, m_early_result;
+    localparam MULTIPLIER = `RISC_DOOM_UARCH_MULTIPLIER;
+    localparam PIPELINED_MULTIPLY = MULTIPLIER == 2;
+    localparam DIVIDER = `RISC_DOOM_UARCH_DIVIDER;
+    localparam DEEP_SLOTS = ENABLE_MULTICYCLE && DIVIDER == 1 ? 19 : 0;
+    localparam DEEP_PORTS = DEEP_SLOTS > 0 ? DEEP_SLOTS : 1;
+    wire [31 : 0] deep_quotient;
+    wire divide_result_valid;
     wire [3 : 0] x_to_m_op;
     wire [31 : 0] x_to_m_value, m_integer_value;
     wire lsu_accepted = issue_valid && issue_ready;
@@ -322,20 +329,57 @@ module risc_doom_core
 
         if (ENABLE_MULTICYCLE)
         begin : with_muldiv
-            localparam MULTIPLIER = `RISC_DOOM_UARCH_MULTIPLIER;
             wire d_extension = d_class == `RD_CLASS_EXT;
             assign d_uses_a = regular_uses_a || d_extension;
             assign d_uses_b = regular_uses_b || d_extension;
             assign d_writes = regular_writes || d_extension;
-            assign x_to_m_value =
-                       x_class == `RD_CLASS_EXT ? x_operand_a : x_value;
-            assign m_extension = m_class == `RD_CLASS_EXT;
-            assign ext_valid = m_can_issue && m_extension && !q_busy;
-            assign m_integer_ready =
-                       m_early_result || (m_extension && ext_done);
-            assign m_integer_value = m_extension ? ext_result : m_value;
+            wire x_extension = x_class == `RD_CLASS_EXT;
+            wire m_arithmetic = m_class == `RD_CLASS_EXT;
+            wire [31 : 0] array_product;
+            wire [31 : 0] array_quotient;
+            assign deep_quotient = array_quotient;
+
+            assign x_to_m_value = x_extension ? x_operand_a : x_value;
+            // A streamed divide arrives in m_value. A streamed product
+            // finishes its carry-propagate add in MEM.
+            if (PIPELINED_MULTIPLY && DIVIDER == 1)
+            begin : streamed_arithmetic
+                assign m_extension = 1'b0;
+                assign ext_valid = 1'b0;
+                assign m_integer_ready = m_early_result || m_arithmetic;
+                assign m_integer_value =
+                           m_arithmetic && !m_op[2] ? array_product : m_value;
+            end
+            else
+            begin : with_iterative_requests
+                wire [31 : 0] bypass_value;
+                if (PIPELINED_MULTIPLY || DIVIDER == 1)
+                begin : mixed_arithmetic
+                    // Only the non-pipelined opcode class issues a MEM request.
+                    wire streamed = m_arithmetic && (m_op[2] == (DIVIDER == 1));
+                    assign m_extension = m_arithmetic && !streamed;
+                    assign m_integer_ready = m_early_result || streamed ||
+                                             (m_extension && ext_done);
+                    if (PIPELINED_MULTIPLY)
+                        assign bypass_value =
+                                   streamed ? array_product : m_value;
+                    else
+                        assign bypass_value = m_value;
+                end
+                else
+                begin : iterative_arithmetic
+                    assign m_extension = m_arithmetic;
+                    assign m_integer_ready =
+                               m_early_result || (m_extension && ext_done);
+                    assign bypass_value = m_value;
+                end
+                assign m_integer_value =
+                           m_extension ? ext_result : bypass_value;
+                assign ext_valid = m_can_issue && m_extension && !q_busy;
+            end
             risc_doom_muldiv #(.ENABLE_DFIX(ENABLE_DFIX),
-                               .MULTIPLIER(MULTIPLIER))
+                               .MULTIPLIER(MULTIPLIER),
+                               .DIVIDER(DIVIDER))
                 muldiv(.clk(clk),
                        .reset(reset),
                        .req_valid(ext_valid),
@@ -344,7 +388,18 @@ module risc_doom_core
                        .lhs(m_value),
                        .rhs(m_store_data),
                        .done(ext_done),
-                       .result(ext_result));
+                       .result(ext_result),
+                       .multiply_advance(live && x_valid && x_ready &&
+                                         x_extension && !x_op[2]),
+                       .multiply_op(x_op),
+                       .multiply_lhs(x_operand_a),
+                       .multiply_rhs(x_operand_b),
+                       .multiply_result(array_product),
+                       .divide_result(array_quotient),
+                       .divide_pipe_advance(deep_step),
+                       .divide_pipe_valid(deep_launch),
+                       .divide_pipe_reset(!live),
+                       .divide_result_valid(divide_result_valid));
         end
         else
         begin : without_muldiv
@@ -359,6 +414,8 @@ module risc_doom_core
             assign ext_ready = 1'b0;
             assign ext_done = 1'b0;
             assign ext_result = 32'b0;
+            assign deep_quotient = 32'b0;
+            assign divide_result_valid = 1'b0;
         end
     endgenerate
 
@@ -388,7 +445,114 @@ module risc_doom_core
     reg [QUEUE_BITS - 1 : 0] x_load_slot;
     wire x_load_ready = q_load_ready && q_head == x_load_slot;
     wire x_operands_ready = !(x_defer_a || x_defer_b) || x_load_ready;
-    wire x_ready = !x_valid || (x_operands_ready && m_ready);
+    wire [DEEP_PORTS - 1 : 0] deep_valid;
+    wire [31 : 0] deep_pc[0 : DEEP_PORTS - 1];
+    wire [4 : 0] deep_rd[0 : DEEP_PORTS - 1];
+    wire deep_active, deep_step, deep_launch, deep_pending_a, deep_pending_b;
+    wire x_deep_divide, x_can_advance;
+    wire x_ready = !x_valid || (x_operands_ready && x_can_advance);
+
+    localparam PACKET_BITS = 82;
+    wire [PACKET_BITS - 1 : 0] x_packet = {x_pc,        x_rd,
+                                           x_class,     x_to_m_op,
+                                           x_taken,     x_predict,
+                                           x_operand_b, x_immediate[2 : 0]};
+    wire [PACKET_BITS - 1 : 0] m_input_packet;
+    wire [31 : 0] m_input_value;
+    wire m_input_valid;
+    generate
+        if (DEEP_SLOTS > 0)
+        begin : divide_conveyor
+            localparam LAST = DEEP_SLOTS - 1;
+            wire [3 : 0] operation[0 : LAST];
+            wire [DEEP_SLOTS - 1 : 0] writers_a, writers_b;
+            genvar stage;
+            assign x_deep_divide = x_class == `RD_CLASS_EXT && x_op[2];
+            assign deep_active = |deep_valid;
+            assign deep_step = live && m_ready;
+            assign deep_launch = deep_step && x_valid && x_operands_ready &&
+                                 x_deep_divide;
+            assign x_can_advance = m_ready && (!deep_active || x_deep_divide);
+
+            // Consecutive divides can issue together. A different
+            // instruction waits for the burst to drain, then takes the
+            // ordinary EX-to-MEM path without an extra pipeline stage.
+            for (stage = 0; stage < DEEP_SLOTS; stage = stage + 1)
+            begin : token
+                reg valid;
+                reg [31 : 0] pc;
+                reg [4 : 0] rd;
+                reg [3 : 0] op;
+                wire input_valid;
+                wire [31 : 0] input_pc;
+                wire [4 : 0] input_rd;
+                wire [3 : 0] input_op;
+                if (stage == 0)
+                begin : issue
+                    assign input_valid = deep_launch;
+                    assign input_pc = x_pc;
+                    assign input_rd = x_rd;
+                    assign input_op = x_op;
+                end
+                else
+                begin : forward_token
+                    assign input_valid = deep_valid[stage - 1];
+                    assign input_pc = deep_pc[stage - 1];
+                    assign input_rd = deep_rd[stage - 1];
+                    assign input_op = operation[stage - 1];
+                end
+                always @(posedge clk)
+                begin
+                    if (!live)
+                        valid <= 1'b0;
+                    else if (deep_step)
+                    begin
+                        valid <= input_valid;
+                        if (input_valid)
+                        begin
+                            pc <= input_pc;
+                            rd <= input_rd;
+                            op <= input_op;
+                        end
+                    end
+                end
+                assign deep_valid[stage] = valid;
+                assign deep_pc[stage] = pc;
+                assign deep_rd[stage] = rd;
+                assign operation[stage] = op;
+                wire writes_register = valid && rd != 0;
+                assign writers_a[stage] = writes_register && source_a == rd;
+                assign writers_b[stage] = writes_register && source_b == rd;
+            end
+            assign deep_pending_a = |writers_a;
+            assign deep_pending_b = |writers_b;
+            assign m_input_valid =
+                       deep_active
+                           ? deep_valid[LAST] && divide_result_valid
+                           : x_valid && x_operands_ready && !x_deep_divide;
+            assign m_input_packet =
+                       deep_active ? {deep_pc[LAST], deep_rd[LAST],
+                                      `RD_CLASS_EXT, operation[LAST], 37'b0}
+                                   : x_packet;
+            assign m_input_value = deep_active ? deep_quotient : x_to_m_value;
+        end
+        else
+        begin : direct_execute
+            assign x_can_advance = m_ready;
+            assign m_input_valid = x_valid && x_operands_ready;
+            assign m_input_packet = x_packet;
+            assign m_input_value = x_to_m_value;
+            assign deep_valid = 0;
+            assign deep_pc[0] = 0;
+            assign deep_rd[0] = 0;
+            assign deep_active = 1'b0;
+            assign deep_step = 1'b0;
+            assign deep_launch = 1'b0;
+            assign deep_pending_a = 1'b0;
+            assign deep_pending_b = 1'b0;
+            assign x_deep_divide = 1'b0;
+        end
+    endgenerate
     assign x_operand_a = x_defer_a ? load_result : x_lhs;
     assign x_operand_b = x_defer_b ? load_result : x_rhs;
     wire m_load_issued =
@@ -405,6 +569,7 @@ module risc_doom_core
             function [33 : 0] operand;
                 input [4 : 0] source;
                 input [31 : 0] stored;
+                input pending_divide;
                 integer age;
                 reg [QUEUE_BITS - 1 : 0] slot;
                 begin
@@ -431,13 +596,15 @@ module risc_doom_core
                         operand = {m_load_issued,
                                    !(m_integer_ready || m_load_issued),
                                    m_integer_value};
+                    if (DEEP_SLOTS != 0 && pending_divide)
+                        operand = {1'b0, 1'b1, 32'b0};
                     if (source != 0 && x_valid && x_rd == source)
                         operand = {1'b0, !(x_early_result && x_operands_ready),
                                    x_value};
                 end
             endfunction
-            assign lhs = operand(source_a, d_lhs);
-            assign rhs = operand(source_b, d_rhs);
+            assign lhs = operand(source_a, d_lhs, deep_pending_a);
+            assign rhs = operand(source_b, d_rhs, deep_pending_b);
         end
         else
         begin : without_forwarding
@@ -466,8 +633,10 @@ module risc_doom_core
                                            stored};
                 end
             endfunction
-            assign lhs = interlocked_operand(source_a, d_lhs, |queued_a);
-            assign rhs = interlocked_operand(source_b, d_rhs, |queued_b);
+            assign lhs = interlocked_operand(source_a, d_lhs,
+                                             (|queued_a) || deep_pending_a);
+            assign rhs = interlocked_operand(source_b, d_rhs,
+                                             (|queued_b) || deep_pending_b);
         end
     endgenerate
     wire hazard = lhs[32] || rhs[32];
@@ -565,19 +734,14 @@ module risc_doom_core
             end
             if (m_ready)
             begin
-                m_valid <= x_valid && x_operands_ready;
+                m_valid <= m_input_valid;
                 m_issued <= 0;
-                if (x_valid && x_operands_ready)
+                if (m_input_valid)
                 begin
-                    m_pc <= x_pc;
-                    m_rd <= x_rd;
-                    m_class <= x_class;
-                    m_op <= x_to_m_op;
-                    m_value <= x_to_m_value;
-                    m_taken <= x_taken;
-                    m_predicted <= x_predict;
-                    m_store_data <= x_operand_b;
-                    m_csr <= x_immediate[2 : 0];
+                    {m_pc,    m_rd,        m_class,      m_op,
+                     m_taken, m_predicted, m_store_data, m_csr} <=
+                        m_input_packet;
+                    m_value <= m_input_value;
                 end
             end
             else if (ext_accepted)

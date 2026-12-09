@@ -109,6 +109,41 @@ doom_cpu_add_index_benchmark(rd32imd-index-bench "-rd32imd" 1
 doom_cpu_add_index_benchmark(rd32imd-tp-index-bench "-rd32imd-tp" 1
     BASELINE_INTERVALS_SHA256 fc43fb25d77f09f51eff84135bdd5ab42753a0c342a371b72f18084b680a8370)
 
+if(BUILD_TESTING)
+    block()
+        set(image doom-index-uncompressed-rd32imd-tp)
+        if(TARGET doomgeneric_index_reference)
+            set(inputs ${image} doomgeneric_index_reference doomgeneric-wad llvm-objdump)
+            set(output "${PROJECT_BINARY_DIR}/targets/doom-index-video/replay")
+            set(variants "")
+            get_property(profiles GLOBAL PROPERTY DOOM_CPU_INDEX_VIDEO_PROFILES)
+            foreach(profile IN LISTS profiles)
+                set(runner "${profile}-sim")
+                get_target_property(simulator ${runner} DOOM_CPU_RUNNER_EXECUTABLE)
+                list(APPEND inputs ${runner})
+                list(APPEND variants --variant "${profile}" "${simulator}")
+            endforeach()
+
+            add_test(NAME doom.index.video
+                COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_doom_index_video.py"
+                    --rom "$<TARGET_PROPERTY:${image},DOOM_CPU_FIRMWARE_ROM>"
+                    --elf "$<TARGET_PROPERTY:${image},DOOM_CPU_FIRMWARE_ELF>"
+                    --objdump "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                    --reference "$<TARGET_FILE:doomgeneric_index_reference>" --wad "${doomgeneric_wad}"
+                    --output "${output}" ${variants})
+            set_tests_properties(doom.index.video PROPERTIES LABELS doom TIMEOUT 720)
+            add_custom_target(check-doom-index-video
+                COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+                    --no-tests=error -R "^doom[.]index[.]video$"
+                COMMAND "${CMAKE_COMMAND}" -E cat "${output}/table.md"
+                DEPENDS ${inputs} USES_TERMINAL VERBATIM)
+            add_dependencies(doom-test-inputs ${inputs})
+        else()
+            add_custom_target(check-doom-index-video DEPENDS ${image})
+        endif()
+    endblock()
+endif()
+
 if(BUILD_TESTING AND TARGET doomgeneric_index_reference)
     set_tests_properties(doom.index.receipt-parity-rd32imd-tp doom.index.receipt-parity-rd32imd
         PROPERTIES FIXTURES_SETUP doom_sweep_receipts)

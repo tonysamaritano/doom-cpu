@@ -1,36 +1,43 @@
-set(doom_display_runner rd32imd-tp-index-bench-sim)
-set(doom_display_image doom-index-uncompressed-rd32imd-tp)
-if(NOT TARGET doomgeneric_index_reference)
-    # The fallback image target reports the missing DoomGeneric submodule.
-    add_custom_target(view-doom-index-rd32imd-tp DEPENDS ${doom_display_image})
-    add_custom_target(capture-doom-index-rd32imd-tp DEPENDS ${doom_display_image})
-    return()
-endif()
-if(NOT EXISTS "${PROJECT_SOURCE_DIR}/toolchain/llvm-project/llvm/CMakeLists.txt")
-    foreach(display_target IN ITEMS view-doom-index-rd32imd-tp capture-doom-index-rd32imd-tp)
-        add_custom_target(${display_target}
+function(doom_cpu_add_index_display_target target runner image)
+    if(NOT TARGET doomgeneric_index_reference)
+        # The fallback image target reports the missing DoomGeneric submodule.
+        add_custom_target(${target} DEPENDS ${image})
+        return()
+    endif()
+    if(NOT EXISTS "${PROJECT_SOURCE_DIR}/toolchain/llvm-project/llvm/CMakeLists.txt")
+        add_custom_target(${target}
             COMMAND "${CMAKE_COMMAND}" -E echo "Run git submodule update --init toolchain/llvm-project and reconfigure"
             COMMAND "${CMAKE_COMMAND}" -E false VERBATIM)
+        return()
+    endif()
+
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    get_target_property(simulator ${runner} DOOM_CPU_RUNNER_EXECUTABLE)
+    add_custom_target(${target}
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/launch.py"
+            --sim "${simulator}" --objdump "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            --wad "${doomgeneric_wad}" --rom "$<TARGET_PROPERTY:${image},DOOM_CPU_FIRMWARE_ROM>"
+            --elf "$<TARGET_PROPERTY:${image},DOOM_CPU_FIRMWARE_ELF>" ${ARGN}
+        DEPENDS ${runner} ${image} doomgeneric-wad llvm-objdump USES_TERMINAL VERBATIM)
+endfunction()
+
+block()
+    set(live_image doom-index-live-rd32imd-tp)
+    set(benchmark_image doom-index-uncompressed-rd32imd-tp)
+    get_property(profiles GLOBAL PROPERTY DOOM_CPU_INDEX_VIDEO_PROFILES)
+    set(runners "")
+    foreach(profile IN LISTS profiles)
+        string(REGEX REPLACE "-index-bench$" "" suffix "${profile}")
+        list(APPEND runners "${profile}-sim")
+        doom_cpu_add_index_display_target(view-doom-index-${suffix} ${profile}-sim ${live_image}
+            --framebuffer-window)
     endforeach()
-    return()
-endif()
+    doom_cpu_add_index_display_target(capture-doom-index-rd32imd-tp rd32imd-tp-index-bench-sim ${benchmark_image}
+        --framebuffer-out "${PROJECT_BINARY_DIR}/targets/rd32imd-tp-index-bench-sim/doom-frame.ppm")
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-get_target_property(doom_display_sim ${doom_display_runner} DOOM_CPU_RUNNER_EXECUTABLE)
-set(doom_display_command "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/launch.py"
-    --sim "${doom_display_sim}"
-    --objdump "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" --wad "${doomgeneric_wad}")
-set(doom_display_inputs ${doom_display_runner} doomgeneric-wad llvm-objdump)
-
-set(doom_live_image doom-index-live-rd32imd-tp)
-add_custom_target(view-doom-index-rd32imd-tp
-    COMMAND ${doom_display_command}
-        --rom "$<TARGET_PROPERTY:${doom_live_image},DOOM_CPU_FIRMWARE_ROM>"
-        --elf "$<TARGET_PROPERTY:${doom_live_image},DOOM_CPU_FIRMWARE_ELF>" --framebuffer-window
-    DEPENDS ${doom_display_inputs} ${doom_live_image} USES_TERMINAL VERBATIM)
-add_custom_target(capture-doom-index-rd32imd-tp
-    COMMAND ${doom_display_command}
-        --rom "$<TARGET_PROPERTY:${doom_display_image},DOOM_CPU_FIRMWARE_ROM>"
-        --elf "$<TARGET_PROPERTY:${doom_display_image},DOOM_CPU_FIRMWARE_ELF>"
-        --framebuffer-out "${PROJECT_BINARY_DIR}/targets/${doom_display_runner}/doom-frame.ppm"
-    DEPENDS ${doom_display_inputs} ${doom_display_image} USES_TERMINAL VERBATIM)
+    if(TARGET doomgeneric_index_reference)
+        add_custom_target(doom-index-video DEPENDS ${runners} ${live_image} ${benchmark_image} llvm-objdump)
+    else()
+        add_custom_target(doom-index-video DEPENDS ${live_image})
+    endif()
+endblock()

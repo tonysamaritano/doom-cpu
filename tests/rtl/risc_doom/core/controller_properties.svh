@@ -19,6 +19,12 @@ wire push = d_ready && d_valid;
 wire [COUNT_BITS - 1 : 0] after_pop = f_count - w_valid;
 wire [STAGES - 1 : 0] shifted_pcs = w_valid ? f_pcs >> 1 : f_pcs;
 wire [COUNT_BITS - 1 : 0] q_count = $countones(q_pending);
+// In a deep configuration the FIFO starts at the MEM input. The stage
+// transfer properties below prove the ordered decode-to-MEM prefix.
+wire fifo_push = DEEP_SLOTS ? live && m_ready && m_input_valid : push;
+wire [31 : 0] fifo_pc =
+                  DEEP_SLOTS ? m_input_packet[PACKET_BITS - 1 -: 32] : d_pc;
+wire f_iterative_idle;
 
 wire mem_word = m_op == `RISC_DOOM_LSU_WORD;
 wire mem_half =
@@ -89,6 +95,109 @@ begin : queue_order
         end
 end
 
+// Prove the optional divide lane one edge at a time. An ordinary packet
+// can bypass it only when it is empty. Each accepted divide therefore
+// reaches MEM in order across any number of bubbles or stalls.
+if (DEEP_SLOTS > 0)
+begin : check_divide_stages
+    localparam LAST = DEEP_SLOTS - 1;
+    wire [DEEP_SLOTS - 1 : 0] f_unit_valid;
+    wire [3 : 0] f_operation[0 : LAST];
+    always @(posedge clk)
+        if (past_valid)
+        begin
+            assert (f_unit_valid == deep_valid);
+            assert (divide_result_valid == (live && deep_valid[LAST]));
+            if ($past(!live))
+                assert (!x_valid);
+            else if ($past(x_ready))
+            begin
+                assert (x_valid == $past(push));
+                if (x_valid)
+                    assert (x_pc == $past(d_pc));
+            end
+            else
+                assert (x_valid && x_pc == $past(x_pc));
+            assert (deep_launch ==
+                    (live && x_valid && x_ready && x_deep_divide));
+            if (deep_active)
+            begin
+                assert (fifo_push == (deep_step && deep_valid[LAST]));
+                if (fifo_push)
+                    assert (m_input_packet == {deep_pc[LAST], deep_rd[LAST],
+                                               `RD_CLASS_EXT, f_operation[LAST],
+                                               37'b0});
+                if (live && x_valid && x_ready)
+                    assert (deep_launch);
+            end
+            else
+            begin
+                assert (fifo_push ==
+                        (live && x_valid && x_ready && !deep_launch));
+                if (fifo_push)
+                    assert (fifo_pc == x_pc);
+            end
+            if ($past(fifo_push))
+            begin
+                assert (m_valid && m_pc == $past(fifo_pc));
+                if ($past(deep_active))
+                    assert ({m_rd, m_class, m_op} ==
+                            $past({deep_rd[LAST], `RD_CLASS_EXT,
+                                   f_operation[LAST]}));
+            end
+        end
+    for (genvar i = 0; i < DEEP_SLOTS; i = i + 1)
+    begin : packet
+        // An arbitrary induction state must obey the same opcode invariant
+        // in every occupied stage as the decode packet which launched it.
+        always @(posedge clk)
+            if (past_valid && deep_valid[i])
+                assert (f_operation[i][2] &&
+                        ((ENABLE_MULDIV && f_operation[i] < 8) ||
+                         (ENABLE_DFIX &&
+                          f_operation[i] == `RISC_DOOM_MULDIV_FIXDIV)));
+        wire input_valid;
+        wire [31 : 0] input_pc;
+        wire [4 : 0] input_rd;
+        wire [3 : 0] input_operation;
+        if (i == 0)
+        begin
+            assign input_valid = deep_launch;
+            assign input_pc = x_pc;
+            assign input_rd = x_rd;
+            assign input_operation = x_op;
+        end
+        else
+        begin
+            assign input_valid = deep_valid[i - 1];
+            assign input_pc = deep_pc[i - 1];
+            assign input_rd = deep_rd[i - 1];
+            assign input_operation = f_operation[i - 1];
+        end
+        always @(posedge clk)
+            if (past_valid)
+            begin
+                if ($past(!live))
+                    assert (!deep_valid[i]);
+                else if ($past(deep_step))
+                begin
+                    assert (deep_valid[i] == $past(input_valid));
+                    if (deep_valid[i])
+                        assert ({deep_pc[i], deep_rd[i], f_operation[i]} ==
+                                $past({input_pc, input_rd, input_operation}));
+                end
+                else
+                begin
+                    assert (deep_valid[i] == $past(deep_valid[i]));
+                    if (deep_valid[i])
+                        assert (
+                            {deep_pc[i], deep_rd[i], f_operation[i]} ==
+                            $past({deep_pc[i], deep_rd[i], f_operation[i]}));
+                end
+            end
+    end
+end
+
 (* anyconst *) reg watch_rhs;
 wire [4 : 0] watched_src = watch_rhs ? source_b : source_a;
 wire [33 : 0] watched_operand = watch_rhs ? rhs : lhs;
@@ -127,10 +236,10 @@ begin
     end
     else
     begin
-        f_count <= after_pop + push;
-        f_pcs <=
-            shifted_pcs |
-            ({{STAGES - 1{1'b0}}, (push && d_pc == watched_pc)} << after_pop);
+        f_count <= after_pop + fifo_push;
+        f_pcs <= shifted_pcs |
+                 ({{STAGES - 1{1'b0}}, (fifo_push && fifo_pc == watched_pc)}
+                  << after_pop);
     end
     if (q_push)
     begin
@@ -140,7 +249,8 @@ begin
 
     if (past_valid)
     begin
-        assert (f_count == x_valid + m_valid + q_count + w_valid);
+        assert (f_count ==
+                (DEEP_SLOTS == 0 && x_valid) + m_valid + q_count + w_valid);
         assert ((f_pcs >> f_count) == 0);
         assert (q_head < DATA_OUTSTANDING && q_tail == q_order[q_count]);
         assert (f_lsu_head < DATA_OUTSTANDING && f_lsu_tail < DATA_OUTSTANDING);
@@ -155,7 +265,7 @@ begin
             assert (f_pcs[0] == (w_pc == watched_pc));
         if (m_valid)
             assert (f_pcs[q_count + w_valid] == (m_pc == watched_pc));
-        if (x_valid)
+        if (DEEP_SLOTS == 0 && x_valid)
             assert (f_pcs[q_count + w_valid + m_valid] == (x_pc == watched_pc));
 
         if (reset || halted || flush)
@@ -271,7 +381,7 @@ begin
             assert (source_a == d_rs1 && source_b == d_rs2);
         if (x_valid && x_indexed_load)
             assert (x_value == x_operand_a + x_operand_b);
-        if ($past(live && x_valid && x_operands_ready && m_ready &&
+        if ($past(live && x_valid && x_operands_ready && x_ready &&
                   x_indexed_load))
             assert (m_valid && m_class == `RD_CLASS_LOAD &&
                     m_op == `RISC_DOOM_LSU_BYTE_UNSIGNED);
@@ -291,10 +401,15 @@ begin
             assert (m_valid && m_extension && !w_valid && !q_busy && !flush);
         if (ext_done)
             assert (m_issued);
-        if (!ENABLE_MULTICYCLE)
-            assert (!m_issued && !ext_accepted);
-        if (ENABLE_MULTICYCLE && !reset)
-            assert (ext_ready == (!m_issued || ext_done));
+        if (!ENABLE_MULTICYCLE || (PIPELINED_MULTIPLY && DIVIDER == 1))
+            assert (!m_issued && !ext_valid && !ext_accepted && !ext_done);
+        else if (!reset)
+        begin
+            assert (f_iterative_idle == (!m_issued || ext_done));
+            assert (ext_ready ==
+                    (f_iterative_idle &&
+                     (m_op[2] ? DIVIDER == 0 : !PIPELINED_MULTIPLY)));
+        end
         if (ext_valid)
             assert (!m_issued && !issue_valid && !flush && !halted && !q_busy);
         if ($past(ext_accepted))
@@ -335,9 +450,12 @@ begin
                  (wb_write && watched_src == wb_rd)))
                 assert (watched_operand[32] && !push);
         end
+        if (fifo_push)
+            assert (f_count < STAGES || w_valid);
         if (push)
         begin
-            assert (f_count < STAGES || w_valid);
+            if (watch_rhs ? deep_pending_b : deep_pending_a)
+                assert (x_valid && x_rd == watched_src && x_early_result);
             if (watched_src != 0 && x_valid && watched_src == x_rd)
             begin
                 assert (x_early_result && x_operands_ready &&

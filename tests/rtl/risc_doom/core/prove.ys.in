@@ -14,6 +14,7 @@ cutpoint risc_doom_core/w:d_valid risc_doom_core/w:d_pc risc_doom_core/w:d_instr
 # The controller properties do not observe the external instruction requests.
 # Keep cache RAM out of the SAT model once decode is already unconstrained.
 cutpoint risc_doom_core/w:imem_req_valid risc_doom_core/w:imem_req_addr
+@cut_array_results@
 opt_clean
 async2sync
 chformal -lower
@@ -28,6 +29,8 @@ connect -nomap -nounset -set f_lsu_misaligned memory.misaligned_ops
 connect -nomap -nounset -set f_lsu_fault memory.access_faults
 connect -nomap -nounset -set f_lsu_serializing memory.serializing
 connect -nomap -nounset -set f_lsu_serial memory.serial_slot
+@connect_divider_valid@
+@connect_iterative_idle@
 @connect_lsu_addresses@cd
 opt
 opt_clean

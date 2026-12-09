@@ -1,3 +1,4 @@
+#include "../muldiv/reference.hpp"
 #include "Vrisc_doom_core.h"
 #include "verilated_cov.h"
 #include <array>
@@ -48,7 +49,8 @@ enum class Op
     Bltu,
     Bgeu,
     Jal,
-    CsrWrite
+    CsrWrite,
+    Arithmetic
 };
 
 struct Instruction
@@ -85,6 +87,13 @@ uint32_t encode(const Instruction &instruction)
     const uint32_t registers = (rs2 << 20) | (rs1 << 15) | (rd << 7);
     const uint32_t immediate_fields =
         ((immediate & 0xfffu) << 20) | (rs1 << 15) | (rd << 7);
+    if (op == Op::Arithmetic)
+    {
+        if (immediate == arithmetic::FixMul || immediate == arithmetic::FixDiv)
+            return registers | ((immediate == arithmetic::FixDiv) << 12) |
+                   0x63u;
+        return registers | (immediate << 12) | 0x61u;
+    }
     if (op <= Op::Sltu)
     {
         const unsigned function = index(op, Op::Add);
@@ -202,6 +211,22 @@ std::vector<Instruction> make_program(std::mt19937 &rng, bool interrupts)
         else if (op >= Op::Addi)
             instruction.immediate = (bits & 0xfffu) - 0x800u;
 
+        // Mix extension results into the existing load, store and ALU
+        // dependency chains. Every enabled operation appears in each seed.
+        if constexpr (TEST_MULDIV || TEST_DFIX)
+        {
+            constexpr unsigned integer_ops = TEST_MULDIV ? 8 : 0;
+            constexpr unsigned fixed_ops = TEST_DFIX ? 2 : 0;
+            if (step % 5 == 0 && step >= op_count)
+            {
+                const unsigned choice = (step / 5) % (integer_ops + fixed_ops);
+                const unsigned function = choice < integer_ops ? choice
+                                          : choice == integer_ops
+                                              ? arithmetic::FixMul
+                                              : arithmetic::FixDiv;
+                instruction = {Op::Arithmetic, rd, rs1, rs2, function};
+            }
+        }
         program.push_back(instruction);
         if (instruction.rd != 0)
             last_rd = instruction.rd;
@@ -367,6 +392,10 @@ Trace reference(const std::vector<Instruction> &program, const Memory &initial)
         case Op::Jal:
             value = next;
             next = pc + immediate;
+            break;
+        case Op::Arithmetic:
+            value = arithmetic::reference(
+                {static_cast<arithmetic::Operation>(immediate), a, b});
             break;
         case Op::CsrWrite:
             break;

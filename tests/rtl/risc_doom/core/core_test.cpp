@@ -24,6 +24,9 @@ constexpr unsigned trap_value = 3;
 constexpr unsigned interrupt_enable = 4;
 constexpr uint32_t external_interrupt = 0x8000000bu;
 constexpr uint32_t tret = 0x2013;
+constexpr bool pipelined_multiply = TEST_UARCH_MULTIPLIER == 2;
+constexpr bool pipelined_divide = TEST_UARCH_DIVIDER == 1;
+constexpr unsigned divider_depth = 19;
 
 uint32_t immediate(unsigned opcode, unsigned op, unsigned rd, unsigned rs1,
                    int value)
@@ -523,29 +526,54 @@ class CoreTest
         if (!TEST_MULDIV)
             return;
 
+        if (pipelined_divide)
+        {
+            fast_fetch = true;
+            boot("interrupt restarts an unretired array divide",
+                 {lui(3, 0x60000000), addi(4, 0, 3), csrw(interrupt_enable, 4),
+                  muldiv(4, 5, 3, 4), add(6, 5, 5), jal(0, 0)},
+                 {{0, 3, 0x60000000},
+                  {4, 4, 3},
+                  {8},
+                  {0x100, 7, 12},
+                  {0x104},
+                  {12, 5, 0x20000000},
+                  {16, 6, 0x40000000},
+                  {20}});
+            program(0x100, {csrr(7, trap_pc), tret});
+            wait_for_retirements(3);
+            irq_external = true;
+            wait_for_retirements(4);
+            irq_external = false;
+            finish();
+            fast_fetch = false;
+            return;
+        }
+
         boot(
             "interrupt retires an in-flight divide before entering the handler",
-            {addi(3, 0, 97), addi(4, 0, 3), csrw(interrupt_enable, 4),
+            {lui(3, 0x60000000), addi(4, 0, 3), csrw(interrupt_enable, 4),
              muldiv(4, 5, 3, 4), add(6, 5, 5), jal(0, 0)},
-            {{0, 3, 97},
+            {{0, 3, 0x60000000},
              {4, 4, 3},
              {8},
-             {12, 5, 32},
+             {12, 5, 0x20000000},
              {0x100, 7, 16},
-             {0x104, 8, 32},
+             {0x104, 8, 0x20000000},
              {0x108},
-             {16, 6, 64},
+             {16, 6, 0x40000000},
              {20},
              {20}});
         program(0x100, {csrr(7, trap_pc), addi(8, 5, 0), tret});
         wait_for_retirements(3);
         for (unsigned i = 0; i < 12; ++i)
             tick();
-        expect_value(retired, 3, "retirements during divide");
+        expect_value(retired, 3, "retirements before the interrupt");
         irq_external = true;
         wait_for_retirements(5);
         irq_external = false;
         finish();
+        fast_fetch = false;
     }
 
     void wait_for_retirements(unsigned count)
@@ -610,20 +638,66 @@ class CoreTest
         if (TEST_MULDIV)
         {
             const auto arithmetic_interval =
-                [this](unsigned op, unsigned result)
+                [this](unsigned op, uint32_t result, unsigned lhs = 24)
             {
-                boot("iterative multiplier retirement interval",
-                     {addi(3, 0, 24), addi(4, 0, 3), muldiv(op, 5, 3, 4),
+                const auto load_dividend =
+                    lhs < 2048 ? addi(3, 0, lhs) : lui(3, lhs);
+                boot("arithmetic retirement interval",
+                     {load_dividend, addi(4, 0, 3), muldiv(op, 5, 3, 4),
                       jal(0, 0)},
-                     {{0, 3, 24}, {4, 4, 3}, {8, 5, result}, {12}});
+                     {{0, 3, lhs}, {4, 4, 3}, {8, 5, result}, {12}});
                 finish();
                 return retire_cycles[2] - retire_cycles[1];
             };
-            const unsigned divide_interval = arithmetic_interval(4, 8);
+            const unsigned divide_interval =
+                arithmetic_interval(4, 0x20000000, 0x60000000);
             const unsigned multiply_interval = arithmetic_interval(0, 72);
-            expect_value(divide_interval - multiply_interval,
-                         TEST_UARCH_MULTIPLIER ? 15 : 0,
-                         "multiply retirement clocks saved relative to divide");
+            constexpr int divide_latency =
+                pipelined_divide ? divider_depth - 1 : 33;
+            // A request costs one launch clock before the unit's latency.
+            constexpr int multiply_latencies[] = {33, 18, -1};
+            expect_value(divide_interval,
+                         static_cast<int>(multiply_interval) + divide_latency -
+                             multiply_latencies[TEST_UARCH_MULTIPLIER],
+                         "relative multiply and divide retirement intervals");
+            expect_value(arithmetic_interval(4, 8), divide_interval,
+                         "divide latency with a narrow dividend");
+            expect_value(arithmetic_interval(4, 0, 2), divide_interval,
+                         "divide latency with a zero quotient");
+
+            boot("independent multiplies followed by a dependent multiply",
+                 {addi(3, 0, -7), addi(4, 0, -3), muldiv(0, 5, 3, 4),
+                  muldiv(3, 6, 3, 4), muldiv(0, 7, 6, 5), jal(0, 0)},
+                 {{0, 3, 0xfffffff9u},
+                  {4, 4, 0xfffffffdu},
+                  {8, 5, 21},
+                  {12, 6, 0xfffffff6u},
+                  {16, 7, 0xffffff2eu},
+                  {20}});
+            finish();
+            if (pipelined_multiply && TEST_UARCH_FETCH &&
+                TEST_UARCH_FORWARDING && !TEST_UARCH_ICACHE_INDEX_BITS)
+            {
+                expect_value(
+                    retire_cycles[3] - retire_cycles[2], 1,
+                    "independent array multiplies retire back-to-back");
+                expect_value(
+                    retire_cycles[4] - retire_cycles[3], 2,
+                    "dependent array multiplication forwards its result");
+            }
+
+            if (pipelined_divide)
+            {
+                array_divide_timing();
+                deep_divide_stream();
+            }
+            if (TEST_UARCH_DATA_OUTSTANDING == 2)
+            {
+                if (pipelined_multiply)
+                    array_arithmetic_backpressure(false);
+                if (pipelined_divide)
+                    array_arithmetic_backpressure(true);
+            }
 
             io_data = 35;
             boot("load to divide to multiply to store, flush wrong-path divide",
@@ -661,12 +735,7 @@ class CoreTest
             boot("reset while a divide is busy",
                  {addi(3, 0, 97), addi(4, 0, 3), muldiv(4, 5, 3, 4), jal(0, 0)},
                  {{0, 3, 97}, {4, 4, 3}, {8, 5, 32}, {12}});
-            wait_until(
-                [&]
-                {
-                    return retired == 2;
-                },
-                "divide operands retired");
+            wait_for_retirements(2);
             for (unsigned i = 0; i < 4; ++i)
                 tick();
             boot("first multiply after reset",
@@ -675,6 +744,122 @@ class CoreTest
             finish();
         }
         fast_fetch = false;
+    }
+
+    void array_divide_timing()
+    {
+        boot("array division and remainder forward through mixed arithmetic",
+             {addi(2, 0, 84), addi(3, 0, 5), addi(4, 0, 2), muldiv(4, 5, 2, 3),
+              muldiv(7, 6, 2, 3), muldiv(4, 7, 6, 4), muldiv(0, 8, 3, 3),
+              muldiv(5, 9, 8, 3), jal(0, 0)},
+             {{0, 2, 84},
+              {4, 3, 5},
+              {8, 4, 2},
+              {12, 5, 16},
+              {16, 6, 4},
+              {20, 7, 2},
+              {24, 8, 25},
+              {28, 9, 5},
+              {32}});
+        finish();
+        if (TEST_UARCH_FETCH && TEST_UARCH_FORWARDING &&
+            !TEST_UARCH_ICACHE_INDEX_BITS)
+        {
+            expect_value(retire_cycles[4] - retire_cycles[3], 1,
+                         "independent array divides retire back-to-back");
+            expect_value(retire_cycles[5] - retire_cycles[4], divider_depth + 2,
+                         "dependent array divide forwards its result");
+        }
+
+        boot("older bus fault squashes array divide and its dependent store",
+             {lui(1, io_word), addi(4, 0, 63), addi(5, 0, 7), load(2, 3, 1, 0),
+              muldiv(4, 4, 4, 5), store(2, 1, 4, 0)},
+             {{0, 1, io_word}, {4, 4, 63}, {8, 5, 7}, {0x100, 6, 63}, {0x104}},
+             {{12, false, 15, 0, io_word, true}});
+        program(0x100, {addi(6, 4, 0), jal(0, 0)});
+        finish();
+    }
+
+    void deep_divide_stream()
+    {
+        constexpr unsigned length = 2 * divider_depth + 5;
+        constexpr unsigned results[] = {16, 12, 4, 0};
+        boot("independent divide burst exceeds the pipeline depth",
+             {addi(2, 0, 84), addi(3, 0, 5), addi(4, 0, 7)},
+             {{0, 2, 84}, {4, 3, 5}, {8, 4, 7}});
+        for (unsigned i = 0; i < length; ++i)
+        {
+            const uint32_t pc = 12 + 4 * i;
+            const unsigned rd = 5 + i % 16;
+            const unsigned op = 4 + i % 4;
+            program(pc, {muldiv(op, rd, 2, 3 + i % 2)});
+            retirements.push_back({pc, rd, results[i % 4]});
+        }
+        const uint32_t pc = 12 + 4 * length;
+        const unsigned rd = 5 + (length - 1) % 16;
+        program(pc, {add(25, rd, 3), jal(0, 0)});
+        retirements.push_back({pc, 25, results[(length - 1) % 4] + 5});
+        retirements.push_back({pc + 4});
+        finish();
+        if (TEST_UARCH_FETCH && TEST_UARCH_FORWARDING &&
+            !TEST_UARCH_ICACHE_INDEX_BITS)
+            for (unsigned i = 1; i < length; ++i)
+                expect_value(
+                    retire_cycles[i + 3] - retire_cycles[i + 2], 1,
+                    "deep divider sustains one independent result per clock");
+    }
+
+    void array_arithmetic_backpressure(bool divide)
+    {
+        fast_data = true;
+        ram_data = 31;
+        const unsigned first_op = divide ? 4 : 0;
+        const unsigned second_op = divide ? 7 : 0;
+        const unsigned first_result = divide ? 7 : 847;
+        const unsigned second_result = divide ? 11 : 121;
+        const auto hold_result = [&](std::string_view name)
+        {
+            block_data_response = true;
+            boot(
+                name,
+                {lui(1, sram_word), addi(2, 0, 77), addi(3, 0, 11),
+                 load(2, 4, 1, 0), load(2, 5, 1, 0), muldiv(first_op, 6, 2, 3),
+                 muldiv(second_op, 7, 3, second_op == 0 ? 3 : 2), jal(0, 0)},
+                {{0, 1, sram_word},
+                 {4, 2, 77},
+                 {8, 3, 11},
+                 {12, 4, 31},
+                 {16, 5, 31},
+                 {20, 6, first_result},
+                 {24, 7, second_result},
+                 {28}},
+                {{12, false, 15, 0, sram_word}, {16, false, 15, 0, sram_word}});
+            wait_until(
+                [this]
+                {
+                    return accepted_data == 2;
+                },
+                "the two older loads fill the retirement queue");
+            // Allow arithmetic to reach its output with older loads queued.
+            const unsigned hold_clocks = divide ? divider_depth + 4 : 12;
+            for (unsigned i = 0; i < hold_clocks; ++i)
+                tick();
+            expect_value(completed_data, 0, "older load responses held");
+            expect_value(retired, 3, "retirement waits for older loads");
+        };
+
+        hold_result("array arithmetic holds its result under backpressure");
+        block_data_response = false;
+        finish();
+
+        hold_result("reset with an arithmetic result held before retirement");
+        boot("reset cancels held arithmetic and both load responses",
+             {addi(2, 0, 9), addi(3, 0, 3), muldiv(first_op, 6, 2, 3),
+              jal(0, 0)},
+             {{0, 2, 9}, {4, 3, 3}, {8, 6, divide ? 3u : 27u}, {12}});
+        block_data_response = false;
+        finish();
+        fast_data = false;
     }
 
     void d_extension()

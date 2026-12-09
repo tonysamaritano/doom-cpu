@@ -24,6 +24,10 @@ foreach(feature IN ITEMS MULDIV DFIX DSPOT DLBUX)
     target_compile_definitions(risc_doom_core_test PRIVATE
         "TEST_${feature}=$<IN_LIST:RISC_DOOM_ENABLE_${feature},${design_DEFINES}>")
 endforeach()
+foreach(feature IN ITEMS MULDIV DFIX)
+    target_compile_definitions(risc_doom_core_random_test PRIVATE
+        "TEST_${feature}=$<IN_LIST:RISC_DOOM_ENABLE_${feature},${design_DEFINES}>")
+endforeach()
 set(coverage_dir "${CMAKE_CURRENT_BINARY_DIR}/coverage")
 file(MAKE_DIRECTORY "${coverage_dir}")
 add_test(NAME ${test_prefix}.programs
@@ -39,13 +43,27 @@ set(controller ${core_sources})
 list(FILTER controller INCLUDE REGEX "/risc_doom_core[.]v$")
 set(commit ${core_sources})
 list(FILTER commit INCLUDE REGEX "/risc_doom_commit[.]v$")
-if(NOT RISC_DOOM_ENABLE_MULDIV IN_LIST design_DEFINES
-    AND NOT RISC_DOOM_ENABLE_DFIX IN_LIST design_DEFINES)
+set(has_arithmetic FALSE)
+if(RISC_DOOM_ENABLE_MULDIV IN_LIST design_DEFINES OR RISC_DOOM_ENABLE_DFIX IN_LIST design_DEFINES)
+    set(has_arithmetic TRUE)
+endif()
+if(NOT has_arithmetic OR (RISC_DOOM_UARCH_MULTIPLIER=2 IN_LIST design_DEFINES AND
+    RISC_DOOM_UARCH_DIVIDER=1 IN_LIST design_DEFINES))
     # The controller proof establishes that extension issue and held state stay low.
-    set(unreachable_points
+    list(APPEND unreachable_points
         --unreachable-point "${controller}" "wire m_can_issue =" expr "(m_issued==1) => 0"
         --unreachable-point "${controller}" "wire ext_accepted =" expr "(ext_valid==1 && ext_ready==1) => 1"
         --unreachable-point "${controller}" "else if (ext_accepted)" branch "if")
+endif()
+if(NOT RISC_DOOM_UARCH_FORWARDING=0 IN_LIST design_DEFINES)
+    if(has_arithmetic AND RISC_DOOM_UARCH_DIVIDER=1 IN_LIST design_DEFINES)
+        list(APPEND unreachable_points
+            --unreachable-point "${controller}" "if (DEEP_SLOTS != 0 && pending_divide)" expr "((DEEP_SLOTS != 32'sh0)==0) => 0")
+    else()
+        list(APPEND unreachable_points
+            --unreachable-point "${controller}" "if (DEEP_SLOTS != 0 && pending_divide)" expr "((DEEP_SLOTS != 32'sh0)==1 && pending_divide==1) => 1"
+            --unreachable-point "${controller}" "if (DEEP_SLOTS != 0 && pending_divide)" branch "if")
+    endif()
 endif()
 if("RISC_DOOM_UARCH_DATA_OUTSTANDING=1" IN_LIST design_DEFINES)
     # The single-credit queue assertions in controller_properties.svh prove
@@ -86,8 +104,7 @@ if("RISC_DOOM_UARCH_FORWARDING=0" IN_LIST design_DEFINES)
         --unreachable-point "${controller}" "assign x_operand_a =" branch "cond_then"
         --unreachable-point "${controller}" "assign x_operand_b =" expr "(x_defer_b==1) => 1"
         --unreachable-point "${controller}" "assign x_operand_b =" branch "cond_then"
-        --unreachable-point "${controller}" "m_valid <= x_valid && x_operands_ready" expr "(x_operands_ready==0) => 0"
-        --unreachable-point "${controller}" "if (x_valid && x_operands_ready)" expr "(x_operands_ready==0) => 0")
+        --unreachable-point "${controller}" "assign m_input_valid = x_valid && x_operands_ready;" expr "(x_operands_ready==0) => 0")
 endif()
 if("RISC_DOOM_UARCH_BRANCH_PREDICT=0" IN_LIST design_DEFINES)
     # The disabled-prediction assertions in controller_properties.svh prove

@@ -55,6 +55,8 @@ doom_cpu_add_simulation(risc-doom-muldiv-sim DESIGN risc_doom_muldiv CONFIG defa
 doom_cpu_add_simulation(risc-doom-muldiv-dfix-sim DESIGN risc_doom_muldiv CONFIG dfix)
 doom_cpu_add_simulation(risc-doom-muldiv-radix2-sim DESIGN risc_doom_muldiv CONFIG radix2)
 doom_cpu_add_simulation(risc-doom-muldiv-radix2-dfix-sim DESIGN risc_doom_muldiv CONFIG radix2-dfix)
+doom_cpu_add_simulation(risc-doom-muldiv-pipelined-final-div19-dfix-sim
+    DESIGN risc_doom_muldiv CONFIG pipelined-final-div19-dfix)
 # Every distinct core configuration, including ablations and ladder rungs,
 # runs the base core regressions and the induction proofs once.
 doom_cpu_core_regression_profiles(core_configs)

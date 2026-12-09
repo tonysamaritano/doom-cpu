@@ -40,7 +40,9 @@ doom_cpu_add_core_microarch(lsu_offer DEFINE RISC_DOOM_UARCH_LSU_OFFER
     VALUES registered issue-edge DEFAULT issue-edge)
 doom_cpu_add_core_microarch(redirect_offer DEFINE RISC_DOOM_UARCH_REDIRECT_OFFER
     VALUES next-cycle same-edge DEFAULT same-edge)
-doom_cpu_add_core_microarch(multiplier DEFINE RISC_DOOM_UARCH_MULTIPLIER VALUES radix2 booth4 DEFAULT booth4)
+doom_cpu_add_core_microarch(multiplier DEFINE RISC_DOOM_UARCH_MULTIPLIER
+    VALUES radix2 booth4 pipelined-final DEFAULT booth4)
+doom_cpu_add_core_microarch(divider DEFINE RISC_DOOM_UARCH_DIVIDER VALUES radix2 pipe19 DEFAULT radix2)
 doom_cpu_add_core_microarch(branch_predict DEFINE RISC_DOOM_UARCH_BRANCH_PREDICT
     VALUES none backward DEFAULT backward)
 
@@ -58,5 +60,7 @@ doom_cpu_add_core_profile(rd32im-dlbux EXTENSIONS m dlbux)
 doom_cpu_add_core_profile(rd32im-icache EXTENSIONS m BLOCKS instruction_cache MICROARCH icache_index_bits=9)
 # Regress each knob mode against the full RD32IMD core.
 doom_cpu_add_core_ablations(rd32imd)
+doom_cpu_add_derived_core_profile(rd32imd-pipelined-final-div19 rd32imd
+    MICROARCH multiplier=pipelined-final divider=pipe19)
 
 include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomLadders.cmake")

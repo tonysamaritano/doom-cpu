@@ -10,15 +10,15 @@ function(doom_cpu_add_muldiv_count_proof target config)
         string(APPEND configure_muldiv "chparam -set ${assignment} risc_doom_muldiv\n")
     endforeach()
     if("ENABLE_DFIX=1" IN_LIST muldiv_PARAMETERS)
-        set(request_count "-prove request_cycles[1] 0 -prove request_cycles[4] 0")
+        set(request_count "-prove iterative.request_cycles[1] 0 -prove iterative.request_cycles[4] 0")
     else()
-        set(request_count "-prove request_cycles 33")
+        set(request_count "-prove iterative.request_cycles 33")
     endif()
     file(CONFIGURE OUTPUT "${directory}/run.ys" CONTENT
         "read_verilog -Irtl/cores/risc_doom \"@sources@\"
 @configure_muldiv@prep -top risc_doom_muldiv
 # radix2_iteration_count
-sat -verify -seq 1 -set-def-inputs -prove iteration_cycles 33
+sat -verify -seq 1 -set-def-inputs -prove iterative.iteration_cycles 33
 # radix2_request_count
 sat -verify -seq 1 -set-def-inputs @request_count@
 " @ONLY)
