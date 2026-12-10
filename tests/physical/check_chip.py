@@ -11,7 +11,7 @@ import unittest
 REPO = Path(__file__).resolve().parents[2]
 NANGATE45 = REPO / "cmake" / "platforms" / "nangate45"
 FLOORPLAN = REPO / "cmake/designs/rd32imd-tp1-chip-floorplan.tcl"
-ART = ["--logo", str(REPO / "assets/logos/risc-heavy-v2.svg"), "--width-px", "240"]
+ARTWORK = NANGATE45 / "artwork"
 
 
 class ChipTests(unittest.TestCase):
@@ -48,32 +48,44 @@ class ChipTests(unittest.TestCase):
         self.assertEqual(set(placed), netlist | set(supplies))
 
     def test_art_meets_metal10_rules(self):
-        with tempfile.TemporaryDirectory() as directory:
-            work = Path(directory)
-            subprocess.run([sys.executable, "-B", str(REPO / "tools/layout/silicon_art.py"), *ART,
-                            "--lef", str(work / "art.lef"), "--gds", str(work / "art.gds"),
-                            "--die", "2600", "2600", "--seal-lef", str(work / "seal.lef")], check=True,
-                           capture_output=True)
-            lef = (work / "art.lef").read_text()
-            size = tuple(map(float, re.search(r"SIZE ([\d.]+) BY ([\d.]+)", lef).groups()))
-            boxes = [tuple(map(float, m)) for m in re.findall(r"RECT ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ;", lef)]
-            self.assertIn("LAYER metal10 ;", lef)
-            self.assertNotRegex(lef, r"LAYER metal[1-9] ;")
-            self.assertGreater(len(boxes), 100)
-            self.assertGreater((work / "art.gds").stat().st_size, 1000)
-            for x0, y0, x1, y1 in boxes:
-                self.assertTrue(0 <= x0 < x1 <= size[0] and 0 <= y0 < y1 <= size[1])
-                self.assertGreaterEqual(min(x1 - x0, y1 - y0), 0.8)
-                for v in (x0, y0, x1, y1):
-                    self.assertAlmostEqual(v / 0.005, round(v / 0.005), places=6)
-            # Shapes either touch (one polygon) or keep the 1.5 um wide-metal spacing.
-            for a, b in itertools.combinations(boxes, 2):
-                dx = max(b[0] - a[2], a[0] - b[2], 0)
-                dy = max(b[1] - a[3], a[1] - b[3], 0)
-                touching = (dx == 0 and dy == 0) and not (
-                    (a[2] == b[0] or b[2] == a[0]) and (a[3] == b[1] or b[3] == a[1]))
-                if not touching:
-                    self.assertGreaterEqual((dx * dx + dy * dy) ** 0.5, 1.5 - 1e-9, (a, b))
+        marks = {}
+        for profile, die in (("rd32i", "800"), ("rd32imd-tp1", "2600")):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                logo = ARTWORK / f"{profile}-revision-1.0.svg"
+                subprocess.run([sys.executable, "-B", str(REPO / "tools/layout/silicon_art.py"),
+                                "--logo", str(logo), "--width-px", "184",
+                                "--lef", str(work / "art.lef"), "--gds", str(work / "art.gds"),
+                                "--die", die, die, "--seal-lef", str(work / "seal.lef")],
+                               check=True, capture_output=True)
+                marks[profile] = self.check_art_metal(work)
+        self.assertEqual(marks["rd32i"], marks["rd32imd-tp1"])
+
+    def check_art_metal(self, work):
+        lef = (work / "art.lef").read_text()
+        size = tuple(map(float, re.search(r"SIZE ([\d.]+) BY ([\d.]+)", lef).groups()))
+        boxes = [tuple(map(float, m)) for m in re.findall(r"RECT ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ;", lef)]
+        self.assertEqual(size, (307.2, 281.6))
+        self.assertIn("LAYER metal10 ;", lef)
+        self.assertNotRegex(lef, r"LAYER metal[1-9] ;")
+        self.assertGreater(len(boxes), 100)
+        self.assertGreater((work / "art.gds").stat().st_size, 1000)
+        for x0, y0, x1, y1 in boxes:
+            self.assertTrue(0 <= x0 < x1 <= size[0] and 0 <= y0 < y1 <= size[1])
+            self.assertGreaterEqual(min(x1 - x0, y1 - y0), 0.8)
+            for v in (x0, y0, x1, y1):
+                self.assertAlmostEqual(v / 0.005, round(v / 0.005), places=6)
+        # Shapes either touch (one polygon) or keep the 1.5 um wide-metal spacing.
+        for a, b in itertools.combinations(boxes, 2):
+            dx = max(b[0] - a[2], a[0] - b[2], 0)
+            dy = max(b[1] - a[3], a[1] - b[3], 0)
+            touching = (dx == 0 and dy == 0) and not (
+                (a[2] == b[0] or b[2] == a[0]) and (a[3] == b[1] or b[3] == a[1]))
+            if not touching:
+                self.assertGreaterEqual((dx * dx + dy * dy) ** 0.5, 1.5 - 1e-9, (a, b))
+        # The label sits below 145 um. The rectangles above it are the
+        # common wordmark, including its counters and negative space.
+        return {box for box in boxes if box[1] >= 145}
 
 
 if __name__ == "__main__":

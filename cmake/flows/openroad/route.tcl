@@ -65,10 +65,12 @@ detailed_placement
 check_placement
 global_connect
 global_route
+set detail_route_args {-output_drc drc.rpt}
 if {$packaged} {
     write_db global-route.odb
+    lappend detail_route_args -drc_report_iter_step 1
 }
-detailed_route -output_drc drc.rpt
+detailed_route {*}$detail_route_args
 
 if {![design_is_routed]} {
     error "Detailed routing incomplete"

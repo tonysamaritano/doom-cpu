@@ -42,34 +42,22 @@ proc chip_memory {master count} {
     return [lsort -dictionary $names]
 }
 
-proc keepout_sram_metal2 {name} {
-    set block [ord::get_db_block]
-    set layer [[$block getTech] findLayer metal2]
-    set box [[$block findInst $name] getBBox]
-    # These SRAMs have Metal3 signal pins and no Metal2 pins. Their Metal2
-    # obstruction ends at the macro edge. Leave one minimum wire plus
-    # clearance outside it so the router cannot use a tight edge track.
-    set margin [ord::microns_to_dbu 0.14]
-    odb::dbObstruction_create $block $layer \
-        [expr {[$box xMin] - $margin}] [expr {[$box yMin] - $margin}] \
-        [expr {[$box xMax] + $margin}] [expr {[$box yMax] + $margin}]
-}
-
 proc place_design_floorplan {} {
     chip_pads
 
     # Mirrored west banks and east banks frame a central channel for logic,
     # cache and artwork. Each 4 KiB bank retains a routing channel on all sides.
+    # The 152.190 um macro width is a multiple of the 0.190 um Metal2 pitch.
+    # Put both edges on track centers so the first outside track clears the
+    # built-in obstruction by 0.155 um for a minimum-width wire.
+    set bank_column_x {180.025 359.955 540.075 720.005 1719.975 1900.095 2080.025 2259.955}
     set bank 0
     foreach name [chip_memory $::macro_master 128] {
         set col [expr {$bank / 16}]
-        # Shift column 5 by half a Metal2 pitch. Its old phase put the
-        # adjacent track 60 nm from the obstruction, below the 70 nm rule.
-        set x [lindex {180 360 540 720 1720 1900.095 2080 2260} $col]
+        set x [lindex $bank_column_x $col]
         set y [expr {180 + 144 * ($bank % 16)}]
         set orientation [expr {$col < 4 ? "MY" : "R0"}]
         place_macro -macro_name $name -location [list $x $y] -orientation $orientation
-        keepout_sram_metal2 $name
         incr bank
     }
 
@@ -81,9 +69,9 @@ proc place_design_floorplan {} {
         incr cache
     }
 
-    # Art is kept away from logic and lower-layer signals. The only permitted
-    # overlap is the metal1 follow-pin rails.
-    place_decoration RD_SILICON_ART art 1100 2160 R0 \
+    # Center the 307.2 um plaque on the die and keep its top edge at 2312 um.
+    # Only metal1 follow-pin rails may cross below the artwork.
+    place_decoration RD_SILICON_ART art 1146.4 2030.4 R0 \
         {metal1 metal2 metal3 metal4 metal5 metal6 metal7 metal8 metal9}
     place_decoration RD_SEALRING_H seal_ring_s 1 1
     place_decoration RD_SEALRING_H seal_ring_n 1 2593 MX

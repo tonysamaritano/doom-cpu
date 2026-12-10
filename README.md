@@ -243,10 +243,13 @@ The seal ring is a layout illustration. Fabrication would require qualified
 memory and pad cells, a process-qualified seal ring and foundry signoff.
 
 The target writes its DEF, matching LEFs in the viewer ZIP, and the artwork
-GDS under `build/targets/rd32imd-tp1-chip-nangate45/`. The [flat logo](assets/logos/risc-heavy-v2.svg)
-drives a fixed Metal10 macro. Its LEF boundary and routing keepout reserve the
-logo's site before placement and power routing, following the
-[Tiny Tapeout silicon art workflow](https://tinytapeout.com/guides/creating-silicon-art/).
+GDS under `build/targets/rd32imd-tp1-chip-nangate45/`. The revision 1.0
+plaque uses the same 307.2 × 281.6 µm outline and Metal10 wordmark geometry
+as the RD32I plaque for a same-scale comparison. Its LEF boundary and
+routing keepout reserve the site before placement and power routing.
+[TP1 artwork outlines](cmake/platforms/nangate45/artwork/rd32imd-tp1-revision-1.0.svg) ·
+[Tiny Tapeout silicon art guide](https://tinytapeout.com/guides/creating-silicon-art/)
+
 Build `rd32imd-tp1-chip-nangate45-plan` for the area and pad-count estimate.
 
 ### Processor layouts for the video
