@@ -182,6 +182,45 @@ export class Shot {
   }
 }
 
+// A lineup shot (tools/viewer/lineup.js): chips on a turntable ring, then
+// two of them lifted out side by side. Ring and chip keys carry their values
+// forward like Shot framings: each key holds every value set so far, so a
+// value changes only between the keys that change it.
+export class Lineup {
+  constructor({ title = "Lineup", duration, preview = false, bundles }) {
+    this.json = { kind: "lineup", title, bundles: [...bundles], chips: [], ring: [], views: {},
+      ...(preview ? { width: 960, height: 540 } : {}), ...(duration ? { duration } : {}) };
+    this.state = { ring: {}, views: {} };
+  }
+  chip(id, { name = id, bundle = 0, color, redact = [], view } = {}) {
+    this.json.chips.push({ id, name, bundle, ...(color ? { color } : {}), redact, ...(view ? { view } : {}) });
+    return this;
+  }
+  #key(list, state, t, values) {
+    if (list.length && t < list.at(-1).t) throw Error(`Key at ${t} s is before ${list.at(-1).t} s`);
+    const { mode, dissolve, ...carried } = values;
+    Object.assign(state, carried);
+    const key = { t: +t.toFixed(3), ...state, ...(mode ? { mode } : {}), ...(dissolve ? { dissolve } : {}) };
+    if (list.length && list.at(-1).t === key.t) list[list.length - 1] = { ...list.at(-1), ...key };
+    else list.push(key);
+    return this;
+  }
+  // Ring values: spin (degrees), radius, tilt, distance, scale (sprite size),
+  // lift (ring height in frame), compare, callout, fade.
+  ring(t, values) { return this.#key(this.json.ring, this.state.ring, t, values); }
+  // Chip values: mode (+ dissolve), azimuth, elevation, distance, explode,
+  // emphasis, select, redactName, redactStats.
+  view(id, t, values) {
+    this.state.views[id] ??= {};
+    return this.#key(this.json.views[id] ??= [], this.state.views[id], t, values);
+  }
+  compare(chips, { highlight = "auto" } = {}) { this.json.compare = { chips, highlight }; return this; }
+  toJSON() {
+    const end = Math.max(...this.json.ring.map(k => k.t), ...Object.values(this.json.views).flat().map(k => k.t));
+    return { duration: +end.toFixed(3), ...this.json };
+  }
+}
+
 export async function writeShot(path, shot) {
   await writeFile(path, JSON.stringify(shot.toJSON(), null, 1) + "\n");
   return path;

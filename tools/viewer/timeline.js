@@ -198,3 +198,73 @@ function transport(loop, count, fps, show) {
 function publishClip(clip) {
   window.circuitClip = clip;
 }
+
+// The mode a film shows at t from its `mode` keys: { name, from, mix }. A
+// mode key with `dissolve` (seconds) blends from the previous mode, and
+// `from` is set only while it does.
+function filmModeAt(keys, t, initial = "stack") {
+  const modeKeys = keys.filter(k => "mode" in k);
+  const i = modeKeys.findLastIndex(k => k.t <= t);
+  const key = modeKeys[i], name = key?.mode ?? initial;
+  const from = i > 0 ? modeKeys[i - 1].mode : initial;
+  if (key?.dissolve > 0 && t < key.t + key.dissolve && from !== name)
+    return { name, from, mix: smoother(Math.min(1, Math.max(0, (t - key.t) / key.dissolve))) };
+  return { name, mix: 1 };
+}
+
+// A lineup shot (lineup.js): chips on a turntable and an optional two-chip
+// comparison. Checked here so a bad shot fails at build time.
+//   chips    [{ id, name, bundle, color, redact: ["name", "stats"], view }]
+//   ring     keys { t, spin, radius, tilt, distance, scale, lift, compare,
+//            callout, fade }
+//   views    { chipId: keys { t, mode, dissolve, azimuth, elevation, distance,
+//            explode, emphasis, select, redactName, redactStats } }
+//   compare  { chips: [from, to], highlight: "auto" | [subsystem ids] }
+const LINEUP_MODES = new Set(["die", "subsystems"]);
+function resolveLineupShot(defaults, shot, bundles = Infinity) {
+  if (shot.kind !== "lineup") throw Error("Not a lineup shot");
+  const edit = { ...STACK_RENDER_DEFAULTS, ...defaults, ...shot };
+  for (const key of ["width", "height", "fps"])
+    if (!Number.isSafeInteger(edit[key]) || edit[key] <= 0) throw Error("Invalid shot " + key);
+  if (!Number.isFinite(edit.duration) || Math.round(edit.duration * edit.fps) < 1) throw Error("Invalid shot duration");
+  if (!Array.isArray(edit.chips) || !edit.chips.length) throw Error("A lineup needs chips");
+  const ids = new Set();
+  const keyList = (list, where) => {
+    if (!Array.isArray(list)) throw Error(where + " keys must be a list");
+    list.forEach((k, i) => {
+      if (!Number.isFinite(k.t) || (i && k.t < list[i - 1].t)) throw Error(where + " keys need increasing t");
+      if ("mode" in k && !LINEUP_MODES.has(k.mode)) throw Error("Lineup mode " + k.mode + " is not die or subsystems");
+      if ("dissolve" in k && !("mode" in k && k.dissolve > 0)) throw Error("A dissolve needs a mode and a positive length");
+    });
+    return list;
+  };
+  edit.chips = edit.chips.map(chip => {
+    if (typeof chip.id !== "string" || !chip.id || ids.has(chip.id)) throw Error("Lineup chip ids must be unique strings");
+    ids.add(chip.id);
+    if (!Number.isSafeInteger(chip.bundle) || chip.bundle < 0 || chip.bundle >= bundles)
+      throw Error("Chip " + chip.id + " names a missing bundle");
+    const redact = chip.redact ?? [];
+    if (!redact.every(f => f === "name" || f === "stats")) throw Error("Chip " + chip.id + " redacts name or stats");
+    const view = { mode: "die", azimuth: 0, elevation: 90, distance: 1.9, ...chip.view };
+    if (!LINEUP_MODES.has(view.mode)) throw Error("Lineup mode " + view.mode + " is not die or subsystems");
+    if ("color" in chip && !(typeof chip.color === "string" ||
+        Array.isArray(chip.color) && chip.color.length === 3 && chip.color.every(v => v >= 0 && v <= 1)))
+      throw Error("Chip " + chip.id + " color is a CSS colour or [r, g, b] in 0–1");
+    return { name: chip.id, ...chip, redact, view };
+  });
+  edit.ring = keyList(edit.ring ?? [], "Ring");
+  edit.views = Object.fromEntries(Object.entries(edit.views ?? {}).map(([id, list]) => {
+    if (!ids.has(id)) throw Error("Views name unknown chip " + id);
+    return [id, keyList(list, "Chip " + id)];
+  }));
+  if (edit.compare) {
+    const { chips, highlight = "auto" } = edit.compare;
+    if (!Array.isArray(chips) || chips.length !== 2 || chips[0] === chips[1] || !chips.every(id => ids.has(id)))
+      throw Error("A comparison names two different chips of the lineup");
+    const known = new Set(SUBSYSTEMS.groups.map(g => g.id));
+    if (highlight !== "auto" && !(Array.isArray(highlight) && highlight.length && highlight.every(id => known.has(id))))
+      throw Error("Comparison highlight is \"auto\" or a list of subsystem ids");
+    edit.compare = { chips, highlight };
+  }
+  return edit;
+}

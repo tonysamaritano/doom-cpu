@@ -4,6 +4,130 @@
 // titles, captions, credits, the cycle/fetch/retire readouts, stage labels
 // hung from points on the die, and the five-slot pipeline strip. Every value
 // shown comes from the bake (readouts, retirements, occupancy) or the shot.
+// Tony Builds Things ink (dark tokens, ~/repos/tonybuildsthings): Redline
+// for leaders, markers and tags, warm ink for names.
+const TBT = (() => {
+  const hsv = (h, s, v) => {
+    const f = n => { const k = (n + h / 60) % 6; return v / 100 * (1 - s / 100 * Math.max(0, Math.min(k, 4 - k, 1))); };
+    return "rgb(" + [f(5), f(3), f(1)].map(c => Math.round(255 * c)).join(",") + ")";
+  };
+  return { red: hsv(8, 72, 95), redText: hsv(8, 50, 100), ink: hsv(39, 8, 94), muted: hsv(39, 6, 66) };
+})();
+const TBT_DISPLAY = px => "extra-condensed 900 " + px + "px Archivo, 'Arial Narrow', sans-serif";
+const TBT_MONO = px => "600 " + px + "px 'JetBrains Mono', Menlo, monospace";
+
+// A redline leader: a dot on the subject and a 2 px square-ended line with one
+// knee out to the label. `draw` (0–1) is how much of it has drawn out. Sizes
+// are set at 1080p and scaled by `u`.
+function drawRedline(ctx, { from: [x, y], to: [mx, my], side, draw = 1, alpha = 1, u = 1 }) {
+  if (draw <= 0 || alpha <= 0) return;
+  const path = [[x, y], [x + side * Math.min(60 * u, Math.abs(mx - x) / 3), my], [mx, my]];
+  const lengths = path.slice(1).map((q, i) => Math.hypot(q[0] - path[i][0], q[1] - path[i][1]));
+  let left = draw * (lengths[0] + lengths[1]);
+  ctx.save();
+  ctx.strokeStyle = ctx.fillStyle = TBT.red;
+  ctx.lineWidth = 2 * u;
+  ctx.lineCap = "square";
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.arc(x, y, 4.5 * u, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  for (let i = 0; i < 2 && left > 0; ++i) {
+    const f = Math.min(1, left / lengths[i]);
+    ctx.lineTo(path[i][0] + (path[i + 1][0] - path[i][0]) * f, path[i][1] + (path[i + 1][1] - path[i][1]) * f);
+    left -= lengths[i];
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Pixelate whatever `paint(ctx)` draws inside `box` [x, y, w, h]: `amount`
+// 0 draws it plainly, 1 in blocks of `block` px, so the shape of a label
+// shows while its words cannot be read.
+const pixelScratch = { canvas: null, small: null };
+function drawPixelated(ctx, amount, box, block, paint) {
+  const size = Math.round(block * Math.min(1, Math.max(0, amount)));
+  if (size < 2) { paint(ctx); return; }
+  const { width: W, height: H } = ctx.canvas;
+  pixelScratch.canvas ??= document.createElement("canvas");
+  pixelScratch.small ??= document.createElement("canvas");
+  const full = pixelScratch.canvas, small = pixelScratch.small;
+  if (full.width !== W || full.height !== H) { full.width = W; full.height = H; }
+  const g = full.getContext("2d");
+  const [bx, by, bw, bh] = box.map(Math.round);
+  g.clearRect(bx, by, bw, bh);
+  g.save();
+  g.beginPath();
+  g.rect(bx, by, bw, bh);
+  g.clip();
+  paint(g);
+  g.restore();
+  const sw = Math.max(1, Math.ceil(bw / size)), sh = Math.max(1, Math.ceil(bh / size));
+  if (small.width < sw || small.height < sh) { small.width = Math.max(small.width, sw); small.height = Math.max(small.height, sh); }
+  const s = small.getContext("2d");
+  s.clearRect(0, 0, sw, sh);
+  s.imageSmoothingEnabled = true;
+  s.drawImage(full, bx, by, bw, bh, 0, 0, sw, sh);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(small, 0, 0, sw, sh, bx, by, sw * size, sh * size);
+  ctx.restore();
+}
+
+// A TBT label: a square marker and the tag in JetBrains Mono above the name in
+// Archivo ExtraCondensed Black. (x, y) is the inner edge of the label at the
+// tag's baseline area; `side` 1 reads rightward, -1 leftward. `redact`
+// pixelates { tag, name } (0–1 each). Returns the label's box.
+function drawTbtLabel(ctx, { x, y, side = 1, tag, name, color = TBT.ink, alpha = 1, u = 1, size = 76, redact = {} }) {
+  const k = size / 76;
+  ctx.save();
+  ctx.font = TBT_DISPLAY(size * u);
+  const nameWidth = name ? ctx.measureText(name).width : 0;
+  ctx.font = TBT_MONO(22 * u * Math.max(0.75, k));
+  ctx.letterSpacing = 3 * u + "px";
+  const tagWidth = tag ? ctx.measureText(tag).width + 22 * u : 0;
+  ctx.restore();
+  const width = Math.max(nameWidth, tagWidth) + 8 * u;
+  const box = [side > 0 ? x - 4 * u : x - width, y - 40 * u, width + 4 * u, (40 + 70 * k) * u];
+  if (alpha <= 0) return box;
+  const block = 9 * u * Math.max(1, k);
+  const style = g => {
+    g.globalAlpha = alpha;
+    g.textAlign = side > 0 ? "left" : "right";
+    g.fontKerning = "normal";
+    g.textBaseline = "alphabetic";
+    g.shadowColor = "rgba(0,0,0,0.55)";
+    g.shadowBlur = 14 * u;
+  };
+  if (tag) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = TBT.red;
+    ctx.fillRect(side > 0 ? x : x - 13 * u, y - 29 * u, 13 * u, 13 * u);
+    ctx.restore();
+    drawPixelated(ctx, redact.tag ?? 0, [side > 0 ? x + 18 * u : x - tagWidth - 4 * u, y - 40 * u, tagWidth, 34 * u], block, g => {
+      g.save();
+      style(g);
+      g.font = TBT_MONO(22 * u * Math.max(0.75, k));
+      g.letterSpacing = 3 * u + "px";
+      g.fillStyle = TBT.redText;
+      g.fillText(tag, x + side * 22 * u, y - 14 * u);
+      g.restore();
+    });
+  }
+  if (name) drawPixelated(ctx, redact.name ?? 0, [side > 0 ? x - 4 * u : x - nameWidth - 8 * u, y - 4 * u, nameWidth + 12 * u, 80 * k * u], block * 1.6, g => {
+    g.save();
+    style(g);
+    g.font = TBT_DISPLAY(size * u);
+    g.fillStyle = color;
+    g.fillText(name, x, y + 62 * k * u);
+    g.restore();
+  });
+  return box;
+}
+
 function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stageColor }) {
   const bake = activity.source;
   const { stageOfCell } = activity;
@@ -23,29 +147,8 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
   const asmAt = (pc, absolute) =>
     (edit.programs ?? []).find(p => absolute >= p.from && absolute < p.to)?.asm[String(pc)];
 
-  // The centre of the densest patch of cells in a class: stage labels and
-  // subsystem callouts hang from it.
-  function densestPatches(classOf, bin) {
-    const grid = new Map();
-    layout.cells.forEach(([, master, x, y, w, h], cell) => {
-      if (fillerCell(master)) return;
-      const key = classOf(cell) + "," + Math.floor((x + w / 2) / bin) + "," + Math.floor((y + h / 2) / bin);
-      grid.set(key, (grid.get(key) ?? 0) + 1);
-    });
-    return wanted => {
-      let best = [0, centerX, centerY, -1];
-      for (const [key] of grid) {
-        const [k, i, j] = key.split(",").map(Number);
-        if (!wanted(k)) continue;
-        let n = 0;
-        for (let di = -1; di <= 1; ++di) for (let dj = -1; dj <= 1; ++dj) n += grid.get(k + "," + (i + di) + "," + (j + dj)) ?? 0;
-        if (n > best[0]) best = [n, (i + 0.5) * bin, (j + 0.5) * bin, k];
-      }
-      return { at: best.slice(1, 3), of: best[3] };
-    };
-  }
   // Each stage's label sits over its densest patch of cells.
-  const stagePatch = densestPatches(stageOfCell, 10);
+  const stagePatch = densestPatches(layout, stageOfCell, 10, [centerX, centerY]);
   const anchors = Array.from({ length: 7 }, (_, s) => stagePatch(k => k === s).at);
   const css = (c, a = 1) => "rgba(" + c.map(v => Math.round(255 * Math.min(1, Math.pow(v, 0.8)))).join(",") + "," + a + ")";
 
@@ -110,16 +213,9 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
   // leader out to the margin. The tag line is JetBrains Mono 600 in Redline
   // ink and the name Archivo ExtraCondensed Black in ink. The leader draws
   // outward first; the words follow. Every number shown comes from the layout.
-  const TBT = (() => {
-    const hsv = (h, s, v) => {
-      const f = n => { const k = (n + h / 60) % 6; return v / 100 * (1 - s / 100 * Math.max(0, Math.min(k, 4 - k, 1))); };
-      return "rgb(" + [f(5), f(3), f(1)].map(c => Math.round(255 * c)).join(",") + ")";
-    };
-    return { red: hsv(8, 72, 95), redText: hsv(8, 50, 100), ink: hsv(39, 8, 94), muted: hsv(39, 6, 66) };
-  })();
   const subsystems = (edit.labels ?? []).some(l => l.groups) ? (() => {
     const g = subsystemGroups(layout, netlistGraph(layout), SUBSYSTEMS);
-    const layers = subsystemLayers(g), patch = densestPatches(cell => g.cells[cell], 8);
+    const layers = subsystemLayers(g), patch = densestPatches(layout, cell => g.cells[cell], 8, [centerX, centerY]);
     const cache = new Map();
     return {
       anchor(ids) {
@@ -146,7 +242,7 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
   function callouts(t, stage) {
     const u = H / 1080;   // sizes are set at 1080p and scale with the frame
     const safe = 0.05 * W, gap = 132 * u;
-    const display = "extra-condensed 900 " + 76 * u + "px Archivo, 'Arial Narrow', sans-serif";
+    const display = TBT_DISPLAY(76 * u);
     const placed = [];
     for (const label of edit.labels ?? []) {
       if (!label.groups) continue;
@@ -189,48 +285,11 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
         column[i].ey = Math.min(column[i].ey, i < column.length - 1 ? column[i + 1].ey - gap : bottom);
     }
     for (const { label, name, x, y, side, margin, ey, draw, words, out, color } of placed) {
-      const knee = [x + side * Math.min(60 * u, Math.abs(margin - x) / 3), ey];
-      const path = [[x, y], knee, [margin, ey]];
-      const lengths = path.slice(1).map((q, i) => Math.hypot(q[0] - path[i][0], q[1] - path[i][1]));
-      let left = draw * (lengths[0] + lengths[1]);
-      ctx.save();
-      ctx.strokeStyle = TBT.red;
-      ctx.fillStyle = TBT.red;
-      ctx.lineWidth = 2 * u;
-      ctx.lineCap = "square";
-      ctx.globalAlpha = out;
-      ctx.beginPath();
-      ctx.arc(x, y, 4.5 * u, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      for (let i = 0; i < 2 && left > 0; ++i) {
-        const f = Math.min(1, left / lengths[i]);
-        ctx.lineTo(path[i][0] + (path[i + 1][0] - path[i][0]) * f, path[i][1] + (path[i + 1][1] - path[i][1]) * f);
-        left -= lengths[i];
-      }
-      ctx.stroke();
-      ctx.globalAlpha = words;
-      const tx = margin + side * 18 * u;
-      ctx.textAlign = side > 0 ? "left" : "right";
-      ctx.fontKerning = "normal";
-      ctx.textBaseline = "alphabetic";
-      ctx.shadowColor = "rgba(0,0,0,0.55)";
-      ctx.shadowBlur = 14 * u;
-      // Tag: one square marker, then the stage abbreviation and a measured count.
+      drawRedline(ctx, { from: [x, y], to: [margin, ey], side, draw, alpha: out, u });
+      // Tag: the stage abbreviation and a measured count.
       const tag = [label.tag, label.count === false ? null : subsystems.cells(label.groups).toLocaleString("en-US") + " CELLS"]
         .filter(Boolean).join("  ·  ");
-      ctx.font = "600 " + 22 * u + "px 'JetBrains Mono', Menlo, monospace";
-      ctx.letterSpacing = 3 * u + "px";
-      ctx.fillStyle = TBT.redText;
-      ctx.fillText(tag, tx + side * 22 * u, ey - 14 * u);
-      ctx.fillStyle = TBT.red;
-      ctx.fillRect(side > 0 ? tx : tx - 13 * u, ey - 29 * u, 13 * u, 13 * u);
-      ctx.letterSpacing = "0px";
-      ctx.font = display;
-      ctx.fillStyle = color;
-      ctx.fillText(name, tx, ey + 62 * u);
-      ctx.restore();
+      drawTbtLabel(ctx, { x: margin + side * 18 * u, y: ey, side, tag, name, color, alpha: words, u });
     }
   }
   // Five slots read from the pipeline registers. A word slides to the next

@@ -141,3 +141,26 @@ called out one at a time, then the stack runs the trace.
 - Scene values carry from one framing to the next. A cue overrides the carried
   copies after it. `mode`, `io` and `dissolve` apply once.
 
+## Multi-chip lineups and comparisons
+
+A lineup shot (`kind: "lineup"`, runtime `tools/viewer/lineup.js`) places
+several chips on a turntable, each a camera-facing sprite of the viewer's own
+render of that chip (die or subsystems mode). Two chips can then lift out
+into a side-by-side comparison in the same continuous shot. Script it with
+`Lineup` in `tools/film/director.mjs`; see `tools/film/scripts/coming-up.mjs`.
+
+- `chip(id, { name, bundle, color, redact: ["name", "stats"], view })`.
+  Cards show the name and measured stats (cells, die area). Redacted fields
+  are pixelated; key `redactName` or `redactStats` toward 0 to reveal them.
+- `ring(t, {...})` keys: `spin` in degrees (chip i sits at spin + 360·i/n,
+  with 0 facing the camera), `radius`, `tilt`, `distance`, `scale`, `lift`,
+  `compare` (0 ring, 1 lifted), `callout`, `fade`. Values carry forward.
+- `view(id, t, {...})` keys: `mode` (+ `dissolve`), `azimuth`, `elevation`,
+  `distance` (die spans), `explode`, `emphasis`, `select`, `redactName`,
+  `redactStats`.
+- `compare([from, to], { highlight })`. `"auto"` picks the logic subsystem
+  that grew most (`subsystemDeltas`, `improvedSubsystem` in `groups.js`). The
+  callout shows its measured cell change.
+- Build with `node tools/film/build.mjs lineup.json out.html`. Chips that share
+  a bundle share one scene, so stand-in lineups stay small.
+

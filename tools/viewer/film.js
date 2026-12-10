@@ -44,15 +44,7 @@
   const OTHER = OTHER_STAGE;
   let director = null;
   let last = { t: 0, tick: 0, spacing: 1 };
-  const modeKeys = keys.keys.filter(k => "mode" in k);
-  function modeAt(t) {
-    const i = modeKeys.findLastIndex(k => k.t <= t);
-    const key = modeKeys[i], name = key?.mode ?? "stack";
-    const from = i > 0 ? modeKeys[i - 1].mode : "stack";
-    if (key?.dissolve > 0 && t < key.t + key.dissolve && from !== name)
-      return { name, from, mix: smoother(clamp01((t - key.t) / key.dissolve)) };
-    return { name, mix: 1 };
-  }
+  const modeAt = t => filmModeAt(keys.keys, t);
   // A callout with `emphasis` dims every subsystem but its own for `focus`
   // seconds from its reveal (the whole time it is up by default).
   function emphasisAt(t) {

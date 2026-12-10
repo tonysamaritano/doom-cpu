@@ -441,3 +441,49 @@ function ioList(layout, graph) {
   });
   return list;
 }
+
+// The centre of the densest patch of cells in a class, as a lookup over
+// classes: `patch(wanted)` returns { at: [x, y], of: class } for the densest
+// 3×3-bin patch whose class `wanted` accepts. Labels and callouts hang from it.
+function densestPatches(layout, classOf, bin, fallback) {
+  const grid = new Map();
+  layout.cells.forEach(([, master, x, y, w, h], cell) => {
+    if (fillerCell(master)) return;
+    const key = classOf(cell) + "," + Math.floor((x + w / 2) / bin) + "," + Math.floor((y + h / 2) / bin);
+    grid.set(key, (grid.get(key) ?? 0) + 1);
+  });
+  return wanted => {
+    let best = [0, ...fallback, -1];
+    for (const [key] of grid) {
+      const [k, i, j] = key.split(",").map(Number);
+      if (!wanted(k)) continue;
+      let n = 0;
+      for (let di = -1; di <= 1; ++di) for (let dj = -1; dj <= 1; ++dj) n += grid.get(k + "," + (i + di) + "," + (j + dj)) ?? 0;
+      if (n > best[0]) best = [n, (i + 0.5) * bin, (j + 0.5) * bin, k];
+    }
+    return { at: best.slice(1, 3), of: best[3] };
+  };
+}
+
+// Measured figures for a chip card: placed logic cells (fillers, taps and
+// antenna cells excluded), die area and cells per subsystem.
+function chipStats(layout, groups = subsystemGroups(layout, netlistGraph(layout), SUBSYSTEMS)) {
+  const [x0, y0, x1, y1] = layout.die;
+  const subsystems = Object.fromEntries(groups.ids.map((id, i) => [id, groups.counts[i]]));
+  return { cells: groups.counts.reduce((a, b) => a + b, 0), area: (x1 - x0) * (y1 - y0) / 1e6, subsystems };
+}
+
+// Subsystems that changed from chip `a` to chip `b`, largest growth first.
+// The improved subsystem of a comparison is the first logic subsystem here:
+// the clock tree, pad ring and unclassified cells never qualify.
+const STRUCTURAL_SUBSYSTEMS = new Set(["clock", "io", "other"]);
+function subsystemDeltas(a, b) {
+  const ids = [...new Set([...Object.keys(a.subsystems), ...Object.keys(b.subsystems)])];
+  return ids.map(id => ({ id, from: a.subsystems[id] ?? 0, to: b.subsystems[id] ?? 0 }))
+    .map(d => ({ ...d, cells: d.to - d.from }))
+    .filter(d => d.cells !== 0)
+    .sort((x, y) => y.cells - x.cells || x.id.localeCompare(y.id));
+}
+function improvedSubsystem(deltas) {
+  return deltas.find(d => d.cells > 0 && !STRUCTURAL_SUBSYSTEMS.has(d.id)) ?? null;
+}

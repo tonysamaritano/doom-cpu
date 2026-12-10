@@ -15,7 +15,8 @@ const VIEWER_MODULES = {
     "camera/director.js", "overlay/hud.js", "overlay/labels.js", "pick.js", "modes.js"],
   // Entry points.
   app: ["surfaces/rd32i-wafer.js", "app.js"],
-  film: ["film.js"]
+  film: ["film.js"],
+  lineup: ["lineup.js"]
 };
 
 if (typeof module !== "undefined") module.exports = VIEWER_MODULES;
