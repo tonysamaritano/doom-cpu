@@ -135,10 +135,19 @@ function signalViews(model, tables) {
         const base = [tables.netGlow, tables.cellGlow].map(table => table.image.data.slice());
         // Flashes last most of a clock so the film reads at two clocks a second.
         tracePaint(activity, tick, 0.6);
+        // The steady colours step back so a flash reads against them. The
+        // clock tree and pad ring switch every edge over large areas, so their
+        // flashes stay low and the logic's switching carries the frame.
+        const gain = g => g === groups.ids.indexOf("clock") || g === groups.ids.indexOf("io") ? 0.35 : 1.7;
+        const gains = [owners.ownedNets.map(n => gain(groups.nets[n])), Array.from(groups.cells, gain)];
         [tables.netGlow, tables.cellGlow].forEach((table, k) => {
           const d = table.image.data, b = base[k];
           for (let i = 0; i < d.length; i += 4) {
-            for (let c = 0; c < 3; ++c) d[i + c] = b[i + c] * (1 - 0.65 * mix) + d[i + c] * mix;
+            const g = gains[k][i / 4] ?? 1;
+            // A white-hot core on the viewer's gold, so a flash separates
+            // from yellow and orange stages too.
+            const hot = 0.5 * Math.max(d[i], d[i + 1], d[i + 2]);
+            for (let c = 0; c < 3; ++c) d[i + c] = b[i + c] * (1 - 0.8 * mix) + (d[i + c] + hot) * g * mix;
             d[i + 3] = b[i + 3] + (d[i + 3] - b[i + 3]) * mix;
           }
         });
