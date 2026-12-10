@@ -128,11 +128,14 @@ const clamp01 = x => Math.min(1, Math.max(0, x));
 function frameLoop(draw) {
   const steps = new Set();
   let pending = 0, dirty = false;
+  // At most one frame is ever queued. Steps and draws that ask for a redraw
+  // reuse it; rescheduling unconditionally here doubled the queued frames
+  // every frame of an animation.
   function frame(now) {
     pending = 0;
     for (const step of [...steps]) if (step(now) === false) steps.delete(step);
     if (dirty || steps.size) { dirty = false; draw(now); }
-    if (steps.size) pending = requestAnimationFrame(frame);
+    if (steps.size) wake();
   }
   const wake = () => { if (!pending) pending = requestAnimationFrame(frame); };
   return {

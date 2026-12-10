@@ -10,6 +10,23 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const viewer = require("../../tools/viewer/node.cjs");
 
+// The frame loop keeps at most one frame queued, even when an animation step
+// asks for a redraw (the camera transition does on every frame).
+{
+  const queue = [];
+  globalThis.requestAnimationFrame = callback => queue.push(callback);
+  let draws = 0, frames = 0;
+  const loop = frameLoop(() => ++draws);
+  loop.animate(() => { loop.redraw(); return ++frames < 5; });
+  for (let t = 0; queue.length; ++t) {
+    assert.equal(queue.length, 1, "one queued frame");
+    queue.shift()(t);
+  }
+  assert.equal(frames, 5);
+  assert.equal(draws, 5);
+  delete globalThis.requestAnimationFrame;
+}
+
 const tech = `LAYER m1
  TYPE ROUTING ;
  WIDTH 0.1 ;
