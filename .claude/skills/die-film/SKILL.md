@@ -150,8 +150,9 @@ into a side-by-side comparison in the same continuous shot. Script it with
 `Lineup` in `tools/film/director.mjs`; see `tools/film/scripts/coming-up.mjs`.
 
 - `chip(id, { name, bundle, color, fps, die, redact: ["name", "stats", "fps"], view })`.
-  Cards show the name and measured stats (cells, die area) under the die's
-  left edge, and `fps` in signal green under its right edge. Each field
+  Cards are centred under each die: the measured stats (cells, die area),
+  then the name and `fps` in signal green on one row. Card size follows
+  the ring `card` key (1 in the comparison), never the die. Each field
   pixelates on its own; key `redactName`, `redactStats` or `redactFps`
   toward 0 to reveal it. `die: [w, h]` (µm) simulates a die size. Dies are
   drawn true to scale against each other, and each sprite is framed to its

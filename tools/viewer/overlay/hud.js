@@ -95,33 +95,46 @@ function drawTbtLabel(ctx, { x, y, side = 1, tag, name, color = TBT.ink, alpha =
   const width = Math.max(nameWidth, tagWidth) + 8 * u;
   const box = [side > 0 ? x - 4 * u : x - width, y - 40 * u, width + 4 * u, (40 + 70 * k) * u];
   if (alpha <= 0) return box;
-  const block = 9 * u * Math.max(1, k);
-  const style = g => {
+  if (tag) drawTbtTag(ctx, { x, y, side, text: tag, alpha, u, size, redact: redact.tag ?? 0 });
+  if (name) drawTbtWord(ctx, { x, y, side, text: name, color, alpha, u, size, redact: redact.name ?? 0 });
+  return box;
+}
+
+// A label's tag row: a square Redline marker, then the tag in JetBrains Mono
+// (y as for drawTbtLabel). `side` 1 reads rightward from x, -1 leftward to
+// it, 0 centres marker and text on x. Pixelated by `redact` on its own.
+// Returns the row's width.
+function drawTbtTag(ctx, { x, y, side = 1, text, alpha = 1, u = 1, size = 76, redact = 0 }) {
+  const k = size / 76, font = TBT_MONO(22 * u * Math.max(0.75, k));
+  ctx.save();
+  ctx.font = font;
+  ctx.letterSpacing = 3 * u + "px";
+  const textWidth = ctx.measureText(text).width, width = textWidth + 22 * u;
+  ctx.restore();
+  if (alpha <= 0) return width;
+  // The marker's left edge, and where the text starts (reading rightward).
+  const start = side > 0 ? x : side < 0 ? x - width : x - width / 2;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = TBT.red;
+  ctx.fillRect(side < 0 ? x - 13 * u : start, y - 29 * u, 13 * u, 13 * u);
+  ctx.restore();
+  const textStart = side < 0 ? x - width - 4 * u : start + 22 * u;
+  drawPixelated(ctx, redact, [textStart - 4 * u, y - 40 * u, textWidth + 8 * u, 34 * u], 9 * u * Math.max(1, k), g => {
+    g.save();
     g.globalAlpha = alpha;
-    g.textAlign = side > 0 ? "left" : "right";
+    g.textAlign = "left";
     g.fontKerning = "normal";
     g.textBaseline = "alphabetic";
     g.shadowColor = "rgba(0,0,0,0.55)";
     g.shadowBlur = 14 * u;
-  };
-  if (tag) {
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = TBT.red;
-    ctx.fillRect(side > 0 ? x : x - 13 * u, y - 29 * u, 13 * u, 13 * u);
-    ctx.restore();
-    drawPixelated(ctx, redact.tag ?? 0, [side > 0 ? x + 18 * u : x - tagWidth - 4 * u, y - 40 * u, tagWidth, 34 * u], block, g => {
-      g.save();
-      style(g);
-      g.font = TBT_MONO(22 * u * Math.max(0.75, k));
-      g.letterSpacing = 3 * u + "px";
-      g.fillStyle = TBT.redText;
-      g.fillText(tag, x + side * 22 * u, y - 14 * u);
-      g.restore();
-    });
-  }
-  if (name) drawTbtWord(ctx, { x, y, side, text: name, color, alpha, u, size, redact: redact.name ?? 0 });
-  return box;
+    g.font = font;
+    g.letterSpacing = 3 * u + "px";
+    g.fillStyle = TBT.redText;
+    g.fillText(text, side < 0 ? x - width : textStart, y - 14 * u);
+    g.restore();
+  });
+  return width;
 }
 
 // One word in the display face on a TBT label's name row (y as for

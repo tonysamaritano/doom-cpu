@@ -216,7 +216,7 @@ function filmModeAt(keys, t, initial = "stack") {
 // comparison. Checked here so a bad shot fails at build time.
 //   chips    [{ id, name, bundle, color, fps, die: [w, h] µm (simulated size),
 //            redact: ["name", "stats", "fps"], view }]
-//   ring     keys { t, spin, radius, tilt, distance, scale, lift, compare,
+//   ring     keys { t, spin, radius, tilt, distance, scale, lift, card, compare,
 //            callout, fade }
 //   views    { chipId: keys { t, mode, dissolve, azimuth, elevation, distance,
 //            explode, emphasis, select, redactName, redactStats, redactFps } }

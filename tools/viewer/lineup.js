@@ -174,6 +174,7 @@
     const tilt = ring.scalar("tilt", t, 24), distance = ring.scalar("distance", t, 9);
     const scale = ring.scalar("scale", t, 2.2), lift = ring.scalar("lift", t, 0.7);
     const compare = smoother(clamp01(ring.scalar("compare", t, 0)));
+    const cardRing = ring.scalar("card", t, 0.42);   // card size in the ring (1 = comparison)
     ringCamera.position.set(0, distance * Math.sin(tilt * Math.PI / 180), distance * Math.cos(tilt * Math.PI / 180));
     ringCamera.lookAt(0, -lift, 0);
     ringCamera.updateMatrixWorld();
@@ -201,12 +202,12 @@
       const rect = Object.fromEntries(["x", "y", "size"].map(k => [k, ringRect[k] + (compareRect[k] - ringRect[k]) * lifted]));
       const alpha = slot >= 0 ? 1 : 1 - compare;
       const light = Math.max(0.3 + 0.7 * front, view.select, lifted);
-      return { chip, view, rect, depth: depth + 100 * lifted, alpha, light };
+      return { chip, view, rect, depth: depth + 100 * lifted, alpha, light, lifted };
     });
     placed.sort((a, b) => a.depth - b.depth);
     // Back to front: each sprite, then its card (name and measured stats).
     for (const item of placed) {
-      const { chip, view, rect, alpha, light } = item;
+      const { chip, view, rect, alpha, light, lifted } = item;
       if (alpha <= 0.002) continue;
       item.render = renderChip(chip, view);
       const k = rect.size / chip.slab.extent;   // sprite px on screen
@@ -220,28 +221,27 @@
       const [ox, oy] = toScreen(chip, rect, [0, 0]);
       ctx.drawImage(chip.canvas, ox, oy, k, k);
       ctx.restore();
-      // Card: name and measured stats under the die's left edge, the frame
-      // rate in green under its right edge. Each field pixelates on its own.
+      // Card, centred under the die: the measured stats, then the name and
+      // the frame rate in green. Its size follows the shot (ring or
+      // comparison), never the die, and each field pixelates on its own.
       const hull = chip.hull.map(h => toScreen(chip, rect, h));
-      const left = Math.min(...hull.map(h => h[0])), right = Math.max(...hull.map(h => h[0]));
+      const centre = (Math.min(...hull.map(h => h[0])) + Math.max(...hull.map(h => h[0]))) / 2;
       const bottom = Math.max(...hull.map(h => h[1]));
-      const scale = Math.max(0.3, Math.min(1, rect.size / (H * 0.6)));
-      const cardY = bottom + 46 * u * Math.max(0.5, scale);
+      const size = 76 * (cardRing + (1 - cardRing) * lifted);
+      const ck = size / 76, cardY = bottom + 46 * u * Math.max(0.5, ck);
       const shown = alpha * Math.min(1, light * 1.15);
-      const box = drawTbtLabel(ctx, { x: left + 6 * u, y: cardY, side: 1, tag: statsLine(chip), name: chip.name.toUpperCase(), u,
-        color: Array.isArray(chip.color) ? new THREE.Color(...chip.color).getStyle() : chip.color,
-        size: 76 * scale, alpha: shown, redact: { name: view.redactName, tag: view.redactStats } });
-      // On a die narrower than its card, the rate moves right to clear the name.
-      if (chip.fps) {
-        const fpsText = chip.fps.toFixed(1) + " FPS";
-        ctx.save();
-        ctx.font = TBT_DISPLAY(76 * scale * u);
-        const nameEnd = left + 6 * u + ctx.measureText(chip.name.toUpperCase()).width;
-        const fpsWidth = ctx.measureText(fpsText).width;
-        ctx.restore();
-        drawTbtWord(ctx, { x: Math.max(right - 6 * u, nameEnd + 24 * u * scale + fpsWidth), y: cardY, side: -1,
-          text: fpsText, color: TBT.green, u, size: 76 * scale, alpha: shown, redact: view.redactFps });
-      }
+      const name = chip.name.toUpperCase(), rate = chip.fps ? chip.fps.toFixed(1) + " FPS" : "";
+      ctx.save();
+      ctx.font = TBT_DISPLAY(size * u);
+      const nameWidth = ctx.measureText(name).width, rateWidth = rate ? ctx.measureText(rate).width : 0;
+      ctx.restore();
+      const gap = rate ? 22 * u * ck : 0, start = centre - (nameWidth + gap + rateWidth) / 2;
+      drawTbtTag(ctx, { x: centre, y: cardY, side: 0, text: statsLine(chip), alpha: shown, u, size,
+        redact: view.redactStats });
+      drawTbtWord(ctx, { x: start, y: cardY, side: 1, text: name, u, size, alpha: shown, redact: view.redactName,
+        color: Array.isArray(chip.color) ? new THREE.Color(...chip.color).getStyle() : chip.color });
+      if (rate) drawTbtWord(ctx, { x: start + nameWidth + gap, y: cardY, side: 1, text: rate, color: TBT.green, u,
+        size, alpha: shown, redact: view.redactFps });
     }
     // The improved subsystem on the second chip of a comparison: a redline
     // from its layer to the margin, with its measured change.

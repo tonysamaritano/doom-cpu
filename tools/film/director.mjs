@@ -208,7 +208,8 @@ export class Lineup {
     return this;
   }
   // Ring values: spin (degrees), radius, tilt, distance, scale (sprite size),
-  // lift (ring height in frame), compare, callout, fade.
+  // lift (ring height in frame), card (ring card size, 1 = comparison),
+  // compare, callout, fade.
   ring(t, values) { return this.#key(this.json.ring, this.state.ring, t, values); }
   // Chip values: mode (+ dissolve), azimuth, elevation, distance, explode,
   // emphasis, select, redactName, redactStats, redactFps.
