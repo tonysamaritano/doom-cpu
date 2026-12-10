@@ -68,7 +68,6 @@ function openLayout(layout, files, surfaceTexture, renderer) {
   viewport.append(renderer.domElement);
   renderer.domElement.setAttribute("aria-hidden", "true");
   const view = orbitCamera(stack.size);
-  view.camera.far = stack.size * 20;
   const loop = frameLoop(draw);
   const el = id => document.getElementById(id);
 

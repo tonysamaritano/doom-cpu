@@ -18,10 +18,23 @@ function orbitCamera(size) {
   const distanceOf = () => overview < 1 ? dieDistance / Math.min(1, state.zoom) : dieDistance;
 
   // framing: the fraction of the die's size shown at zoom 1.
+  // Clip planes hug the die's bounding sphere: the stack's layers are tenths
+  // of a micron apart, so a perspective depth range from 0.1 µm to beyond
+  // the die blurred them into z-fighting sheets. The sphere also holds lifted
+  // and exploded layers (up to ~0.45 of the die size).
+  const bounds = size * 0.9;
   function project(w, h, framing) {
     const distance = distanceOf();
-    const near = overview < 1 ? Math.max(0.1, distance * 0.005) : 0.1;
-    const far = overview < 1 ? Math.max(size * 12, size / overview + distance + target.length()) : size * 12;
+    let near, far;
+    if (overview < 1) {
+      near = Math.max(0.1, distance * 0.005);
+      far = Math.max(size * 12, size / overview + distance + target.length());
+    } else {
+      const eye = camera.position.length();
+      near = Math.max(distance * 0.05, eye - bounds);
+      far = eye + bounds;
+    }
+    camera.userData.clip = { near, far };
     const aspect = w / h;
     const halfHeight = size * (framing + 0.23 * (1 - state.blend)) / (Math.min(aspect, 1) * state.zoom);
     state.viewHeight = 2 * halfHeight;
