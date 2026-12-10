@@ -84,12 +84,17 @@ than by hand. `mark(anchor, {distance, azimuth, elevation, ...scene values})`
 frames a target; a `Shot` chains `open`, `hold`, `move` (eased stop to stop),
 `fly([marks], seconds)` (one continuous move through every mark: it eases
 out of the start, keeps a steady pace through the marks, eases into the last),
-`push`/`pull`, `orbitBy`, `crane` and `cut`. Scene values on a mark (spacing,
+`push`/`pull`, `orbitBy`, `crane` and `cut`; `cue(t, values)` keys scene values
+at a time of its own, apart from the camera moves. Scene values on a mark (spacing,
 fov, strip, ...) follow the camera along a flight. In shot JSON a flight is
 keys marked `through: true`. Their times are placeholders that the runtime
 replaces. `ramp` on the first key sets each end's share of the easing.
 [gate-to-chip.mjs](../../../tools/film/scripts/gate-to-chip.mjs) shows the
-pattern. It finds the busiest gate in a bake and flies out to the whole chip.
+pattern. It finds the busiest gate in a bake, etches the metal off it (strip
+12 → 0.36 on the framings, so the etch follows the camera), holds on the lit
+transistors, re-deposits during the pull-back and flies out to the whole chip.
+Frame the exposed gate from about 8 µm so the whole cell and its unlit
+neighbours are in shot.
 
 Run `node tools/film/review.mjs viewer.zip shot.json` before rendering. It lists
 where each key lands, then reports per-frame zoom, pan and turn with peak and

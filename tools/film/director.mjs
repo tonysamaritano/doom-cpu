@@ -27,6 +27,7 @@
 //   orbitBy(deg, s)       circle the target; crane(elevation, s) rises or sinks
 //   cut(mark)             a hard cut on the next frame
 //   set(values)           change scene values from here (mode, io, ...)
+//   cue(t, values)        scene values at time t, apart from the camera moves
 import { writeFile } from "node:fs/promises";
 
 const POSE = ["anchor", "at", "distance", "azimuth", "elevation", "targetHeight"];
@@ -64,9 +65,11 @@ export class Shot {
     Object.assign(this, { title, fps, time, rest, camera: [], captions: [], now: 0, current: null });
   }
   #push(m, t, extra = {}) {
-    const last = this.camera.at(-1);
-    if (last && t <= last.t) throw Error(`Camera key at ${t}s must come after ${last.t}s`);
-    this.camera.push({ ...key(m, t), ...extra });
+    if (this.camera.length && t <= this.now) throw Error(`Camera key at ${t}s must come after ${this.now}s`);
+    if (this.camera.some(k => Math.abs(k.t - t) < 1e-4)) throw Error(`A cue already sits at ${t}s`);
+    this.pose = { ...key(m, t), ...extra };
+    this.camera.push(this.pose);
+    this.camera.sort((a, b) => a.t - b.t);
     this.current = { ...m };
     this.now = t;
     return this;
@@ -84,7 +87,7 @@ export class Shot {
   }
   fly(marks, seconds, { ramp = 0.3 } = {}) {
     if (!marks.length) throw Error("fly() needs marks");
-    const start = this.camera.at(-1);
+    const start = this.pose;
     const t0 = this.now;
     if (marks.length === 1) start.flight = true;
     // Through-key times are placeholders: the runtime places them where the
@@ -99,13 +102,25 @@ export class Shot {
   orbitBy(degrees, seconds, extra) { return this.move(orbit(this.current, degrees, extra), seconds); }
   crane(elevation, seconds, extra) { return this.move(raise(this.current, elevation, extra), seconds); }
   cut(m) {
-    const last = this.camera.at(-1);
-    last.ease = false;
+    this.pose.ease = false;
     return this.#push(m, this.now + 1 / this.fps);
   }
   set(values) {
-    Object.assign(this.camera.at(-1), values);
+    Object.assign(this.pose, values);
     Object.assign(this.current, values);
+    return this;
+  }
+  // Scene values at an absolute time, independent of the camera's moves
+  // (an etch that starts mid-move, a mode change, a bloom pulse).
+  cue(t, values) {
+    if (POSE.some(name => name in values) || "pos" in values || "look" in values)
+      throw Error("cue() sets scene values; frame the camera with a mark");
+    const same = this.camera.find(k => Math.abs(k.t - t) < 1e-4);
+    if (same) Object.assign(same, values);
+    else {
+      this.camera.push({ t: +t.toFixed(4), ...values });
+      this.camera.sort((a, b) => a.t - b.t);
+    }
     return this;
   }
   caption(text, from, to) { this.captions.push({ from, to, text }); return this; }
