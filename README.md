@@ -255,22 +255,22 @@ Build `rd32imd-tp1-chip-nangate45-plan` for the area and pad-count estimate.
 ### Processor layouts for the video
 
 Build the five layouts with `cmake --build --preset default --target doom-video-layouts`.
-The four core layouts share the 370 × 300 µm characterization floorplan, the
-same two SRAM macros and the same placement seed. The unoptimized cores use
-the history ladder's starting pipeline with their respective ISA extensions.
-The optimized core uses the shipping RD32IMD pipeline.
+The four chips without a texel processor share the 800 × 800 µm die, pad
+ring, and 16 KiB SRAM floorplan. The unoptimized cores use the history
+ladder's starting pipeline with their respective ISA extensions. The
+optimized core uses the shipping RD32IMD pipeline. All five use the same
+307.2 × 281.6 µm Metal10 plaque with the matching RISC-DOOM wordmark.
 
 | Video label | Target |
 |---|---|
-| RD32I (unoptimized) | `risc-doom-core-rd32i-history-0-base-nangate45-characterization` |
-| RD32IM (unoptimized) | `risc-doom-core-rd32im-history-0-base-nangate45-characterization` |
-| RD32IMD (unoptimized) | `risc-doom-core-rd32imd-history-0-base-nangate45-characterization` |
-| RD32IMD (optimized) | `risc-doom-core-rd32imd-nangate45-characterization` |
+| RD32I (unoptimized) | `rd32i-rev1-chip-nangate45` |
+| RD32IM (unoptimized) | `rd32im-unoptimized-chip-nangate45` |
+| RD32IMD (unoptimized) | `rd32imd-unoptimized-chip-nangate45` |
+| RD32IMD (optimized) | `rd32imd-optimized-chip-nangate45` |
 | RD32IMD-TP1 | `rd32imd-tp1-chip-nangate45` |
 
 Each target writes a viewer ZIP with the DEF and matching LEFs under
-`build/targets/<target>/`. The TP1 bundle includes its full pad ring and
-silicon art.
+`build/targets/<target>/`. Open the ZIP in the standard viewer's Die mode.
 
 ### Signed instruction-cache layout
 

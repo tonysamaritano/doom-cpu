@@ -234,12 +234,15 @@ doom_cpu_add_platform(io45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate4
 doom_cpu_bind_pad_cells(nangate45 chip_pads
     MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/io-pads.v"
     LIBERTY "${DOOM_CPU_IO45_PAD_LIB}" LEF "${DOOM_CPU_IO45_PAD_LEF}")
-doom_cpu_add_synthesis(rd32i-rev1-chip-nangate45-synth
-    DESIGN risc_doom_chip CONFIG rd32i-rev1-chip PLATFORM nangate45)
-doom_cpu_add_physical(rd32i-rev1-chip-nangate45
-    SYNTHESIS rd32i-rev1-chip-nangate45-synth
-    SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/rd32i-rev1-chip-physical.cmake"
-    VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl")
+set(video_comparison_chips rd32i-rev1-chip rd32im-unoptimized-chip rd32imd-unoptimized-chip rd32imd-optimized-chip)
+foreach(config IN LISTS video_comparison_chips)
+    doom_cpu_add_synthesis(${config}-nangate45-synth
+        DESIGN risc_doom_chip CONFIG ${config} PLATFORM nangate45)
+    doom_cpu_add_physical(${config}-nangate45
+        SYNTHESIS ${config}-nangate45-synth
+        SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/rd32i-rev1-chip-physical.cmake"
+        VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl")
+endforeach()
 
 doom_cpu_add_synthesis(rd32imd-tp1-chip-nangate45-synth
     DESIGN risc_doom_chip CONFIG rd32imd-tp1-chip PLATFORM nangate45)
@@ -252,8 +255,8 @@ doom_cpu_add_physical(rd32imd-tp1-chip-nangate45
     VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl")
 
 add_custom_target(doom-video-layouts DEPENDS rd32imd-tp1-chip-nangate45)
-foreach(config IN LISTS video_cores)
-    add_dependencies(doom-video-layouts risc-doom-core-${config}-nangate45-characterization)
+foreach(config IN LISTS video_comparison_chips)
+    add_dependencies(doom-video-layouts ${config}-nangate45)
 endforeach()
 
 get_target_property(chip_bundle rd32imd-tp1-chip-nangate45 DOOM_CPU_VIEWER_BUNDLE)

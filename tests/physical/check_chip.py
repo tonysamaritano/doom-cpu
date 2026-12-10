@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 REPO = Path(__file__).resolve().parents[2]
 NANGATE45 = REPO / "cmake" / "platforms" / "nangate45"
@@ -49,17 +50,28 @@ class ChipTests(unittest.TestCase):
 
     def test_art_meets_metal10_rules(self):
         marks = {}
-        for profile, die in (("rd32i", "800"), ("rd32imd-tp1", "2600")):
+        plaques = (
+            ("rd32i-revision-1.0", "800", "RD32I revision 1.0"),
+            ("rd32im-unoptimized", "800", "RD32IM unoptimized"),
+            ("rd32imd-unoptimized", "800", "RD32IMD unoptimized"),
+            ("rd32imd-optimized", "800", "RD32IMD optimized"),
+            ("rd32imd-tp1-revision-1.0", "2600", "RD32IMD-TP1 revision 1.0"),
+        )
+        for profile, die, label in plaques:
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
                 work = Path(directory)
-                logo = ARTWORK / f"{profile}-revision-1.0.svg"
+                logo = ARTWORK / f"{profile}.svg"
+                title = ET.parse(logo).getroot().findtext("{http://www.w3.org/2000/svg}title", "")
+                self.assertTrue(title.startswith(f"RISC-DOOM {label} —"))
                 subprocess.run([sys.executable, "-B", str(REPO / "tools/layout/silicon_art.py"),
                                 "--logo", str(logo), "--width-px", "184",
                                 "--lef", str(work / "art.lef"), "--gds", str(work / "art.gds"),
                                 "--die", die, die, "--seal-lef", str(work / "seal.lef")],
                                check=True, capture_output=True)
                 marks[profile] = self.check_art_metal(work)
-        self.assertEqual(marks["rd32i"], marks["rd32imd-tp1"])
+        for profile, geometry in marks.items():
+            with self.subTest(profile=profile):
+                self.assertEqual(marks["rd32i-revision-1.0"], geometry)
 
     def check_art_metal(self, work):
         lef = (work / "art.lef").read_text()

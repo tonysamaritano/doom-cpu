@@ -5,6 +5,11 @@ set(core_area "140 140 660 660")
 set(placement_density 0.60)
 set(route_threads 4)
 set(macro_master fakeram45_1024x32)
+if(CONFIG STREQUAL "rd32i-rev1-chip")
+    set(plaque rd32i-revision-1.0)
+else()
+    string(REGEX REPLACE "-chip$" "" plaque "${CONFIG}")
+endif()
 set(silicon_art
-    --logo "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/artwork/rd32i-revision-1.0.svg"
+    --logo "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/artwork/${plaque}.svg"
     --width-px 184)

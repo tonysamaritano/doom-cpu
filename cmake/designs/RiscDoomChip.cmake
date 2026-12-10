@@ -39,5 +39,6 @@ function(doom_cpu_add_chip_config profile)
     doom_cpu_add_design_config(DESIGN risc_doom_chip NAME "${profile}" ${arguments})
 endfunction()
 
-doom_cpu_add_chip_config(rd32i-rev1-chip)
-doom_cpu_add_chip_config(rd32imd-tp1-chip)
+foreach(profile IN ITEMS rd32i-rev1-chip rd32im-unoptimized-chip rd32imd-unoptimized-chip rd32imd-optimized-chip rd32imd-tp1-chip)
+    doom_cpu_add_chip_config(${profile})
+endforeach()
