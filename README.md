@@ -212,6 +212,29 @@ d=build/targets/risc-doom-core-rd32im-icache-nangate45
 tools/scripts/render-sram-layout "$d/risc_doom_core.def" "$d/work/viewer/fakeram45_512x64.lef" "$d/layout.png"
 ```
 
+### RD32IMD-TP1 die with bond pads
+
+Build the full Nangate45 layout with its pad ring, banked SRAM and silicon art.
+
+```sh
+cmake --build --preset default --target rd32imd-tp1-chip-nangate45
+```
+
+The chip has 512 KiB of on-die SRAM and an 8 MiB external ROM address window.
+The simulator's Doom firmware requests a 6 MiB heap. The chip physical build uses
+Nangate45 evaluation standard cells, FakeRAM abstractions and modeled RDIO45 pads.
+The seal ring is a layout illustration. Fabrication would require qualified
+memory and pad cells, a process-qualified seal ring and foundry signoff.
+
+The target writes its DEF, matching LEFs in the viewer ZIP, and the artwork
+GDS under `build/targets/rd32imd-tp1-chip-nangate45/`. The [flat logo](assets/logos/risc-heavy-v2.svg)
+drives a fixed Metal10 macro. Its LEF boundary and routing keepout reserve the
+logo's site before placement and power routing, following the
+[Tiny Tapeout silicon art workflow](https://tinytapeout.com/guides/creating-silicon-art/).
+Build `rd32imd-tp1-chip-nangate45-plan` for the area and pad-count estimate.
+
+### Signed instruction-cache layout
+
 The optional `risc-doom-core-rd32im-icache-nangate45-signed` target imports the [2016 DOOM series vector](https://commons.wikimedia.org/wiki/File:Doom_%E2%80%93_Game%E2%80%99s_logo.svg), credited to id Software and Bethesda. The [vendored SVG](cmake/platforms/nangate45/artwork/doom.svg) supplies the contours. Metal10 strokes sample the silhouette in a field of isolated squares at the northeast edge. The signed DEF extends the original die on the north side, preserving all routed geometry. This is a visualization variant. Bond pads, a seal ring and foundry signoff require a chip-level floorplan.
 
 Set `DOOM_CPU_LAYOUT_PYTHON` to a Python interpreter with `klayout==0.30.4.post1` installed. The exporter supports the vendored SVG’s translated straight-line contours, checks clearance against imported layout layers and checks metal10 width and spacing. It rereads both the signed DEF and the artwork-only GDS and compares the exported geometry. Open the signed viewer bundle to inspect the mark on metal10.

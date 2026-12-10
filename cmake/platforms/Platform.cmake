@@ -65,3 +65,20 @@ function(doom_cpu_bind_memory_macro platform module)
         set_property(GLOBAL PROPERTY "${key}.${field}" "${BIND_${field}}")
     endforeach()
 endfunction()
+
+# Bind a declared pad cell block to a platform's bond pad library. Mapped
+# synthesis replaces the block's modules and keeps the pad cells as instances.
+function(doom_cpu_bind_pad_cells platform block)
+    cmake_parse_arguments(PARSE_ARGV 2 BIND "" "MAP;LIBERTY;LEF" "")
+    get_property(blocks GLOBAL PROPERTY DOOM_CPU_PAD_CELL_BLOCKS)
+    set(key "DOOM_CPU_PLATFORM.${platform}.PAD_CELLS.${block}")
+    get_property(bound GLOBAL PROPERTY "${key}.MAP" SET)
+    if(DEFINED BIND_UNPARSED_ARGUMENTS OR DEFINED BIND_KEYWORDS_MISSING_VALUES
+        OR NOT BIND_MAP OR NOT BIND_LIBERTY OR NOT BIND_LEF OR NOT EXISTS "${BIND_MAP}"
+        OR NOT block IN_LIST blocks OR bound)
+        message(FATAL_ERROR "Invalid ${platform} binding for pad cells '${block}'")
+    endif()
+    foreach(field IN ITEMS MAP LIBERTY LEF)
+        set_property(GLOBAL PROPERTY "${key}.${field}" "${BIND_${field}}")
+    endforeach()
+endfunction()

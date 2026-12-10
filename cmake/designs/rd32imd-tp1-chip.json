@@ -1,0 +1,10 @@
+{
+  "chip": "rd32imd-tp1-chip",
+  "utilization": 0.65,
+  "macro_halo_um": 10,
+  "pad": { "pitch_um": 60, "depth_um": 100, "corner_um": 100, "edge_um": 15 },
+  "core_margin_um": 30,
+  "supplies": { "core_pair_per_signals": 8, "io_pair_per_signals": 12 },
+  "art_budget": 0.03,
+  "max_ring_fraction": 0.08
+}

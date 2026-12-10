@@ -47,7 +47,7 @@ function(doom_cpu_prepare_yosys_sources output_dir design)
 endfunction()
 
 function(doom_cpu_add_mapped_netlist target)
-    cmake_parse_arguments(PARSE_ARGV 1 SYNTH "" "DESIGN;CONFIG;PLATFORM;OUTPUT_DIR;MACRO_LIBERTY;MACRO_LEF;MEMORY_MAP" "")
+    cmake_parse_arguments(PARSE_ARGV 1 SYNTH "" "DESIGN;CONFIG;PLATFORM;OUTPUT_DIR;PAD_LIBERTY;PAD_MAP" "MACRO_LIBERTY;MACRO_LEF;MEMORY_MAP")
     if(DEFINED SYNTH_UNPARSED_ARGUMENTS OR DEFINED SYNTH_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid mapped synthesis declaration for '${target}'")
     endif()
@@ -76,12 +76,22 @@ function(doom_cpu_add_mapped_netlist target)
     doom_cpu_prepare_yosys_sources("${output_dir}" design)
 
     set(stat_libraries "-liberty \"${liberty}\"")
-    if(SYNTH_MACRO_LIBERTY)
-        string(APPEND stat_libraries " -liberty \"${SYNTH_MACRO_LIBERTY}\"")
-    endif()
-    if(SYNTH_MEMORY_MAP)
-        set(read_macro "read_liberty -lib -ignore_miss_func \"${SYNTH_MACRO_LIBERTY}\"")
-        set(map_macro "read_verilog -defer -overwrite \"${SYNTH_MEMORY_MAP}\"")
+    set(read_macro "")
+    set(map_macro "")
+    foreach(macro_liberty IN LISTS SYNTH_MACRO_LIBERTY)
+        string(APPEND stat_libraries " -liberty \"${macro_liberty}\"")
+        string(APPEND read_macro "read_liberty -lib -ignore_miss_func \"${macro_liberty}\"\n")
+    endforeach()
+    foreach(memory_map IN LISTS SYNTH_MEMORY_MAP)
+        string(APPEND map_macro "read_verilog -defer -overwrite \"${memory_map}\"\n")
+    endforeach()
+    if(SYNTH_PAD_MAP)
+        string(APPEND stat_libraries " -liberty \"${SYNTH_PAD_LIBERTY}\"")
+        set(read_pads "read_liberty -lib -ignore_miss_func \"${SYNTH_PAD_LIBERTY}\"")
+        set(map_pads "read_verilog -defer -overwrite \"${SYNTH_PAD_MAP}\"")
+        # Each port is one bond pad terminal. Split buses so a pad drives its
+        # port bit directly instead of through an alias buffer.
+        set(split_pad_ports "splitnets -ports ${design_TOP}")
     endif()
     ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(yosys_bin "${INSTALL_DIR}/bin/yosys")
@@ -96,7 +106,7 @@ function(doom_cpu_add_mapped_netlist target)
         COMMAND "${yosys_bin}" -Q -q -l "${log}" -s "${synthesis_script}"
         COMMAND "${CMAKE_COMMAND}" -E rename mapped.tmp.v "${netlist}"
         DEPENDS yosys "${yosys_bin}" "${INSTALL_DIR}/bin/yosys-abc"
-            "${design_MANIFEST}" ${design_SOURCES} ${design_HEADERS} ${config_inputs} "${SYNTH_MACRO_LIBERTY}" "${SYNTH_MEMORY_MAP}"
+            "${design_MANIFEST}" ${design_SOURCES} ${design_HEADERS} ${config_inputs} ${SYNTH_MACRO_LIBERTY} ${SYNTH_MEMORY_MAP} ${SYNTH_PAD_LIBERTY} ${SYNTH_PAD_MAP}
             "${synthesis_script}" "${synthesis_platform_script}" "${liberty}"
         WORKING_DIRECTORY "${output_dir}"
         COMMENT "Mapping ${SYNTH_DESIGN} (${SYNTH_CONFIG}) to ${SYNTH_PLATFORM} standard cells"

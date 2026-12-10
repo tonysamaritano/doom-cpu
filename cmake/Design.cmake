@@ -183,3 +183,32 @@ function(doom_cpu_design_memory_macros design config output)
     endforeach()
     set(${output} "${present}" PARENT_SCOPE)
 endfunction()
+
+# Pad cells are modules that a physical platform replaces with cells from its
+# bond pad library. Simulation and logic estimates keep the plain modules.
+function(doom_cpu_add_pad_cells)
+    cmake_parse_arguments(PARSE_ARGV 0 PADS "" "BLOCK" "MODULES")
+    get_property(sources GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.${PADS_BLOCK}.SOURCES")
+    get_property(blocks GLOBAL PROPERTY DOOM_CPU_PAD_CELL_BLOCKS)
+    if(DEFINED PADS_UNPARSED_ARGUMENTS OR DEFINED PADS_KEYWORDS_MISSING_VALUES
+        OR NOT sources OR NOT PADS_MODULES OR PADS_BLOCK IN_LIST blocks)
+        message(FATAL_ERROR "Pad cells need one declaration in a declared RTL block")
+    endif()
+    set_property(GLOBAL APPEND PROPERTY DOOM_CPU_PAD_CELL_BLOCKS "${PADS_BLOCK}")
+    set_property(GLOBAL PROPERTY "DOOM_CPU_PAD_CELLS.${PADS_BLOCK}.MODULES" "${PADS_MODULES}")
+endfunction()
+
+# List the declared pad cell blocks that a configured design uses.
+function(doom_cpu_design_pad_cells design config output)
+    doom_cpu_resolve_design("${design}" "${config}" resolved)
+    get_property(blocks GLOBAL PROPERTY DOOM_CPU_PAD_CELL_BLOCKS)
+    set(present "")
+    foreach(block IN LISTS blocks)
+        get_property(sources GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.${block}.SOURCES")
+        list(GET sources 0 source)
+        if(source IN_LIST resolved_SOURCES)
+            list(APPEND present "${block}")
+        endif()
+    endforeach()
+    set(${output} "${present}" PARENT_SCOPE)
+endfunction()

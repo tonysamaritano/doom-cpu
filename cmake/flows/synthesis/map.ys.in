@@ -1,10 +1,13 @@
 read_liberty -lib -ignore_miss_func "@liberty@"
 @read_macro@
+@read_pads@
 read_verilog -defer@verilog_arguments@
 @map_macro@
+@map_pads@
 hierarchy -check -top @design_TOP@@parameter_arguments@
 flatten -noscopeinfo @design_TOP@
 synth -top @design_TOP@ -flatten -noabc
+@split_pad_ports@
 dfflibmap -liberty "@liberty@"
 abc -liberty "@liberty@"
 clean -purge

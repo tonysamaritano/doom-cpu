@@ -1,11 +1,14 @@
 source inputs.tcl
 source platform.tcl
+source chip.tcl
+if {$design_floorplan ne ""} { source $design_floorplan }
 
 foreach lef $layout_lefs {
     read_lef $lef
 }
 read_liberty library.lib
-if {$macro_master ne ""} { read_liberty macro.lib }
+foreach lib $macro_liberties { read_liberty $lib }
+if {$pad_liberty ne ""} { read_liberty $pad_liberty }
 read_verilog mapped.v
 if {[info exists fixture_netlist] && $fixture_netlist ne ""} { read_verilog $fixture_netlist }
 link_design $design_top
@@ -13,24 +16,30 @@ read_sdc constraints.sdc
 
 initialize_floorplan -die_area $die_area -core_area $core_area -site $floorplan_site
 configure_tracks_and_routing
-if {$macro_master ne ""} {
-    set macros {}
-    foreach inst [[ord::get_db_block] getInsts] {
-        if {[[$inst getMaster] getName] eq $macro_master} { lappend macros $inst }
-    }
-    if {[info exists macro_placements] && [llength $macro_placements]} {
-        if {[llength $macros] != [llength $macro_placements]} { error "Unexpected SRAM count" }
-        foreach placement $macro_placements {
-            lassign $placement instance x y
-            place_macro -macro_name $instance -location [list $x $y]
+set packaged [llength [info procs place_design_floorplan]]
+if {$packaged} {
+    # The design floorplan owns the pad ring, macro and decoration placement.
+    place_design_floorplan
+} else {
+    if {$macro_master ne ""} {
+        set macros {}
+        foreach inst [[ord::get_db_block] getInsts] {
+            if {[[$inst getMaster] getName] eq $macro_master} { lappend macros $inst }
         }
-    } else {
-        if {[llength $macros] != 1} { error "Expected one $macro_master instance" }
-        place_macro -macro_name [[lindex $macros 0] getName] -location $macro_location
+        if {[info exists macro_placements] && [llength $macro_placements]} {
+            if {[llength $macros] != [llength $macro_placements]} { error "Unexpected SRAM count" }
+            foreach placement $macro_placements {
+                lassign $placement instance x y
+                place_macro -macro_name $instance -location [list $x $y]
+            }
+        } else {
+            if {[llength $macros] != 1} { error "Expected one $macro_master instance" }
+            place_macro -macro_name [[lindex $macros 0] getName] -location $macro_location
+        }
     }
+    place_platform_pins
 }
-place_platform_pins
-create_platform_power_grid
+create_platform_power_grid $packaged
 
 global_placement -density $placement_density
 estimate_parasitics -placement
@@ -63,5 +72,10 @@ if {$violations != 0} {
     error "Detailed routing has $violations DRC violations"
 }
 puts "Detailed routing complete with zero OpenROAD detailed-router violations."
+if {$packaged} {
+    # Fill the rows so the die has continuous wells and supply rails.
+    filler_placement $filler_cells
+    check_placement
+}
 write_db layout.odb
 write_def viewer/$design_top.def

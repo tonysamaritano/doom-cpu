@@ -27,6 +27,7 @@ include(cmake/designs/RiscDoomFetch.cmake)
 include(cmake/designs/RiscDoomLsu.cmake)
 include(cmake/designs/RiscDoomCore.cmake)
 include(cmake/designs/RiscDoomSoc.cmake)
+include(cmake/designs/RiscDoomChip.cmake)
 include(cmake/flows/Simulation.cmake)
 include(tests/rtl/risc_doom/core/Proof.cmake)
 include(tests/rtl/risc_doom/fetch/Proof.cmake)
@@ -217,6 +218,26 @@ add_custom_target(${cache_target}-signed DEPENDS "${signed_dir}/signed-viewer.zi
 add_dependencies(${cache_target}-signed ${cache_target})
 
 include(cmake/flows/CircuitActivity.cmake)
+
+doom_cpu_add_platform(data45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/data-sram-assets.cmake"
+    FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
+doom_cpu_bind_memory_macro(nangate45 sram
+    MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/sram-bank.v"
+    LIBERTY "${DOOM_CPU_DATA45_MACRO_LIB}" LEF "${DOOM_CPU_DATA45_MACRO_LEF}")
+doom_cpu_add_platform(io45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/io-assets.cmake"
+    FALLBACK_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/io")
+doom_cpu_bind_pad_cells(nangate45 chip_pads
+    MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/io-pads.v"
+    LIBERTY "${DOOM_CPU_IO45_PAD_LIB}" LEF "${DOOM_CPU_IO45_PAD_LEF}")
+doom_cpu_add_synthesis(rd32imd-tp1-chip-nangate45-synth
+    DESIGN risc_doom_chip CONFIG rd32imd-tp1-chip PLATFORM nangate45)
+doom_cpu_add_chip_plan(rd32imd-tp1-chip-nangate45-plan
+    SYNTHESIS rd32imd-tp1-chip-nangate45-synth
+    SPEC "${PROJECT_SOURCE_DIR}/cmake/designs/rd32imd-tp1-chip.json")
+doom_cpu_add_physical(rd32imd-tp1-chip-nangate45
+    SYNTHESIS rd32imd-tp1-chip-nangate45-synth
+    SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/rd32imd-tp1-chip-physical.cmake"
+    VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl")
 
 if(BUILD_TESTING)
     include(tests/Project.cmake)

@@ -11,6 +11,7 @@ doom_cpu_add_rtl_block(NAME risc_doom_soc SOURCES "../../rtl/soc/risc_doom_soc.v
 doom_cpu_add_design(NAME risc_doom_soc ROOT risc_doom_soc TOP risc_doom_soc HDL verilog-2005)
 
 doom_cpu_add_rtl_block(NAME sram SOURCES "../../rtl/memory/sram.v" DEPENDS sram_arbiter)
+doom_cpu_add_memory_macro(sram BLOCK sram)
 doom_cpu_add_rtl_block(NAME external_rom)
 doom_cpu_register_soc_rtl_instances(
     rom0=external_rom sram0=sram uart0=uart spi0=spi dma0=dma_controller tp0=texel_pipeline
@@ -90,3 +91,7 @@ foreach(ladder IN LISTS ladders)
         endif()
     endforeach()
 endforeach()
+
+# The packaged TP1 SoC uses the indexed ROM window and banked on-die SRAM.
+doom_cpu_add_soc_config(rd32imd-tp1-chip CORE rd32imd BSP rd32i-base
+    ROM_REGION index_rom MEMORIES index_rom doom_sram STACK_REGION doom_sram PERIPHERALS uart0 tp1)
