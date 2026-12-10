@@ -136,12 +136,20 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
       cells: ids => ids.reduce((n, id) => n + (g.counts[g.ids.indexOf(id)] ?? 0), 0)
     };
   })() : null;
+  // Callouts stay up from their reveal until `to` and follow the camera:
+  // every frame projects each dot from its subsystem's exploded layer. A
+  // label keeps the side it is given (`side`, or the side of the frame its
+  // part is on), and labels on one side stack without overlapping, in the
+  // order their parts appear from top to bottom.
   function callouts(t, stage) {
     const u = H / 1080;   // sizes are set at 1080p and scale with the frame
+    const safe = 0.05 * W, gap = 132 * u;
+    const display = "extra-condensed 900 " + 76 * u + "px Archivo, 'Arial Narrow', sans-serif";
+    const placed = [];
     for (const label of edit.labels ?? []) {
       if (!label.groups) continue;
-      // The leader draws out, the words follow, then both fade; short
-      // callouts compress the same beats.
+      // The leader draws out and the words follow; short callouts compress
+      // the same beats.
       const span = label.to - label.from, k = Math.min(1, span / 1.6);
       const out = 1 - fadeIn(t, label.to - 0.45 * k, label.to);
       const draw = smooth(fadeIn(t, label.from, label.from + 0.4 * k)) * out;
@@ -153,22 +161,28 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
         .add(new THREE.Vector3(0, rise + lift(label.height ?? 1), 0)).project(camera);
       if (p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1) continue;
       const x = (p.x + 1) / 2 * W, y = (1 - p.y) / 2 * H;
-      // Leaders go to the margin on the side the part is on, never across it,
-      // and the words stay inside a 5% safe area.
       const name = String(label.text).toUpperCase();
       ctx.save();
       // The font shorthand resets stretch, so it carries the width itself.
-      ctx.font = "extra-condensed 900 " + 76 * u + "px Archivo, 'Arial Narrow', sans-serif";
+      ctx.font = display;
       const width = ctx.measureText(name).width + 18 * u;
       ctx.restore();
-      const safe = 0.05 * W;
-      const marginOn = side => side > 0
+      const side = label.side ?? (x > W / 2 ? 1 : -1);
+      // Leaders go to the margin, never across the part; words stay inside
+      // a 5% safe area.
+      const margin = side > 0
         ? Math.min(W - safe - width, Math.max(x + 80 * u, W - (label.margin ?? 0.26) * W))
         : Math.max(safe + width, Math.min(x - 80 * u, (label.margin ?? 0.26) * W));
-      let side = label.side ?? (x > W / 2 ? 1 : -1);
-      if ((side > 0 ? marginOn(side) < x + 40 * u : marginOn(side) > x - 40 * u) && label.side === undefined) side = -side;
-      const margin = marginOn(side);
-      const ey = Math.min(H - 150 * u, Math.max(150 * u, y + (label.rise ?? -60) * u));
+      placed.push({ label, name, x, y, side, margin, ey: y + (label.rise ?? -60) * u, draw, words, out });
+    }
+    for (const side of [-1, 1]) {
+      const column = placed.filter(c => c.side === side).sort((a, b) => a.ey - b.ey);
+      const top = 150 * u, bottom = H - 150 * u;
+      column.forEach((c, i) => { c.ey = Math.max(c.ey, top, i ? column[i - 1].ey + gap : -Infinity); });
+      for (let i = column.length - 1; i >= 0; --i)
+        column[i].ey = Math.min(column[i].ey, i < column.length - 1 ? column[i + 1].ey - gap : bottom);
+    }
+    for (const { label, name, x, y, side, margin, ey, draw, words, out } of placed) {
       const knee = [x + side * Math.min(60 * u, Math.abs(margin - x) / 3), ey];
       const path = [[x, y], knee, [margin, ey]];
       const lengths = path.slice(1).map((q, i) => Math.hypot(q[0] - path[i][0], q[1] - path[i][1]));
@@ -191,8 +205,8 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
       }
       ctx.stroke();
       ctx.globalAlpha = words;
-      const align = side > 0 ? "left" : "right", tx = margin + side * 18 * u;
-      ctx.textAlign = align;
+      const tx = margin + side * 18 * u;
+      ctx.textAlign = side > 0 ? "left" : "right";
       ctx.fontKerning = "normal";
       ctx.textBaseline = "alphabetic";
       ctx.shadowColor = "rgba(0,0,0,0.55)";
@@ -207,8 +221,7 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
       ctx.fillStyle = TBT.red;
       ctx.fillRect(side > 0 ? tx : tx - 13 * u, ey - 29 * u, 13 * u, 13 * u);
       ctx.letterSpacing = "0px";
-      // The font shorthand resets stretch, so it carries the width itself.
-      ctx.font = "extra-condensed 900 " + 76 * u + "px Archivo, 'Arial Narrow', sans-serif";
+      ctx.font = display;
       ctx.fillStyle = TBT.ink;
       ctx.fillText(name, tx, ey + 62 * u);
       ctx.restore();

@@ -93,9 +93,11 @@ const shot = new Shot({ title: "RD32I: the base chip", trace: { from: bake.from,
   .hold(0.35, { fade: 0 })
   .cue(liveAt, { live: 0 })
   .cue(liveAt + 0.6, { live: 1 });
+// Each stage stays labelled once revealed, highlighted only while it is new.
+// Labels alternate sides so the five stack evenly in the margins.
 STAGES.forEach((stage, i) => {
   const from = calloutsAt + STEP * i;
-  shot.callout(stage.text, stage.groups, from, from + SHOW, { tag: stage.tag });
+  shot.callout(stage.text, stage.groups, from, end, { tag: stage.tag, focus: SHOW, side: i % 2 ? 1 : -1 });
 });
 shot.voice(vo);
 console.log(await writeShot(output, shot));

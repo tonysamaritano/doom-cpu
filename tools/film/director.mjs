@@ -143,8 +143,10 @@ export class Shot {
     }
     return this;
   }
-  // A redline callout naming subsystems on the exploded stack (style "tbt"):
-  // { text, tag, groups, from, to, emphasis, side, margin, rise }.
+  // A redline callout naming subsystems on the exploded stack: { text, tag,
+  // groups, from, to, emphasis, focus, side, margin, rise }. It stays up
+  // until `to`, following the camera; `focus` limits its emphasis to the
+  // reveal.
   callout(text, groups, from, to, extra = {}) {
     if (!(to > from)) throw Error(`Callout ${text} needs from < to`);
     (this.labels ??= []).push({ from: +from.toFixed(3), to: +to.toFixed(3), text, groups, emphasis: 1, ...extra });

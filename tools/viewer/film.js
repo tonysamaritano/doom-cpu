@@ -53,12 +53,15 @@
       return { name, from, mix: smoother(clamp01((t - key.t) / key.dissolve)) };
     return { name, mix: 1 };
   }
-  // Labels with `emphasis` dim every subsystem but theirs while they show.
+  // A callout with `emphasis` dims every subsystem but its own for `focus`
+  // seconds from its reveal (the whole time it is up by default).
   function emphasisAt(t) {
     let best = null;
     for (const label of edit.labels ?? []) {
       if (!label.emphasis || !label.groups) continue;
-      const amount = label.emphasis * Math.min(clamp01((t - label.from) / 0.6), clamp01((label.to - t) / 0.6));
+      const until = label.from + (label.focus ?? label.to - label.from);
+      const ramp = Math.min(0.6, (until - label.from) / 3);
+      const amount = label.emphasis * Math.min(clamp01((t - label.from) / ramp), clamp01((until - t) / ramp));
       if (amount > (best?.amount ?? 0)) best = { groups: label.groups, amount };
     }
     return best;

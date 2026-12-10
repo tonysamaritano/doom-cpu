@@ -82,6 +82,8 @@ function resolveFilmShot(defaults, shot, activity, layout) {
     if (!Array.isArray(label.groups) || !label.groups.length || label.groups.some(id => !known.has(id)))
       throw Error("Unknown subsystem in callout " + JSON.stringify(label.text));
     if (!(label.to > label.from)) throw Error("Callout " + JSON.stringify(label.text) + " needs from < to");
+    if ("focus" in label && !(label.focus > 0)) throw Error("Callout " + JSON.stringify(label.text) + " needs a positive focus");
+    if ("side" in label && label.side !== -1 && label.side !== 1) throw Error("Callout side is -1 (left) or 1 (right)");
   }
   for (const key of edit.camera) if ("dissolve" in key && !(key.dissolve > 0 && "mode" in key))
     throw Error("dissolve needs a mode and a positive duration");
