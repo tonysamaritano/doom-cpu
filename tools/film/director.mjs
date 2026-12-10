@@ -144,7 +144,8 @@ export class Shot {
     return this;
   }
   // A redline callout naming subsystems on the exploded stack: { text, tag,
-  // groups, from, to, emphasis, focus, side, margin, rise }. It stays up
+  // groups, from, to, emphasis, focus, side, margin, rise, color }. `color`
+  // is "subsystem" (the first group's chip colour), a CSS colour or [r, g, b]. It stays up
   // until `to`, following the camera; `focus` limits its emphasis to the
   // reveal.
   callout(text, groups, from, to, extra = {}) {

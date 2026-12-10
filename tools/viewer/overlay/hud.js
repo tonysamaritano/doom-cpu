@@ -133,7 +133,9 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
       },
       // Height of a group's layer above the die, as signal-modes.js lifts it.
       lift: (group, explode) => (layers[group] ?? 0) * stack.size * SUBSYSTEM_LAYER * clamp01(explode),
-      cells: ids => ids.reduce((n, id) => n + (g.counts[g.ids.indexOf(id)] ?? 0), 0)
+      cells: ids => ids.reduce((n, id) => n + (g.counts[g.ids.indexOf(id)] ?? 0), 0),
+      // A subsystem's legend colour, as the viewer's legend shows it.
+      color: id => new THREE.Color(...g.colors[g.ids.indexOf(id)]).getStyle()
     };
   })() : null;
   // Callouts stay up from their reveal until `to` and follow the camera:
@@ -173,7 +175,11 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
       const margin = side > 0
         ? Math.min(W - safe - width, Math.max(x + 80 * u, W - (label.margin ?? 0.26) * W))
         : Math.max(safe + width, Math.min(x - 80 * u, (label.margin ?? 0.26) * W));
-      placed.push({ label, name, x, y, side, margin, ey: y + (label.rise ?? -60) * u, draw, words, out });
+      // Text colour: "subsystem" takes the first group's chip colour, a CSS
+      // colour or [r, g, b] (0–1) sets it, and the default is TBT ink.
+      const color = label.color === "subsystem" ? subsystems.color(label.groups[0])
+        : Array.isArray(label.color) ? new THREE.Color(...label.color).getStyle() : label.color ?? TBT.ink;
+      placed.push({ label, name, x, y, side, margin, ey: y + (label.rise ?? -60) * u, draw, words, out, color });
     }
     for (const side of [-1, 1]) {
       const column = placed.filter(c => c.side === side).sort((a, b) => a.ey - b.ey);
@@ -182,7 +188,7 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
       for (let i = column.length - 1; i >= 0; --i)
         column[i].ey = Math.min(column[i].ey, i < column.length - 1 ? column[i + 1].ey - gap : bottom);
     }
-    for (const { label, name, x, y, side, margin, ey, draw, words, out } of placed) {
+    for (const { label, name, x, y, side, margin, ey, draw, words, out, color } of placed) {
       const knee = [x + side * Math.min(60 * u, Math.abs(margin - x) / 3), ey];
       const path = [[x, y], knee, [margin, ey]];
       const lengths = path.slice(1).map((q, i) => Math.hypot(q[0] - path[i][0], q[1] - path[i][1]));
@@ -222,7 +228,7 @@ function filmHud(ctx, W, H, { edit, activity, layout, stack, camera, lift, stage
       ctx.fillRect(side > 0 ? tx : tx - 13 * u, ey - 29 * u, 13 * u, 13 * u);
       ctx.letterSpacing = "0px";
       ctx.font = display;
-      ctx.fillStyle = TBT.ink;
+      ctx.fillStyle = color;
       ctx.fillText(name, tx, ey + 62 * u);
       ctx.restore();
     }

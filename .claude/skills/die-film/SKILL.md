@@ -131,7 +131,9 @@ called out one at a time, then the stack runs the trace.
   dot on the subsystem at its exploded height and a leader to the margin. The
   tag is JetBrains Mono 600 with the measured cell count, and the name is
   Archivo ExtraCondensed Black. While a callout is up its subsystem brightens
-  and the rest step back. Show one callout at a time.
+  and the rest step back. Show one callout at a time. `color: "subsystem"`
+  sets the name in its stage's chip colour (the legend's); a CSS colour or
+  `[r, g, b]` sets any other.
 - Iterate with low-res renders (`--preview` writes 960×540; the overlays
   scale). Render 1080p only for a final. Delete review MP4s when done.
 - `live` (0–1) fades the recorded switching into the subsystems view, mixed

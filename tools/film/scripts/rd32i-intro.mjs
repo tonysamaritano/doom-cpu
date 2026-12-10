@@ -97,7 +97,8 @@ const shot = new Shot({ title: "RD32I: the base chip", trace: { from: bake.from,
 // Labels alternate sides so the five stack evenly in the margins.
 STAGES.forEach((stage, i) => {
   const from = calloutsAt + STEP * i;
-  shot.callout(stage.text, stage.groups, from, end, { tag: stage.tag, focus: SHOW, side: i % 2 ? 1 : -1 });
+  shot.callout(stage.text, stage.groups, from, end, { tag: stage.tag, focus: SHOW, side: i % 2 ? 1 : -1,
+    color: "subsystem" });
 });
 shot.voice(vo);
 console.log(await writeShot(output, shot));

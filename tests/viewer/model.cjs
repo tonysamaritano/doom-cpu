@@ -60,6 +60,10 @@ const viewer = require("../../tools/viewer/node.cjs");
     camera: [{ t: 0, pos: [0, -10, 10], look: [0, 0, 0] }] };
   const resolve = extra => viewer.resolveFilmShot({}, { ...base, ...extra }, bake);
   resolve({ labels: [{ from: 0, to: 1, text: "Fetch", groups: ["fetch"] }] });
+  resolve({ labels: [{ from: 0, to: 1, text: "Fetch", groups: ["fetch"], color: "subsystem" }] });
+  resolve({ labels: [{ from: 0, to: 1, text: "Fetch", groups: ["fetch"], color: [1, 0.5, 0] }] });
+  assert.throws(() => resolve({ labels: [{ from: 0, to: 1, text: "Fetch", groups: ["fetch"], color: [2, 0, 0] }] }),
+    /Callout color/);
   assert.throws(() => resolve({ labels: [{ from: 0, to: 1, text: "X", groups: ["nope"] }] }), /Unknown subsystem/);
   assert.throws(() => resolve({ camera: [...base.camera, { t: 0.5, dissolve: 1 }] }), /dissolve/);
   assert.throws(() => resolve({ labels: [{ from: 0, to: 1, text: "IF", stage: 0 }] }), /pipeline occupancy/);
