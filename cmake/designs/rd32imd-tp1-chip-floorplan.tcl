@@ -42,6 +42,19 @@ proc chip_memory {master count} {
     return [lsort -dictionary $names]
 }
 
+proc keepout_sram_metal2 {name} {
+    set block [ord::get_db_block]
+    set layer [[$block getTech] findLayer metal2]
+    set box [[$block findInst $name] getBBox]
+    # These SRAMs have Metal3 signal pins and no Metal2 pins. Their Metal2
+    # obstruction ends at the macro edge. Leave one minimum wire plus
+    # clearance outside it so the router cannot use a tight edge track.
+    set margin [ord::microns_to_dbu 0.14]
+    odb::dbObstruction_create $block $layer \
+        [expr {[$box xMin] - $margin}] [expr {[$box yMin] - $margin}] \
+        [expr {[$box xMax] + $margin}] [expr {[$box yMax] + $margin}]
+}
+
 proc place_design_floorplan {} {
     chip_pads
 
@@ -50,10 +63,13 @@ proc place_design_floorplan {} {
     set bank 0
     foreach name [chip_memory $::macro_master 128] {
         set col [expr {$bank / 16}]
-        set x [lindex {180 360 540 720 1720 1900 2080 2260} $col]
+        # Shift column 5 by half a Metal2 pitch. Its old phase put the
+        # adjacent track 60 nm from the obstruction, below the 70 nm rule.
+        set x [lindex {180 360 540 720 1720 1900.095 2080 2260} $col]
         set y [expr {180 + 144 * ($bank % 16)}]
         set orientation [expr {$col < 4 ? "MY" : "R0"}]
         place_macro -macro_name $name -location [list $x $y] -orientation $orientation
+        keepout_sram_metal2 $name
         incr bank
     }
 

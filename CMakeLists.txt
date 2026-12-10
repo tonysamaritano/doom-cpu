@@ -160,17 +160,6 @@ doom_cpu_add_physical(risc-doom-core-rd32im-nangate45
 
 doom_cpu_add_platform(sram45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/characterization-assets.cmake"
     FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
-foreach(config IN ITEMS rd32i rd32imd)
-    if(config STREQUAL "rd32i")
-        set(core_synthesis risc-doom-core-nangate45-synth)
-    else()
-        set(core_synthesis risc-doom-core-rd32imd-nangate45-synth)
-    endif()
-    doom_cpu_add_physical(risc-doom-core-${config}-nangate45-characterization
-        SYNTHESIS ${core_synthesis}
-        SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-characterization.cmake")
-    add_dependencies(risc-doom-core-${config}-nangate45-characterization sram45_platform)
-endforeach()
 
 doom_cpu_add_simulation(instruction-cache-sim DESIGN instruction_cache CONFIG four-lines)
 doom_cpu_add_platform(cache45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-assets.cmake"
@@ -196,6 +185,23 @@ foreach(ladder IN LISTS ladders)
             DESIGN risc_doom_core CONFIG ${rung} PLATFORM xc7-estimate)
     endforeach()
 endforeach()
+set(video_cores rd32i-history-0-base rd32im-history-0-base rd32imd-history-0-base rd32imd)
+foreach(config IN ITEMS rd32i-history-0-base rd32im-history-0-base)
+    doom_cpu_add_synthesis(risc-doom-core-${config}-nangate45-synth
+        DESIGN risc_doom_core CONFIG ${config} PLATFORM nangate45)
+endforeach()
+foreach(config IN ITEMS rd32i ${video_cores})
+    if(config STREQUAL "rd32i")
+        set(core_synthesis risc-doom-core-nangate45-synth)
+    else()
+        set(core_synthesis risc-doom-core-${config}-nangate45-synth)
+    endif()
+    doom_cpu_add_physical(risc-doom-core-${config}-nangate45-characterization
+        SYNTHESIS ${core_synthesis}
+        SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-characterization.cmake")
+    add_dependencies(risc-doom-core-${config}-nangate45-characterization sram45_platform)
+endforeach()
+
 include(tests/firmware/MicroarchSweep.cmake)
 doom_cpu_add_microarch_sweep(history doom-index-uncompressed-rd32imd benchmark-doom-index-rd32imd
     TABLE_SHA256 1665026ec9eb1aec026ec1bf8b6e3d0abb8101614dc45e78129855c509343d8c)
@@ -238,6 +244,11 @@ doom_cpu_add_physical(rd32imd-tp1-chip-nangate45
     SYNTHESIS rd32imd-tp1-chip-nangate45-synth
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/rd32imd-tp1-chip-physical.cmake"
     VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl")
+
+add_custom_target(doom-video-layouts DEPENDS rd32imd-tp1-chip-nangate45)
+foreach(config IN LISTS video_cores)
+    add_dependencies(doom-video-layouts risc-doom-core-${config}-nangate45-characterization)
+endforeach()
 
 if(BUILD_TESTING)
     include(tests/Project.cmake)

@@ -26,6 +26,9 @@ function(doom_cpu_add_physical target)
     get_property(pad_lib TARGET "${PHYSICAL_SYNTHESIS}" PROPERTY DOOM_CPU_PAD_LIBERTY)
     get_property(pad_lef TARGET "${PHYSICAL_SYNTHESIS}" PROPERTY DOOM_CPU_PAD_LEF)
     include("${PHYSICAL_SETTINGS}")
+    if(NOT DEFINED route_threads)
+        set(route_threads 2)
+    endif()
     set(lefs ${DOOM_CPU_${platform_prefix}_LEFS} ${macro_lef} ${pad_lef})
     if("${liberty}" STREQUAL "" OR "${lefs}" STREQUAL "" OR NOT EXISTS "${platform_settings}")
         message(FATAL_ERROR "No physical design settings for platform '${PLATFORM}'")
@@ -134,7 +137,7 @@ function(doom_cpu_add_physical target)
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${scripts}/chip.tcl" "${work_dir}/chip.tcl"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${inputs}" "${work_dir}/inputs.tcl"
         COMMAND "${Python3_EXECUTABLE}" -B "${scripts}/run.py" ${runner_args}
-            --work-dir "${work_dir}" --script "${work_dir}/route.tcl" --threads 2 --log "${route_log}"
+            --work-dir "${work_dir}" --script "${work_dir}/route.tcl" --threads ${route_threads} --log "${route_log}"
         COMMAND "${CMAKE_COMMAND}" -E touch "${route_stamp}"
         DEPENDS "${PHYSICAL_SYNTHESIS}" "${MAPPED_NETLIST}" "${OPENROAD_LINK_REPORT}"
             "${liberty}" ${macro_lib} ${pad_lib} ${lefs} ${fixture_source} ${floorplan} "${PHYSICAL_SETTINGS}" "${constraints}"

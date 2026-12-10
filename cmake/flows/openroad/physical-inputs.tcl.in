@@ -11,3 +11,4 @@ set placement_density @placement_density@
 set placement_seed {@placement_seed@}
 set pad_liberty {@pad_liberty@}
 set design_floorplan {@floorplan_file@}
+set signal_routing_layers {@signal_routing_layers@}

@@ -16,6 +16,9 @@ read_sdc constraints.sdc
 
 initialize_floorplan -die_area $die_area -core_area $core_area -site $floorplan_site
 configure_tracks_and_routing
+if {$signal_routing_layers ne ""} {
+    set_routing_layers -signal $signal_routing_layers -clock metal3-metal6
+}
 set packaged [llength [info procs place_design_floorplan]]
 if {$packaged} {
     # The design floorplan owns the pad ring, macro and decoration placement.
@@ -62,6 +65,9 @@ detailed_placement
 check_placement
 global_connect
 global_route
+if {$packaged} {
+    write_db global-route.odb
+}
 detailed_route -output_drc drc.rpt
 
 if {![design_is_routed]} {
@@ -69,6 +75,10 @@ if {![design_is_routed]} {
 }
 set violations [detailed_route_num_drvs]
 if {$violations != 0} {
+    if {$packaged} {
+        write_db drc-failed.odb
+        write_def drc-failed.def
+    }
     error "Detailed routing has $violations DRC violations"
 }
 puts "Detailed routing complete with zero OpenROAD detailed-router violations."

@@ -233,6 +233,26 @@ logo's site before placement and power routing, following the
 [Tiny Tapeout silicon art workflow](https://tinytapeout.com/guides/creating-silicon-art/).
 Build `rd32imd-tp1-chip-nangate45-plan` for the area and pad-count estimate.
 
+### Processor layouts for the video
+
+Build the five layouts with `cmake --build --preset default --target doom-video-layouts`.
+The four core layouts share the 370 × 300 µm characterization floorplan, the
+same two SRAM macros and the same placement seed. The unoptimized cores use
+the history ladder's starting pipeline with their respective ISA extensions.
+The optimized core uses the shipping RD32IMD pipeline.
+
+| Video label | Target |
+|---|---|
+| RD32I (unoptimized) | `risc-doom-core-rd32i-history-0-base-nangate45-characterization` |
+| RD32IM (unoptimized) | `risc-doom-core-rd32im-history-0-base-nangate45-characterization` |
+| RD32IMD (unoptimized) | `risc-doom-core-rd32imd-history-0-base-nangate45-characterization` |
+| RD32IMD (optimized) | `risc-doom-core-rd32imd-nangate45-characterization` |
+| RD32IMD-TP1 | `rd32imd-tp1-chip-nangate45` |
+
+Each target writes a viewer ZIP with the DEF and matching LEFs under
+`build/targets/<target>/`. The TP1 bundle includes its full pad ring and
+silicon art.
+
 ### Signed instruction-cache layout
 
 The optional `risc-doom-core-rd32im-icache-nangate45-signed` target imports the [2016 DOOM series vector](https://commons.wikimedia.org/wiki/File:Doom_%E2%80%93_Game%E2%80%99s_logo.svg), credited to id Software and Bethesda. The [vendored SVG](cmake/platforms/nangate45/artwork/doom.svg) supplies the contours. Metal10 strokes sample the silhouette in a field of isolated squares at the northeast edge. The signed DEF extends the original die on the north side, preserving all routed geometry. This is a visualization variant. Bond pads, a seal ring and foundry signoff require a chip-level floorplan.

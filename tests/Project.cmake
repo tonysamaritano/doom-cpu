@@ -60,15 +60,13 @@ add_test(NAME soc.firmware_map COMMAND "${CMAKE_COMMAND}"
     -P "${CMAKE_CURRENT_LIST_DIR}/cmake/FirmwareSocMap.cmake")
 
 
-foreach(case IN ITEMS unbound two-modules)
+foreach(case IN ITEMS unbound unbound-second)
     add_test(NAME synthesis.memory_macro.reject.${case}
         COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/cmake/memory-macro"
             -B "${PROJECT_BINARY_DIR}/targets/test-memory-macro-${case}" "-DCASE=${case}")
 endforeach()
-set_tests_properties(synthesis.memory_macro.reject.unbound PROPERTIES
+set_tests_properties(synthesis.memory_macro.reject.unbound synthesis.memory_macro.reject.unbound-second PROPERTIES
     PASS_REGULAR_EXPRESSION "has no binding for memory macro[ \r\n]+'texel_colormap_bank'")
-set_tests_properties(synthesis.memory_macro.reject.two-modules PROPERTIES
-    PASS_REGULAR_EXPRESSION "supports one memory macro")
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 

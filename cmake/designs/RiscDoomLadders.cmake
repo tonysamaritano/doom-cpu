@@ -14,3 +14,12 @@ doom_cpu_add_core_ladder(history BASE rd32imd
     STEP predict branch_predict=backward COMMIT cb89aaf
     BRANCH icache icache_index_bits=9 COMMIT 255dd16
 )
+
+# Match the starting pipeline across the three instruction sets for the
+# physical comparison. RD32IMD already has a profile at that rung.
+get_property(history_rungs GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.RUNGS)
+list(GET history_rungs 0 history_start)
+get_property(early_pipeline GLOBAL PROPERTY "DOOM_CPU_CORE_LADDERS.history.${history_start}.DELTA")
+foreach(isa IN ITEMS rd32i rd32im)
+    doom_cpu_add_derived_core_profile(${isa}-history-0-base ${isa} MICROARCH ${early_pipeline})
+endforeach()
