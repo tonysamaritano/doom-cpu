@@ -1,45 +1,62 @@
 // "Coming up": the five chip designs on a turntable, the later ones' stats
-// pixelated, then RD32I and RD32IM lift out of the ring into a comparison
-// that rises into subsystems and calls out what changed.
+// pixelated, then two of them lift out of the ring into a comparison that
+// rises into subsystems and calls out what changed.
 //
-//   node tools/film/scripts/coming-up.mjs shot.json stand-in.zip [id=viewer.zip ...]
-//        [--compare a,b] [--preview]
+//   node tools/film/scripts/coming-up.mjs shot.json [--targets build/targets]
+//        [id=viewer.zip ...] [stand-in.zip] [--compare a,b] [--preview]
 //
-// The stand-in bundle is drawn for every chip whose design is not routed yet,
-// at that chip's simulated die size. id=viewer.zip gives a routed chip its own
-// bundle, drawn at its measured die size. --compare picks the pair that lifts
-// out (default rd32i,rd32im). --preview writes a 960×540 shot.
+// --targets reads each chip's routed bundle from <dir>/<target>/<target>-viewer.zip.
+// id=viewer.zip gives one chip a bundle of its own. A chip with neither draws
+// the stand-in bundle at its simulated die size. --compare picks the pair
+// that lifts out (default rd32i,rd32im). --preview writes a 960×540 shot.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import viewer from "../../viewer/node.cjs";
 import { Lineup, writeShot } from "../director.mjs";
 
-const usage = "Usage: node coming-up.mjs shot.json stand-in.zip [id=viewer.zip ...] [--compare a,b] [--preview]";
+const usage = "Usage: node coming-up.mjs shot.json [--targets dir] [id=viewer.zip ...] [stand-in.zip] [--compare a,b] [--preview]";
 const args = process.argv.slice(2), preview = args.includes("--preview");
-const pairAt = args.indexOf("--compare");
-const pair = pairAt < 0 ? ["rd32i", "rd32im"] : (args[pairAt + 1] ?? "").split(",");
-const positional = args.filter((a, i) => a !== "--preview" && i !== pairAt && i !== pairAt + 1);
-const [output, standIn, ...routed] = positional;
-if (!standIn || pair.length !== 2) throw Error(usage);
-const own = new Map(routed.map(a => {
+const option = name => { const at = args.indexOf(name); return at < 0 ? null : args[at + 1] ?? ""; };
+const pair = (option("--compare") ?? "rd32i,rd32im").split(",");
+const targets = option("--targets");
+const optionValues = new Set(["--compare", "--targets"].flatMap(n => args.indexOf(n) < 0 ? [] : [args.indexOf(n), args.indexOf(n) + 1]));
+const positional = args.filter((a, i) => a !== "--preview" && !optionValues.has(i));
+const [output, ...rest] = positional;
+const standIn = rest.find(a => !a.includes("="));
+const own = new Map(rest.filter(a => a.includes("=")).map(a => {
   const at = a.indexOf("=");
   if (at < 1) throw Error(usage);
   return [a.slice(0, at), a.slice(at + 1)];
 }));
+if (!output || pair.length !== 2) throw Error(usage);
 
-// Die sizes (µm) simulate each design on the stand-in layout until it is
-// routed; a routed chip's own bundle replaces both. RD32I is about 800 µm and
-// RD32IMD-TP0 about 2.6 mm; the rest, and every frame rate but RD32I's
-// example 3.9, are placeholders until those designs are benchmarked. Later
-// chips' stats and frame rates stay pixelated in the ring.
+// Each chip's routed target, and the die size (µm) it is drawn at on the
+// stand-in until it is routed. Every frame rate but RD32I's example 3.9 is a
+// placeholder until the designs are benchmarked. Later chips' stats and frame
+// rates stay pixelated in the ring.
 const CHIPS = [
-  { id: "rd32i", name: "RD32I", die: [800, 800], fps: 3.9 },
-  { id: "rd32im", name: "RD32IM", die: [1000, 1000], fps: 9.9, redact: ["stats", "fps"] },
-  { id: "rd32imd", name: "RD32IMD", die: [1300, 1300], fps: 9.9, redact: ["stats", "fps"] },
-  { id: "rd32imd-tp0", name: "RD32IMD-TP0", die: [2600, 2600], fps: 9.9, redact: ["stats", "fps"] },
-  { id: "rd32imd-tp1", name: "RD32IMD-TP1", die: [2800, 2800], fps: 9.9, redact: ["name", "stats", "fps"] }
+  { id: "rd32i", name: "RD32I", target: "rd32i-rev1-chip-nangate45", die: [800, 800], fps: 3.9 },
+  { id: "rd32im", name: "RD32IM", target: "rd32im-unoptimized-chip-nangate45", die: [800, 800], fps: 9.9,
+    redact: ["stats", "fps"] },
+  { id: "rd32imd", name: "RD32IMD", target: "rd32imd-unoptimized-chip-nangate45", die: [800, 800], fps: 9.9,
+    redact: ["stats", "fps"] },
+  { id: "rd32imd-opt", name: "RD32IMD OPT", target: "rd32imd-optimized-chip-nangate45", die: [800, 800], fps: 9.9,
+    redact: ["stats", "fps"] },
+  { id: "rd32imd-tp1", name: "RD32IMD-TP1", target: "rd32imd-tp1-chip-nangate45", die: [2600, 2600], fps: 9.9,
+    redact: ["name", "stats", "fps"] }
 ];
 for (const id of [...own.keys(), ...pair])
   if (!CHIPS.some(c => c.id === id)) throw Error("Unknown chip " + id);
-const files = CHIPS.map(c => own.get(c.id) ?? standIn);
+const routedBundle = chip => {
+  if (own.has(chip.id)) return own.get(chip.id);
+  const file = targets && join(targets, chip.target, chip.target + "-viewer.zip");
+  return file && existsSync(file) ? file : null;
+};
+for (const chip of CHIPS) {
+  chip.bundle = routedBundle(chip);
+  if (!chip.bundle && !standIn) throw Error("No bundle for " + chip.id + " and no stand-in");
+}
+const files = CHIPS.map(c => c.bundle ?? standIn);
 const bundles = [...new Set(files)];
 const [from, to] = pair;
 const indexOf = id => CHIPS.findIndex(c => c.id === id);
@@ -56,8 +73,8 @@ if (!improved) console.log("Stand-in chips are identical: highlighting fetch for
 
 const lineup = new Lineup({ title: "Coming up", preview, bundles });
 CHIPS.forEach((chip, i) => {
-  const { die, ...rest } = chip;
-  lineup.chip(chip.id, { ...rest, ...(own.has(chip.id) ? {} : { die }), bundle: bundles.indexOf(files[i]) });
+  const { die, target, bundle, ...fields } = chip;
+  lineup.chip(chip.id, { ...fields, ...(bundle ? {} : { die }), bundle: bundles.indexOf(files[i]) });
 });
 lineup.compare([from, to], { highlight });
 

@@ -168,4 +168,10 @@ into a side-by-side comparison in the same continuous shot. Script it with
   callout shows its measured cell change.
 - Build with `node tools/film/build.mjs lineup.json out.html`. Chips that share
   a bundle share one scene, so stand-in lineups stay small.
+- The five video chips: `node tools/film/scripts/coming-up.mjs shot.json
+  --targets <repo>/build/targets [--compare a,b] --preview`. Each chip reads
+  its routed `<target>-viewer.zip` (built by `doom-video-layouts`). Chip ids
+  are `rd32i`, `rd32im`, `rd32imd`, `rd32imd-opt` and `rd32imd-tp1`. The
+  comparison keeps the sides the pair had on the ring, and the callout runs
+  to the improved chip's outer margin.
 
