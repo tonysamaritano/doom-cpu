@@ -73,7 +73,30 @@ for camera targets and DEF bounds in microns. A key such as
 `{"t":3,"anchor":"pad:tx","distance":430,"elevation":65,"azimuth":25}`
 aims at the centre of that pad. Angles are degrees. Zero azimuth places the
 camera south of the target. Elevation is measured from the die plane.
-Interpolated distance is logarithmic between keys on the same anchor.
+Between two posed keys (anchored, or `distance` set) the camera zooms
+exponentially and pans at a constant on-screen speed, so a gate-to-chip move
+gives every factor of ten the same time.
+
+## Scripted shots across scales
+
+Write long moves with [director.mjs](../../../tools/film/director.mjs) rather
+than by hand. `mark(anchor, {distance, azimuth, elevation, ...scene values})`
+frames a target; a `Shot` chains `open`, `hold`, `move` (eased stop to stop),
+`fly([marks], seconds)` (one continuous move through every mark: it eases
+out of the start, keeps a steady pace through the marks, eases into the last),
+`push`/`pull`, `orbitBy`, `crane` and `cut`. Scene values on a mark (spacing,
+fov, strip, ...) follow the camera along a flight. In shot JSON a flight is
+keys marked `through: true`. Their times are placeholders that the runtime
+replaces. `ramp` on the first key sets each end's share of the easing.
+[gate-to-chip.mjs](../../../tools/film/scripts/gate-to-chip.mjs) shows the
+pattern. It finds the busiest gate in a bake and flies out to the whole chip.
+
+Run `node tools/film/review.mjs viewer.zip shot.json` before rendering. It lists
+where each key lands, then reports per-frame zoom, pan and turn with peak and
+jolt, and flags moves that are too fast or not smooth. Hard cuts read as jolts.
+`--gates activity.json` ranks gates to land on. `--sheet out.png --activity
+activity.json` renders a contact sheet. Clip planes are fitted to the die every
+frame, so close passes and full-chip frames keep full depth precision.
 
 Set `mode` on a camera key to cut between silicon, stack, subsystems, io,
 cycle, power-up, die and wafer. Set `io` to a pad or pin anchor. Animate

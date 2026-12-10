@@ -59,12 +59,21 @@
       painter = stackPainter(activity, tables, silicon.uniforms, edit);
     }
     lastMode = name;
-    camera.far = name === "wafer" ? WAFER_DIAMETER * 5 : 8000;
-    fitClipPlanes(camera);
-    silicon.update(camera, spacing, keys.scalar("gain", t, undefined), keys.scalar("fog", t, undefined),
-      keys.scalar("strip", t, 1e3));
     const stage = { focus: keys.vector("focus", t, [1, 1, 1, 1, 1, 1, 1]), lift: keys.vector("lift", t, [0, 0, 0, 0, 0, 0, 0]),
       tint: keys.scalar("tint", t, 0), wash: keys.scalar("wash", t, 0), surface: keys.scalar("surface", t, 1) };
+    const explode = keys.scalar("explode", t, 0);
+    if (name === "wafer") {
+      camera.far = WAFER_DIAMETER * 5;
+      fitClipPlanes(camera);
+    } else {
+      // The die, its lifted stack, stage lifts and exploded subsystems.
+      const [x0, y0, x1, y1] = layout.die;
+      fitClipPlanes(camera, { halfWidth: (x1 - x0) / 2, halfDepth: (y1 - y0) / 2,
+        top: model.stack.liftY(model.stack.top, spacing) + Math.max(0, ...stage.lift) +
+          explode * model.stack.size * 0.035 * 16 + 1 });
+    }
+    silicon.update(camera, spacing, keys.scalar("gain", t, undefined), keys.scalar("fog", t, undefined),
+      keys.scalar("strip", t, 1e3));
     stage.grid = keys.scalar("grid", t, stage.focus[OTHER]);
     if (name === "stack") {
       painter.arrange(stage);
@@ -72,7 +81,7 @@
     } else if (!VIEWER_MODES[name].signals) paintLogic(tables, activity, tick, { flash: 1.5 });
     if (lastScene && signals && lastScene !== mode) signals.pulses(lastScene.silicon.scene, "", {});
     lastScene = mode;
-    const options = { activity, tick, scale: spacing, explode: keys.scalar("explode", t, 0),
+    const options = { activity, tick, scale: spacing, explode,
       progress: keys.scalar("progress", t, 0), io: keys.step("io", t, "") };
     let phase;
     if (VIEWER_MODES[name].signals) {

@@ -1,59 +1,24 @@
 "use strict";
 
 // Keyframed cameras. A shot's `camera` list holds keys at time `t`; each
-// property interpolates across only the keys that set it. Positions follow a
-// Catmull-Rom spline, eased per span so moves settle into holds and
-// accelerate out of them. Keys are in layout space: [DEF x, DEF y, height].
-function cameraKeys(keys) {
-  const smooth = smoother;
-  function segment(list, t) {
-    let i = list.findLastIndex(k => k.t <= t);
-    if (i < 0) i = 0;
-    if (i >= list.length - 1) return [list.length - 1, list.length - 1, 0];
-    return [i, i + 1, (t - list[i].t) / (list[i + 1].t - list[i].t)];
-  }
-  function scalar(name, t, fallback) {
-    const list = keys.filter(k => name in k);
-    if (!list.length) return fallback;
-    const [i, j, u] = segment(list, t);
-    return THREE.MathUtils.lerp(list[i][name], list[j][name], list[i].ease === false ? clamp01(u) : smooth(clamp01(u)));
-  }
-  // Per-stage arrays interpolate element by element.
-  function vector(name, t, fallback) {
-    const list = keys.filter(k => name in k);
-    if (!list.length) return fallback;
-    const [i, j, u] = segment(list, t), e = list[i].ease === false ? clamp01(u) : smooth(clamp01(u));
-    return list[i][name].map((v, k) => THREE.MathUtils.lerp(v, list[j][name][k], e));
-  }
-  function spline(name, t) {
-    const list = keys.filter(k => name in k);
-    const [i, j, u] = segment(list, t);
-    const p = k => new THREE.Vector3(...list[Math.min(list.length - 1, Math.max(0, k))][name]);
-    const s = list[i].ease === false ? clamp01(u) : smooth(clamp01(u));
-    const [p0, p1, p2, p3] = [p(i - 1), p(i), p(j), p(j + 1)];
-    if (list[i].anchor || list[j].anchor) {
-      if (name === "pos" && list[i].anchor && list[i].anchor === list[j].anchor &&
-          list[i].targetHeight === list[j].targetHeight) {
-        const target = new THREE.Vector3(...list[i].look);
-        const a = list[i], b = list[j], rad = Math.PI / 180;
-        const yaw = (a.azimuth ?? 0) * rad, turn = (b.azimuth ?? 0) * rad - yaw;
-        const angle = yaw + s * Math.atan2(Math.sin(turn), Math.cos(turn));
-        const pitch = THREE.MathUtils.lerp(a.elevation ?? 55, b.elevation ?? 55, s) * rad;
-        const radius = Math.exp(THREE.MathUtils.lerp(Math.log(a.distance), Math.log(b.distance), s));
-        return target.add(new THREE.Vector3(Math.cos(pitch) * Math.sin(angle),
-          -Math.cos(pitch) * Math.cos(angle), Math.sin(pitch)).multiplyScalar(radius));
-      }
-      return p1.lerp(p2, s);
-    }
-    const s2 = s * s, s3 = s2 * s;
-    return p1.clone().multiplyScalar(2)
-      .add(p2.clone().sub(p0).multiplyScalar(s))
-      .add(p0.clone().multiplyScalar(2).sub(p1.clone().multiplyScalar(5)).add(p2.clone().multiplyScalar(4)).sub(p3).multiplyScalar(s2))
-      .add(p1.clone().multiplyScalar(3).sub(p0).sub(p2.clone().multiplyScalar(3)).add(p3).multiplyScalar(s3))
-      .multiplyScalar(0.5);
-  }
-  const step = (name, t, fallback) => keys.findLast(key => key.t <= t && name in key)?.[name] ?? fallback;
-  return { scalar, vector, spline, step };
+// property interpolates across only the keys that set it. Keys are in layout
+// space: [DEF x, DEF y, height].
+//
+// Positions: between two anchored keys (or along a flight, camera/path.js)
+// the camera follows a pose path that zooms exponentially and pans at a
+// constant perceived speed, so one move can run from a gate to the full chip.
+// Other keys follow a Catmull-Rom spline. Spans are eased so moves settle into
+// holds; flights ease only at their ends. Scalars on keys inside a flight
+// (fov, spacing, ...) follow the camera's progress along the path.
+function cameraKeys(input) {
+  const path = cameraPath(input);
+  return {
+    keys: path.keys,
+    scalar: path.scalar,
+    vector: path.scalar,
+    step: path.step,
+    spline: (name, t) => new THREE.Vector3(...path.at(t)[name === "pos" ? "eye" : "look"])
+  };
 }
 
 // Place a perspective camera on the keyed path at time t. `world` maps a
@@ -69,9 +34,22 @@ function poseCamera(camera, keys, t, world) {
   camera.fov = keys.scalar("fov", t, 40);
 }
 
-// Clip planes that follow the camera's height above the die.
-function fitClipPlanes(camera) {
-  camera.near = Math.max(0.01, Math.min(1, Math.abs(camera.position.y) * 0.004));
+// Clip planes fitted to the scene's bounds: `bounds` is { halfWidth,
+// halfDepth, top } in scene units around the die centre. Near sits just in
+// front of the closest point of the scene, far just past its farthest, so
+// depth precision holds from a gate fly-by to the whole chip. Inside the
+// bounds, near follows the camera's height above the substrate.
+function fitClipPlanes(camera, bounds) {
+  const { x, y, z } = camera.position;
+  const height = Math.max(0.01, Math.min(1, Math.abs(y) * 0.004));
+  if (bounds) {
+    const { halfWidth: hw, halfDepth: hd, top } = bounds;
+    const outside = Math.hypot(Math.max(0, Math.abs(x) - hw), Math.max(0, y - top, -0.5 - y), Math.max(0, Math.abs(z) - hd));
+    const farthest = Math.hypot(Math.abs(x) + hw, Math.max(Math.abs(y - top), Math.abs(y + 0.5)), Math.abs(z) + hd);
+    camera.near = Math.max(height, outside * 0.6);
+    camera.far = Math.max(camera.near * 2, farthest * 1.05 + 1);
+  } else camera.near = height;
+  camera.userData.clip = { near: camera.near, far: camera.far };
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
 }

@@ -59,5 +59,8 @@ module.exports = {
   resolveFilmShot: symbol("resolveFilmShot"), filmTickAt: symbol("filmTickAt"),
   shotTimeline: symbol("shotTimeline"), traceTick: symbol("traceTick"), sample: symbol("sample"),
   representativeFrontEnd: symbol("representativeFrontEnd"), sceneOwners: symbol("sceneOwners"),
-  wireSpecs: symbol("wireSpecs"), cellSpecs: symbol("cellSpecs"), pinSpecs: symbol("pinSpecs")
+  wireSpecs: symbol("wireSpecs"), cellSpecs: symbol("cellSpecs"), pinSpecs: symbol("pinSpecs"),
+  // Camera paths, for reviewing shots offline (tools/film/review.mjs).
+  camera: { anchoredKey: symbol("anchoredKey"), cameraPath: symbol("cameraPath"), pathMotion: symbol("pathMotion"),
+    poseEye: symbol("poseEye"), poseOfKey: symbol("poseOfKey") }
 };

@@ -7,7 +7,8 @@
 const VIEWER_MODULES = {
   // Layout, stack and time: no browser APIs at load or call time.
   model: ["layout.js", "stack.js", "render-defaults.js", "timeline.js", "scene/frontend.js", "scene/specs.js",
-    "subsystems.js", "groups.js", "waveform.js", "signal-modes.js", "camera/anchors.js"],
+    "subsystems.js", "groups.js", "waveform.js", "signal-modes.js", "camera/anchors.js",
+    "camera/path.js"],
   // Rendering and interaction shared by the app and the film.
   core: ["vendor/three.min.js", "bundle.js", "activity.js", "scene/shading.js", "scene/passes.js",
     "scene/micrograph.js", "scene/silicon.js", "scene/surfaces.js", "post.js", "camera/keys.js", "camera/orbit.js",
