@@ -104,12 +104,14 @@ function drawTbtLabel(ctx, { x, y, side = 1, tag, name, color = TBT.ink, alpha =
 // (y as for drawTbtLabel). `side` 1 reads rightward from x, -1 leftward to
 // it, 0 centres marker and text on x. Pixelated by `redact` on its own.
 // Returns the row's width.
-function drawTbtTag(ctx, { x, y, side = 1, text, alpha = 1, u = 1, size = 76, redact = 0 }) {
-  const k = size / 76, font = TBT_MONO(22 * u * Math.max(0.75, k));
+function drawTbtTag(ctx, { x, y, side = 1, text, alpha = 1, u = 1, size = 76, scale, redact = 0 }) {
+  // The whole row (type, marker, spacing) scales together; by default it
+  // stays legible beside small names.
+  const k = (scale ?? Math.max(0.75, size / 76)) * u, font = TBT_MONO(22 * k);
   ctx.save();
   ctx.font = font;
-  ctx.letterSpacing = 3 * u + "px";
-  const textWidth = ctx.measureText(text).width, width = textWidth + 22 * u;
+  ctx.letterSpacing = 3 * k + "px";
+  const textWidth = ctx.measureText(text).width, width = textWidth + 22 * k;
   ctx.restore();
   if (alpha <= 0) return width;
   // The marker's left edge, and where the text starts (reading rightward).
@@ -117,25 +119,27 @@ function drawTbtTag(ctx, { x, y, side = 1, text, alpha = 1, u = 1, size = 76, re
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.fillStyle = TBT.red;
-  ctx.fillRect(side < 0 ? x - 13 * u : start, y - 29 * u, 13 * u, 13 * u);
+  ctx.fillRect(side < 0 ? x - 13 * k : start, y - 29 * k, 13 * k, 13 * k);
   ctx.restore();
-  const textStart = side < 0 ? x - width - 4 * u : start + 22 * u;
-  drawPixelated(ctx, redact, [textStart - 4 * u, y - 40 * u, textWidth + 8 * u, 34 * u], 9 * u * Math.max(1, k), g => {
+  const textStart = side < 0 ? x - width - 4 * k : start + 22 * k;
+  drawPixelated(ctx, redact, [textStart - 4 * k, y - 40 * k, textWidth + 8 * k, 34 * k], 9 * Math.max(u, k), g => {
     g.save();
     g.globalAlpha = alpha;
     g.textAlign = "left";
     g.fontKerning = "normal";
     g.textBaseline = "alphabetic";
     g.shadowColor = "rgba(0,0,0,0.55)";
-    g.shadowBlur = 14 * u;
+    g.shadowBlur = 14 * k;
     g.font = font;
-    g.letterSpacing = 3 * u + "px";
+    g.letterSpacing = 3 * k + "px";
     g.fillStyle = TBT.redText;
-    g.fillText(text, side < 0 ? x - width : textStart, y - 14 * u);
+    g.fillText(text, side < 0 ? x - width : textStart, y - 14 * k);
     g.restore();
   });
   return width;
 }
+// The tag row's height above a label's y, for laying labels out.
+const TBT_TAG_RISE = 30;
 
 // One word in the display face on a TBT label's name row (y as for
 // drawTbtLabel), pixelated by `redact` (0–1) on its own.

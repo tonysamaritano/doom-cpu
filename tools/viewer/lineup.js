@@ -228,7 +228,9 @@
       const centre = (Math.min(...hull.map(h => h[0])) + Math.max(...hull.map(h => h[0]))) / 2;
       const bottom = Math.max(...hull.map(h => h[1]));
       const size = 76 * (cardRing + (1 - cardRing) * lifted);
-      const ck = size / 76, cardY = bottom + 46 * u * Math.max(0.5, ck);
+      // A clear margin under the die, then the tag row, then the name row.
+      const ck = size / 76, tagScale = Math.max(0.5, ck);
+      const cardY = bottom + 22 * u * Math.max(0.6, ck) + TBT_TAG_RISE * tagScale * u;
       const shown = alpha * Math.min(1, light * 1.15);
       const name = chip.name.toUpperCase(), rate = chip.fps ? chip.fps.toFixed(1) + " FPS" : "";
       ctx.save();
@@ -236,7 +238,7 @@
       const nameWidth = ctx.measureText(name).width, rateWidth = rate ? ctx.measureText(rate).width : 0;
       ctx.restore();
       const gap = rate ? 22 * u * ck : 0, start = centre - (nameWidth + gap + rateWidth) / 2;
-      drawTbtTag(ctx, { x: centre, y: cardY, side: 0, text: statsLine(chip), alpha: shown, u, size,
+      drawTbtTag(ctx, { x: centre, y: cardY, side: 0, text: statsLine(chip), alpha: shown, u, scale: tagScale,
         redact: view.redactStats });
       drawTbtWord(ctx, { x: start, y: cardY, side: 1, text: name, u, size, alpha: shown, redact: view.redactName,
         color: Array.isArray(chip.color) ? new THREE.Color(...chip.color).getStyle() : chip.color });
