@@ -153,6 +153,11 @@
     (dieOf(chip)[0] * dieOf(chip)[1] / 1e6).toFixed(2) + " MM²";
   // Screen position of a sprite point (0–1) for a chip drawn in `rect`: the
   // rect's size is the die's on screen.
+  // The pair keeps the sides it had on the turntable when it lifted out, so
+  // the two sprites never cross on their way to the comparison.
+  const lifting = edit.ring.find(k => (k.compare ?? 0) > 0)?.t ?? 0;
+  const ringX = chip => Math.sin((ring.scalar("spin", lifting, 0) + 360 * chips.indexOf(chip) / chips.length) * Math.PI / 180);
+  const sideOf = !pair ? [] : ringX(pair[0]) <= ringX(pair[1]) ? [0, 1] : [1, 0];
   const toScreen = (chip, rect, [sx, sy]) => {
     const k = rect.size / chip.slab.extent;
     return [rect.x + (sx - chip.slab.cx) * k, rect.y + (sy - chip.slab.cy) * k];
@@ -198,7 +203,7 @@
       const ringRect = { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H,
         size: size * (1 + 0.08 * view.select) * spanOf(chip) / largest };
       const pairLargest = pair ? Math.max(...pair.map(spanOf)) : largest;
-      const compareRect = { x: W * (slot === 0 ? 0.29 : 0.71), y: H * 0.44, size: H * 0.6 * spanOf(chip) / pairLargest };
+      const compareRect = { x: W * (sideOf[slot] === 0 ? 0.29 : 0.71), y: H * 0.44, size: H * 0.6 * spanOf(chip) / pairLargest };
       const rect = Object.fromEntries(["x", "y", "size"].map(k => [k, ringRect[k] + (compareRect[k] - ringRect[k]) * lifted]));
       const alpha = slot >= 0 ? 1 : 1 - compare;
       const light = Math.max(0.3 + 0.7 * front, view.select, lifted);
@@ -255,12 +260,14 @@
       const { at } = pair[1].set.patch(k => wanted.has(k));
       const [sx, sy] = spritePoint(pair[1], at, group, item.view.explode);
       const [px, py] = toScreen(pair[1], item.rect, [sx, sy]);
-      const margin = W * 0.95 - 10 * u, ey = Math.max(150 * u, py - 150 * u);
+      // The callout runs to the outer margin on the improved chip's side.
+      const out = sideOf[1] === 0 ? -1 : 1, edge = x => out > 0 ? x : W - x;
+      const margin = edge(W * 0.95 - 10 * u), ey = Math.max(150 * u, py - 150 * u);
       const words = smoother(clamp01((callout - 0.35) / 0.65));
-      drawRedline(ctx, { from: [px, py], to: [W * 0.88, ey], side: 1, draw: smoother(clamp01(callout / 0.6)), u });
+      drawRedline(ctx, { from: [px, py], to: [edge(W * 0.88), ey], side: out, draw: smoother(clamp01(callout / 0.6)), u });
       const change = highlight.reduce((n, id) => n + (deltas.find(d => d.id === id)?.cells ?? 0), 0);
       const label = SUBSYSTEMS.groups.find(g => g.id === highlight[0]).label;
-      drawTbtLabel(ctx, { x: margin, y: ey, side: -1, tag: signed(change) + " CELLS", name: label.toUpperCase(),
+      drawTbtLabel(ctx, { x: margin, y: ey, side: -out, tag: signed(change) + " CELLS", name: label.toUpperCase(),
         color: new THREE.Color(...pair[1].set.groups.colors[group]).getStyle(), u, size: 64, alpha: words });
     }
     const fade = clamp01(ring.scalar("fade", t, 1));
