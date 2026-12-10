@@ -212,6 +212,22 @@ d=build/targets/risc-doom-core-rd32im-icache-nangate45
 tools/scripts/render-sram-layout "$d/risc_doom_core.def" "$d/work/viewer/fakeram45_512x64.lef" "$d/layout.png"
 ```
 
+### RD32I revision 1.0 die with bond pads
+
+```sh
+cmake --build --preset default --target rd32i-rev1-chip-nangate45
+```
+
+This 800 × 800 µm layout pairs the history ladder's starting RD32I pipeline
+with 16 KiB of on-die SRAM and an 8 MiB external ROM window. The 3.9 FPS
+figure is a simulation projection for the early pipeline. The packaged
+layout uses the Nangate45 evaluation libraries and modeled bond pads.
+
+Open `rd32i-rev1-chip-nangate45-viewer.zip` in the standard viewer's Die mode.
+The build puts the ZIP and the Metal10 artwork GDS under
+`build/targets/rd32i-rev1-chip-nangate45/`.
+[Revision 1.0 artwork outlines](cmake/platforms/nangate45/artwork/rd32i-revision-1.0.svg)
+
 ### RD32IMD-TP1 die with bond pads
 
 Build the full Nangate45 layout with its pad ring, banked SRAM and silicon art.

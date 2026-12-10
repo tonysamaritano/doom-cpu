@@ -92,6 +92,10 @@ foreach(ladder IN LISTS ladders)
     endforeach()
 endforeach()
 
+# The packaged early RD32I uses the external ROM window and four data SRAM banks.
+doom_cpu_add_soc_config(rd32i-rev1-chip CORE rd32i-history-0-base BSP rd32i-base
+    ROM_REGION index_rom MEMORIES index_rom sram0 STACK_REGION sram0 PERIPHERALS uart0)
+
 # The packaged TP1 SoC uses the indexed ROM window and banked on-die SRAM.
 doom_cpu_add_soc_config(rd32imd-tp1-chip CORE rd32imd BSP rd32i-base
     ROM_REGION index_rom MEMORIES index_rom doom_sram STACK_REGION doom_sram PERIPHERALS uart0 tp1)

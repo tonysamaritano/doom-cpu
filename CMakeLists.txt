@@ -234,6 +234,13 @@ doom_cpu_add_platform(io45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate4
 doom_cpu_bind_pad_cells(nangate45 chip_pads
     MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/io-pads.v"
     LIBERTY "${DOOM_CPU_IO45_PAD_LIB}" LEF "${DOOM_CPU_IO45_PAD_LEF}")
+doom_cpu_add_synthesis(rd32i-rev1-chip-nangate45-synth
+    DESIGN risc_doom_chip CONFIG rd32i-rev1-chip PLATFORM nangate45)
+doom_cpu_add_physical(rd32i-rev1-chip-nangate45
+    SYNTHESIS rd32i-rev1-chip-nangate45-synth
+    SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/rd32i-rev1-chip-physical.cmake"
+    VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl")
+
 doom_cpu_add_synthesis(rd32imd-tp1-chip-nangate45-synth
     DESIGN risc_doom_chip CONFIG rd32imd-tp1-chip PLATFORM nangate45)
 doom_cpu_add_chip_plan(rd32imd-tp1-chip-nangate45-plan
