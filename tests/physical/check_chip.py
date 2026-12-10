@@ -1,0 +1,80 @@
+"""Check the chip inputs that need no Docker: pad library, pad order, and art rules."""
+
+import itertools
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = Path(__file__).resolve().parents[2]
+NANGATE45 = REPO / "cmake" / "platforms" / "nangate45"
+FLOORPLAN = REPO / "cmake/designs/rd32imd-tp1-chip-floorplan.tcl"
+ART = ["--logo", str(REPO / "assets/logos/risc-heavy-v2.svg"), "--width-px", "240"]
+
+
+class ChipTests(unittest.TestCase):
+    def test_pad_library_is_generated(self):
+        subprocess.run([sys.executable, "-B", str(REPO / "tools/layout/padlib.py"), "--check", str(NANGATE45 / "io")],
+                       check=True)
+
+    def test_every_netlist_pad_has_one_place(self):
+        rtl = (REPO / "rtl/chip/risc_doom_chip.v").read_text()
+        netlist = set(re.findall(r"chip_pad_(?:input|output)\s+(\w+)\s*\(", rtl))
+        floorplan = FLOORPLAN.read_text().split("proc chip_pads", 1)[1].split("proc chip_memory", 1)[0]
+        # The supply pads chip_pads declares: two core pairs and one IO pair
+        # per side, plus a second IO pair on the north edge.
+        supplies = {}
+        for side in "senw":
+            for pair in "01":
+                supplies[f"pad_vdd_{side}{pair}"] = "VDD"
+                supplies[f"pad_vss_{side}{pair}"] = "VSS"
+            supplies[f"pad_vddio_{side}"] = "VDDIO"
+            supplies[f"pad_vssio_{side}"] = "VSSIO"
+        supplies.update(pad_vddio_n1="VDDIO", pad_vssio_n1="VSSIO")
+        rows = floorplan.split("set rows", 1)[1].split("place_pad_ring", 1)[0]
+        placed = []
+        for match in re.finditer(r"\[pad_bits (\w+) (\d+) (\d+)\]|\b(pad_\w+)\b", rows):
+            port, first, last, name = match.groups()
+            if name:
+                placed.append(name)
+            else:
+                first, last = int(first), int(last)
+                step = 1 if first <= last else -1
+                placed += [f"pad_{port}_{bit}" for bit in range(first, last + step, step)]
+        placed = [name for name in placed if name != "pad_bits"]
+        self.assertEqual(len(placed), len(set(placed)), "a pad is listed twice")
+        self.assertEqual(set(placed), netlist | set(supplies))
+
+    def test_art_meets_metal10_rules(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            subprocess.run([sys.executable, "-B", str(REPO / "tools/layout/silicon_art.py"), *ART,
+                            "--lef", str(work / "art.lef"), "--gds", str(work / "art.gds"),
+                            "--die", "2600", "2600", "--seal-lef", str(work / "seal.lef")], check=True,
+                           capture_output=True)
+            lef = (work / "art.lef").read_text()
+            size = tuple(map(float, re.search(r"SIZE ([\d.]+) BY ([\d.]+)", lef).groups()))
+            boxes = [tuple(map(float, m)) for m in re.findall(r"RECT ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ;", lef)]
+            self.assertIn("LAYER metal10 ;", lef)
+            self.assertNotRegex(lef, r"LAYER metal[1-9] ;")
+            self.assertGreater(len(boxes), 100)
+            self.assertGreater((work / "art.gds").stat().st_size, 1000)
+            for x0, y0, x1, y1 in boxes:
+                self.assertTrue(0 <= x0 < x1 <= size[0] and 0 <= y0 < y1 <= size[1])
+                self.assertGreaterEqual(min(x1 - x0, y1 - y0), 0.8)
+                for v in (x0, y0, x1, y1):
+                    self.assertAlmostEqual(v / 0.005, round(v / 0.005), places=6)
+            # Shapes either touch (one polygon) or keep the 1.5 um wide-metal spacing.
+            for a, b in itertools.combinations(boxes, 2):
+                dx = max(b[0] - a[2], a[0] - b[2], 0)
+                dy = max(b[1] - a[3], a[1] - b[3], 0)
+                touching = (dx == 0 and dy == 0) and not (
+                    (a[2] == b[0] or b[2] == a[0]) and (a[3] == b[1] or b[3] == a[1]))
+                if not touching:
+                    self.assertGreaterEqual((dx * dx + dy * dy) ** 0.5, 1.5 - 1e-9, (a, b))
+
+
+if __name__ == "__main__":
+    unittest.main()
