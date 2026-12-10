@@ -109,3 +109,29 @@ cycle, power-up, die and wafer. Set `io` to a pad or pin anchor. Animate
 illustrated power propagation. The trace time keys still control playback.
 Create a review sheet with
 `node tools/viewer/stills.mjs build/targets/film/tour.html build/film/tour.png 45,105,150,255,345,435,495,570,825`.
+
+## Story shots with voice-over
+
+[rd32i-intro.mjs](../../../tools/film/scripts/rd32i-intro.mjs) is the pattern:
+die mode dissolves into subsystems, the stack explodes, the five stages are
+called out one at a time, then the stack runs the trace.
+
+- Voice-over is planned with [story.mjs](../../../tools/film/story.mjs).
+  `vo.line(id, text, at)` estimates each line from its spoken words. Place every
+  move, cue and callout relative to `vo.start`/`vo.end`. Never draw dialogue on
+  screen and never add audio. When the read is recorded, write
+  `{ "<id>": { "start": s, "end": s } }` and pass it as the script's timing
+  file. Every beat then refits to the real read.
+- A mode key with `dissolve: seconds` blends from the previous mode.
+- `style: "tbt"` applies the Tony Builds Things look from
+  `~/repos/tonybuildsthings`: sky fills the five stage regions, graphite carries
+  the rest, and tomato marks the part being called out.
+  `shot.callout(text, groups, from, to, { tag })` draws a redline. It shows a
+  tomato dot on the subsystem at its exploded height, with a leader to the
+  margin. The tag line is JetBrains Mono 600 with the measured cell count, and
+  the name is Archivo ExtraCondensed Black. Show one callout at a time.
+- `live` (0–1) fades the recorded switching into the subsystems view. Use a
+  low `surface` (about 0.3) once the stack has risen so the glow reads.
+- Scene values carry from one framing to the next. A cue overrides the carried
+  copies after it. `mode`, `io` and `dissolve` apply once.
+

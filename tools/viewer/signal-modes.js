@@ -71,7 +71,7 @@ function signalViews(model, tables) {
     if (index === undefined) return;
     table.image.data.set([color[0] * strength, color[1] * strength, color[2] * strength, held], 4 * index);
   }
-  function tracePaint(activity, tick) {
+  function tracePaint(activity, tick, flashWidth = 0.19) {
     const info = trace(activity);
     if (!info) return;
     const pipeline = activity.source?.pipeline;
@@ -88,7 +88,7 @@ function signalViews(model, tables) {
     // Retain a held level, with a separate warm emission for a transition.
     for (const net of activity.nets) {
       const { value, changed } = netValue(net, tick);
-      const flash = flashAt(changed, tick, info.period * 0.19);
+      const flash = flashAt(changed, tick, info.period * flashWidth);
       const color = SWITCHING_GOLD.map((c, i) => c * flash + HELD_TEAL[i] * (Number(value) === 1 ? 0.16 : 0));
       glow(tables.netGlow, net.owner, color, 1, Number(value) === 1 ? 0.36 : 0);
       if (net.driver >= 0 && flash > 0.12) {
@@ -98,7 +98,36 @@ function signalViews(model, tables) {
     }
   }
 
-  function paint(mode, { explode = 0, io: anchor, progress = 0, activity, tick = 0 } = {}) {
+  // Tony Builds Things palette (dark tokens): sky fills a region, tomato marks
+  // the part being called out, graphite carries the rest.
+  const hsv = (h, sat, v) => {
+    const f = n => { const k = (n + h / 60) % 6; return v / 100 * (1 - sat / 100 * Math.max(0, Math.min(k, 4 - k, 1))); };
+    return [f(5), f(3), f(1)];
+  };
+  const TBT = { sky: hsv(203, 62, 98), tomato: hsv(8, 78, 100), graphite: hsv(140, 8, 40) };
+  const stageGroups = new Set(SUBSYSTEMS.stages.flat());
+  function subsystemColor(group, palette, emphasis) {
+    const id = groups.ids[group];
+    let color = palette === "tbt" ? (stageGroups.has(id) ? TBT.sky : TBT.graphite) : groups.colors[group];
+    const quiet = palette === "tbt" && !stageGroups.has(id);
+    let strength = group === groups.other ? 0.12 : quiet ? 0.4 : palette === "tbt" ? 0.55 : 1.05;
+    // In the TBT look the rest of the chip steps back behind the five stages.
+    let shown = quiet ? 0.45 : 1;
+    const amount = clamp01(emphasis?.amount ?? 0);
+    if (amount > 0) {
+      if (emphasis.groups.includes(id)) {
+        if (palette === "tbt") color = color.map((c, i) => c + (TBT.tomato[i] - c) * amount);
+        strength *= 1 + 0.5 * amount;
+      } else {
+        strength *= 1 - 0.7 * amount;
+        shown *= 1 - 0.5 * amount;
+      }
+    }
+    return { color, strength, shown };
+  }
+
+  function paint(mode, { explode = 0, io: anchor, progress = 0, activity, tick = 0, live = 0, emphasis = null,
+    palette } = {}) {
     for (const table of [tables.netGlow, tables.cellGlow, tables.netAux, tables.cellAux]) {
       table.image.data.fill(0);
       table.needsUpdate = true;
@@ -108,13 +137,31 @@ function signalViews(model, tables) {
       for (let i = 0; i < d.length; i += 4) { d[i] = 1; d[i + 2] = OTHER_STAGE; }
     }
     if (mode === "subsystems") {
+      const looks = groups.ids.map((_, g) => subsystemColor(g, palette, emphasis));
       function arrange(index, group, aux, light) {
         const layer = order.indexOf(groups.order[group]);
         aux.image.data[4 * index + 1] = Math.max(0, layer) * stack.size * 0.035 * clamp01(explode);
-        glow(light, index, groups.colors[group], group === groups.other ? 0.12 : 1.05);
+        aux.image.data[4 * index] = looks[group].shown;
+        glow(light, index, looks[group].color, looks[group].strength);
       }
       owners.ownedNets.forEach((n, i) => arrange(i, groups.nets[n], tables.netAux, tables.netGlow));
       groups.cells.forEach((g, i) => arrange(i, g, tables.cellAux, tables.cellGlow));
+      // Live: the recorded switching over the subsystem colours, so the
+      // exploded stack runs the trace.
+      const mix = clamp01(live);
+      if (mix > 0 && activity) {
+        const base = [tables.netGlow, tables.cellGlow].map(table => table.image.data.slice());
+        // Flashes last most of a clock so the film reads at two clocks a second.
+        tracePaint(activity, tick, 0.6);
+        [tables.netGlow, tables.cellGlow].forEach((table, k) => {
+          const d = table.image.data, b = base[k];
+          for (let i = 0; i < d.length; i += 4) {
+            // The trace's light is boosted so switching reads at stack scale.
+            for (let c = 0; c < 3; ++c) d[i + c] = b[i + c] * (1 - 0.7 * mix) + d[i + c] * 2.4 * mix;
+            d[i + 3] = b[i + 3] + (d[i + 3] - b[i + 3]) * mix;
+          }
+        });
+      }
     } else if (mode === "io") {
       const selection = ioState(anchor);
       for (const [aux, n] of [[tables.netAux, owners.ownedNets.length], [tables.cellAux, layout.cells.length]])

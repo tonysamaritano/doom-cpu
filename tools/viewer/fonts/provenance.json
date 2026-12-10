@@ -1,0 +1,22 @@
+{
+ "format": "tbt-fonts/1",
+ "source": "tonybuildsthings tbt-production-kit profile 'tonybuildsthings' (06B Condensed)",
+ "fonts": [
+  {
+   "file": "archivo-latin.woff2",
+   "family": "Archivo",
+   "url": "https://fonts.gstatic.com/s/archivo/v25/k3kQo8UDI-1M0wlSfdnoLmvDIaI.woff2",
+   "sha256": "4c98b9d490d1698ec95f2ff17a6c7d0e72691864c0c5d7bc2a2c161b45afe5ad",
+   "bytes": 90096,
+   "license": "archivo-OFL.txt"
+  },
+  {
+   "file": "jetbrains-mono-latin.woff2",
+   "family": "JetBrains Mono",
+   "url": "https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwgknk-4.woff2",
+   "sha256": "2c32b9b3ee358c119e210f6f5195f9bd34894d78a785ff2e95d60e718e400af4",
+   "bytes": 31340,
+   "license": "jetbrainsmono-OFL.txt"
+  }
+ ]
+}

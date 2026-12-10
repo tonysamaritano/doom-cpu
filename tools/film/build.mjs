@@ -20,6 +20,12 @@ const edit = resolveFilmShot(defaults, shot, baked, needsLayout ? viewer.parseLa
 const scripts = [...modules.model, ...modules.core, ...modules.film].map(source);
 const json = value => JSON.stringify(value).replaceAll("<", "\\u003c");
 const geometry = pack(JSON.stringify(files));
+// Tony Builds Things type (tools/viewer/fonts/provenance.json): Archivo for
+// display and JetBrains Mono for tags, inlined so export never waits on a network.
+const font = async (family, file, weight, stretch = "") => `@font-face { font-family: '${family}'; font-weight: ${weight};${stretch}
+  src: url(data:font/woff2;base64,${(await readFile(new URL("../viewer/fonts/" + file, import.meta.url))).toString("base64")}) format('woff2'); }`;
+const fonts = [await font("Archivo", "archivo-latin.woff2", "100 900", " font-stretch: 62% 125%;"),
+  await font("JetBrains Mono", "jetbrains-mono-latin.woff2", "400 600")].join("\n");
 const activity = pack(activityText);
 const page = `<!doctype html>
 <html lang="en">
@@ -27,6 +33,7 @@ const page = `<!doctype html>
 <meta charset="utf-8">
 <title>${String(edit.title ?? "Die film").replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</title>
 <style>
+${fonts}
 html, body { margin: 0; background: #000; overflow: hidden; font: 13px Menlo, monospace; color: #d8d2c4; }
 #film { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: contain; }
 #director { position: fixed; left: 12px; right: 12px; bottom: 12px; display: grid; gap: 6px;

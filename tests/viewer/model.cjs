@@ -53,6 +53,19 @@ const viewer = require("../../tools/viewer/node.cjs");
   assert.deepEqual(raw.at(0.5).look.map(v => +v.toFixed(6)), [5, 0, 0]);
 }
 
+// Film shots validate subsystem callouts, styles and mode dissolves.
+{
+  const bake = { format: "doom-cpu.film-activity.v3", from: 0, to: 10, retirements: [], readouts: {} };
+  const base = { width: 64, height: 36, fps: 10, duration: 1, trace: { from: 0, to: 10 }, time: [[0, 0], [1, 10]],
+    camera: [{ t: 0, pos: [0, -10, 10], look: [0, 0, 0] }] };
+  const resolve = extra => viewer.resolveFilmShot({}, { ...base, ...extra }, bake);
+  resolve({ style: "tbt", labels: [{ from: 0, to: 1, text: "Fetch", groups: ["fetch"] }] });
+  assert.throws(() => resolve({ labels: [{ from: 0, to: 1, text: "X", groups: ["nope"] }] }), /Unknown subsystem/);
+  assert.throws(() => resolve({ style: "loud" }), /Unknown film style/);
+  assert.throws(() => resolve({ camera: [...base.camera, { t: 0.5, dissolve: 1 }] }), /dissolve/);
+  assert.throws(() => resolve({ labels: [{ from: 0, to: 1, text: "IF", stage: 0 }] }), /pipeline occupancy/);
+}
+
 const tech = `LAYER m1
  TYPE ROUTING ;
  WIDTH 0.1 ;

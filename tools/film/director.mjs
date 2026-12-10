@@ -31,6 +31,7 @@
 import { writeFile } from "node:fs/promises";
 
 const POSE = ["anchor", "at", "distance", "azimuth", "elevation", "targetHeight"];
+const STEPS = new Set(["mode", "io", "dissolve"]);
 
 export function mark(anchor, framing = {}) {
   const base = typeof anchor === "string" ? { anchor } : { at: anchor };
@@ -59,15 +60,33 @@ function key(m, t) {
   return out;
 }
 
+// The current framing with a mark's changes; a new target replaces the old one.
+function combine(current, m) {
+  const out = { ...current, ...m };
+  if ("at" in m && !("anchor" in m)) delete out.anchor;
+  if ("anchor" in m && !("at" in m)) delete out.at;
+  return out;
+}
+
 export class Shot {
   constructor({ title = "Die film", fps = 30, time, ...rest } = {}) {
     if (!time) throw Error("A shot needs trace time keys, e.g. [[0, 0], [12, 79]]");
     Object.assign(this, { title, fps, time, rest, camera: [], captions: [], now: 0, current: null });
   }
-  #push(m, t, extra = {}) {
+  // Scene values carry from framing to framing so a hold or a move keeps them.
+  // Step values (mode, io, dissolve) apply once. A carried copy gives way to
+  // a cue that changed the value since it was set (see toJSON).
+  #push(m, t, extra = {}, explicit = Object.keys(m)) {
     if (this.camera.length && t <= this.now) throw Error(`Camera key at ${t}s must come after ${this.now}s`);
     if (this.camera.some(k => Math.abs(k.t - t) < 1e-4)) throw Error(`A cue already sits at ${t}s`);
     this.pose = { ...key(m, t), ...extra };
+    const carried = new Set();
+    for (const name of Object.keys(m)) {
+      if (POSE.includes(name) || name === "at" || explicit.includes(name)) continue;
+      if (STEPS.has(name)) delete this.pose[name];
+      else carried.add(name);
+    }
+    (this.carried ??= new Map()).set(this.pose, carried);
     this.camera.push(this.pose);
     this.camera.sort((a, b) => a.t - b.t);
     this.current = { ...m };
@@ -80,10 +99,10 @@ export class Shot {
   }
   hold(seconds, values = {}) {
     // Hold the framing; scene values may still change over the hold.
-    return this.#push({ ...this.current, ...values }, this.now + seconds);
+    return this.#push({ ...this.current, ...values }, this.now + seconds, {}, Object.keys(values));
   }
   move(m, seconds) {
-    return this.#push({ ...this.current, ...m }, this.now + seconds);
+    return this.#push(combine(this.current, m), this.now + seconds, {}, Object.keys(m));
   }
   fly(marks, seconds, { ramp = 0.3 } = {}) {
     if (!marks.length) throw Error("fly() needs marks");
@@ -92,8 +111,8 @@ export class Shot {
     if (marks.length === 1) start.flight = true;
     // Through-key times are placeholders: the runtime places them where the
     // steady pace reaches each mark.
-    marks.forEach((m, i) => this.#push({ ...this.current, ...m }, t0 + seconds * (i + 1) / marks.length,
-      i < marks.length - 1 ? { through: true } : {}));
+    marks.forEach((m, i) => this.#push(combine(this.current, m), t0 + seconds * (i + 1) / marks.length,
+      i < marks.length - 1 ? { through: true } : {}, Object.keys(m)));
     start.ramp = ramp;
     return this;
   }
@@ -108,6 +127,7 @@ export class Shot {
   set(values) {
     Object.assign(this.pose, values);
     Object.assign(this.current, values);
+    for (const name of Object.keys(values)) this.carried?.get(this.pose)?.delete(name);
     return this;
   }
   // Scene values at an absolute time, independent of the camera's moves
@@ -123,13 +143,38 @@ export class Shot {
     }
     return this;
   }
+  // A redline callout naming subsystems on the exploded stack (style "tbt"):
+  // { text, tag, groups, from, to, emphasis, side, margin, rise }.
+  callout(text, groups, from, to, extra = {}) {
+    if (!(to > from)) throw Error(`Callout ${text} needs from < to`);
+    (this.labels ??= []).push({ from: +from.toFixed(3), to: +to.toFixed(3), text, groups, emphasis: 1, ...extra });
+    return this;
+  }
+  // Record the voice-over plan (tools/film/story.mjs); it is never drawn.
+  voice(vo) { this.vo = vo; return this; }
   caption(text, from, to) { this.captions.push({ from, to, text }); return this; }
   toJSON() {
     const end = this.time.at(-1)[0];
     if (end < this.now) throw Error(`Trace time keys end at ${end}s but the camera runs to ${this.now}s`);
+    // Drop carried copies that a cue has since overridden.
+    const camera = this.camera.map(k => ({ ...k }));
+    this.camera.forEach((k, i) => {
+      for (const name of this.carried?.get(k) ?? []) {
+        const pose = c => this.carried.has(c);
+        const source = this.camera.findLast(s => s.t < k.t && name in s && pose(s) && !this.carried.get(s).has(name));
+        const cued = this.camera.some(c => !pose(c) && name in c && c.t > (source?.t ?? -Infinity) && c.t < k.t);
+        if (cued) delete camera[i][name];
+      }
+    });
     const shot = { title: this.title, ...this.rest, fps: this.fps, duration: +Math.max(end, this.now).toFixed(4),
-      time: this.time, camera: this.camera };
+      time: this.time, camera };
     if (this.captions.length) shot.captions = this.captions;
+    if (this.labels) shot.labels = this.labels;
+    if (this.vo) {
+      shot.voiceover = this.vo.list();
+      const late = shot.voiceover.find(l => l.end > shot.duration);
+      if (late) throw Error(`Voice-over ${late.id} ends at ${late.end}s, after the shot`);
+    }
     return shot;
   }
 }

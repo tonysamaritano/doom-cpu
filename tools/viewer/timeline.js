@@ -72,8 +72,20 @@ function resolveFilmShot(defaults, shot, activity, layout) {
   for (const name of ["focus", "lift"])
     if (edit.camera.some(k => name in k && (!Array.isArray(k[name]) || k[name].length !== 7 ||
         !k[name].every(Number.isFinite)))) throw Error("Camera " + name + " needs seven stage values");
-  if ((edit.strip || edit.labels?.length) && !activity.pipeline) throw Error("Bake has no pipeline occupancy");
-  if (edit.labels?.some(l => !Number.isInteger(l.stage) || l.stage < 0 || l.stage > 6)) throw Error("Invalid label stage");
+  // Stage labels hang from pipeline occupancy; callouts name subsystems.
+  const stageLabels = (edit.labels ?? []).filter(l => !("groups" in l));
+  if ((edit.strip || stageLabels.length) && !activity.pipeline) throw Error("Bake has no pipeline occupancy");
+  if (stageLabels.some(l => !Number.isInteger(l.stage) || l.stage < 0 || l.stage > 6)) throw Error("Invalid label stage");
+  const known = new Set(SUBSYSTEMS.groups.map(g => g.id));
+  for (const label of edit.labels ?? []) {
+    if (!("groups" in label)) continue;
+    if (!Array.isArray(label.groups) || !label.groups.length || label.groups.some(id => !known.has(id)))
+      throw Error("Unknown subsystem in callout " + JSON.stringify(label.text));
+    if (!(label.to > label.from)) throw Error("Callout " + JSON.stringify(label.text) + " needs from < to");
+  }
+  if (edit.style !== undefined && edit.style !== "tbt") throw Error("Unknown film style " + edit.style);
+  for (const key of edit.camera) if ("dissolve" in key && !(key.dissolve > 0 && "mode" in key))
+    throw Error("dissolve needs a mode and a positive duration");
   if (edit.readouts && ["clk", "reset", "retire_valid", "retire_pc", "wb_write", "wb_rd", "wb_data", "imem_req_addr"]
     .some(name => activity.readouts[name]?.initial == null)) throw Error("Missing architectural readouts");
   return edit;

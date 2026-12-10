@@ -86,7 +86,8 @@ block()
     # self-contained HTML page with the director) and `film-<shot>-video` (MP4).
     # Shots select one capture by design and reuse bakes for matching tick windows.
     set(film_root "${PROJECT_BINARY_DIR}/targets/film")
-    set(film_scripts "${film_src}/build.mjs" "${film_src}/defaults.json" ${viewer_scripts})
+    file(GLOB film_fonts CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tools/viewer/fonts/*.woff2")
+    set(film_scripts "${film_src}/build.mjs" "${film_src}/defaults.json" ${viewer_scripts} ${film_fonts})
     file(GLOB shots CONFIGURE_DEPENDS "${film_src}/shots/*.json")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${film_src}/defaults.json" ${shots})
     file(READ "${film_src}/defaults.json" defaults_json)
