@@ -184,13 +184,14 @@ function buildManufacturedScene(model, tables, { renderer, getScene }) {
   const disposeTextures = manufacturedGeometry(model, overlays);
   silicon.manufactured = overlays;
   silicon.scene.add(overlays);
+  // The finished die keeps the top view's optics from every angle: the lens
+  // moves the camera, not the look. The micrograph's oblique treatment (path
+  // attenuation through the dielectric, silvered metal, a flat oxide field)
+  // hid the cells and routing in orbit. The passivation coating above stays
+  // view-dependent and supplies the sheen as the die turns.
   function view(settings) {
     overlays.visible = true;
-    const scale = silicon.update({ ...settings, scale: 1, ceiling: Infinity, surfaceWeight: 0 });
-    // The manufactured passivation supplies its own sheen. Keep the copper
-    // visible at an oblique angle through the illustrated dielectric.
-    silicon.uniforms.opticalDensity.value *= 0.18;
-    return scale;
+    return silicon.update({ ...settings, wafer: 1, scale: 1, ceiling: Infinity, surfaceWeight: 0 });
   }
   return {
     silicon, view, pickHeight: MICROGRAPH.cell.height / 2,
