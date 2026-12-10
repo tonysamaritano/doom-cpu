@@ -92,7 +92,7 @@
     stage.grid = keys.scalar("grid", t, stage.focus[OTHER]);
     const options = { activity, tick, scale: spacing, explode,
       progress: keys.scalar("progress", t, 0), io: keys.step("io", t, ""),
-      live: keys.scalar("live", t, 0), emphasis: emphasisAt(t), palette: edit.style };
+      live: keys.scalar("live", t, 0), emphasis: emphasisAt(t) };
     let phase;
     const passes = from ? [[from, 1], [name, mix]] : [[name, 1]];
     for (const [pass, alpha] of passes) {
@@ -110,7 +110,7 @@
       if (lastScene && signals && lastScene !== mode) signals.pulses(lastScene.silicon.scene, "", {});
       lastScene = mode;
       if (VIEWER_MODES[pass].signals) {
-        painter.arrange(stage);
+        applyModeFinish(pass, silicon.uniforms);
         signals ??= signalViews(model, tables);
         const said = signals.paint(pass, options);
         if (pass === name) phase = said;

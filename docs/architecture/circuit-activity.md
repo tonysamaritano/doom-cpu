@@ -77,8 +77,7 @@ A shot overrides [defaults.json](../../tools/film/defaults.json). Nested objects
 Subsystem shots can also use the following fields:
 - `mode` with `dissolve` (seconds) crossfades from the previous mode.
 - `explode` (0–1) lifts each subsystem onto its own layer.
-- `live` (0–1) mixes the recorded switching into the subsystem colours.
-- `style: "tbt"` selects the Tony Builds Things palette.
+- `live` (0–1) mixes the recorded switching into the viewer's subsystem colours.
 - `labels` entries with `groups` are redline callouts: `{from, to, text, tag, groups, emphasis}`. A callout hangs from the densest patch of its subsystems at their exploded height, shows the measured cell count and dims the other subsystems while it is up.
 - `voiceover` records the planned lines from [story.mjs](../../tools/film/story.mjs). The film never draws it.
 

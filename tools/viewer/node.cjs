@@ -49,6 +49,7 @@ module.exports = {
   layoutAnchors: symbol("layoutAnchors"), layoutAnchor: symbol("layoutAnchor"),
   netlistGraph: symbol("netlistGraph"), registerGroups: symbol("registerGroups"),
   subsystemGroups: symbol("subsystemGroups"), subsystemBounds: symbol("subsystemBounds"),
+  subsystemLayers: symbol("subsystemLayers"), SUBSYSTEM_LAYER: symbol("SUBSYSTEM_LAYER"),
   SUBSYSTEMS: symbol("SUBSYSTEMS"), clockTreeDepth: symbol("clockTreeDepth"), routeDistances: symbol("routeDistances"),
   clipRouteSegment: symbol("clipRouteSegment"), ioList: symbol("ioList"), ioSelection: symbol("ioSelection"),
   readBundle, digest, packEmbedded, source, modules,

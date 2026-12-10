@@ -349,6 +349,15 @@ function netSource(layout, graph, net) {
 }
 
 // Bounding boxes keyed by subsystem id, in DEF microns.
+// Exploded, each subsystem rides its own layer: one per explode rank present
+// in this layout, SUBSYSTEM_LAYER × the die span apart at full explode. The
+// viewer, the film's callouts and shot scripts all place subsystems with it.
+const SUBSYSTEM_LAYER = 0.035;
+function subsystemLayers(groups) {
+  const present = [...new Set(groups.order.filter((_, i) => groups.counts[i]))].sort((a, b) => a - b);
+  return groups.order.map(rank => Math.max(0, present.indexOf(rank)));
+}
+
 function subsystemBounds(layout, groups = subsystemGroups(layout, netlistGraph(layout), SUBSYSTEMS)) {
   const bounds = new Map();
   layout.cells.forEach(([, master, x, y, w, h], cell) => {

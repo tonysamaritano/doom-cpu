@@ -23,7 +23,7 @@ function signalViews(model, tables) {
   const groups = subsystemGroups(layout, graph, SUBSYSTEMS);
   const io = ioList(layout, graph);
   const cts = clockTreeDepth(layout, graph);
-  const order = [...new Set(groups.order.filter((_, i) => groups.counts[i]))].sort((a, b) => a - b);
+  const layers = subsystemLayers(groups);
   const ioCache = new Map(), routes = new Map();
   const traceCache = new WeakMap();
   let pulseObject, pulseScene, supplies;
@@ -98,36 +98,19 @@ function signalViews(model, tables) {
     }
   }
 
-  // Tony Builds Things palette (dark tokens): sky fills a region, tomato marks
-  // the part being called out, graphite carries the rest.
-  const hsv = (h, sat, v) => {
-    const f = n => { const k = (n + h / 60) % 6; return v / 100 * (1 - sat / 100 * Math.max(0, Math.min(k, 4 - k, 1))); };
-    return [f(5), f(3), f(1)];
-  };
-  const TBT = { sky: hsv(203, 62, 98), tomato: hsv(8, 78, 100), graphite: hsv(140, 8, 40) };
-  const stageGroups = new Set(SUBSYSTEMS.stages.flat());
-  function subsystemColor(group, palette, emphasis) {
-    const id = groups.ids[group];
-    let color = palette === "tbt" ? (stageGroups.has(id) ? TBT.sky : TBT.graphite) : groups.colors[group];
-    const quiet = palette === "tbt" && !stageGroups.has(id);
-    let strength = group === groups.other ? 0.12 : quiet ? 0.4 : palette === "tbt" ? 0.55 : 1.05;
-    // In the TBT look the rest of the chip steps back behind the five stages.
-    let shown = quiet ? 0.45 : 1;
+  // The viewer's subsystem colours. A film callout may emphasise some groups:
+  // they brighten and the rest step back, each keeping its own colour.
+  function subsystemLook(group, emphasis) {
+    let strength = group === groups.other ? 0.12 : 1.05, shown = 1;
     const amount = clamp01(emphasis?.amount ?? 0);
     if (amount > 0) {
-      if (emphasis.groups.includes(id)) {
-        if (palette === "tbt") color = color.map((c, i) => c + (TBT.tomato[i] - c) * amount);
-        strength *= 1 + 0.5 * amount;
-      } else {
-        strength *= 1 - 0.7 * amount;
-        shown *= 1 - 0.5 * amount;
-      }
+      if (emphasis.groups.includes(groups.ids[group])) strength *= 1 + 0.6 * amount;
+      else { strength *= 1 - 0.75 * amount; shown = 1 - 0.55 * amount; }
     }
-    return { color, strength, shown };
+    return { color: groups.colors[group], strength, shown };
   }
 
-  function paint(mode, { explode = 0, io: anchor, progress = 0, activity, tick = 0, live = 0, emphasis = null,
-    palette } = {}) {
+  function paint(mode, { explode = 0, io: anchor, progress = 0, activity, tick = 0, live = 0, emphasis = null } = {}) {
     for (const table of [tables.netGlow, tables.cellGlow, tables.netAux, tables.cellAux]) {
       table.image.data.fill(0);
       table.needsUpdate = true;
@@ -137,10 +120,9 @@ function signalViews(model, tables) {
       for (let i = 0; i < d.length; i += 4) { d[i] = 1; d[i + 2] = OTHER_STAGE; }
     }
     if (mode === "subsystems") {
-      const looks = groups.ids.map((_, g) => subsystemColor(g, palette, emphasis));
+      const looks = groups.ids.map((_, g) => subsystemLook(g, emphasis));
       function arrange(index, group, aux, light) {
-        const layer = order.indexOf(groups.order[group]);
-        aux.image.data[4 * index + 1] = Math.max(0, layer) * stack.size * 0.035 * clamp01(explode);
+        aux.image.data[4 * index + 1] = layers[group] * stack.size * SUBSYSTEM_LAYER * clamp01(explode);
         aux.image.data[4 * index] = looks[group].shown;
         glow(light, index, looks[group].color, looks[group].strength);
       }
@@ -156,8 +138,7 @@ function signalViews(model, tables) {
         [tables.netGlow, tables.cellGlow].forEach((table, k) => {
           const d = table.image.data, b = base[k];
           for (let i = 0; i < d.length; i += 4) {
-            // The trace's light is boosted so switching reads at stack scale.
-            for (let c = 0; c < 3; ++c) d[i + c] = b[i + c] * (1 - 0.7 * mix) + d[i + c] * 2.4 * mix;
+            for (let c = 0; c < 3; ++c) d[i + c] = b[i + c] * (1 - 0.65 * mix) + d[i + c] * mix;
             d[i + 3] = b[i + 3] + (d[i + 3] - b[i + 3]) * mix;
           }
         });

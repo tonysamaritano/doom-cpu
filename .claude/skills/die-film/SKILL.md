@@ -123,15 +123,19 @@ called out one at a time, then the stack runs the trace.
   `{ "<id>": { "start": s, "end": s } }` and pass it as the script's timing
   file. Every beat then refits to the real read.
 - A mode key with `dissolve: seconds` blends from the previous mode.
-- `style: "tbt"` applies the Tony Builds Things look from
-  `~/repos/tonybuildsthings`: sky fills the five stage regions, graphite carries
-  the rest, and tomato marks the part being called out.
-  `shot.callout(text, groups, from, to, { tag })` draws a redline. It shows a
-  tomato dot on the subsystem at its exploded height, with a leader to the
-  margin. The tag line is JetBrains Mono 600 with the measured cell count, and
-  the name is Archivo ExtraCondensed Black. Show one callout at a time.
-- `live` (0–1) fades the recorded switching into the subsystems view. Use a
-  low `surface` (about 0.3) once the stack has risen so the glow reads.
+- Subsystems keep the viewer's colours. Shots and the viewer share one
+  path: `signalViews` paints, `applyModeFinish` sets the signal-mode finish,
+  and `subsystemLayers` places exploded layers. Extend those, never a
+  film-only copy. `shot.callout(text, groups, from, to, { tag })` draws a
+  Tony Builds Things redline (`~/repos/tonybuildsthings`). It shows a tomato
+  dot on the subsystem at its exploded height and a leader to the margin. The
+  tag is JetBrains Mono 600 with the measured cell count, and the name is
+  Archivo ExtraCondensed Black. While a callout is up its subsystem brightens
+  and the rest step back. Show one callout at a time.
+- Iterate with low-res renders (`--preview` writes 960×540; the overlays
+  scale). Render 1080p only for a final. Delete review MP4s when done.
+- `live` (0–1) fades the recorded switching into the subsystems view, mixed
+  as in the viewer's Cycles mode.
 - Scene values carry from one framing to the next. A cue overrides the carried
   copies after it. `mode`, `io` and `dissolve` apply once.
 

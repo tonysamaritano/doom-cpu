@@ -115,10 +115,7 @@ function openLayout(layout, files, surfaceTexture, renderer) {
     if (previous && signals) signals.pulses(previous.silicon.scene, "", {});
     modeName = name;
     painter = null;
-    if (mode.silicon.uniforms.uSurface) {
-      mode.silicon.uniforms.uSurface.value = VIEWER_MODES[name].signals ? 0.40 : 1;
-      mode.silicon.uniforms.uNeutral.value.x = VIEWER_MODES[name].signals ? 0.18 : 1;
-    }
+    applyModeFinish(name, mode.silicon.uniforms);
     if (VIEWER_MODES[name].signals) prepareSignals();
     el("subsystemPanel").hidden = name !== "subsystems";
     el("ioPanel").hidden = name !== "io";
