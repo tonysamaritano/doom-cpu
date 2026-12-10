@@ -79,7 +79,7 @@ assert.ok(strip < 12 && strip > 0.36, "strip interpolates during the move");
 // dissolve on their own key, and resolves as the lineup runtime reads it.
 {
   const lineup = new Lineup({ title: "Coming up", bundles: ["a.zip"], preview: true })
-    .chip("a", { name: "RD32I" }).chip("b", { name: "RD32IM", redact: ["stats"] })
+    .chip("a", { name: "RD32I", die: [800, 800], fps: 3.9 }).chip("b", { name: "RD32IM", redact: ["stats", "fps"] })
     .compare(["a", "b"], { highlight: ["muldiv"] })
     .ring(0, { spin: 0, compare: 0, fade: 0 }).ring(1, { fade: 1 }).ring(4, { spin: -36, compare: 1 })
     .view("b", 0, { elevation: 90, redactStats: 1 }).view("b", 4, { mode: "subsystems", dissolve: 1, redactStats: 0 });
@@ -89,13 +89,16 @@ assert.ok(strip < 12 && strip > 0.36, "strip interpolates during the move");
   assert.deepEqual(json.views.b[1], { t: 4, elevation: 90, redactStats: 0, mode: "subsystems", dissolve: 1 });
   const edit = viewer.resolveLineupShot({ width: 1920, height: 1080, fps: 30 }, json, 1);
   assert.equal(edit.width, 960);
-  assert.deepEqual(edit.chips[1].redact, ["stats"]);
+  assert.deepEqual(edit.chips[1].redact, ["stats", "fps"]);
+  assert.deepEqual([edit.chips[0].die, edit.chips[0].fps], [[800, 800], 3.9]);
   assert.equal(edit.chips[0].view.mode, "die");
   assert.throws(() => lineup.ring(2, {}), /before/);
   const resolve = shot => viewer.resolveLineupShot({ width: 960, height: 540, fps: 30 }, { ...json, ...shot }, 1);
   assert.throws(() => resolve({ chips: [{ id: "a", bundle: 1 }] }), /missing bundle/);
   assert.throws(() => resolve({ chips: [{ id: "a", bundle: 0 }, { id: "a", bundle: 0 }] }), /unique/);
   assert.throws(() => resolve({ chips: [{ id: "a", bundle: 0, redact: ["cells"] }] }), /redacts/);
+  assert.throws(() => resolve({ chips: [{ id: "a", bundle: 0, fps: 0 }] }), /fps/);
+  assert.throws(() => resolve({ chips: [{ id: "a", bundle: 0, die: [800] }] }), /die is/);
   assert.throws(() => resolve({ compare: { chips: ["a", "a"] } }), /two different chips/);
   assert.throws(() => resolve({ compare: { chips: ["a", "b"], highlight: ["warp"] } }), /highlight/);
   assert.throws(() => resolve({ views: { z: [] } }), /unknown chip/);

@@ -214,11 +214,12 @@ function filmModeAt(keys, t, initial = "stack") {
 
 // A lineup shot (lineup.js): chips on a turntable and an optional two-chip
 // comparison. Checked here so a bad shot fails at build time.
-//   chips    [{ id, name, bundle, color, redact: ["name", "stats"], view }]
+//   chips    [{ id, name, bundle, color, fps, die: [w, h] µm (simulated size),
+//            redact: ["name", "stats", "fps"], view }]
 //   ring     keys { t, spin, radius, tilt, distance, scale, lift, compare,
 //            callout, fade }
 //   views    { chipId: keys { t, mode, dissolve, azimuth, elevation, distance,
-//            explode, emphasis, select, redactName, redactStats } }
+//            explode, emphasis, select, redactName, redactStats, redactFps } }
 //   compare  { chips: [from, to], highlight: "auto" | [subsystem ids] }
 const LINEUP_MODES = new Set(["die", "subsystems"]);
 function resolveLineupShot(defaults, shot, bundles = Infinity) {
@@ -244,8 +245,11 @@ function resolveLineupShot(defaults, shot, bundles = Infinity) {
     if (!Number.isSafeInteger(chip.bundle) || chip.bundle < 0 || chip.bundle >= bundles)
       throw Error("Chip " + chip.id + " names a missing bundle");
     const redact = chip.redact ?? [];
-    if (!redact.every(f => f === "name" || f === "stats")) throw Error("Chip " + chip.id + " redacts name or stats");
-    const view = { mode: "die", azimuth: 0, elevation: 90, distance: 1.9, ...chip.view };
+    if (!redact.every(f => ["name", "stats", "fps"].includes(f))) throw Error("Chip " + chip.id + " redacts name, stats or fps");
+    if ("fps" in chip && !(Number.isFinite(chip.fps) && chip.fps > 0)) throw Error("Chip " + chip.id + " fps must be positive");
+    if ("die" in chip && !(Array.isArray(chip.die) && chip.die.length === 2 && chip.die.every(v => Number.isFinite(v) && v > 0)))
+      throw Error("Chip " + chip.id + " die is [width, height] in µm");
+    const view = { mode: "die", azimuth: 0, elevation: 90, distance: 1.75, ...chip.view };
     if (!LINEUP_MODES.has(view.mode)) throw Error("Lineup mode " + view.mode + " is not die or subsystems");
     if ("color" in chip && !(typeof chip.color === "string" ||
         Array.isArray(chip.color) && chip.color.length === 3 && chip.color.every(v => v >= 0 && v <= 1)))

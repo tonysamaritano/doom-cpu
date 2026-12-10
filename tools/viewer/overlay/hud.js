@@ -11,7 +11,10 @@ const TBT = (() => {
     const f = n => { const k = (n + h / 60) % 6; return v / 100 * (1 - s / 100 * Math.max(0, Math.min(k, 4 - k, 1))); };
     return "rgb(" + [f(5), f(3), f(1)].map(c => Math.round(255 * c)).join(",") + ")";
   };
-  return { red: hsv(8, 72, 95), redText: hsv(8, 50, 100), ink: hsv(39, 8, 94), muted: hsv(39, 6, 66) };
+  // Signal green is not a design-repo token: a measured result (frame rate)
+  // at Redline's value and saturation.
+  return { red: hsv(8, 72, 95), redText: hsv(8, 50, 100), ink: hsv(39, 8, 94), muted: hsv(39, 6, 66),
+    green: hsv(140, 62, 88) };
 })();
 const TBT_DISPLAY = px => "extra-condensed 900 " + px + "px Archivo, 'Arial Narrow', sans-serif";
 const TBT_MONO = px => "600 " + px + "px 'JetBrains Mono', Menlo, monospace";
@@ -117,12 +120,31 @@ function drawTbtLabel(ctx, { x, y, side = 1, tag, name, color = TBT.ink, alpha =
       g.restore();
     });
   }
-  if (name) drawPixelated(ctx, redact.name ?? 0, [side > 0 ? x - 4 * u : x - nameWidth - 8 * u, y - 4 * u, nameWidth + 12 * u, 80 * k * u], block * 1.6, g => {
+  if (name) drawTbtWord(ctx, { x, y, side, text: name, color, alpha, u, size, redact: redact.name ?? 0 });
+  return box;
+}
+
+// One word in the display face on a TBT label's name row (y as for
+// drawTbtLabel), pixelated by `redact` (0–1) on its own.
+function drawTbtWord(ctx, { x, y, side = 1, text, color = TBT.ink, alpha = 1, u = 1, size = 76, redact = 0 }) {
+  const k = size / 76;
+  ctx.save();
+  ctx.font = TBT_DISPLAY(size * u);
+  const width = ctx.measureText(text).width;
+  ctx.restore();
+  const box = [side > 0 ? x - 4 * u : x - width - 8 * u, y - 4 * u, width + 12 * u, 80 * k * u];
+  if (alpha <= 0) return box;
+  drawPixelated(ctx, redact, box, 9 * u * Math.max(1, k) * 1.6, g => {
     g.save();
-    style(g);
+    g.globalAlpha = alpha;
+    g.textAlign = side > 0 ? "left" : "right";
+    g.fontKerning = "normal";
+    g.textBaseline = "alphabetic";
+    g.shadowColor = "rgba(0,0,0,0.55)";
+    g.shadowBlur = 14 * u;
     g.font = TBT_DISPLAY(size * u);
     g.fillStyle = color;
-    g.fillText(name, x, y + 62 * k * u);
+    g.fillText(text, x, y + 62 * k * u);
     g.restore();
   });
   return box;

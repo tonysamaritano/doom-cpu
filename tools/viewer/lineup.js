@@ -58,7 +58,8 @@
       distance: k.scalar("distance", t, base.distance), explode: k.scalar("explode", t, 0),
       emphasis: k.scalar("emphasis", t, 0), select: k.scalar("select", t, 0),
       redactName: k.scalar("redactName", t, chip.redact.includes("name") ? 1 : 0),
-      redactStats: k.scalar("redactStats", t, chip.redact.includes("stats") ? 1 : 0) };
+      redactStats: k.scalar("redactStats", t, chip.redact.includes("stats") ? 1 : 0),
+      redactFps: k.scalar("redactFps", t, chip.redact.includes("fps") ? 1 : 0) };
   }
   const highlightOf = chip => edit.compare && edit.compare.chips[1] === chip.id ? highlight : null;
 
@@ -108,6 +109,12 @@
       for (const h of [-0.5, model.stack.liftY(model.stack.top, 1) + tower])
         corners.push(new THREE.Vector3(...model.stack.world(x, y, h)).project(camera));
     chip.hull = convexHull(corners.map(p => [(p.x + 1) / 2, (1 - p.y) / 2]));
+    // The die slab alone sets the sprite's scale, so a chip's drawn size is
+    // its die's, however high its subsystems rise.
+    const slab = corners.filter((_, i) => i % 2 === 0).map(p => [(p.x + 1) / 2, (1 - p.y) / 2]);
+    const xs = slab.map(p => p[0]), ys = slab.map(p => p[1]);
+    chip.slab = { cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2,
+      extent: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) };
     return { emphasis };
   }
   function convexHull(points) {
@@ -138,8 +145,18 @@
   const highlight = !edit.compare ? null : edit.compare.highlight === "auto"
     ? (improvedSubsystem(deltas) ? [improvedSubsystem(deltas).id] : null) : edit.compare.highlight;
   const signed = n => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n).toLocaleString("en-US");
+  // A chip's die: measured, or the simulated size its shot gives (µm).
+  const dieOf = chip => chip.die ?? (([x0, y0, x1, y1]) => [x1 - x0, y1 - y0])(chip.set.layout.die);
+  const spanOf = chip => Math.max(...dieOf(chip));
+  const largest = Math.max(...chips.map(spanOf));
   const statsLine = chip => chip.set.stats.cells.toLocaleString("en-US") + " CELLS  ·  " +
-    chip.set.stats.area.toFixed(2) + " MM²";
+    (dieOf(chip)[0] * dieOf(chip)[1] / 1e6).toFixed(2) + " MM²";
+  // Screen position of a sprite point (0–1) for a chip drawn in `rect`: the
+  // rect's size is the die's on screen.
+  const toScreen = (chip, rect, [sx, sy]) => {
+    const k = rect.size / chip.slab.extent;
+    return [rect.x + (sx - chip.slab.cx) * k, rect.y + (sy - chip.slab.cy) * k];
+  };
 
   // ---- Frame -------------------------------------------------------------------
   const output = document.getElementById("film");
@@ -153,9 +170,9 @@
 
   function render(frame) {
     const t = frame / fps;
-    const spin = ring.scalar("spin", t, 0), radius = ring.scalar("radius", t, 3.0);
+    const spin = ring.scalar("spin", t, 0), radius = ring.scalar("radius", t, 2.7);
     const tilt = ring.scalar("tilt", t, 24), distance = ring.scalar("distance", t, 9);
-    const scale = ring.scalar("scale", t, 1.8), lift = ring.scalar("lift", t, 0.7);
+    const scale = ring.scalar("scale", t, 2.2), lift = ring.scalar("lift", t, 0.7);
     const compare = smoother(clamp01(ring.scalar("compare", t, 0)));
     ringCamera.position.set(0, distance * Math.sin(tilt * Math.PI / 180), distance * Math.cos(tilt * Math.PI / 180));
     ringCamera.lookAt(0, -lift, 0);
@@ -175,8 +192,12 @@
       const front = clamp01((Math.cos(angle) + 1) / 2);
       const slot = edit.compare?.chips.indexOf(chip.id) ?? -1;
       const lifted = slot >= 0 ? compare : 0;
-      const ringRect = { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H, size: size * (1 + 0.08 * view.select) };
-      const compareRect = { x: W * (slot === 0 ? 0.29 : 0.71), y: H * 0.43, size: H * 0.72 };
+      // Dies keep their true relative sizes: in the ring against the largest
+      // chip, side by side against the larger of the pair.
+      const ringRect = { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H,
+        size: size * (1 + 0.08 * view.select) * spanOf(chip) / largest };
+      const pairLargest = pair ? Math.max(...pair.map(spanOf)) : largest;
+      const compareRect = { x: W * (slot === 0 ? 0.29 : 0.71), y: H * 0.44, size: H * 0.6 * spanOf(chip) / pairLargest };
       const rect = Object.fromEntries(["x", "y", "size"].map(k => [k, ringRect[k] + (compareRect[k] - ringRect[k]) * lifted]));
       const alpha = slot >= 0 ? 1 : 1 - compare;
       const light = Math.max(0.3 + 0.7 * front, view.select, lifted);
@@ -188,24 +209,39 @@
       const { chip, view, rect, alpha, light } = item;
       if (alpha <= 0.002) continue;
       item.render = renderChip(chip, view);
-      const { x, y, size } = rect;
+      const k = rect.size / chip.slab.extent;   // sprite px on screen
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.filter = light < 0.999 ? "brightness(" + light.toFixed(3) + ")" : "none";
       ctx.beginPath();
-      chip.hull.forEach(([hx, hy], i) => ctx[i ? "lineTo" : "moveTo"](x + (hx - 0.5) * size, y + (hy - 0.5) * size));
+      chip.hull.map(h => toScreen(chip, rect, h)).forEach(([hx, hy], i) => ctx[i ? "lineTo" : "moveTo"](hx, hy));
       ctx.closePath();
       ctx.clip();
-      ctx.drawImage(chip.canvas, x - size / 2, y - size / 2, size, size);
+      const [ox, oy] = toScreen(chip, rect, [0, 0]);
+      ctx.drawImage(chip.canvas, ox, oy, k, k);
       ctx.restore();
-      const bottom = Math.max(...chip.hull.map(h => h[1]));
-      const left = Math.min(...chip.hull.map(h => h[0]));
-      const k = size / (H * 0.72);
-      drawTbtLabel(ctx, { x: x + (left - 0.5) * size + 6 * u, y: y + (bottom - 0.5) * size + 46 * u * Math.max(0.5, k),
-        side: 1, tag: statsLine(chip), name: chip.name.toUpperCase(), u,
+      // Card: name and measured stats under the die's left edge, the frame
+      // rate in green under its right edge. Each field pixelates on its own.
+      const hull = chip.hull.map(h => toScreen(chip, rect, h));
+      const left = Math.min(...hull.map(h => h[0])), right = Math.max(...hull.map(h => h[0]));
+      const bottom = Math.max(...hull.map(h => h[1]));
+      const scale = Math.max(0.3, Math.min(1, rect.size / (H * 0.6)));
+      const cardY = bottom + 46 * u * Math.max(0.5, scale);
+      const shown = alpha * Math.min(1, light * 1.15);
+      const box = drawTbtLabel(ctx, { x: left + 6 * u, y: cardY, side: 1, tag: statsLine(chip), name: chip.name.toUpperCase(), u,
         color: Array.isArray(chip.color) ? new THREE.Color(...chip.color).getStyle() : chip.color,
-        size: 76 * Math.max(0.42, k), alpha: alpha * Math.min(1, light * 1.15),
-        redact: { name: view.redactName, tag: view.redactStats } });
+        size: 76 * scale, alpha: shown, redact: { name: view.redactName, tag: view.redactStats } });
+      // On a die narrower than its card, the rate moves right to clear the name.
+      if (chip.fps) {
+        const fpsText = chip.fps.toFixed(1) + " FPS";
+        ctx.save();
+        ctx.font = TBT_DISPLAY(76 * scale * u);
+        const nameEnd = left + 6 * u + ctx.measureText(chip.name.toUpperCase()).width;
+        const fpsWidth = ctx.measureText(fpsText).width;
+        ctx.restore();
+        drawTbtWord(ctx, { x: Math.max(right - 6 * u, nameEnd + 24 * u * scale + fpsWidth), y: cardY, side: -1,
+          text: fpsText, color: TBT.green, u, size: 76 * scale, alpha: shown, redact: view.redactFps });
+      }
     }
     // The improved subsystem on the second chip of a comparison: a redline
     // from its layer to the margin, with its measured change.
@@ -216,7 +252,7 @@
       const wanted = new Set(highlight.map(id => pair[1].set.groups.ids.indexOf(id)));
       const { at } = pair[1].set.patch(k => wanted.has(k));
       const [sx, sy] = spritePoint(pair[1], at, group, item.view.explode);
-      const px = item.rect.x + (sx - 0.5) * item.rect.size, py = item.rect.y + (sy - 0.5) * item.rect.size;
+      const [px, py] = toScreen(pair[1], item.rect, [sx, sy]);
       const margin = W * 0.95 - 10 * u, ey = Math.max(150 * u, py - 150 * u);
       const words = smoother(clamp01((callout - 0.35) / 0.65));
       drawRedline(ctx, { from: [px, py], to: [W * 0.88, ey], side: 1, draw: smoother(clamp01(callout / 0.6)), u });

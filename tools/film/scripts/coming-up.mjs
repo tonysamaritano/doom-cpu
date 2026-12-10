@@ -13,12 +13,16 @@ const args = process.argv.slice(2), preview = args.includes("--preview");
 const [output, ...given] = args.filter(a => a !== "--preview");
 if (!given.length) throw Error("Usage: node coming-up.mjs shot.json viewer.zip [viewer.zip ×4] [--preview]");
 
+// Die sizes (µm) simulate each design on the stand-in layout: RD32I is about
+// 800 µm and RD32IMD-TP0 about 2.6 mm; the rest, and every frame rate but
+// RD32I's example 3.9, are placeholders until those designs are routed and
+// benchmarked. Their stats and frame rates stay pixelated here.
 const CHIPS = [
-  { id: "rd32i", name: "RD32I" },
-  { id: "rd32im", name: "RD32IM", redact: ["stats"] },
-  { id: "rd32imd", name: "RD32IMD", redact: ["stats"] },
-  { id: "rd32imd-tp0", name: "RD32IMD-TP0", redact: ["stats"] },
-  { id: "rd32imd-tp1", name: "RD32IMD-TP1", redact: ["name", "stats"] }
+  { id: "rd32i", name: "RD32I", die: [800, 800], fps: 3.9 },
+  { id: "rd32im", name: "RD32IM", die: [1000, 1000], fps: 9.9, redact: ["stats", "fps"] },
+  { id: "rd32imd", name: "RD32IMD", die: [1300, 1300], fps: 9.9, redact: ["stats", "fps"] },
+  { id: "rd32imd-tp0", name: "RD32IMD-TP0", die: [2600, 2600], fps: 9.9, redact: ["stats", "fps"] },
+  { id: "rd32imd-tp1", name: "RD32IMD-TP1", die: [2800, 2800], fps: 9.9, redact: ["name", "stats", "fps"] }
 ];
 const files = CHIPS.map((_, i) => given[Math.min(i, given.length - 1)]);
 const bundles = [...new Set(files)];
@@ -51,10 +55,11 @@ lineup.ring(0, { spin: 108, compare: 0, callout: 0, fade: 0 })
   .ring(END - 0.6, { fade: 1 })
   .ring(END, { fade: 0 });
 // Selection, then both chips rise into their subsystems as they land. The
-// second chip's stats unpixelate as it is compared.
+// second chip's stats unpixelate as it is compared; its frame rate stays
+// hidden.
 for (const id of [from, to]) {
   const second = id === to;
-  lineup.view(id, 0, { select: 0, elevation: 90, azimuth: 0, distance: 1.9, explode: 0, emphasis: 0,
+  lineup.view(id, 0, { select: 0, elevation: 90, azimuth: 0, distance: 1.75, explode: 0, emphasis: 0,
     ...(second ? { redactStats: 1 } : {}) })
     .view(id, PICK, {})
     .view(id, LIFT, { select: 1 })

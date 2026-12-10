@@ -149,9 +149,13 @@ render of that chip (die or subsystems mode). Two chips can then lift out
 into a side-by-side comparison in the same continuous shot. Script it with
 `Lineup` in `tools/film/director.mjs`; see `tools/film/scripts/coming-up.mjs`.
 
-- `chip(id, { name, bundle, color, redact: ["name", "stats"], view })`.
-  Cards show the name and measured stats (cells, die area). Redacted fields
-  are pixelated; key `redactName` or `redactStats` toward 0 to reveal them.
+- `chip(id, { name, bundle, color, fps, die, redact: ["name", "stats", "fps"], view })`.
+  Cards show the name and measured stats (cells, die area) under the die's
+  left edge, and `fps` in signal green under its right edge. Each field
+  pixelates on its own; key `redactName`, `redactStats` or `redactFps`
+  toward 0 to reveal it. `die: [w, h]` (µm) simulates a die size. Dies are
+  drawn true to scale against each other, and each sprite is framed to its
+  die.
 - `ring(t, {...})` keys: `spin` in degrees (chip i sits at spin + 360·i/n,
   with 0 facing the camera), `radius`, `tilt`, `distance`, `scale`, `lift`,
   `compare` (0 ring, 1 lifted), `callout`, `fade`. Values carry forward.

@@ -192,8 +192,10 @@ export class Lineup {
       ...(preview ? { width: 960, height: 540 } : {}), ...(duration ? { duration } : {}) };
     this.state = { ring: {}, views: {} };
   }
-  chip(id, { name = id, bundle = 0, color, redact = [], view } = {}) {
-    this.json.chips.push({ id, name, bundle, ...(color ? { color } : {}), redact, ...(view ? { view } : {}) });
+  // `fps` shows a measured frame rate; `die` [w, h] µm simulates a die size.
+  chip(id, { name = id, bundle = 0, color, fps, die, redact = [], view } = {}) {
+    this.json.chips.push({ id, name, bundle, ...(color ? { color } : {}), ...(fps ? { fps } : {}),
+      ...(die ? { die } : {}), redact, ...(view ? { view } : {}) });
     return this;
   }
   #key(list, state, t, values) {
@@ -209,7 +211,7 @@ export class Lineup {
   // lift (ring height in frame), compare, callout, fade.
   ring(t, values) { return this.#key(this.json.ring, this.state.ring, t, values); }
   // Chip values: mode (+ dissolve), azimuth, elevation, distance, explode,
-  // emphasis, select, redactName, redactStats.
+  // emphasis, select, redactName, redactStats, redactFps.
   view(id, t, values) {
     this.state.views[id] ??= {};
     return this.#key(this.json.views[id] ??= [], this.state.views[id], t, values);
