@@ -83,7 +83,9 @@ END DESIGN
     assert.equal(node.def, def);
     assert.deepEqual(node.libraries, [tech, cells]);
     assert.deepEqual(node.names, ["demo.def", "tech.lef", "cells.lef"]);
-    const browser = await viewer.openBundle(readFileSync(join(root, "bundle.zip")).buffer.slice(0));
+    // Small reads share Node's buffer pool: hand over only this file's bytes.
+    const zip = readFileSync(join(root, "bundle.zip"));
+    const browser = await viewer.openBundle(zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.byteLength));
     assert.equal(browser.def, def);
     assert.deepEqual(browser.libraries, [tech, cells]);
     writeFileSync(join(root, "stored.zip"), storedZip({ "demo.def": def, "tech.lef": tech }));
