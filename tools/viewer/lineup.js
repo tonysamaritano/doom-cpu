@@ -49,14 +49,16 @@
   }
   const byId = new Map(chips.map(c => [c.id, c]));
   const ring = cameraPath(edit.ring);
+  // Ring and chip-view values at t, defaulting as declared in shot-keys.js.
+  const ringValue = (name, t) => ring.scalar(name, t, keyDefault(LINEUP_RING_KEYS, name));
 
   // A chip's view at t: mode (with its dissolve), camera and subsystem state.
   function viewAt(chip, t) {
     const k = chip.keys, base = chip.view;
     return { ...filmModeAt(k.keys, t, base.mode),
       azimuth: k.scalar("azimuth", t, base.azimuth), elevation: k.scalar("elevation", t, base.elevation),
-      distance: k.scalar("distance", t, base.distance), explode: k.scalar("explode", t, 0),
-      emphasis: k.scalar("emphasis", t, 0), select: k.scalar("select", t, 0),
+      distance: k.scalar("distance", t, base.distance), explode: k.scalar("explode", t, keyDefault(LINEUP_VIEW_KEYS, "explode")),
+      emphasis: k.scalar("emphasis", t, keyDefault(LINEUP_VIEW_KEYS, "emphasis")), select: k.scalar("select", t, keyDefault(LINEUP_VIEW_KEYS, "select")),
       redactName: k.scalar("redactName", t, chip.redact.includes("name") ? 1 : 0),
       redactStats: k.scalar("redactStats", t, chip.redact.includes("stats") ? 1 : 0),
       redactFps: k.scalar("redactFps", t, chip.redact.includes("fps") ? 1 : 0) };
@@ -71,11 +73,7 @@
     const tower = Math.max(...set.layers) * span * SUBSYSTEM_LAYER * clamp01(view.explode);
     const look = [(x0 + x1) / 2, (y0 + y1) / 2, tower / 2];
     const eye = poseEye({ look, distance: span * view.distance, azimuth: view.azimuth, elevation: view.elevation });
-    camera.position.set(...model.stack.world(...eye));
-    const target = new THREE.Vector3(...model.stack.world(...look));
-    const pitch = Math.abs(target.clone().sub(camera.position).normalize().y);
-    camera.up.set(0, 1 - pitch * pitch, -pitch * pitch).normalize();
-    camera.lookAt(target);
+    aimCamera(camera, new THREE.Vector3(...model.stack.world(...eye)), new THREE.Vector3(...model.stack.world(...look)));
     fitClipPlanes(camera, { halfWidth: (x1 - x0) / 2, halfDepth: (y1 - y0) / 2,
       top: model.stack.liftY(model.stack.top, 1) + tower + 1 });
     const emphasis = view.emphasis > 0 && highlightOf(chip) ? { groups: highlightOf(chip), amount: view.emphasis } : null;
@@ -156,7 +154,7 @@
   // The pair keeps the sides it had on the turntable when it lifted out, so
   // the two sprites never cross on their way to the comparison.
   const lifting = edit.ring.find(k => (k.compare ?? 0) > 0)?.t ?? 0;
-  const ringX = chip => Math.sin((ring.scalar("spin", lifting, 0) + 360 * chips.indexOf(chip) / chips.length) * Math.PI / 180);
+  const ringX = chip => Math.sin((ringValue("spin", lifting) + 360 * chips.indexOf(chip) / chips.length) * Math.PI / 180);
   const sideOf = !pair ? [] : ringX(pair[0]) <= ringX(pair[1]) ? [0, 1] : [1, 0];
   const toScreen = (chip, rect, [sx, sy]) => {
     const k = rect.size / chip.slab.extent;
@@ -175,11 +173,11 @@
 
   function render(frame) {
     const t = frame / fps;
-    const spin = ring.scalar("spin", t, 0), radius = ring.scalar("radius", t, 2.7);
-    const tilt = ring.scalar("tilt", t, 24), distance = ring.scalar("distance", t, 9);
-    const scale = ring.scalar("scale", t, 2.2), lift = ring.scalar("lift", t, 0.7);
-    const compare = smoother(clamp01(ring.scalar("compare", t, 0)));
-    const cardRing = ring.scalar("card", t, 0.42);   // card size in the ring (1 = comparison)
+    const spin = ringValue("spin", t), radius = ringValue("radius", t);
+    const tilt = ringValue("tilt", t), distance = ringValue("distance", t);
+    const scale = ringValue("scale", t), lift = ringValue("lift", t);
+    const compare = smoother(clamp01(ringValue("compare", t)));
+    const cardRing = ringValue("card", t);   // card size in the ring (1 = comparison)
     ringCamera.position.set(0, distance * Math.sin(tilt * Math.PI / 180), distance * Math.cos(tilt * Math.PI / 180));
     ringCamera.lookAt(0, -lift, 0);
     ringCamera.updateMatrixWorld();
@@ -252,7 +250,7 @@
     }
     // The improved subsystem on the second chip of a comparison: a redline
     // from its layer to the margin, with its measured change.
-    const callout = clamp01(ring.scalar("callout", t, 0));
+    const callout = clamp01(ringValue("callout", t));
     if (pair && highlight && callout > 0) {
       const item = placed.find(p => p.chip === pair[1]);
       const group = pair[1].set.groups.ids.indexOf(highlight[0]);
@@ -270,7 +268,7 @@
       drawTbtLabel(ctx, { x: margin, y: ey, side: -out, tag: signed(change) + " CELLS", name: label.toUpperCase(),
         color: new THREE.Color(...pair[1].set.groups.colors[group]).getStyle(), u, size: 64, alpha: words });
     }
-    const fade = clamp01(ring.scalar("fade", t, 1));
+    const fade = clamp01(ringValue("fade", t));
     if (fade < 1) {
       ctx.fillStyle = "rgba(0,0,0," + (1 - fade) + ")";
       ctx.fillRect(0, 0, W, H);
@@ -281,17 +279,7 @@
     .map(f => document.fonts.load(f).catch(() => {})));
   publishClip({ count, fps, canvas: output, render });
   if (params.has("export")) return;
-  // Preview: Space plays, arrows step (Shift: one second), Home rewinds.
-  const loop = frameLoop(() => {});
-  const clip = transport(loop, count, fps, () => {});
-  clip.seek(params.has("t") ? Math.round(Number(params.get("t")) * fps) : 0);
-  if (!params.has("pause")) clip.play(true);
-  addEventListener("keydown", e => {
-    if (e.code === "Space") { clip.toggle(true); e.preventDefault(); }
-    if (e.code === "ArrowRight") clip.seek(clip.frame + (e.shiftKey ? fps : 1));
-    if (e.code === "ArrowLeft") clip.seek(clip.frame - (e.shiftKey ? fps : 1));
-    if (e.code === "Home") clip.seek(0);
-  });
+  const { loop, clip } = previewTransport(count, fps, params);
   loop.animate(() => { render(clip.frame); return true; });
 })().catch(error => {
   document.body.dataset.filmError = error.stack || error.message;

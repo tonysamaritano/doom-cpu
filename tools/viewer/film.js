@@ -31,6 +31,8 @@
   const camera = new THREE.PerspectiveCamera(40, W / H, 0.05, 8000);
   let painter = stackPainter(activity, tables, silicon.uniforms, edit);
   const keys = cameraKeys(edit.camera);
+  // A camera key's value at t, defaulting as declared in shot-keys.js.
+  const value = (name, t) => keys.scalar(name, t, keyDefault(FILM_KEYS, name));
 
   const output = document.getElementById("film");
   output.width = W;
@@ -63,14 +65,14 @@
     const tick = Math.max(0, Math.min(bake.to - bake.from, filmTickAt(edit.time, t)));
     const rate = Math.abs(filmTickAt(edit.time, t + 1 / fps) - tick);
     const tau = Math.max(edit.glow.minTau, edit.glow.rateTau * rate);
-    const spacing = keys.scalar("spacing", t, 1);
+    const spacing = value("spacing", t);
     if (director?.on) director.apply();
     else poseCamera(camera, keys, t, model.stack.world);
     // A mode key with `dissolve` (seconds) blends from the previous mode.
     const { name, from, mix } = modeAt(t);
-    const stage = { focus: keys.vector("focus", t, [1, 1, 1, 1, 1, 1, 1]), lift: keys.vector("lift", t, [0, 0, 0, 0, 0, 0, 0]),
-      tint: keys.scalar("tint", t, 0), wash: keys.scalar("wash", t, 0), surface: keys.scalar("surface", t, 1) };
-    const explode = keys.scalar("explode", t, 0);
+    const stage = { focus: value("focus", t), lift: value("lift", t),
+      tint: value("tint", t), wash: value("wash", t), surface: value("surface", t) };
+    const explode = value("explode", t);
     stage.explode = explode;
     if (name === "wafer" || from === "wafer") {
       camera.far = WAFER_DIAMETER * 5;
@@ -82,12 +84,12 @@
         top: model.stack.liftY(model.stack.top, spacing) + Math.max(0, ...stage.lift) +
           explode * model.stack.size * 0.035 * 16 + 1 });
     }
-    silicon.update(camera, spacing, keys.scalar("gain", t, undefined), keys.scalar("fog", t, undefined),
-      keys.scalar("strip", t, 1e3));
+    silicon.update(camera, spacing, value("gain", t), value("fog", t),
+      value("strip", t));
     stage.grid = keys.scalar("grid", t, stage.focus[OTHER]);
     const options = { activity, tick, scale: spacing, explode,
-      progress: keys.scalar("progress", t, 0), io: keys.step("io", t, ""),
-      live: keys.scalar("live", t, 0), emphasis: emphasisAt(t) };
+      progress: value("progress", t), io: keys.step("io", t, ""),
+      live: value("live", t), emphasis: emphasisAt(t) };
     let phase;
     const passes = from ? [[from, 1], [name, mix]] : [[name, 1]];
     for (const [pass, alpha] of passes) {
@@ -100,7 +102,7 @@
       if (!from) lastMode = pass;
       if (pass === "stack") {
         painter.arrange(stage);
-        painter.paint(tick, tau, keys.scalar("power", t, 1), stage);
+        painter.paint(tick, tau, value("power", t), stage);
       } else if (!VIEWER_MODES[pass].signals) paintLogic(tables, activity, tick, { flash: 1.5 });
       if (lastScene && signals && lastScene !== mode) signals.pulses(lastScene.silicon.scene, "", {});
       lastScene = mode;
@@ -112,8 +114,8 @@
       }
       if (signals) signals.pulses(mode.silicon.scene, pass, options);
       if (mode.silicon !== silicon) mode.view({ scale: spacing, wafer: 1 }, camera);
-      mode.render(camera, { strength: keys.scalar("bloom", t, 1), fade: keys.scalar("fade", t, 1),
-        haze: keys.scalar("haze", t, 1), seed: frame % 97 });
+      mode.render(camera, { strength: value("bloom", t), fade: value("fade", t),
+        haze: value("haze", t), seed: frame % 97 });
       ctx.globalAlpha = alpha;
       ctx.drawImage(renderer.domElement, 0, 0, W, H);
       ctx.globalAlpha = 1;
@@ -159,18 +161,8 @@
       navigator.clipboard?.writeText(JSON.stringify(entry)).catch(() => {});
     }
   });
-  const loop = frameLoop(() => {});
-  const clip = transport(loop, count, fps, () => {});
-  clip.seek(params.has("t") ? Math.round(Number(params.get("t")) * fps) : 0);
-  if (!params.has("pause")) clip.play(true);
-  addEventListener("keydown", e => {
-    if (e.target === log) return;
-    if (e.code === "Space") { clip.toggle(true); e.preventDefault(); }
-    if (e.code === "ArrowRight") clip.seek(clip.frame + (e.shiftKey ? fps : 1));
-    if (e.code === "ArrowLeft") clip.seek(clip.frame - (e.shiftKey ? fps : 1));
-    if (e.code === "Home") clip.seek(0);
-    if (e.code === "KeyH") panel.classList.toggle("collapsed");
-  });
+  const { loop, clip } = previewTransport(count, fps, params, { ignore: e => e.target === log,
+    extra: e => { if (e.code === "KeyH") panel.classList.toggle("collapsed"); } });
   let previous = performance.now();
   loop.animate(now => {
     director.step(Math.min(0.1, (now - previous) / 1000));

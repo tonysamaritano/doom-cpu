@@ -42,6 +42,10 @@ A knob is a timing-only core choice, such as forwarding or branch prediction. It
 
 Build `risc-doom-core-proof` to rerun the Yosys induction checks for in-order control and precise traps. The pipeline proof drives the real decoder with arbitrary instruction words and supplies arbitrary register operands. The end-to-end simulation tests exercise the real fetch and register file.
 
+## Die films and video graphics
+
+Camera and renderer control for video shots is scripted: see the `die-film` skill ([.claude/skills/die-film/SKILL.md](.claude/skills/die-film/SKILL.md)). Every key a shot can set is declared once in [shot-keys.js](tools/viewer/shot-keys.js) and listed in [shot-keys.md](docs/architecture/shot-keys.md). Shots with unknown keys fail to build.
+
 ## Run and verify
 
 Use `check-project` for the integration gate after initializing both submodules. It builds simulator test providers from their design manifests before CTest discovery. For new firmware or Doom regression inputs, attach the build prerequisites to `firmware-test-inputs` (interpreter), `rtl-firmware-test-inputs` (RTL), or `doom-test-inputs` so focused and project-wide checks use the same products.

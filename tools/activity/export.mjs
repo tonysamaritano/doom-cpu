@@ -13,11 +13,15 @@ const chrome = process.env.CHROME || (process.platform === "darwin" ?
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "chromium");
 const profile = await mkdtemp(join(tmpdir(), "circuit-clip-"));
 const temporary = output + "." + randomUUID() + ".mp4";
-// Software rendering is the portable default; CHROME_GPU=1 uses the host GPU.
-const gpu = process.env.CHROME_GPU === "1" ? (process.platform === "darwin" ? ["--use-angle=metal", "--enable-gpu"] : ["--enable-gpu"]) : ["--disable-gpu"];
-// FRAMES=0,90,180 renders only those frames; a directory output receives PNGs.
+// Software WebGL (SwiftShader) is the portable default; CHROME_GPU=1 uses the
+// host GPU, which is far faster for die films.
+const gpu = process.env.CHROME_GPU === "1" ? (process.platform === "darwin" ? ["--use-angle=metal", "--enable-gpu"] : ["--enable-gpu"])
+  : ["--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+// FRAMES=0,90,180 renders only those frames as PNGs into a directory (an
+// output path ending in "/").
 const only = process.env.FRAMES?.split(",").map(Number);
 const stills = output.endsWith("/");
+if (only && !stills) throw Error("FRAMES writes PNGs: give an output directory ending in /");
 const browser = spawn(chrome, ["--headless", ...gpu, "--disable-background-networking",
   "--no-first-run", "--remote-debugging-pipe", "--user-data-dir=" + profile],
   { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
@@ -71,7 +75,8 @@ async function renderOutput() {
   for (let attempt = 0; attempt < 1200 && !meta; ++attempt) {
     meta = await evaluate("window.circuitClip && [circuitClip.count, circuitClip.fps]");
     const failure = await evaluate("document.body?.dataset.filmError");
-    if (failure) throw Error(failure);
+    if (failure) throw Error(/WebGL/.test(failure) && process.env.CHROME_GPU !== "1"
+      ? failure + "\nNo WebGL context in software rendering: set CHROME_GPU=1 to use the host GPU." : failure);
     if (!meta) await new Promise(done => setTimeout(done, 50));
   }
   if (!meta) throw Error("The file did not initialize a circuit clip");

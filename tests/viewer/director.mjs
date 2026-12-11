@@ -103,7 +103,7 @@ assert.ok(strip < 12 && strip > 0.36, "strip interpolates during the move");
   assert.throws(() => resolve({ compare: { chips: ["a", "b"], highlight: ["warp"] } }), /highlight/);
   assert.throws(() => resolve({ views: { z: [] } }), /unknown chip/);
   assert.throws(() => resolve({ ring: [{ t: 1 }, { t: 0 }] }), /increasing/);
-  assert.throws(() => resolve({ views: { a: [{ t: 0, mode: "cycle" }] } }), /die or subsystems/);
+  assert.throws(() => resolve({ views: { a: [{ t: 0, mode: "cycle" }] } }), /die, subsystems/);
 }
 
 // Comparisons measure what changed: largest growth first, and the improved

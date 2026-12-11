@@ -6,7 +6,7 @@
 // directory. Scripts share one global scope, as plain <script> tags do.
 const VIEWER_MODULES = {
   // Layout, stack and time: no browser APIs at load or call time.
-  model: ["layout.js", "stack.js", "render-defaults.js", "timeline.js", "scene/frontend.js", "scene/specs.js",
+  model: ["layout.js", "stack.js", "render-defaults.js", "shot-keys.js", "timeline.js", "scene/frontend.js", "scene/specs.js",
     "subsystems.js", "groups.js", "waveform.js", "signal-modes.js", "camera/anchors.js",
     "camera/path.js"],
   // Rendering and interaction shared by the app and the film.

@@ -262,7 +262,7 @@ function pathMotion(path, duration, fps) {
     const d = eye.map((v, k) => v - look[k]);
     const distance = Math.hypot(...d);
     samples.push({ look, distance, heading: Math.atan2(d[0], -d[1]), pitch: Math.asin(d[2] / distance),
-      fov: path.scalar("fov", f / fps, 40) });
+      fov: path.scalar("fov", f / fps, keyDefault(FILM_KEYS, "fov")) });
   }
   // Per frame: zoom in e-folds (distance and lens), image pan in view
   // heights, and turning in degrees.

@@ -1,13 +1,52 @@
 ---
 name: die-film
-description: Make or change a die-film clip of the routed RD32I core running (camera fly-throughs of the 3D silicon with gate-level activity). Use for any new video shot, camera move, film look change, or rendered MP4/stills of the die.
+description: Make or change a die-film shot of a routed chip (scripted 3D camera moves over the real silicon with gate-level activity, multi-chip lineups, title framings, stills and MP4s). Use for any video shot, camera move, renderer or look change, or rendered frames of a die.
 ---
 
 # Die film clips
 
-A clip is one JSON shot in `tools/film/shots/<name>.json`. CMake turns it into
-`film-<name>` (HTML page with a director) and `film-<name>-video` (MP4). Read the
-"Die films" section of `docs/architecture/circuit-activity.md` for the shot format.
+## How to control the camera and renderer
+
+Everything is driven from code, through one pipeline:
+
+| Step | Tool | What it does |
+|---|---|---|
+| 1. Author | a script in `tools/film/scripts/` using [director.mjs](../../../tools/film/director.mjs) | `Shot` (one chip) or `Lineup` (several) writes shot JSON from marks and moves |
+| 2. Key reference | [docs/architecture/shot-keys.md](../../../docs/architecture/shot-keys.md) | every camera and renderer key: range, default, meaning |
+| 3. Check | `node tools/film/review.mjs viewer.zip shot.json` | where keys land, motion smoothness |
+| 4. Build | `node tools/film/build.mjs viewer.zip activity.json shot.json out.html` (lineup: `build.mjs lineup.json out.html`) | one self-contained page |
+| 5. Render | `node tools/viewer/stills.mjs out.html sheet.png 0,90,180` or `FRAMES=30 node tools/activity/export.mjs out.html dir/` or `node tools/activity/export.mjs out.html out.mp4` | PNG sheet, single PNGs, MP4 |
+
+- **The key table is the contract.** [shot-keys.js](../../../tools/viewer/shot-keys.js)
+  declares every key the camera and renderer read (`FILM_KEYS`,
+  `LINEUP_RING_KEYS`, `LINEUP_VIEW_KEYS`). The runtimes read values and
+  defaults through it, and a shot with an unknown key or an out-of-range value
+  fails to build. To add a control, declare it there, read it with
+  `value(name, t)` (film.js) or `ringValue` (lineup.js), then run
+  `node tools/film/keys.mjs --write`. `tests/viewer/shot-keys.mjs` fails if a
+  runtime reads an undeclared key or the doc is stale.
+- **Units.** Film camera distances are DEF µm; lineup chip-view distances are
+  die widths. Angles are degrees: azimuth 0 looks from the south, elevation
+  90 looks straight down.
+- **One aim path.** `aimCamera` and `poseCamera` (camera/keys.js) place every
+  camera; `frameOnScreen` applies `screen`. Don't reimplement them.
+- **Rendering.** Export uses software WebGL by default; add `CHROME_GPU=1`
+  for speed. `--preview` on the scripts writes 960×540. Use it to iterate and
+  render 1080p only for finals. A die needs an activity bake to play: see
+  `CircuitActivity.cmake` for the capture and `tools/film/bake.mjs`.
+
+Recipes: [die-side.mjs](../../../tools/film/scripts/die-side.mjs) (die beside a
+title, dive to transistors), [gate-to-chip.mjs](../../../tools/film/scripts/gate-to-chip.mjs)
+(gate to whole chip), [rd32i-intro.mjs](../../../tools/film/scripts/rd32i-intro.mjs)
+(story with callouts and voice-over pacing), [coming-up.mjs](../../../tools/film/scripts/coming-up.mjs)
+(five-chip lineup and comparison).
+
+## CMake shots
+
+A hand-written JSON shot in `tools/film/shots/<name>.json` becomes
+`film-<name>` (HTML page with a director) and `film-<name>-video` (MP4). Read
+the "Die films" section of `docs/architecture/circuit-activity.md` for the
+shot format.
 
 ## Workflow
 
@@ -27,7 +66,7 @@ A clip is one JSON shot in `tools/film/shots/<name>.json`. CMake turns it into
 
 ## Camera rules of thumb
 
-- Coordinates are `[DEF x µm, DEF y µm, height]`; the bare core is 250 × 250 µm and the padded chip is 800 × 800 µm.
+- Coordinates are `[DEF x µm, DEF y µm, height]`. The RD32I-family video chips are 800 × 800 µm and RD32IMD-TP1 is 2.6 × 2.6 mm; read any die's size from its layout.
 - Heights above metal1 (0.37 µm) scale with `spacing`. Use spacing 1 for true
   proportions from far away, 4 for gate-level glides at height ~1, 6–8 to fly
   between upper metal layers. Ease spacing between keys; never jump it near the

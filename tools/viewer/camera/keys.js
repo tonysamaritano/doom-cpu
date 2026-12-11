@@ -25,14 +25,19 @@ function cameraKeys(input) {
 // layout-space point to the scene (stack.world).
 function poseCamera(camera, keys, t, world) {
   const toScene = v => new THREE.Vector3(...world(v.x, v.y, v.z));
-  const eye = toScene(keys.spline("pos", t)), look = toScene(keys.spline("look", t));
+  aimCamera(camera, toScene(keys.spline("pos", t)), toScene(keys.spline("look", t)));
+  camera.fov = keys.scalar("fov", t, keyDefault(FILM_KEYS, "fov"));
+  frameOnScreen(camera, keys.scalar("screen", t, keyDefault(FILM_KEYS, "screen")));
+}
+
+// Put the camera at `eye` (scene space) looking at `look`. Near-vertical
+// views keep die north up instead of rolling with the path. Every runtime
+// aims through here: the film, the lineup's chip sprites and the director.
+function aimCamera(camera, eye, look) {
   camera.position.copy(eye);
-  // Near-vertical views keep die north up instead of rolling with the path.
   const pitch = Math.abs(look.clone().sub(eye).normalize().y);
   camera.up.set(0, 1 - pitch * pitch, -pitch * pitch).normalize();
   camera.lookAt(look);
-  camera.fov = keys.scalar("fov", t, 40);
-  frameOnScreen(camera, keys.scalar("screen", t, 0));
 }
 
 // Place the look point `screen` half-widths from the frame's centre (-1 left

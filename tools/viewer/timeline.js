@@ -49,14 +49,8 @@ function resolveFilmShot(defaults, shot, activity, layout) {
     (i && t <= edit.time[i-1][0]))) throw Error("Invalid time keys for this bake");
   if (!Array.isArray(edit.camera) || !edit.camera.length || edit.camera.some((key, i) =>
     !Number.isFinite(key.t) || (i && key.t <= edit.camera[i-1].t))) throw Error("Invalid camera key times");
-  for (const key of edit.camera) {
-    if ("mode" in key && !Object.hasOwn(VIEWER_MODES, key.mode)) throw Error("Unknown viewer mode " + key.mode);
-    if ("screen" in key && (!Number.isFinite(key.screen) || Math.abs(key.screen) > 1))
-      throw Error("Camera screen must be between -1 and 1");
-    for (const name of ["explode", "progress"])
-      if (name in key && (!Number.isFinite(key[name]) || key[name] < 0 || key[name] > 1))
-        throw Error("Camera " + name + " must be between 0 and 1");
-  }
+  // Every camera key is declared in shot-keys.js, with its range.
+  edit.camera.forEach(key => checkShotKey(FILM_KEYS, key, "Camera key at " + key.t + " s:"));
   if (edit.camera.some(k => "anchor" in k || "io" in k)) {
     if (!layout) throw Error("Camera anchors require the physical layout");
     const anchors = layoutAnchors(layout);
@@ -71,9 +65,6 @@ function resolveFilmShot(defaults, shot, activity, layout) {
     if (!keys.length || keys.some(k => !Array.isArray(k[name]) || k[name].length !== 3 ||
         !k[name].every(Number.isFinite))) throw Error("Invalid camera " + name);
   }
-  for (const name of ["focus", "lift"])
-    if (edit.camera.some(k => name in k && (!Array.isArray(k[name]) || k[name].length !== 7 ||
-        !k[name].every(Number.isFinite)))) throw Error("Camera " + name + " needs seven stage values");
   // Stage labels hang from pipeline occupancy; callouts name subsystems.
   const stageLabels = (edit.labels ?? []).filter(l => !("groups" in l));
   if ((edit.strip || stageLabels.length) && !activity.pipeline) throw Error("Bake has no pipeline occupancy");
@@ -90,8 +81,6 @@ function resolveFilmShot(defaults, shot, activity, layout) {
         Array.isArray(label.color) && label.color.length === 3 && label.color.every(v => v >= 0 && v <= 1)))
       throw Error("Callout color is \"subsystem\", a CSS colour or [r, g, b] in 0–1");
   }
-  for (const key of edit.camera) if ("dissolve" in key && !(key.dissolve > 0 && "mode" in key))
-    throw Error("dissolve needs a mode and a positive duration");
   if (edit.readouts && ["clk", "reset", "retire_valid", "retire_pc", "wb_write", "wb_rd", "wb_data", "imem_req_addr"]
     .some(name => activity.readouts[name]?.initial == null)) throw Error("Missing architectural readouts");
   return edit;
@@ -195,6 +184,25 @@ function transport(loop, count, fps, show) {
   return state;
 }
 
+// A page's preview controls: `#t=<seconds>` opens there and `&pause` holds.
+// Space plays, the arrows step (Shift: one second) and Home rewinds.
+// `ignore(event)` skips keys typed into a field; `extra(event)` adds keys.
+function previewTransport(count, fps, params, { ignore = () => false, extra = () => {} } = {}) {
+  const loop = frameLoop(() => {});
+  const clip = transport(loop, count, fps, () => {});
+  clip.seek(params.has("t") ? Math.round(Number(params.get("t")) * fps) : 0);
+  if (!params.has("pause")) clip.play(true);
+  addEventListener("keydown", e => {
+    if (ignore(e)) return;
+    if (e.code === "Space") { clip.toggle(true); e.preventDefault(); }
+    if (e.code === "ArrowRight") clip.seek(clip.frame + (e.shiftKey ? fps : 1));
+    if (e.code === "ArrowLeft") clip.seek(clip.frame - (e.shiftKey ? fps : 1));
+    if (e.code === "Home") clip.seek(0);
+    extra(e);
+  });
+  return { loop, clip };
+}
+
 // The export protocol: tools/activity/export.mjs waits for window.circuitClip
 // and calls render(frame) for each frame, then reads `canvas`.
 function publishClip(clip) {
@@ -218,12 +226,9 @@ function filmModeAt(keys, t, initial = "stack") {
 // comparison. Checked here so a bad shot fails at build time.
 //   chips    [{ id, name, bundle, color, fps, die: [w, h] µm (simulated size),
 //            redact: ["name", "stats", "fps"], view }]
-//   ring     keys { t, spin, radius, tilt, distance, scale, lift, card, compare,
-//            callout, fade }
-//   views    { chipId: keys { t, mode, dissolve, azimuth, elevation, distance,
-//            explode, emphasis, select, redactName, redactStats, redactFps } }
+//   ring     keys: LINEUP_RING_KEYS in shot-keys.js
+//   views    { chipId: keys: LINEUP_VIEW_KEYS in shot-keys.js }
 //   compare  { chips: [from, to], highlight: "auto" | [subsystem ids] }
-const LINEUP_MODES = new Set(["die", "subsystems"]);
 function resolveLineupShot(defaults, shot, bundles = Infinity) {
   if (shot.kind !== "lineup") throw Error("Not a lineup shot");
   const edit = { ...STACK_RENDER_DEFAULTS, ...defaults, ...shot };
@@ -232,12 +237,11 @@ function resolveLineupShot(defaults, shot, bundles = Infinity) {
   if (!Number.isFinite(edit.duration) || Math.round(edit.duration * edit.fps) < 1) throw Error("Invalid shot duration");
   if (!Array.isArray(edit.chips) || !edit.chips.length) throw Error("A lineup needs chips");
   const ids = new Set();
-  const keyList = (list, where) => {
+  const keyList = (list, where, table) => {
     if (!Array.isArray(list)) throw Error(where + " keys must be a list");
     list.forEach((k, i) => {
       if (!Number.isFinite(k.t) || (i && k.t < list[i - 1].t)) throw Error(where + " keys need increasing t");
-      if ("mode" in k && !LINEUP_MODES.has(k.mode)) throw Error("Lineup mode " + k.mode + " is not die or subsystems");
-      if ("dissolve" in k && !("mode" in k && k.dissolve > 0)) throw Error("A dissolve needs a mode and a positive length");
+      checkShotKey(table, k, where + " key at " + k.t + " s:");
     });
     return list;
   };
@@ -251,17 +255,18 @@ function resolveLineupShot(defaults, shot, bundles = Infinity) {
     if ("fps" in chip && !(Number.isFinite(chip.fps) && chip.fps > 0)) throw Error("Chip " + chip.id + " fps must be positive");
     if ("die" in chip && !(Array.isArray(chip.die) && chip.die.length === 2 && chip.die.every(v => Number.isFinite(v) && v > 0)))
       throw Error("Chip " + chip.id + " die is [width, height] in µm");
-    const view = { mode: "die", azimuth: 0, elevation: 90, distance: 1.75, ...chip.view };
-    if (!LINEUP_MODES.has(view.mode)) throw Error("Lineup mode " + view.mode + " is not die or subsystems");
+    const view = { mode: "die", ...Object.fromEntries(["azimuth", "elevation", "distance"]
+      .map(name => [name, keyDefault(LINEUP_VIEW_KEYS, name)])), ...chip.view };
+    checkShotKey(LINEUP_VIEW_KEYS, view, "Chip " + chip.id + " view:");
     if ("color" in chip && !(typeof chip.color === "string" ||
         Array.isArray(chip.color) && chip.color.length === 3 && chip.color.every(v => v >= 0 && v <= 1)))
       throw Error("Chip " + chip.id + " color is a CSS colour or [r, g, b] in 0–1");
     return { name: chip.id, ...chip, redact, view };
   });
-  edit.ring = keyList(edit.ring ?? [], "Ring");
+  edit.ring = keyList(edit.ring ?? [], "Ring", LINEUP_RING_KEYS);
   edit.views = Object.fromEntries(Object.entries(edit.views ?? {}).map(([id, list]) => {
     if (!ids.has(id)) throw Error("Views name unknown chip " + id);
-    return [id, keyList(list, "Chip " + id)];
+    return [id, keyList(list, "Chip " + id, LINEUP_VIEW_KEYS)];
   }));
   if (edit.compare) {
     const { chips, highlight = "auto" } = edit.compare;

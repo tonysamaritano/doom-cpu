@@ -32,13 +32,15 @@
 //   set(values)           change scene values from here (mode, io, ...)
 //   cue(t, values)        scene values at time t, apart from the camera moves
 import { writeFile } from "node:fs/promises";
+import viewer from "../viewer/node.cjs";
 
 const POSE = ["anchor", "at", "distance", "azimuth", "elevation", "targetHeight"];
 const STEPS = new Set(["mode", "io", "dissolve"]);
 
 export function mark(anchor, framing = {}) {
   const base = typeof anchor === "string" ? { anchor } : { at: anchor };
-  const m = { azimuth: 0, elevation: 55, targetHeight: 0, ...base, ...framing };
+  const m = { ...Object.fromEntries(["azimuth", "elevation", "targetHeight"].map(n => [n, viewer.keyDefault(viewer.FILM_KEYS, n)])),
+    ...base, ...framing };
   if (!(m.distance > 0)) throw Error("A mark needs a positive distance");
   return m;
 }
