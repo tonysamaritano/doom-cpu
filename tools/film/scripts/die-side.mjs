@@ -26,12 +26,13 @@ const bake = JSON.parse(await readFile(activity, "utf8"));
 const [busiest] = busiestGates(layout, bake, 1);
 if (!busiest) throw Error("No switching standard cell in this bake");
 
-// The thumbnail's three-quarter view, one third in from either side.
+// The thumbnail's view: the die face tipped toward the camera, one third in
+// from either side.
 const RIGHT = 0.38, LEFT = -0.38;
 const at = (level, framing) => depth(layout, busiest.anchor, level, framing);
-const right = at("die", { azimuth: -28, elevation: 48, screen: RIGHT });
-const left = at("die", { azimuth: 28, elevation: 48, screen: LEFT });
-const block = at("block", { azimuth: -10, elevation: 52, screen: 0.15 });
+const right = at("die", { azimuth: -32, elevation: 62, screen: RIGHT });
+const left = at("die", { azimuth: 32, elevation: 62, screen: LEFT });
+const block = at("block", { azimuth: -8, elevation: 60, screen: 0.15 });
 const cell = at("cell", { azimuth: 0, elevation: 50, screen: 0 });
 const transistor = at("transistor", { azimuth: 5, elevation: 62, screen: 0 });
 
