@@ -53,7 +53,7 @@ module.exports = {
   resolveLineupShot: symbol("resolveLineupShot"),
   FILM_KEYS: symbol("FILM_KEYS"), LINEUP_RING_KEYS: symbol("LINEUP_RING_KEYS"), LINEUP_VIEW_KEYS: symbol("LINEUP_VIEW_KEYS"),
   SHOT_KEY_TABLES: symbol("SHOT_KEY_TABLES"), keyDefault: symbol("keyDefault"), checkShotKey: symbol("checkShotKey"),
-  shotKeyReference: symbol("shotKeyReference"), densestPatches: symbol("densestPatches"), chipStats: symbol("chipStats"),
+  shotKeyReference: symbol("shotKeyReference"), filmModeAt: symbol("filmModeAt"), densestPatches: symbol("densestPatches"), chipStats: symbol("chipStats"),
   subsystemDeltas: symbol("subsystemDeltas"), improvedSubsystem: symbol("improvedSubsystem"),
   SUBSYSTEMS: symbol("SUBSYSTEMS"), clockTreeDepth: symbol("clockTreeDepth"), routeDistances: symbol("routeDistances"),
   clipRouteSegment: symbol("clipRouteSegment"), ioList: symbol("ioList"), ioSelection: symbol("ioSelection"),

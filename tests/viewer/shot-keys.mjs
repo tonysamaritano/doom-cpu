@@ -55,5 +55,11 @@ for (const file of readdirSync(root + "tools/film/shots"))
   for (const key of JSON.parse(readFileSync(root + "tools/film/shots/" + file, "utf8")).camera ?? [])
     checkShotKey(FILM_KEYS, key, file + " key at " + key.t + " s:");
 
+// A shot opens on its first mode, even when that key carries a dissolve.
+const modeAt = viewer.filmModeAt ?? (() => { throw Error("filmModeAt not exported"); });
+assert.deepEqual(modeAt([{ t: 0, mode: "die", dissolve: 0.8 }], 0.1), { name: "die", mix: 1 });
+const two = [{ t: 0, mode: "die", dissolve: 0.8 }, { t: 1, mode: "stack", dissolve: 0.5 }];
+assert.equal(modeAt(two, 1.25).from, "die", "later mode keys still dissolve");
+
 // The generated reference is current.
 execFileSync(process.execPath, [root + "tools/film/keys.mjs", "--check"], { stdio: "inherit" });

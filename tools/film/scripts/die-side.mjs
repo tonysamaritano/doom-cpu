@@ -15,7 +15,8 @@
 // build/targets/rd32imd-optimized-chip-activity/activity.json.
 import { readFile } from "node:fs/promises";
 import viewer from "../../viewer/node.cjs";
-import { Shot, busiestGates, depth, writeShot } from "../director.mjs";
+import { Shot, busiestGates, writeShot } from "../director.mjs";
+import { DIE_SIDE_SECONDS, thumbnailMarks } from "./thumbnail-framing.mjs";
 
 const args = process.argv.slice(2), preview = args.includes("--preview");
 const [bundle, activity, output] = args.filter(a => a !== "--preview");
@@ -26,17 +27,9 @@ const bake = JSON.parse(await readFile(activity, "utf8"));
 const [busiest] = busiestGates(layout, bake, 1);
 if (!busiest) throw Error("No switching standard cell in this bake");
 
-// The thumbnail's view: the die face tipped toward the camera, one third in
-// from either side.
-const RIGHT = 0.38, LEFT = -0.38;
-const at = (level, framing) => depth(layout, busiest.anchor, level, framing);
-const right = at("die", { azimuth: -32, elevation: 62, screen: RIGHT });
-const left = at("die", { azimuth: 32, elevation: 62, screen: LEFT });
-const block = at("block", { azimuth: -8, elevation: 60, screen: 0.15 });
-const cell = at("cell", { azimuth: 0, elevation: 50, screen: 0 });
-const transistor = at("transistor", { azimuth: 5, elevation: 62, screen: 0 });
+const { right, left, block, cell, transistor } = thumbnailMarks(layout, busiest.anchor);
 
-const END = 13;
+const END = DIE_SIDE_SECONDS;
 const shot = new Shot({ title: "Die beside a title", trace: { from: bake.from, to: bake.to },
   ...(preview ? { width: 960, height: 540 } : {}), time: [[0, 0], [END, bake.to - bake.from]] })
   .open({ ...right, fade: 0 })

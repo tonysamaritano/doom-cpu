@@ -217,7 +217,8 @@ function filmModeAt(keys, t, initial = "stack") {
   const i = modeKeys.findLastIndex(k => k.t <= t);
   const key = modeKeys[i], name = key?.mode ?? initial;
   const from = i > 0 ? modeKeys[i - 1].mode : initial;
-  if (key?.dissolve > 0 && t < key.t + key.dissolve && from !== name)
+  // The first mode key opens on its mode: there is nothing to dissolve from.
+  if (i > 0 && key.dissolve > 0 && t < key.t + key.dissolve && from !== name)
     return { name, from, mix: smoother(Math.min(1, Math.max(0, (t - key.t) / key.dissolve))) };
   return { name, mix: 1 };
 }

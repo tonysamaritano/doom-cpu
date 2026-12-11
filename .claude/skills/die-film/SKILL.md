@@ -36,7 +36,10 @@ Everything is driven from code, through one pipeline:
   `CircuitActivity.cmake` for the capture and `tools/film/bake.mjs`.
 
 Recipes: [die-side.mjs](../../../tools/film/scripts/die-side.mjs) (die beside a
-title, dive to transistors), [gate-to-chip.mjs](../../../tools/film/scripts/gate-to-chip.mjs)
+title, dive to transistors), [thumbnail-dive.mjs](../../../tools/film/scripts/thumbnail-dive.mjs)
+(starts on the video thumbnail's exact framing from
+[thumbnail-framing.mjs](../../../tools/film/scripts/thumbnail-framing.mjs), 2.6 s to the
+transistors, 4K60; `CRF=12` on export for an editing master), [gate-to-chip.mjs](../../../tools/film/scripts/gate-to-chip.mjs)
 (gate to whole chip), [rd32i-intro.mjs](../../../tools/film/scripts/rd32i-intro.mjs)
 (story with callouts and voice-over pacing), [coming-up.mjs](../../../tools/film/scripts/coming-up.mjs)
 (five-chip lineup and comparison).

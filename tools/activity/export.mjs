@@ -17,6 +17,7 @@ const temporary = output + "." + randomUUID() + ".mp4";
 // host GPU, which is far faster for die films.
 const gpu = process.env.CHROME_GPU === "1" ? (process.platform === "darwin" ? ["--use-angle=metal", "--enable-gpu"] : ["--enable-gpu"])
   : ["--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+// CRF sets x264 quality (default 18; 10–12 for an editing master).
 // FRAMES=0,90,180 renders only those frames as PNGs into a directory (an
 // output path ending in "/").
 const only = process.env.FRAMES?.split(",").map(Number);
@@ -94,7 +95,7 @@ async function renderOutput() {
     return;
   }
   encoder = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "image2pipe", "-framerate",
-    String(fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+    String(fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-crf", process.env.CRF ?? "18", "-preset", "slow", "-pix_fmt", "yuv420p",
     "-movflags", "+faststart", temporary], { stdio: ["pipe", "ignore", "inherit"] });
   encoded = once(encoder, "close");
   encoded.catch(() => {});
