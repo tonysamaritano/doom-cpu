@@ -110,6 +110,20 @@ illustrated power propagation. The trace time keys still control playback.
 Create a review sheet with
 `node tools/viewer/stills.mjs build/targets/film/tour.html build/film/tour.png 45,105,150,255,345,435,495,570,825`.
 
+## The die beside a title
+
+`screen` on any camera key or mark places the target across the frame (-1
+left edge, 0 centre, 1 right edge) by shifting the lens, so the die keeps
+its perspective on either side and leaves room for title type. It eases like
+any scene value, so a dive can recentre as the die fills the frame.
+`depth(layout, target, level, framing)` in `director.mjs` makes a mark at any
+depth: `"die"` (0, the whole die), `"block"`, `"cell"`, `"transistor"` (1)
+or a number between. Zoom is exponential in depth. From cell depth down the
+mark switches to the stack view (only it etches) with a dissolve, and the
+metal strips away toward the transistors. See
+[die-side.mjs](../../../tools/film/scripts/die-side.mjs): right third → the
+busiest gate's transistors → left third, in Die mode.
+
 ## Story shots with voice-over
 
 [rd32i-intro.mjs](../../../tools/film/scripts/rd32i-intro.mjs) is the pattern:

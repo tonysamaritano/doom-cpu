@@ -51,6 +51,8 @@ function resolveFilmShot(defaults, shot, activity, layout) {
     !Number.isFinite(key.t) || (i && key.t <= edit.camera[i-1].t))) throw Error("Invalid camera key times");
   for (const key of edit.camera) {
     if ("mode" in key && !Object.hasOwn(VIEWER_MODES, key.mode)) throw Error("Unknown viewer mode " + key.mode);
+    if ("screen" in key && (!Number.isFinite(key.screen) || Math.abs(key.screen) > 1))
+      throw Error("Camera screen must be between -1 and 1");
     for (const name of ["explode", "progress"])
       if (name in key && (!Number.isFinite(key[name]) || key[name] < 0 || key[name] > 1))
         throw Error("Camera " + name + " must be between 0 and 1");

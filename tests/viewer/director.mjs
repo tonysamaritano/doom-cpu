@@ -3,7 +3,7 @@
 // every mark smoothly.
 import assert from "node:assert/strict";
 import viewer from "../../tools/viewer/node.cjs";
-import { Lineup, Shot, mark, orbit } from "../../tools/film/director.mjs";
+import { DEPTHS, Lineup, Shot, depth, mark, orbit } from "../../tools/film/director.mjs";
 
 const at = (x, y, framing) => mark([x, y, 0], framing);
 const shot = new Shot({ title: "t", time: [[0, 0], [12, 10]], trace: { from: 0, to: 10 } })
@@ -115,4 +115,27 @@ assert.ok(strip < 12 && strip > 0.36, "strip interpolates during the move");
   assert.deepEqual(deltas.map(d => [d.id, d.cells]), [["clock", 2900], ["muldiv", 2400], ["other", 860], ["fetch", -10]]);
   assert.equal(viewer.improvedSubsystem(deltas).id, "muldiv");
   assert.equal(viewer.improvedSubsystem(viewer.subsystemDeltas(a, a)), null);
+}
+
+// depth(): the whole die centres the die in the chosen mode; deeper marks zoom
+// exponentially toward one gate and switch to the etchable stack at cell depth.
+{
+  const layout = { die: [0, 0, 800, 800] };
+  const whole = depth(layout, "cell:x", "die", { screen: 0.4 });
+  assert.equal(whole.anchor, "die");
+  assert.equal(whole.mode, "die");
+  assert.equal(whole.screen, 0.4);
+  const gate = depth(layout, "cell:x", "transistor");
+  assert.equal(gate.anchor, "cell:x");
+  assert.equal(gate.mode, "stack");
+  assert.ok(Math.abs(gate.strip - 0.36) < 1e-9, "transistors etched bare");
+  const mid = depth(layout, "cell:x", 0.5);
+  assert.ok(Math.abs(Math.log(mid.distance) - (Math.log(whole.distance) + Math.log(gate.distance)) / 2) < 1e-9,
+    "halfway is halfway in zoom");
+  assert.equal(mid.strip, 1e3, "metal stays on above cell depth");
+  assert.equal(depth(layout, "cell:x", "cell").mode, "stack");
+  assert.equal(depth(layout, "cell:x", "block").mode, "die");
+  assert.ok(DEPTHS.block < DEPTHS.cell);
+  assert.throws(() => depth(layout, "cell:x", "atom"), /Depth/);
+  assert.throws(() => depth(layout, "cell:x", 1.5), /Depth/);
 }

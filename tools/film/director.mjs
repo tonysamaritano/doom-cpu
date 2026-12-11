@@ -13,7 +13,10 @@
 // `subsystem:<id>`, `art:doom`, or `at: [x, y, height]` in DEF µm) seen from
 // `distance` µm at `azimuth` degrees (0 = from the south) and `elevation`
 // degrees above the die. Any other field on a mark (fov, spacing, mode,
-// explode, strip, ...) is a scene value that follows the camera.
+// explode, strip, ...) is a scene value that follows the camera. `screen`
+// places the target across the frame (-1 left edge, 0 centre, 1 right edge)
+// by shifting the lens, so a die can sit beside a title. depth() makes a mark
+// anywhere from the whole die down to one gate's transistors.
 //
 // Moves:
 //   open(mark)            the first frame
@@ -38,6 +41,28 @@ export function mark(anchor, framing = {}) {
   const m = { azimuth: 0, elevation: 55, targetHeight: 0, ...base, ...framing };
   if (!(m.distance > 0)) throw Error("A mark needs a positive distance");
   return m;
+}
+// A mark at a depth between the whole die (0) and one gate's transistors (1),
+// for a fly in or out that can stop anywhere: "die", "block", "cell" and
+// "transistor" name the usual stops. Distance zooms exponentially from the die
+// framing to the gate, and the metal etches away only in the last stretch
+// (strip is the delayering height in real µm). Only the stack view etches, so
+// from cell depth down the mark switches to it, dissolving over `dissolve`
+// seconds; shallower marks show `mode` (default die). `target` is the anchor
+// the camera dives into; the whole-die framing centres the die. Other framing
+// fields (azimuth, elevation, screen, ...) pass through.
+export const DEPTHS = { die: 0, block: 0.45, cell: 0.85, transistor: 1 };
+const ABOVE_METAL = 12, GATES = 0.36, GATE_DISTANCE = 8;
+export function depth(layout, target, level, { mode = "die", dissolve = 0.8, ...framing } = {}) {
+  const d = typeof level === "string" ? DEPTHS[level] : level;
+  if (!(d >= 0 && d <= 1)) throw Error("Depth is 0–1 or one of " + Object.keys(DEPTHS).join(", "));
+  const [x0, y0, x1, y1] = layout.die;
+  const whole = Math.max(x1 - x0, y1 - y0) * 1.6;
+  const lerp = (a, b, k) => Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * k);
+  const etch = Math.max(0, (d - DEPTHS.cell) / (1 - DEPTHS.cell));
+  return mark(d === 0 ? "die" : target, { distance: lerp(whole, GATE_DISTANCE, d), spacing: 1 + d,
+    strip: d < DEPTHS.cell ? 1e3 : lerp(ABOVE_METAL, GATES, etch),
+    mode: d < DEPTHS.cell ? mode : "stack", dissolve, ...framing });
 }
 // Variations on a mark.
 export const closer = (m, factor, extra = {}) => ({ ...m, distance: m.distance / factor, ...extra });

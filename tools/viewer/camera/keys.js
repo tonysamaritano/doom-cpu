@@ -32,6 +32,18 @@ function poseCamera(camera, keys, t, world) {
   camera.up.set(0, 1 - pitch * pitch, -pitch * pitch).normalize();
   camera.lookAt(look);
   camera.fov = keys.scalar("fov", t, 40);
+  frameOnScreen(camera, keys.scalar("screen", t, 0));
+}
+
+// Place the look point `screen` half-widths from the frame's centre (-1 left
+// edge, 0 centre, 1 right edge) by shifting the lens, not turning the camera,
+// so the subject keeps the same perspective on either side of the frame.
+function frameOnScreen(camera, screen) {
+  if (!screen) camera.clearViewOffset();
+  else {
+    const h = 1000, w = h * camera.aspect;
+    camera.setViewOffset(w, h, -screen * w / 2, 0, w, h);
+  }
 }
 
 // Clip planes fitted to the scene's bounds: `bounds` is { halfWidth,

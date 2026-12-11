@@ -67,6 +67,8 @@ const viewer = require("../../tools/viewer/node.cjs");
   assert.throws(() => resolve({ labels: [{ from: 0, to: 1, text: "X", groups: ["nope"] }] }), /Unknown subsystem/);
   assert.throws(() => resolve({ camera: [...base.camera, { t: 0.5, dissolve: 1 }] }), /dissolve/);
   assert.throws(() => resolve({ labels: [{ from: 0, to: 1, text: "IF", stage: 0 }] }), /pipeline occupancy/);
+  resolve({ camera: [{ ...base.camera[0], screen: -0.4 }] });
+  assert.throws(() => resolve({ camera: [{ ...base.camera[0], screen: 1.5 }] }), /screen/);
 }
 
 const tech = `LAYER m1
