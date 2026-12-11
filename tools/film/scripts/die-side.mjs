@@ -8,6 +8,11 @@
 // depth() picks any stop from the whole die (0) to the transistors (1), so the
 // same calls frame a thumbnail, a title card or a dive. --preview writes a
 // 960×540 shot.
+//
+// The video's die is RD32IMD (optimized): its bundle is
+// build/targets/rd32imd-optimized-chip-nangate45/rd32imd-optimized-chip-nangate45-viewer.zip
+// and its activity is the chip capture baked over ticks 0–79 into
+// build/targets/rd32imd-optimized-chip-activity/activity.json.
 import { readFile } from "node:fs/promises";
 import viewer from "../../viewer/node.cjs";
 import { Shot, busiestGates, depth, writeShot } from "../director.mjs";
