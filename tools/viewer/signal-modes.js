@@ -23,7 +23,7 @@ function signalViews(model, tables) {
   const groups = subsystemGroups(layout, graph, SUBSYSTEMS);
   const io = ioList(layout, graph);
   const cts = clockTreeDepth(layout, graph);
-  const order = [...new Set(groups.order.filter((_, i) => groups.counts[i]))].sort((a, b) => a - b);
+  const layers = subsystemLayers(groups);
   const ioCache = new Map(), routes = new Map();
   const traceCache = new WeakMap();
   let pulseObject, pulseScene, supplies;
@@ -71,7 +71,7 @@ function signalViews(model, tables) {
     if (index === undefined) return;
     table.image.data.set([color[0] * strength, color[1] * strength, color[2] * strength, held], 4 * index);
   }
-  function tracePaint(activity, tick) {
+  function tracePaint(activity, tick, flashWidth = 0.19) {
     const info = trace(activity);
     if (!info) return;
     const pipeline = activity.source?.pipeline;
@@ -88,7 +88,7 @@ function signalViews(model, tables) {
     // Retain a held level, with a separate warm emission for a transition.
     for (const net of activity.nets) {
       const { value, changed } = netValue(net, tick);
-      const flash = flashAt(changed, tick, info.period * 0.19);
+      const flash = flashAt(changed, tick, info.period * flashWidth);
       const color = SWITCHING_GOLD.map((c, i) => c * flash + HELD_TEAL[i] * (Number(value) === 1 ? 0.16 : 0));
       glow(tables.netGlow, net.owner, color, 1, Number(value) === 1 ? 0.36 : 0);
       if (net.driver >= 0 && flash > 0.12) {
@@ -98,7 +98,19 @@ function signalViews(model, tables) {
     }
   }
 
-  function paint(mode, { explode = 0, io: anchor, progress = 0, activity, tick = 0 } = {}) {
+  // The viewer's subsystem colours. A film callout may emphasise some groups:
+  // they brighten and the rest step back, each keeping its own colour.
+  function subsystemLook(group, emphasis) {
+    let strength = group === groups.other ? 0.12 : 1.05, shown = 1;
+    const amount = clamp01(emphasis?.amount ?? 0);
+    if (amount > 0) {
+      if (emphasis.groups.includes(groups.ids[group])) strength *= 1 + 0.6 * amount;
+      else { strength *= 1 - 0.75 * amount; shown = 1 - 0.55 * amount; }
+    }
+    return { color: groups.colors[group], strength, shown };
+  }
+
+  function paint(mode, { explode = 0, io: anchor, progress = 0, activity, tick = 0, live = 0, emphasis = null } = {}) {
     for (const table of [tables.netGlow, tables.cellGlow, tables.netAux, tables.cellAux]) {
       table.image.data.fill(0);
       table.needsUpdate = true;
@@ -108,13 +120,38 @@ function signalViews(model, tables) {
       for (let i = 0; i < d.length; i += 4) { d[i] = 1; d[i + 2] = OTHER_STAGE; }
     }
     if (mode === "subsystems") {
+      const looks = groups.ids.map((_, g) => subsystemLook(g, emphasis));
       function arrange(index, group, aux, light) {
-        const layer = order.indexOf(groups.order[group]);
-        aux.image.data[4 * index + 1] = Math.max(0, layer) * stack.size * 0.035 * clamp01(explode);
-        glow(light, index, groups.colors[group], group === groups.other ? 0.12 : 1.05);
+        aux.image.data[4 * index + 1] = layers[group] * stack.size * SUBSYSTEM_LAYER * clamp01(explode);
+        aux.image.data[4 * index] = looks[group].shown;
+        glow(light, index, looks[group].color, looks[group].strength);
       }
       owners.ownedNets.forEach((n, i) => arrange(i, groups.nets[n], tables.netAux, tables.netGlow));
       groups.cells.forEach((g, i) => arrange(i, g, tables.cellAux, tables.cellGlow));
+      // Live: the recorded switching over the subsystem colours, so the
+      // exploded stack runs the trace.
+      const mix = clamp01(live);
+      if (mix > 0 && activity) {
+        const base = [tables.netGlow, tables.cellGlow].map(table => table.image.data.slice());
+        // Flashes last most of a clock so the film reads at two clocks a second.
+        tracePaint(activity, tick, 0.6);
+        // The steady colours step back so a flash reads against them. The
+        // clock tree and pad ring switch every edge over large areas, so their
+        // flashes stay low and the logic's switching carries the frame.
+        const gain = g => g === groups.ids.indexOf("clock") || g === groups.ids.indexOf("io") ? 0.35 : 1.7;
+        const gains = [owners.ownedNets.map(n => gain(groups.nets[n])), Array.from(groups.cells, gain)];
+        [tables.netGlow, tables.cellGlow].forEach((table, k) => {
+          const d = table.image.data, b = base[k];
+          for (let i = 0; i < d.length; i += 4) {
+            const g = gains[k][i / 4] ?? 1;
+            // A white-hot core on the viewer's gold, so a flash separates
+            // from yellow and orange stages too.
+            const hot = 0.5 * Math.max(d[i], d[i + 1], d[i + 2]);
+            for (let c = 0; c < 3; ++c) d[i + c] = b[i + c] * (1 - 0.8 * mix) + (d[i + c] + hot) * g * mix;
+            d[i + 3] = b[i + 3] + (d[i + 3] - b[i + 3]) * mix;
+          }
+        });
+      }
     } else if (mode === "io") {
       const selection = ioState(anchor);
       for (const [aux, n] of [[tables.netAux, owners.ownedNets.length], [tables.cellAux, layout.cells.length]])

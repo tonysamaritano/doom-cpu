@@ -123,8 +123,10 @@ function buildStackScene(model, tables, look = {}, { layerFilters = false } = {}
     }
     shell.position.y = top / 2;
     shell.scale.y = top;
+    // Keep the dome between the clip planes the camera was fitted with.
+    const clip = camera.userData?.clip;
     sky.position.copy(camera.position);
-    sky.scale.setScalar(3000);
+    sky.scale.setScalar(clip ? (clip.near + clip.far) / 2 : 3000);
   }
   const owned = scene.children.slice();
   return { scene, uniforms, update, lift, topReal, dispose() {

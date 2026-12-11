@@ -55,8 +55,18 @@ Object.assign(VIEWER_MODES, {
   die: { label: "Die", lens: "top", build: (...args) => buildManufacturedScene(...args) },
   wafer: { label: "Wafer", lens: "top", build: (...args) => buildWaferScene(...args) }
 });
+// Signal modes darken the bare stack so their colours and pulses read.
 for (const [name, label] of Object.entries({ subsystems: "Subsystems", io: "I/O", cycle: "Cycles", "power-up": "Power-up" }))
-  VIEWER_MODES[name] = { ...VIEWER_MODES.stack, label, scene: "stack", signals: true };
+  VIEWER_MODES[name] = { ...VIEWER_MODES.stack, label, scene: "stack", signals: true, surface: 0.40, neutral: 0.18 };
+
+// Apply a mode's surface finish to its scene (the app on a mode change, the
+// film on every frame of a signal mode).
+function applyModeFinish(name, uniforms) {
+  if (!uniforms?.uSurface) return;
+  const preset = VIEWER_MODES[name];
+  uniforms.uSurface.value = preset.surface ?? 1;
+  uniforms.uNeutral.value.x = preset.neutral ?? 1;
+}
 
 // One instance per preset scene. Signal modes share the stack, and the
 // manufactured modes draw over the same live micrograph.

@@ -49,6 +49,12 @@ module.exports = {
   layoutAnchors: symbol("layoutAnchors"), layoutAnchor: symbol("layoutAnchor"),
   netlistGraph: symbol("netlistGraph"), registerGroups: symbol("registerGroups"),
   subsystemGroups: symbol("subsystemGroups"), subsystemBounds: symbol("subsystemBounds"),
+  subsystemLayers: symbol("subsystemLayers"), SUBSYSTEM_LAYER: symbol("SUBSYSTEM_LAYER"),
+  resolveLineupShot: symbol("resolveLineupShot"),
+  FILM_KEYS: symbol("FILM_KEYS"), LINEUP_RING_KEYS: symbol("LINEUP_RING_KEYS"), LINEUP_VIEW_KEYS: symbol("LINEUP_VIEW_KEYS"),
+  SHOT_KEY_TABLES: symbol("SHOT_KEY_TABLES"), keyDefault: symbol("keyDefault"), checkShotKey: symbol("checkShotKey"),
+  shotKeyReference: symbol("shotKeyReference"), densestPatches: symbol("densestPatches"), chipStats: symbol("chipStats"),
+  subsystemDeltas: symbol("subsystemDeltas"), improvedSubsystem: symbol("improvedSubsystem"),
   SUBSYSTEMS: symbol("SUBSYSTEMS"), clockTreeDepth: symbol("clockTreeDepth"), routeDistances: symbol("routeDistances"),
   clipRouteSegment: symbol("clipRouteSegment"), ioList: symbol("ioList"), ioSelection: symbol("ioSelection"),
   readBundle, digest, packEmbedded, source, modules,
@@ -59,5 +65,8 @@ module.exports = {
   resolveFilmShot: symbol("resolveFilmShot"), filmTickAt: symbol("filmTickAt"),
   shotTimeline: symbol("shotTimeline"), traceTick: symbol("traceTick"), sample: symbol("sample"),
   representativeFrontEnd: symbol("representativeFrontEnd"), sceneOwners: symbol("sceneOwners"),
-  wireSpecs: symbol("wireSpecs"), cellSpecs: symbol("cellSpecs"), pinSpecs: symbol("pinSpecs")
+  wireSpecs: symbol("wireSpecs"), cellSpecs: symbol("cellSpecs"), pinSpecs: symbol("pinSpecs"),
+  // Camera paths, for reviewing shots offline (tools/film/review.mjs).
+  camera: { anchoredKey: symbol("anchoredKey"), cameraPath: symbol("cameraPath"), pathMotion: symbol("pathMotion"),
+    poseEye: symbol("poseEye"), poseOfKey: symbol("poseOfKey") }
 };

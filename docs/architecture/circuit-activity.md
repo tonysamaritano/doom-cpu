@@ -72,7 +72,16 @@ A shot overrides [defaults.json](../../tools/film/defaults.json). Nested objects
 
 - `duration`: length in seconds.
 - `time`: `[second, tick]` or `[second, cue]` pairs. Film time maps piecewise linearly to offsets from `trace.from`. The cycle display uses absolute capture ticks. One clock cycle is two ticks. Reset releases at tick 2. The first program asserts writeback at ticks 17 and 27. The core commits the two results on rising edges 19 and 29.
-- `camera`: keys at time `t`. Each key carries any of `pos` and `look` (`[DEF x µm, DEF y µm, height]`), `fov`, `spacing` (vertical exaggeration of the metal stack), `power` (glow intensity), `bloom`, `fade`, `gain`, `fog` and `strip`. `strip` is a delayering height in real microns: metal and dielectric above it are etched away, as in a reverse-engineering plan view. Use 0.36 to expose the contact and gate level just under metal1. Each property is interpolated across only the keys that set it. Positions use Catmull-Rom splines.
+- `camera`: keys at time `t`. [shot-keys.md](shot-keys.md) lists every key with its range and default; a shot with an unknown key or an out-of-range value fails to build. Positions are `pos` and `look` (`[DEF x µm, DEF y µm, height]`) or an `anchor` with `distance`, `azimuth` and `elevation`. Each property is interpolated across only the keys that set it. Between two posed keys the camera follows an optimal zoom-and-pan path: distance changes exponentially and the target pans at a constant on-screen speed. A run of keys marked `through: true` is one continuous flight that does not stop at its middle keys; the runtime times them from a single ease-in, cruise and ease-out profile. Other positions use Catmull-Rom splines. [director.mjs](../../tools/film/director.mjs) writes these keys from code, and [review.mjs](../../tools/film/review.mjs) checks a shot's motion and renders a contact sheet before export.
+
+Subsystem shots can also use the following fields:
+- `mode` with `dissolve` (seconds) crossfades from the previous mode.
+- `explode` (0–1) lifts each subsystem onto its own layer.
+- `live` (0–1) mixes the recorded switching into the viewer's subsystem colours.
+- `labels` entries with `groups` are redline callouts: `{from, to, text, tag, groups, emphasis}`. A callout hangs from the densest patch of its subsystems at their exploded height, shows the measured cell count and dims the other subsystems while it is up.
+- `voiceover` records the planned lines from [story.mjs](../../tools/film/story.mjs). The film never draws it.
+
+The Archivo and JetBrains Mono faces in `tools/viewer/fonts/` are inlined into every film page.
 
 A time key can anchor an editorial beat to a committed write. For example, `[25.5, {"firstWrite":{"pc":4,"rd":2,"data":14}}]` places the first matching write within the capture window at 25.5 seconds. Both the director and packager resolve the cue from the same retirement records. A missing write fails shot resolution. Numeric tick keys remain available for camera pacing.
 

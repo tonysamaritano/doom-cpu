@@ -33,7 +33,8 @@ function layoutAnchor(layout, name, anchors = layoutAnchors(layout)) {
 function anchoredKey(key, layout, anchors) {
   const box = layoutAnchor(layout, key.anchor, anchors);
   if (!box) throw Error("Unknown camera anchor " + key.anchor);
-  const { distance, azimuth = 0, elevation = 55, targetHeight = 0 } = key;
+  const { distance, azimuth = keyDefault(FILM_KEYS, "azimuth"), elevation = keyDefault(FILM_KEYS, "elevation"),
+    targetHeight = keyDefault(FILM_KEYS, "targetHeight") } = key;
   if ("pos" in key || "look" in key || !Number.isFinite(distance) || distance <= 0 ||
       !Number.isFinite(targetHeight) || !Number.isFinite(azimuth) || !Number.isFinite(elevation) || elevation < 0 || elevation > 90)
     throw Error("Invalid camera pose for " + key.anchor);
