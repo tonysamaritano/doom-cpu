@@ -104,7 +104,7 @@ function openLayout(layout, files, surfaceTexture, renderer) {
   }
   el("replayPower").addEventListener("click", runPower);
   powerProgress.addEventListener("input", () => { stopPower?.(); loop.redraw(); });
-  for (const control of [explode, ioChoice]) control.addEventListener("input", () => loop.redraw());
+  for (const control of [explode, ioChoice, el("metalLift"), el("texel"), el("dieScope"), el("dieLight")]) control.addEventListener("input", () => loop.redraw());
   let modeName = "silicon", mode;
   const renderSize = new THREE.Vector2();
   function useMode(name) {
@@ -118,11 +118,13 @@ function openLayout(layout, files, surfaceTexture, renderer) {
     applyModeFinish(name, mode.silicon.uniforms);
     if (VIEWER_MODES[name].signals) prepareSignals();
     el("subsystemPanel").hidden = name !== "subsystems";
+    el("diePanel").hidden = name !== "die" || !model.package;
+    el("texel").parentElement.hidden = !mode.hasTexel;
     el("ioPanel").hidden = name !== "io";
     el("powerPanel").hidden = name !== "power-up";
     waveforms.hidden = !["cycle", "io"].includes(name);
     note.textContent = ({
-      die: "Metal artwork follows the LEF. Passivation and macro interiors are illustrated.",
+      die: "Routed design. Package, wire loops and vertical relief are illustrative.",
       wafer: "Illustrated 300 mm wafer. Zoom into the central die to inspect the routed layout.",
       subsystems: "Colours follow placed instances and the registers their logic feeds.",
       io: "Choose a pad or pin to follow its connections.",
@@ -213,15 +215,16 @@ function openLayout(layout, files, surfaceTexture, renderer) {
     if (!w || !h) return;
     const labels = labelMode.value;
     const framing = { off: 0.55, overview: 0.73, outputs: 0.78, inputs: 0.80, all: 0.86 }[labels];
-    view.project(w, h, framing);
+    view.project(w, h, modeName === "die" && model.package ? Math.max(.81, framing) : framing);
     renderer.getSize(renderSize);
     if (renderSize.x !== w || renderSize.y !== h) renderer.setSize(w, h, false);
     renderer.getDrawingBufferSize(renderSize);
     mode.resize?.(renderSize.x, renderSize.y);
-    mode.view(settings(), view.camera);
+    mode.view({ ...settings(), explode: +el("metalLift").value, texel: Number(el("texel").checked),
+      dieLight: +el("dieLight").value }, view.camera);
     paint();
     if (selected >= 0) outline.position.y = 0.22 + cellLift(selected);
-    mode.render(view.camera, {});
+    mode.render(view.camera, { activity, tick: lastTick });
     pinLabels.render(renderer, view.camera, w, h, mode.isLive && !mode.isLive(view.camera) ? "off" : labels, toolbar.offsetTop + toolbar.offsetHeight + 6);
   }
 
@@ -335,7 +338,13 @@ function openLayout(layout, files, surfaceTexture, renderer) {
     { passive: false });
   viewport.addEventListener("keydown", event => {
     const directions = { ArrowLeft: [-18, 0], ArrowRight: [18, 0], ArrowUp: [0, -18], ArrowDown: [0, 18] };
-    if (event.key in directions) {
+    if (clip && ["[", "]"].includes(event.key)) {
+      event.preventDefault();
+      clip.pause();
+      const step = event.key === "]" ? 1 : -1;
+      const tick = Math.max(0, Math.min(+slider.max, Math.floor(clip.frame / framesPerTick) + step));
+      clip.seek(tick * framesPerTick);
+    } else if (event.key in directions) {
       event.preventDefault();
       (event.shiftKey ? pan : orbit)(...directions[event.key]);
     } else if (["+", "=", "-"].includes(event.key)) {
@@ -348,10 +357,22 @@ function openLayout(layout, files, surfaceTexture, renderer) {
   // A bake plays one frame per trace tick; a clip plays its own shots.
   let activity = null, clip = null, painter = null, framesPerTick = 1;
   const slider = el("activityFrame"), play = el("activityPlay"), status = el("activityStatus");
+  let lastTick = 0;
   function paint() {
     const frame = clip?.frame ?? 0;
     const shotFrame = activity?.timeline && activity.shotAt(frame);
     const tick = shotFrame ? shotFrame.tick : frame / framesPerTick;
+    lastTick = tick;
+    if (modeName === "die") {
+      waveforms.hidden = !el("dieScope").checked || !activity?.source?.readouts?.clk;
+      if (!waveforms.hidden) {
+        const w = viewport.clientWidth, h = viewport.clientHeight;
+        if (waveforms.width !== w || waveforms.height !== h) { waveforms.width=w; waveforms.height=h; }
+        const context = waveforms.getContext("2d");
+        context.clearRect(0,0,w,h);
+        drawDieScope(context, activity, tick);
+      }
+    }
     const owner = picker.value === "" ? undefined : model.owners.netOwner.get(Number(picker.value));
     const highlight = owner === undefined ? [] : [owner];
     if (VIEWER_MODES[modeName].signals) {
@@ -409,7 +430,7 @@ function openLayout(layout, files, surfaceTexture, renderer) {
   });
   play.addEventListener("click", () => clip?.toggle());
 
-  useMode("silicon");
+  useMode(model.package ? "die" : "silicon");
   const observer = new ResizeObserver(() => loop.redraw());
   observer.observe(viewport);
   return {

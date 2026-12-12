@@ -111,6 +111,7 @@ button:disabled:hover { background: var(--bg); color: var(--text); border-color:
 #legend { list-style: none; padding: 0; display: grid; gap: .25rem; }
 #legend li { display: flex; align-items: center; gap: .6rem; font-size: .8rem; }
 #ioChoice { display: block; width: 100%; }
+#diePanel label:not([hidden]) { display: block; margin-bottom: .4rem; }
 #waveforms { position: absolute; inset: 0; pointer-events: none; }
 .scene-frame:has(#waveforms:not([hidden])) .stage-footer { display: none; }
 @media (min-width: 701px) {

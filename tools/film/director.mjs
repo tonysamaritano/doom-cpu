@@ -214,14 +214,17 @@ export class Shot {
 // forward like Shot framings: each key holds every value set so far, so a
 // value changes only between the keys that change it.
 export class Lineup {
-  constructor({ title = "Lineup", duration, preview = false, bundles }) {
+  // `size` { width, height, fps } overrides the render format; `preview` is 960×540.
+  constructor({ title = "Lineup", duration, preview = false, size, bundles, layout }) {
     this.json = { kind: "lineup", title, bundles: [...bundles], chips: [], ring: [], views: {},
-      ...(preview ? { width: 960, height: 540 } : {}), ...(duration ? { duration } : {}) };
+      ...(layout ? { layout } : {}),
+      ...(preview ? { width: 960, height: 540 } : {}), ...size, ...(duration ? { duration } : {}) };
     this.state = { ring: {}, views: {} };
   }
-  // `fps` shows a measured frame rate; `die` [w, h] µm simulates a die size.
-  chip(id, { name = id, bundle = 0, color, fps, die, redact = [], view } = {}) {
-    this.json.chips.push({ id, name, bundle, ...(color ? { color } : {}), ...(fps ? { fps } : {}),
+  // `fps` shows a measured frame rate; `note` replaces the stats line while
+  // the rate shows; `die` [w, h] µm simulates a die size.
+  chip(id, { name = id, bundle = 0, color, fps, note, die, redact = [], view } = {}) {
+    this.json.chips.push({ id, name, bundle, ...(color ? { color } : {}), ...(fps ? { fps } : {}), ...(note ? { note } : {}),
       ...(die ? { die } : {}), redact, ...(view ? { view } : {}) });
     return this;
   }
@@ -236,10 +239,11 @@ export class Lineup {
   }
   // Ring values: spin (degrees), radius, tilt, distance, scale (sprite size),
   // lift (ring height in frame), card (ring card size, 1 = comparison),
-  // compare, callout, fade.
+  // rowScale and rowY (horizontal layout), compare, callout, fade.
   ring(t, values) { return this.#key(this.json.ring, this.state.ring, t, values); }
   // Chip values: mode (+ dissolve), azimuth, elevation, distance, explode,
-  // emphasis, select, redactName, redactStats, redactFps.
+  // emphasis, select, redactName, redactStats, redactFps, stage, stageX,
+  // stageY, stageSize, opacity, card, rate, focus, aim.
   view(id, t, values) {
     this.state.views[id] ??= {};
     return this.#key(this.json.views[id] ??= [], this.state.views[id], t, values);

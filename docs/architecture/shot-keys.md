@@ -42,6 +42,9 @@ an unset value takes its default. A shot with an unknown key or an out-of-range 
 | `tint` | Stages | ≥ 0, ≤ 1 | `0` | Switching and held light take the stage colours. |
 | `wash` | Stages | ≥ 0 | `0` | Steady glow in each stage's colour. |
 | `surface` | Stages | ≥ 0 | `1` | Brightness of bare metal and silicon. Lower it so stage light reads. |
+| `dieLight` | Look | ≥ 0, ≤ 1 turns | `0` | Phase of the rotating die light. |
+| `texel` | Look | ≥ 0, ≤ 1 | `0` | Texel-pipeline highlight strength. |
+| `scope` | Look | ≥ 0, ≤ 1 | `0` | Digital scope opacity. |
 | `grid` | Stages | ≥ 0 |  | Visibility of power straps and fill. Unset follows the last `focus` value. |
 
 ## Lineup ring keys (`ring`)
@@ -56,8 +59,10 @@ an unset value takes its default. A shot with an unknown key or an out-of-range 
 | `scale` | Ring | > 0 | `2.2` | Sprite size on the ring. |
 | `lift` | Ring | any | `0.7` | Raises the ring in frame. |
 | `card` | Ring | > 0 | `0.42` | Card size on the ring (1 is the comparison size). |
-| `compare` | Ring | ≥ 0, ≤ 1 | `0` | 0 on the ring, 1 lifted side by side. |
+| `compare` | Ring | ≥ 0, ≤ 1 | `0` | 0 in the lineup, 1 lifted side by side. |
 | `callout` | Ring | ≥ 0, ≤ 1 | `0` | Comparison callout reveal. |
+| `rowScale` | Row | > 0, ≤ 1 | `0.96` | Horizontal row width as a fraction of the safe frame. Dies share one scale. |
+| `rowY` | Row | ≥ 0, ≤ 1 frame heights | `0.66` | Bottom edge of the row's chips, above the cards. |
 | `fade` | Renderer | ≥ 0, ≤ 1 | `1` | Fade from black: 0 black, 1 full picture. |
 
 ## Lineup chip view keys (`views.<chip>`)
@@ -76,4 +81,13 @@ an unset value takes its default. A shot with an unknown key or an out-of-range 
 | `redactName` | Chip view | ≥ 0, ≤ 1 |  | Pixelate the name (default: 1 if the chip's `redact` lists it). |
 | `redactStats` | Chip view | ≥ 0, ≤ 1 |  | Pixelate the stats line. |
 | `redactFps` | Chip view | ≥ 0, ≤ 1 |  | Pixelate the frame rate. |
+| `stage` | Placement | ≥ 0, ≤ 1 | `0` | Blend from the lineup or comparison place to the stage rect (stageX, stageY, stageSize). |
+| `stageX` | Placement | any frame widths | `0.5` | Die centre on stage. Below 0 or above 1 is off screen. |
+| `stageY` | Placement | any frame heights | `0.44` | Die centre on stage. |
+| `stageSize` | Placement | > 0 frame heights | `0.6` | Die size on stage. |
+| `focus` | Chip view | ≥ 0, ≤ 1 | `0` | Frame the logic core (the non-structural subsystems) instead of the whole die. The sprite holds that region; stageSize sizes it. |
+| `aim` | Chip view | ≥ 0, ≤ 1 | `0` | Move the framing onto the comparison's highlighted subsystem, at its layer's height. stageSize then sizes that block. |
+| `opacity` | Placement | ≥ 0, ≤ 1 | `1` | Chip and card opacity. |
+| `card` | Card | ≥ 0, ≤ 1 | `1` | Card (stats, name and frame rate) opacity. |
+| `rate` | Card | ≥ 0, ≤ 1 | `1` | Frame-rate opacity. A chip's `note` replaces its stats line as the rate shows. |
 

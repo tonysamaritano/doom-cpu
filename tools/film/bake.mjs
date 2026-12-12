@@ -42,7 +42,8 @@ const traced = new Map();
 const readoutNames = new Set(["clk", "reset", "retire_valid", "retire_pc", "wb_write", "wb_rd", "wb_data",
   "imem_req_addr", "imem_req_valid", "imem_req_ready", "imem_rsp_valid", "dmem_req_addr", "dmem_req_valid",
   "dmem_req_ready", "dmem_rsp_valid"]);
-if (chip) for (const [name] of layout.pins) readoutNames.add(name);
+const unescapeBrackets = name => name.replace(/\\([\[\]])/g, "$1");
+if (chip) for (const [name] of layout.pins) readoutNames.add(unescapeBrackets(name));
 const readouts = new Map();
 const live = {};
 const retirements = [];
@@ -136,25 +137,89 @@ function packReadout(indices, scale = 1, combine = values => values.reduce((sum,
   }
   return { initial, events };
 }
-function routedReadout(name, routed, width = 1, low = 0) {
+function routedValue(routed, width = 1, low = 0, scale = 2 ** low) {
   const indices = width === 1 ? [netIndex.get(routed)] :
     Array.from({ length: width }, (_, i) => netIndex.get(routed + "[" + (i + low) + "]"));
-  const readout = packReadout(indices, 2 ** low);
+  return packReadout(indices, scale);
+}
+function routedReadout(name, routed, width = 1, low = 0) {
+  const readout = routedValue(routed, width, low);
   if (readout) readouts.set(name, readout);
   return readout;
+}
+// Apply combinational logic after every operand has taken its value at a tick.
+function combineReadouts(members, combine) {
+  if (members.some(member => !member || member.initial === null)) return null;
+  const values = members.map(member => member.initial);
+  const initial = combine(values);
+  const changes = members.flatMap((member, i) => member.events.map(([at, value]) => [at, i, value]));
+  changes.sort(([a], [b]) => a - b);
+  const events = [];
+  let previous = initial;
+  for (let i = 0; i < changes.length;) {
+    const at = changes[i][0];
+    do {
+      const [, member, value] = changes[i++];
+      values[member] = value;
+    } while (changes[i]?.[0] === at);
+    const value = combine(values);
+    if (value !== previous) events.push([at, value]);
+    previous = value;
+  }
+  return { initial, events };
+}
+function tp1Readouts(bankCount) {
+  const active = [...netIndex.keys()].find(name => name.endsWith(".with_tp1.tp1.pixels.active"));
+  if (!active) return;
+  const pixels = active.slice(0, -"active".length);
+  const sram = "soc.with_sram0.";
+  const put = (name, members, combine) => {
+    const readout = combineReadouts(members, combine);
+    if (readout) readouts.set(name, readout);
+    return readout;
+  };
+  routedReadout("texel_active", active);
+  // Requester 2 is TP1. Only its accepted stores write pixels. The pixel
+  // engine supplies the byte address and the arbiter carries the masked data.
+  const write = put("pixel_write", [routedValue(sram + "arbiter.accepted[2]"),
+    routedValue(sram + "arbiter.ram_req_write")], ([accepted, store]) => accepted & store);
+  const lane = routedValue(pixels + "pixel_shift", 2, 3);
+  put("pixel_address", [routedValue(pixels + "write_dest", 30, 2), lane],
+    ([word, shift]) => word + (shift >> 3));
+  put("pixel_data", [write, lane, routedValue(sram + "arbiter.ram_req_data", 32)],
+    ([valid, shift, word]) => valid ? (word >>> shift) & 0xff : 0);
+  // SRAM replies carry the engine's saved request owner and byte lane.
+  // SRAM_TEXEL is owner 1; owner 2 is a colormap fill.
+  const returned = put("texel_read", [routedValue(pixels + "reply_owner", 2)], ([owner]) => Number(owner === 1));
+  const data = Array.from({ length: bankCount }, (_, i) => routedValue(sram + "ram.banks_out", 32, 32 * i, 1));
+  if (bankCount) {
+    const bank = bankCount === 1 ? { initial: 0, events: [] } :
+      routedValue(sram + "ram.read_bank", Math.log2(bankCount));
+    put("texel_data", [returned, routedValue(pixels + "reply_lane", 2), bank, ...data],
+      ([valid, byte, bankIndex, ...words]) => valid ? (words[bankIndex] >>> (8 * byte)) & 0xff : 0);
+  }
 }
 if (chip) {
   routedReadout("fetch_accepted", "soc.core.fetch.accepted");
   routedReadout("imem_rsp_valid", "soc.core.fetch.rsp_valid");
-  routedReadout("rom_byte_offset", "rom_address", 12, 2);
+  const romPins = Array.from({ length: 21 }, (_, i) => readouts.get(`rom_address[${i + 2}]`));
+  const rom = combineReadouts(romPins, bits => bits.reduce((sum, bit, i) => sum + bit * 2 ** (i + 2), 0));
+  if (rom) readouts.set("rom_byte_offset", rom);
+  else routedReadout("rom_byte_offset", "rom_address", 12, 2);
   routedReadout("commit_valid", "soc.core.commit.valid");
   routedReadout("commit_pc", "soc.core.commit.pc", 32);
   // The generic data-port handshake has been optimized away. Each SRAM bank
   // retains an active-high chip enable, so these are observed SRAM requests.
   const banks = [];
+  let dataBanks = 0;
   for (const [cell, inputs] of graph.inputs) if (/^fakeram/i.test(layout.cells[cell][1])) {
     const pins = new Map(inputs.map(([index, pin]) => [pin, index]));
-    banks.push([pins.get("ce_in"), pins.get("we_in")]);
+    const instance = unescapeBrackets(layout.cells[cell][0]);
+    const enable = pins.get("ce_in");
+    const readout = packReadout([enable]);
+    if (readout) readouts.set("ram_ce:" + instance, readout);
+    banks.push([enable, pins.get("we_in")]);
+    if (instance.startsWith("soc.with_sram0.ram.bank_macro[")) dataBanks++;
   }
   const enables = [...new Set(banks.map(([enable]) => enable))];
   const sram = packReadout(enables, 1, values => Number(values.includes(1)));
@@ -167,6 +232,7 @@ if (chip) {
     ["memory_valid", "m_valid", 1], ["memory_pc", "m_pc", 32],
     ["fetch_buffered", "fetch.buffered", 2], ["fetch_pending", "fetch.pending", 2], ["fetch_stale", "fetch.stale", 2]
   ]) routedReadout(display, "soc.core." + net, width);
+  tp1Readouts(dataBanks);
 }
 
 // Existing core films retain their historical occupancy reconstruction.

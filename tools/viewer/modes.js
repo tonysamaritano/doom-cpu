@@ -52,7 +52,7 @@ const VIEWER_MODES = {
 };
 
 Object.assign(VIEWER_MODES, {
-  die: { label: "Die", lens: "top", build: (...args) => buildManufacturedScene(...args) },
+  die: { label: "Die", lens: "layered", build: (...args) => buildPackageScene(...args) },
   wafer: { label: "Wafer", lens: "top", build: (...args) => buildWaferScene(...args) }
 });
 // Signal modes darken the bare stack so their colours and pulses read.

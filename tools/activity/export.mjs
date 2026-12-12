@@ -95,7 +95,7 @@ async function renderOutput() {
     return;
   }
   encoder = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "image2pipe", "-framerate",
-    String(fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-crf", process.env.CRF ?? "18", "-preset", "slow", "-pix_fmt", "yuv420p",
+    String(fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-crf", process.env.CRF ?? "18", "-preset", process.env.X264_PRESET ?? "slow", "-pix_fmt", "yuv420p",
     "-movflags", "+faststart", temporary], { stdio: ["pipe", "ignore", "inherit"] });
   encoded = once(encoder, "close");
   encoded.catch(() => {});

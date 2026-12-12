@@ -55,10 +55,13 @@ const FILM_KEYS = {
   tint: { kind: "number", min: 0, max: 1, default: 0, group: "Stages", doc: "Switching and held light take the stage colours." },
   wash: { kind: "number", min: 0, default: 0, group: "Stages", doc: "Steady glow in each stage's colour." },
   surface: { kind: "number", min: 0, default: 1, group: "Stages", doc: "Brightness of bare metal and silicon. Lower it so stage light reads." },
+  dieLight: { kind: "number", min: 0, max: 1, default: 0, unit: "turns", group: "Look", doc: "Phase of the rotating die light." },
+  texel: { kind: "number", min: 0, max: 1, default: 0, group: "Look", doc: "Texel-pipeline highlight strength." },
+  scope: { kind: "number", min: 0, max: 1, default: 0, group: "Look", doc: "Digital scope opacity." },
   grid: { kind: "number", min: 0, group: "Stages", doc: "Visibility of power straps and fill. Unset follows the last `focus` value." }
 };
 
-// A lineup (lineup.js): the turntable ring, and each chip's own camera.
+// A lineup (lineup.js): its composition and each chip's own camera.
 const LINEUP_RING_KEYS = {
   t: FILM_KEYS.t,
   spin: { kind: "number", default: 0, unit: "°", group: "Ring", doc: "Turntable angle. Chip i sits at spin + 360·i/n; 0 faces the camera." },
@@ -68,8 +71,10 @@ const LINEUP_RING_KEYS = {
   scale: { kind: "number", above: 0, default: 2.2, group: "Ring", doc: "Sprite size on the ring." },
   lift: { kind: "number", default: 0.7, group: "Ring", doc: "Raises the ring in frame." },
   card: { kind: "number", above: 0, default: 0.42, group: "Ring", doc: "Card size on the ring (1 is the comparison size)." },
-  compare: { kind: "number", min: 0, max: 1, default: 0, group: "Ring", doc: "0 on the ring, 1 lifted side by side." },
+  compare: { kind: "number", min: 0, max: 1, default: 0, group: "Ring", doc: "0 in the lineup, 1 lifted side by side." },
   callout: { kind: "number", min: 0, max: 1, default: 0, group: "Ring", doc: "Comparison callout reveal." },
+  rowScale: { kind: "number", above: 0, max: 1, default: 0.96, group: "Row", doc: "Horizontal row width as a fraction of the safe frame. Dies share one scale." },
+  rowY: { kind: "number", min: 0, max: 1, default: 0.66, unit: "frame heights", group: "Row", doc: "Bottom edge of the row's chips, above the cards." },
   fade: FILM_KEYS.fade
 };
 const LINEUP_VIEW_KEYS = {
@@ -84,7 +89,16 @@ const LINEUP_VIEW_KEYS = {
   select: { kind: "number", min: 0, max: 1, default: 0, group: "Chip view", doc: "Selection pop before the chip lifts out." },
   redactName: { kind: "number", min: 0, max: 1, group: "Chip view", doc: "Pixelate the name (default: 1 if the chip's `redact` lists it)." },
   redactStats: { kind: "number", min: 0, max: 1, group: "Chip view", doc: "Pixelate the stats line." },
-  redactFps: { kind: "number", min: 0, max: 1, group: "Chip view", doc: "Pixelate the frame rate." }
+  redactFps: { kind: "number", min: 0, max: 1, group: "Chip view", doc: "Pixelate the frame rate." },
+  stage: { kind: "number", min: 0, max: 1, default: 0, group: "Placement", doc: "Blend from the lineup or comparison place to the stage rect (stageX, stageY, stageSize)." },
+  stageX: { kind: "number", default: 0.5, unit: "frame widths", group: "Placement", doc: "Die centre on stage. Below 0 or above 1 is off screen." },
+  stageY: { kind: "number", default: 0.44, unit: "frame heights", group: "Placement", doc: "Die centre on stage." },
+  stageSize: { kind: "number", above: 0, default: 0.6, unit: "frame heights", group: "Placement", doc: "Die size on stage." },
+  focus: { kind: "number", min: 0, max: 1, default: 0, group: "Chip view", doc: "Frame the logic core (the non-structural subsystems) instead of the whole die. The sprite holds that region; stageSize sizes it." },
+  aim: { kind: "number", min: 0, max: 1, default: 0, group: "Chip view", doc: "Move the framing onto the comparison's highlighted subsystem, at its layer's height. stageSize then sizes that block." },
+  opacity: { kind: "number", min: 0, max: 1, default: 1, group: "Placement", doc: "Chip and card opacity." },
+  card: { kind: "number", min: 0, max: 1, default: 1, group: "Card", doc: "Card (stats, name and frame rate) opacity." },
+  rate: { kind: "number", min: 0, max: 1, default: 1, group: "Card", doc: "Frame-rate opacity. A chip's `note` replaces its stats line as the rate shows." }
 };
 const SHOT_KEY_TABLES = { camera: FILM_KEYS, ring: LINEUP_RING_KEYS, view: LINEUP_VIEW_KEYS };
 

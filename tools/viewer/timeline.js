@@ -223,10 +223,11 @@ function filmModeAt(keys, t, initial = "stack") {
   return { name, mix: 1 };
 }
 
-// A lineup shot (lineup.js): chips on a turntable and an optional two-chip
+// A lineup shot (lineup.js): a row or turntable and an optional two-chip
 // comparison. Checked here so a bad shot fails at build time.
 //   chips    [{ id, name, bundle, color, fps, die: [w, h] µm (simulated size),
 //            redact: ["name", "stats", "fps"], view }]
+//   layout   "row" | "ring" (default)
 //   ring     keys: LINEUP_RING_KEYS in shot-keys.js
 //   views    { chipId: keys: LINEUP_VIEW_KEYS in shot-keys.js }
 //   compare  { chips: [from, to], highlight: "auto" | [subsystem ids] }
@@ -237,6 +238,8 @@ function resolveLineupShot(defaults, shot, bundles = Infinity) {
     if (!Number.isSafeInteger(edit[key]) || edit[key] <= 0) throw Error("Invalid shot " + key);
   if (!Number.isFinite(edit.duration) || Math.round(edit.duration * edit.fps) < 1) throw Error("Invalid shot duration");
   if (!Array.isArray(edit.chips) || !edit.chips.length) throw Error("A lineup needs chips");
+  edit.layout ??= "ring";
+  if (!["ring", "row"].includes(edit.layout)) throw Error("Lineup layout must be ring or row");
   const ids = new Set();
   const keyList = (list, where, table) => {
     if (!Array.isArray(list)) throw Error(where + " keys must be a list");
@@ -254,6 +257,7 @@ function resolveLineupShot(defaults, shot, bundles = Infinity) {
     const redact = chip.redact ?? [];
     if (!redact.every(f => ["name", "stats", "fps"].includes(f))) throw Error("Chip " + chip.id + " redacts name, stats or fps");
     if ("fps" in chip && !(Number.isFinite(chip.fps) && chip.fps > 0)) throw Error("Chip " + chip.id + " fps must be positive");
+    if ("note" in chip && typeof chip.note !== "string") throw Error("Chip " + chip.id + " note is text");
     if ("die" in chip && !(Array.isArray(chip.die) && chip.die.length === 2 && chip.die.every(v => Number.isFinite(v) && v > 0)))
       throw Error("Chip " + chip.id + " die is [width, height] in µm");
     const view = { mode: "die", ...Object.fromEntries(["azimuth", "elevation", "distance"]

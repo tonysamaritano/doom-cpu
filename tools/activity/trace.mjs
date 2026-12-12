@@ -55,6 +55,7 @@ export async function readTrace(path, scope, names, lastTick = Infinity) {
 export async function scanVcd(path, scope, lastTick, declare, change) {
   const byId = new Map();
   const hierarchy = [];
+  const multipleScopes = typeof scope !== "string";
   let time = 0, header = true, directive = "", timescale;
   const input = createReadStream(path);
   const lines = createInterface({ input, crlfDelay: Infinity });
@@ -71,7 +72,9 @@ export async function scanVcd(path, scope, lastTick, declare, change) {
           if (command === "$upscope") hierarchy.pop();
           if (command === "$timescale") timescale = args.join("");
           if (command === "$enddefinitions") header = false;
-          if (command !== "$var" || hierarchy.join(".") !== scope) continue;
+          if (command !== "$var") continue;
+          const channelScope = hierarchy.join(".");
+          if (multipleScopes ? !scope.has(channelScope) : channelScope !== scope) continue;
           const [, widthText, id, ref, range] = args;
           const name = ref.replace(/^\\/, "");
           const width = Number(widthText);
@@ -80,6 +83,7 @@ export async function scanVcd(path, scope, lastTick, declare, change) {
           const right = limits ? Number(limits[2] ?? limits[1]) : 0;
           if (!Number.isSafeInteger(width) || width < 1 || Math.abs(left - right) + 1 !== width) throw Error("Ambiguous or invalid VCD declaration: " + name);
           const channel = { name, width, left, right, events: [] };
+          if (multipleScopes) channel.scope = channelScope;
           if (width === 1 && limits && !name.endsWith("]")) channel.keys = [name + "[" + left + "]"];
           if (!declare(channel)) continue;
           if (!byId.has(id)) byId.set(id, []);

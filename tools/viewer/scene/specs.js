@@ -163,3 +163,10 @@ function pinSpecs(layout, stack) {
       layer, KIND.pin];
   });
 }
+
+function sceneModel(layout) {
+  const stack = layerStack(layout);
+  const owners = sceneOwners(layout);
+  return { layout, stack, owners, package: packageBounds(layout), wires: wireSpecs(layout, stack, owners), cells: cellSpecs(layout, stack),
+    pins: pinSpecs(layout, stack), macros: macroSpecs(layout, stack) };
+}

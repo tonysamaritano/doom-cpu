@@ -80,8 +80,11 @@
     } else {
       // The die, its lifted stack, stage lifts and exploded subsystems.
       const [x0, y0, x1, y1] = layout.die;
-      fitClipPlanes(camera, { halfWidth: (x1 - x0) / 2, halfDepth: (y1 - y0) / 2,
-        top: model.stack.liftY(model.stack.top, spacing) + Math.max(0, ...stage.lift) +
+      const carrier = (name === "die" || from === "die") && model.package;
+      const margin = carrier ? carrier.margin : 0;
+      fitClipPlanes(camera, { halfWidth: (x1 - x0) / 2 + margin, halfDepth: (y1 - y0) / 2 + margin,
+        bottom: carrier ? carrier.bottom : -0.5,
+        top: Math.max(carrier ? carrier.top : 0, model.stack.liftY(model.stack.top, spacing)) + Math.max(0, ...stage.lift) +
           explode * model.stack.size * 0.035 * 16 + 1 });
     }
     silicon.update(camera, spacing, value("gain", t), value("fog", t),
@@ -113,8 +116,10 @@
         if (pass === name) phase = said;
       }
       if (signals) signals.pulses(mode.silicon.scene, pass, options);
-      if (mode.silicon !== silicon) mode.view({ scale: spacing, wafer: 1 }, camera);
-      mode.render(camera, { strength: value("bloom", t), fade: value("fade", t),
+      if (mode.silicon !== silicon) mode.view({ scale: spacing, wafer: 1, explode,
+        texel: value("texel", t), dieLight: value("dieLight", t) }, camera);
+      const focus = pass === "die" ? camera.position.distanceTo(new THREE.Vector3(...model.stack.world(...keys.spline("look", t).toArray()))) : 0;
+      mode.render(camera, { activity, tick, focus, aperture: 2.2 + 6.4 * clamp01((1260-focus)/740), strength: value("bloom", t), fade: value("fade", t),
         haze: value("haze", t), seed: frame % 97 });
       ctx.globalAlpha = alpha;
       ctx.drawImage(renderer.domElement, 0, 0, W, H);
@@ -122,6 +127,7 @@
     }
     if (from) lastMode = name;
     hud(t, tick, stage);
+    if (name === "die") drawDieScope(ctx, activity, tick, value("scope", t));
     if (phase) {
       ctx.save();
       ctx.textAlign = "left";

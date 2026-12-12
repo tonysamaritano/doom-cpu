@@ -52,7 +52,7 @@ function frameOnScreen(camera, screen) {
 }
 
 // Clip planes fitted to the scene's bounds: `bounds` is { halfWidth,
-// halfDepth, top } in scene units around the die centre. Near sits just in
+// halfDepth, top, bottom } in scene units around the die centre. Near sits just in
 // front of the closest point of the scene, far just past its farthest, so
 // depth precision holds from a gate fly-by to the whole chip. Inside the
 // bounds, near follows the camera's height above the substrate.
@@ -60,9 +60,9 @@ function fitClipPlanes(camera, bounds) {
   const { x, y, z } = camera.position;
   const height = Math.max(0.01, Math.min(1, Math.abs(y) * 0.004));
   if (bounds) {
-    const { halfWidth: hw, halfDepth: hd, top } = bounds;
-    const outside = Math.hypot(Math.max(0, Math.abs(x) - hw), Math.max(0, y - top, -0.5 - y), Math.max(0, Math.abs(z) - hd));
-    const farthest = Math.hypot(Math.abs(x) + hw, Math.max(Math.abs(y - top), Math.abs(y + 0.5)), Math.abs(z) + hd);
+    const { halfWidth: hw, halfDepth: hd, top, bottom = -0.5 } = bounds;
+    const outside = Math.hypot(Math.max(0, Math.abs(x) - hw), Math.max(0, y - top, bottom - y), Math.max(0, Math.abs(z) - hd));
+    const farthest = Math.hypot(Math.abs(x) + hw, Math.max(Math.abs(y - top), Math.abs(y - bottom)), Math.abs(z) + hd);
     camera.near = Math.max(height, outside * 0.6);
     camera.far = Math.max(camera.near * 2, farthest * 1.05 + 1);
   } else camera.near = height;

@@ -58,6 +58,8 @@ module.exports = {
   SUBSYSTEMS: symbol("SUBSYSTEMS"), clockTreeDepth: symbol("clockTreeDepth"), routeDistances: symbol("routeDistances"),
   clipRouteSegment: symbol("clipRouteSegment"), ioList: symbol("ioList"), ioSelection: symbol("ioSelection"),
   readBundle, digest, packEmbedded, source, modules,
+  sceneModel: symbol("sceneModel"),
+  packageBounds: symbol("packageBounds"), packageDetail: symbol("packageDetail"),
   parseLayout: symbol("parseLayout"), placementTransform: symbol("placementTransform"),
   fillerCell: symbol("fillerCell"), layerStack: symbol("layerStack"), KIND: symbol("KIND"),
   MICROGRAPH: symbol("MICROGRAPH"), zipEntries: symbol("zipEntries"), bundleFiles: symbol("bundleFiles"),

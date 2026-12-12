@@ -265,7 +265,7 @@ const WAFER_FRAGMENT = `
 
 function buildWaferScene(model, tables, context) {
   const { renderer, getScene } = context;
-  const manufactured = getScene?.("die") ?? buildManufacturedScene(model, tables, context);
+  const manufactured = buildManufacturedScene(model, tables, context);
   const { silicon } = manufactured;
   const [x0, y0, x1, y1] = model.layout.die;
   const width = x1 - x0, depth = y1 - y0, size = model.stack.size;
@@ -333,7 +333,7 @@ function buildWaferScene(model, tables, context) {
       }
     },
     dispose() {
-      if (!getScene) manufactured.dispose();
+      manufactured.dispose();
       wafer.geometry.dispose();
       material.dispose();
       texture.dispose();

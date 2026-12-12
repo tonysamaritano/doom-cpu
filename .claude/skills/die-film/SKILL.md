@@ -200,7 +200,7 @@ called out one at a time, then the stack runs the trace.
 ## Multi-chip lineups and comparisons
 
 A lineup shot (`kind: "lineup"`, runtime `tools/viewer/lineup.js`) places
-several chips on a turntable, each a camera-facing sprite of the viewer's own
+several chips in a straight row (`layout: "row"`), each a camera-facing sprite of the viewer's own
 render of that chip (die or subsystems mode). Two chips can then lift out
 into a side-by-side comparison in the same continuous shot. Script it with
 `Lineup` in `tools/film/director.mjs`; see `tools/film/scripts/coming-up.mjs`.
@@ -213,7 +213,12 @@ into a side-by-side comparison in the same continuous shot. Script it with
   toward 0 to reveal it. `die: [w, h]` (µm) simulates a die size. Dies are
   drawn true to scale against each other, and each sprite is framed to its
   die.
-- `ring(t, {...})` keys: `spin` in degrees (chip i sits at spin + 360·i/n,
+- Use `layout: "row"` for RISC-DOOM. The shared `ring(t, {...})` channel accepts
+  `rowScale`, `rowY`, `compare`, `fade` and `callout`. Keep the chips in build order.
+  For timed selection and isolation use `tools/film/scripts/multiplier-sir.mjs --draft`
+  with a timing JSON. See [After Dark](../../../docs/architecture/viewer.md#after-dark)
+  for the packaged Die controls and mapped waveform workflow.
+- Legacy ring keys: `spin` in degrees (chip i sits at spin + 360·i/n,
   with 0 facing the camera), `radius`, `tilt`, `distance`, `scale`, `lift`,
   `compare` (0 ring, 1 lifted), `callout`, `fade`. Values carry forward.
 - `view(id, t, {...})` keys: `mode` (+ `dissolve`), `azimuth`, `elevation`,
@@ -228,6 +233,6 @@ into a side-by-side comparison in the same continuous shot. Script it with
   --targets <repo>/build/targets [--compare a,b] --preview`. Each chip reads
   its routed `<target>-viewer.zip` (built by `doom-video-layouts`). Chip ids
   are `rd32i`, `rd32im`, `rd32imd`, `rd32imd-opt` and `rd32imd-tp1`. The
-  comparison keeps the sides the pair had on the ring, and the callout runs
+  comparison keeps the sides the pair had in the row, and the callout runs
   to the improved chip's outer margin.
 

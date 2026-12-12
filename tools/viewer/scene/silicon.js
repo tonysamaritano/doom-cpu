@@ -1,7 +1,7 @@
 "use strict";
 
 // Scenes of one routed die. `sceneModel` derives the layer stack, owners and
-// every pass's specs once per layout; a mode then builds one of two looks
+// every pass's specs once per layout; a mode then builds a look
 // over them:
 //
 //   stack       the film's cinematic cross-section: damascene copper with
@@ -11,16 +11,11 @@
 //   micrograph  the reflected-light microscope view: thin-film colour per
 //               layer, cells as blocks with their metal1 pins, and the die.
 //
-// Both looks read the same owner tables, so activity and highlights carry
+//   package     the wire-bonded Die view with sampled routes and lifted metal.
+//
+// These looks read the same owner tables, so activity and highlights carry
 // across a mode change. Vertical exaggeration is a uniform in both, so a mode
 // can open the stack without rebuilding geometry.
-
-function sceneModel(layout) {
-  const stack = layerStack(layout);
-  const owners = sceneOwners(layout);
-  return { layout, stack, owners, wires: wireSpecs(layout, stack, owners), cells: cellSpecs(layout, stack),
-    pins: pinSpecs(layout, stack), macros: macroSpecs(layout, stack) };
-}
 
 // rgb + a per owner, and per-owner aux state (visibility, lift, stage) for
 // the stack look. Aux defaults to visible, unlifted, stage "other" (6).

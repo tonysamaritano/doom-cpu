@@ -1,0 +1,14 @@
+{
+  "about": "Cue times (s from the cut out of the BFG flash) for multiplier-sir.mjs. Replace them with times measured from the recorded take; the moves stretch or shrink between neighbouring cues and the holds keep their length.",
+  "select": 2.8,
+  "isolated": 4.0,
+  "baseFpsIn": 8.0,
+  "baseFpsOut": 9.6,
+  "doomguy": 10.8,
+  "sir": 12.7,
+  "entered": 13.2,
+  "settled": 13.9,
+  "fpsReveal": 14.4,
+  "solo": 14.9,
+  "end": 19.5
+}

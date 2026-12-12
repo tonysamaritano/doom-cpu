@@ -40,36 +40,50 @@ block()
     endfunction()
     add_activity_capture("${physical}" "${out}" "${harness}" ARGS ${capture_defines})
 
-    # The packaged hero chip: RD32IMD + TP1 with its data and colormap SRAMs.
-    set(chip_physical rd32imd-tp1-chip-nangate45)
-    set(chip_out "${PROJECT_BINARY_DIR}/targets/rd32imd-tp1-chip-activity")
-    get_target_property(chip_bundle ${chip_physical} DOOM_CPU_VIEWER_BUNDLE)
-    get_target_property(chip_pad_lib ${chip_physical}-synth DOOM_CPU_PAD_LIBERTY)
-    get_target_property(chip_macro_libs ${chip_physical}-synth DOOM_CPU_MACRO_LIBERTY)
-    set(chip_wrapper "${src}/chip_capture_top.v")
-    set(chip_models)
-    set(chip_model_args)
-    foreach(macro_lib IN LISTS chip_macro_libs)
-        cmake_path(GET macro_lib STEM macro)
-        set(model "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/${macro}-sim.v")
-        list(APPEND chip_models "${model}")
-        list(APPEND chip_model_args --model-liberty "${macro_lib}" --model "${model}")
+    # Each packaged chip runs the same SRAM/UART program. The separate TP1
+    # column target exercises the additional accelerator using its own ROM.
+    function(add_chip_activity target chip_physical driver last_tick test_kind)
+        set(chip_out "${PROJECT_BINARY_DIR}/targets/${target}")
+        get_target_property(chip_bundle ${chip_physical} DOOM_CPU_VIEWER_BUNDLE)
+        get_target_property(chip_pad_lib ${chip_physical}-synth DOOM_CPU_PAD_LIBERTY)
+        get_target_property(chip_macro_libs ${chip_physical}-synth DOOM_CPU_MACRO_LIBERTY)
+        set(chip_wrapper "${src}/chip_capture_top.v")
+        set(chip_models)
+        set(chip_model_args)
+        foreach(macro_lib IN LISTS chip_macro_libs)
+            cmake_path(GET macro_lib STEM macro)
+            set(model "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/${macro}-sim.v")
+            list(APPEND chip_models "${model}")
+            list(APPEND chip_model_args --model-liberty "${macro_lib}" --model "${model}")
+        endforeach()
+        add_activity_capture("${chip_physical}" "${chip_out}" "${src}/${driver}"
+            INPUTS "${chip_pad_lib}" ${chip_macro_libs} "${chip_wrapper}" ${chip_models}
+            ARGS --cell-liberty "${chip_pad_lib}" ${chip_model_args} --wrapper "${chip_wrapper}")
+        set(chip_scope TOP.chip_capture_top.risc_doom_chip)
+        set(chip_activity "${chip_out}/activity.json")
+        set(chip_verified "${chip_out}/trace-verified.stamp")
+        set(chip_trace_test "${PROJECT_SOURCE_DIR}/tests/viewer/chip-trace.mjs")
+        add_custom_command(OUTPUT "${chip_activity}" "${chip_verified}"
+            COMMAND node "${film_src}/bake.mjs" "${chip_bundle}" "${chip_out}/capture.vcd" "${chip_activity}"
+                0 "${last_tick}" "${chip_scope}" "${chip_out}/capture-source.json"
+            COMMAND node "${chip_trace_test}" "${chip_bundle}" "${chip_out}/capture.vcd" "${chip_activity}" "${chip_scope}" "${test_kind}"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${chip_verified}"
+            DEPENDS "${chip_bundle}" "${chip_out}/capture.vcd" "${chip_out}/capture-source.json" "${chip_trace_test}"
+                "${film_src}/bake.mjs" "${film_src}/stages.mjs" "${src}/trace.mjs" ${viewer_scripts} VERBATIM)
+        add_custom_target(${target} DEPENDS "${chip_activity}" "${chip_verified}" "${chip_out}/capture.log")
+        set_target_properties(${target} PROPERTIES
+            DOOM_CPU_VIEWER_BUNDLE "${chip_bundle}"
+            DOOM_CPU_ACTIVITY_OUTPUT "${chip_out}"
+            DOOM_CPU_ACTIVITY_SCOPE "${chip_scope}"
+            DOOM_CPU_ACTIVITY_LAST_TICK "${last_tick}")
+    endfunction()
+    add_custom_target(doom-video-activity)
+    foreach(chip IN LISTS video_comparison_chips ITEMS rd32imd-tp1-chip)
+        add_chip_activity(${chip}-activity ${chip}-nangate45 chip_capture.cpp 79 sram)
+        add_dependencies(doom-video-activity ${chip}-activity)
     endforeach()
-    add_activity_capture("${chip_physical}" "${chip_out}" "${src}/chip_capture.cpp"
-        INPUTS "${chip_pad_lib}" ${chip_macro_libs} "${chip_wrapper}" ${chip_models}
-        ARGS --cell-liberty "${chip_pad_lib}" ${chip_model_args} --wrapper "${chip_wrapper}")
-    set(chip_scope TOP.chip_capture_top.risc_doom_chip)
-    set(chip_activity "${chip_out}/activity.json")
-    set(chip_verified "${chip_out}/trace-verified.stamp")
-    set(chip_trace_test "${PROJECT_SOURCE_DIR}/tests/viewer/chip-trace.mjs")
-    add_custom_command(OUTPUT "${chip_activity}" "${chip_verified}"
-        COMMAND node "${film_src}/bake.mjs" "${chip_bundle}" "${chip_out}/capture.vcd" "${chip_activity}"
-            0 79 "${chip_scope}" "${chip_out}/capture-source.json"
-        COMMAND node "${chip_trace_test}" "${chip_bundle}" "${chip_out}/capture.vcd" "${chip_activity}" "${chip_scope}"
-        COMMAND "${CMAKE_COMMAND}" -E touch "${chip_verified}"
-        DEPENDS "${chip_bundle}" "${chip_out}/capture.vcd" "${chip_out}/capture-source.json" "${chip_trace_test}"
-            "${film_src}/bake.mjs" "${film_src}/stages.mjs" "${src}/trace.mjs" ${viewer_scripts} VERBATIM)
-    add_custom_target(rd32imd-tp1-chip-activity DEPENDS "${chip_activity}" "${chip_verified}" "${chip_out}/capture.log")
+    add_chip_activity(rd32imd-tp1-chip-column-activity rd32imd-tp1-chip-nangate45 chip_column_capture.cpp 639 column)
+    add_dependencies(doom-video-activity rd32imd-tp1-chip-column-activity)
 
     add_custom_command(OUTPUT "${out}/program.html"
         COMMAND node "${src}/compose.mjs" "${bundle}" "${out}/capture.vcd" "${src}/program.json"
@@ -101,15 +115,19 @@ block()
         set(shot_out "${out}")
         set(shot_scope TOP.risc_doom_core)
         set(activity_prefix activity)
+        set(chip_last_tick "")
         string(JSON design ERROR_VARIABLE missing GET "${shot_json}" design)
         if(NOT missing)
-            if(design STREQUAL "rd32imd-tp1-chip")
-                set(shot_bundle "${chip_bundle}")
-                set(shot_out "${chip_out}")
-                set(shot_scope "${chip_scope}")
-                set(activity_prefix rd32imd-tp1-chip-activity)
-            else()
+            set(activity_prefix "${design}-activity")
+            if(NOT TARGET ${activity_prefix})
                 message(FATAL_ERROR "Unknown film design '${design}' in ${shot_file}")
+            endif()
+            get_target_property(shot_bundle ${activity_prefix} DOOM_CPU_VIEWER_BUNDLE)
+            get_target_property(shot_out ${activity_prefix} DOOM_CPU_ACTIVITY_OUTPUT)
+            get_target_property(shot_scope ${activity_prefix} DOOM_CPU_ACTIVITY_SCOPE)
+            get_target_property(chip_last_tick ${activity_prefix} DOOM_CPU_ACTIVITY_LAST_TICK)
+            if(NOT shot_scope)
+                message(FATAL_ERROR "Film design '${design}' has no capture in ${shot_file}")
             endif()
         endif()
         foreach(bound IN ITEMS from to)
@@ -127,9 +145,9 @@ block()
         endif()
         set(activity "${film_root}/${activity_prefix}-${from}-${to}.json")
         set(activity_validation)
-        if(shot_scope STREQUAL chip_scope AND from STREQUAL "0" AND to STREQUAL "79")
-            set(activity "${chip_activity}")
-            set(activity_validation "${chip_verified}")
+        if(chip_last_tick AND from STREQUAL "0" AND to STREQUAL chip_last_tick)
+            set(activity "${shot_out}/activity.json")
+            set(activity_validation "${shot_out}/trace-verified.stamp")
         elseif(NOT "${activity}" IN_LIST windows)
             list(APPEND windows "${activity}")
             add_custom_command(OUTPUT "${activity}"

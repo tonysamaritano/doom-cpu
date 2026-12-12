@@ -272,3 +272,27 @@ function probeRows(activity, graph, layout, selection) {
   }
   return rows;
 }
+
+// Die view uses the same time axis and digital renderer as the cycle scope.
+function drawDieScope(ctx, activity, tick, alpha = 1) {
+  const readouts = activity?.source?.readouts;
+  if (!readouts?.clk || alpha <= 0) return;
+  const column = readouts.pixel_write?.events.length;
+  const names = column ? [["Clock", "clk"], ["Texel", "texel_active"], ["Pixel WE", "pixel_write"]]
+    : [["Clock", "clk"], ["SRAM WE", "sram_write"], ["UART TX", "tx"]];
+  const rows = names.filter(([,key]) => readouts[key]).map(([label,key]) =>
+    ({ label, kind: "bit", signal: traceSignal(activity, null, key) }));
+  const cycle = Math.floor((activity.from + tick) / 2) + 1;
+  let title = "CYCLE " + cycle;
+  if (column) {
+    const we = rows.at(-1).signal;
+    const edges = rows[0].signal.edges.filter(t => t > 0 && rows[0].signal.value(t) && we.value(t - 1));
+    title += "    /    PIXELS  " + edges.filter(t => t <= tick).length + " OF " + edges.length;
+  }
+  const scale = Math.min(ctx.canvas.width/1280, ctx.canvas.height/720);
+  ctx.save();
+  ctx.scale(scale, scale);
+  drawWaveforms(ctx, [45,ctx.canvas.height/scale-125,510,86], rows, tick,
+    { title, alpha, maxTick: activity.to-activity.from, span: 24, font: "monospace" });
+  ctx.restore();
+}

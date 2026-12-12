@@ -1,5 +1,5 @@
-// "Coming up": the five chip designs on a turntable, the later ones' stats
-// pixelated, then two of them lift out of the ring into a comparison that
+// "Coming up": five chip designs in a row, with the later chips' stats
+// pixelated. Two selected chips lift into a side-by-side comparison that
 // rises into subsystems and calls out what changed.
 //
 //   node tools/film/scripts/coming-up.mjs shot.json [--targets build/targets]
@@ -33,7 +33,7 @@ if (!output || pair.length !== 2) throw Error(usage);
 // Each chip's routed target, and the die size (µm) it is drawn at on the
 // stand-in until it is routed. Every frame rate but RD32I's example 3.9 is a
 // placeholder until the designs are benchmarked. Later chips' stats and frame
-// rates stay pixelated in the ring.
+// rates stay pixelated in the lineup.
 const CHIPS = [
   { id: "rd32i", name: "RD32I", target: "rd32i-rev1-chip-nangate45", die: [800, 800], fps: 3.9 },
   { id: "rd32im", name: "RD32IM", target: "rd32im-unoptimized-chip-nangate45", die: [800, 800], fps: 9.9,
@@ -71,40 +71,38 @@ const improved = viewer.improvedSubsystem(viewer.subsystemDeltas(stats(files[ind
 const highlight = improved ? [improved.id] : ["fetch"];
 if (!improved) console.log("Stand-in chips are identical: highlighting fetch for the preview.");
 
-const lineup = new Lineup({ title: "Coming up", preview, bundles });
+const lineup = new Lineup({ title: "Coming up", preview, bundles, layout: "row" });
 CHIPS.forEach((chip, i) => {
   const { die, target, bundle, ...fields } = chip;
   lineup.chip(chip.id, { ...fields, ...(bundle ? {} : { die }), bundle: bundles.indexOf(files[i]) });
 });
 lineup.compare([from, to], { highlight });
 
-// The turntable: a slow turn that lands the pair either side of the front
-// (chip i sits at spin + 72i degrees; 0 faces the camera).
-const step = 360 / CHIPS.length;
-const gap = ((indexOf(to) - indexOf(from)) * step % 360 + 540) % 360 - 180;   // shortest arc
-const landing = -(indexOf(from) * step + gap / 2);
-const PICK = 6.0, LIFT = 6.5, LANDED = 8.0, RISEN = 9.4, END = 13;
-lineup.ring(0, { spin: landing + 144, compare: 0, callout: 0, fade: 0 })
+// A shallow synchronized camera turn keeps all five packages visible as
+// the selected pair rises above the row and moves into the comparison.
+const PICK = 6, LIFT = 6.5, LANDED = 8, RISEN = 9.4, END = 13;
+lineup.ring(0, { rowScale: 0.94, rowY: 0.70, compare: 0, callout: 0, fade: 0 })
   .ring(0.6, { fade: 1 })
-  .ring(PICK, { spin: landing })
+  .ring(PICK, { rowScale: 0.99, rowY: 0.71 })
   .ring(LIFT, {})
   .ring(LANDED, { compare: 1 })
   .ring(RISEN + 0.2, { callout: 0 })
   .ring(RISEN + 1.2, { callout: 1 })
   .ring(END - 0.6, { fade: 1 })
   .ring(END, { fade: 0 });
-// Selection, then both chips rise into their subsystems as they land. A
-// compared chip's name and stats unpixelate as it lands; its frame rate
-// stays hidden.
-for (const id of [from, to]) {
-  const redact = CHIPS[indexOf(id)].redact ?? [];
-  const hidden = ["name", "stats"].filter(f => redact.includes(f));
-  const key = f => "redact" + f[0].toUpperCase() + f.slice(1);
-  const at = v => Object.fromEntries(hidden.map(f => [key(f), v]));
-  lineup.view(id, 0, { select: 0, elevation: 90, azimuth: 0, distance: 1.75, explode: 0, emphasis: 0, ...at(1) })
-    .view(id, PICK, {})
-    .view(id, LIFT, { select: 1 })
-    .view(id, LANDED, { mode: "subsystems", dissolve: 1.0, ...at(0) })
+
+for (const { id, redact = [] } of CHIPS) {
+  const redactions = Object.fromEntries(["Name", "Stats"].filter(f => redact.includes(f.toLowerCase()))
+    .map(f => ["redact" + f, 1]));
+  lineup.view(id, 0, { mode: "die", elevation: 70, azimuth: -8, distance: 2.25, select: 0, opacity: 1, ...redactions })
+    .view(id, PICK, { elevation: 74, azimuth: 10 });
+  if (id !== from && id !== to) {
+    lineup.view(id, LIFT, { opacity: 0.55 }).view(id, LIFT + 0.4, { opacity: 0 });
+    continue;
+  }
+  lineup.view(id, LIFT, { select: 1 })
+    .view(id, LANDED, { mode: "subsystems", dissolve: 1,
+      ...Object.fromEntries(Object.keys(redactions).map(key => [key, 0])) })
     .view(id, RISEN, { elevation: 55, azimuth: 24, distance: 1.75, explode: 0.75 });
   if (id === to) lineup.view(id, RISEN + 0.8, { emphasis: 1 });
 }

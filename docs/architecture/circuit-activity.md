@@ -44,6 +44,23 @@ The compiler reads geometry once per compilation, streams VCD input, retains tra
 
 `viewer.circuit-activity` exercises composition from a physical ZIP and VCD including coordinate and driver checks, sparse routing, vector order, four-state values, source mismatch and preservation of a previous output. Run the optional media smoke check with `node tests/viewer/activity.mjs cmake --video` on a host with Chromium, ffmpeg and ffprobe. It opens the physical viewer, attaches the clip, scrubs it, rejects a wrong geometry digest, and checks the encoded video stream.
 
+## Packaged chip captures
+
+`cmake --build --preset default --target doom-video-activity` builds verified activity for all five routed chips and the TP1 column. Build one capture by its individual target:
+
+| Target | Program | VCD ticks |
+|---|---|---|
+| `rd32i-rev1-chip-activity` | SRAM store, load and UART | 0–79 |
+| `rd32im-unoptimized-chip-activity` | SRAM store, load and UART | 0–79 |
+| `rd32imd-unoptimized-chip-activity` | SRAM store, load and UART | 0–79 |
+| `rd32imd-optimized-chip-activity` | SRAM store, load and UART | 0–79 |
+| `rd32imd-tp1-chip-activity` | SRAM store, load and UART | 0–79 |
+| `rd32imd-tp1-chip-column-activity` | TP1 renders a 16-pixel column, then the CPU checks the last pixel and sends a byte over UART | 0–639 |
+
+Each target writes `capture.vcd`, `capture.log`, `capture-source.json`, and `activity.json` under `build/targets/<target>/`. The capture uses the packaged chip's mapped netlist and the functional pad and SRAM models. The test verifies the scope readouts against the VCD, and checks all sixteen texels and pixel writes for the column. A film shot's `design` can select any of these captures by dropping `-activity` from the target name. Specify a `trace` window within the capture's tick range.
+
+A package activity's `readouts` contains each VCD signal pad by port name, such as `rom_data[31]`, including pads whose DEF net has no routed segments. `ram_ce:<instance>` reports a hard SRAM's active-high chip enable under the unescaped DEF instance name. Both use `{initial, events}` with event ticks relative to `from`. On TP1, `texel_active` reflects the pixel engine's active state. `texel_read` qualifies the returned source texel byte in `texel_data`. `pixel_write` qualifies the accepted pixel store, `pixel_address` is its byte address and `pixel_data` is its byte value. Sample the tick before a rising clock edge to count transfers, including transfers on consecutive cycles.
+
 ## Die films
 
 Each JSON file in [tools/film/shots/](../../tools/film/shots/) is a shot. It renders the routed RD32I core with every routed signal net animated from the same gate-level capture. CMake registers two targets per shot:

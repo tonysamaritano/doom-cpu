@@ -28,6 +28,10 @@ for (const [bad, message] of [[{ elevaton: 30 }, /unknown key elevaton/], [{ fov
 const lineup = extra => viewer.resolveLineupShot({}, { kind: "lineup", width: 64, height: 36, fps: 10, duration: 1,
   chips: [{ id: "a", bundle: 0 }], ...extra }, 1);
 lineup({ ring: [{ t: 0, spin: 30, compare: 0 }], views: { a: [{ t: 0, distance: 2, mode: "subsystems", dissolve: 1 }] } });
+assert.equal(lineup({}).layout, "ring");
+assert.equal(lineup({ layout: "row", ring: [{ t: 0, rowScale: 0.94, rowY: 0.7 }] }).layout, "row");
+assert.throws(() => lineup({ layout: "grid" }), /must be ring or row/);
+assert.throws(() => lineup({ layout: "row", ring: [{ t: 0, rowScale: 0 }] }), /rowScale must be above 0/);
 assert.throws(() => lineup({ ring: [{ t: 0, spni: 3 }] }), /unknown key spni/);
 assert.throws(() => lineup({ ring: [{ t: 0, compare: 2 }] }), /compare must be from 0 to 1/);
 assert.throws(() => lineup({ views: { a: [{ t: 0, distance: 0 }] } }), /distance must be above 0/);
