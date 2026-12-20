@@ -5,3 +5,14 @@
 
 # Reviews and assessments are working notes; keep them in .plans/.
 /docs/**/*review*.md
+
+# Local environments and CMake overrides
+/CMakeUserPresets.json
+.venv/
+__pycache__/
+*.pyc
+
+# Game data and compiled firmware can contain the shareware IWAD.
+*.[wW][aA][dD]
+*.elf
+*.bin

@@ -115,6 +115,7 @@ b1 !
     "layout.zip", "data.vcd", "edit.json", "player.html"];
   execFileSync(process.execPath, args, { cwd: root });
   const html = readFileSync(join(root, "player.html"), "utf8");
+  assert.ok(html.includes(readFileSync(new URL("../../LICENSE", import.meta.url), "utf8")));
   const model = JSON.parse(html.match(/type="application\/json">(.*?)<\/script>/s)[1]);
   assert.equal(model.timescale, "10ps");
   const [bus, local] = model.channels;
@@ -161,6 +162,10 @@ $upscope`).replace("$dumpvars", "$dumpvars\n0c\n1v\nb0000 p")
   writeFileSync(join(root, "shot.json"), JSON.stringify(shot));
   execFileSync(process.execPath, pack, { cwd: root });
   const original = readFileSync(join(root, "film.html"));
+  for (const file of ["LICENSE", "tools/viewer/vendor/LICENSE-three.txt",
+    "tools/viewer/fonts/archivo-OFL.txt", "tools/viewer/fonts/jetbrainsmono-OFL.txt"]) {
+    assert.ok(original.includes(readFileSync(new URL("../../" + file, import.meta.url))), file);
+  }
   // A narration cue follows the first matching committed write inside the window.
   const write = { pc: 4, rd: 2, data: 14 };
   const cueShot = { ...shot, time: [[0, 0], [0.5, { firstWrite: write }]] };

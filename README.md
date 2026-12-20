@@ -1,16 +1,43 @@
 # doom-cpu
 
-![RISC-DOOM logo](assets/logos/risc-heavy-v2.png)
+<img src="assets/logos/risc-heavy-v2.png" alt="RISC-DOOM" width="480">
 
-RISC-DOOM is a custom 32-bit CPU targeting Doom. The repository contains the Verilog core and SoC, its LLVM toolchain, freestanding firmware, and host simulators.
+RISC-DOOM is a custom 32-bit CPU designed to run Doom. Its [five-stage Verilog core](rtl/cores/risc_doom/risc_doom_core.v) supports optional multiply, divide and fixed-point instructions. A [hardware texel pipeline](docs/architecture/texel-pipeline.md) can take over texture drawing. The [benchmarks](#measure-each-pipeline-optimization) show how many cycles it takes to render the same frames with different hardware.
+
+The [instruction set](docs/isa/risc-doom.md) is a design draft. The project runs firmware in a functional interpreter and measures cycles in Verilator. Doom benchmarks use simulated memory. The [routed chip layouts](#explore-the-hardware) use evaluation libraries and would need further work for fabrication.
+
+## Quick start
+
+Install Git, CMake 3.28 or newer, Ninja, Clang and Clang++ with C++20 support, GNU Make, Bison and Python 3. On macOS, install the Xcode Command Line Tools for Clang and the macOS SDK.
+
+Clone the repository and run two host tests. These need only the main checkout and the tools above.
+
+```sh
+git clone https://github.com/tonysamaritano/doom-cpu.git
+cd doom-cpu
+cmake --preset default
+cmake --build --preset default --target rd32-interpreter-test doom-poc-test
+ctest --preset default -R '^(interpreter[.]isa[.]rd32i-base|doom_poc[.]wall_column)$'
+```
+
+Both tests should pass. They exercise the RD32I interpreter and the wall-column renderer. To test the Verilog CPU itself, build the simulator and run its program regressions. The first build downloads and compiles Flex and Verilator under `build/`.
+
+```sh
+cmake --build --preset default --target risc-doom-core-sim
+ctest --preset default -R '^risc_doom\.core\.(programs|random|coverage)$'
+```
+
+For firmware, continue with [Hello World](#run-c-hello-world). To run Doom, follow the [benchmark setup](#benchmark-doom-drawing-directly-to-sram) or [watch the demo on macOS](#watch-the-rd32imd-tp1-simulation). The [project verification guide](#verify-the-project) covers the full test suite.
 
 ## Run C Hello World
 
-From the repository root, initialize the pinned LLVM fork once. The LLVM libc header generator requires Python 3 with PyYAML.
+Firmware uses the pinned LLVM fork. Its first build compiles Clang, the linker and the RD32I runtime from source. The libc header generator needs Python 3 with PyYAML. To keep that dependency local, create a virtual environment under `build/` and point CMake at it.
 
 ```sh
 git submodule update --init toolchain/llvm-project
-cmake --preset default
+python3 -m venv build/venv
+build/venv/bin/python -m pip install PyYAML
+cmake --preset default -DDOOM_CPU_LIBC_PYTHON="$PWD/build/venv/bin/python"
 cmake --build --preset default --target hello-world-c rd32-interpreter
 build/targets/rd32-interpreter/rd32-interpreter --profile rd32i-base \
   --stop-on-line 'Hello, world!' build/targets/hello-world-c/hello-world-c.bin
@@ -31,17 +58,23 @@ Run `cmake --build --preset default --target benchmark-wall-poc` to measure simu
 
 ## Benchmark Doom drawing directly to SRAM
 
-Initialize the pinned DoomGeneric engine and RD32 toolchain, then select a core configuration.
+Set up Python with PyYAML as in [Hello World](#run-c-hello-world), make sure `patch` is on your path, initialize both submodules and reconfigure. Doom targets fetch the Doom v1.9 shareware IWAD on demand and verify its SHA-256 digest. To use a local copy, add `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad` to the configure command.
 
 ```sh
 git submodule update --init toolchain/llvm-project third_party/doomgeneric
 cmake --preset default
-cmake --build --preset default --target check-doom-index benchmark-doom-index
+cmake --build --preset default --target check-doom-index
+```
+
+The check renders eight frames on RD32IM. For a longer run or a different core, choose one of these commands.
+
+```sh
+cmake --build --preset default --target benchmark-doom-index
 cmake --build --preset default --target check-doom-index-rd32i benchmark-doom-index-rd32i
 cmake --build --preset default --target check-doom-index-rd32imd benchmark-doom-index-rd32imd
 ```
 
-The indexed simulation profiles use 8 MiB of ROM for firmware and the original shareware IWAD, and 8 MiB of SRAM for engine data and the 320×200 indexed framebuffer. Set `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad` at configure time to use a local Doom v1.9 shareware IWAD. The build checks the asset against its SHA-256 digest.
+The indexed simulation profiles use 8 MiB of ROM for firmware and the shareware IWAD, and 8 MiB of SRAM for engine data and the 320×200 indexed framebuffer.
 
 CMake applies the [renderer loop patch](firmware/examples/doomgeneric/patches/renderer-loop-inputs.patch) under `build/targets/doomgeneric-source/`. The native reference and guest builds use those loop optimizations. The RD32IMD benchmark also checks the D instructions emitted for the renderer and fixed-point routines. The firmware plays DEMO1 and renders one byte per pixel. A native build supplies reference frames and checks their combined SHA-256 against the recorded DEMO1 digest. The quick checks cover eight frames. The benchmark measures 39 intervals across 40 frames, excluding startup and level loading. Divide CPU frequency in hertz by mean Verilator clocks per frame to estimate throughput for the one-cycle ROM and SRAM model. Board DDR3 latency and LCD scanout require separate measurements.
 
@@ -56,7 +89,7 @@ Pass the original run arguments with `--verify-receipt` to also match a result t
 
 ## Watch the RD32IMD-TP1 simulation
 
-After configuring the default preset, open the continuous RD32IMD-TP1 Doom demo in a macOS framebuffer window. Close the window to stop the simulation.
+Follow the [benchmark setup](#benchmark-doom-drawing-directly-to-sram) through configuration. You can skip the benchmark runs. Open the continuous RD32IMD-TP1 Doom demo in a macOS framebuffer window and close the window to stop the simulation.
 
 ```sh
 cmake --build --preset default --target view-doom-index-rd32imd-tp1
@@ -106,6 +139,8 @@ build/targets/rd32-interpreter/rd32-interpreter --profile rd32i-base --stop-on-l
 UART TX goes to stdout. The LCD consumes the SPI master’s transmitted bytes after DMA reads SRAM. The Verilator LCD reconstructs those bytes from pin transitions. UART RX stays idle and SPI MISO is tied low, as in the headless RTL runner. The interpreter caches decoded ROM instructions. During a stable DMA-status polling loop it advances through SPI byte completions, accounting for the guest instructions skipped. Use Verilator for pipeline timing, arbitration, and cycle benchmarks. Build `check-rd32-interpreter` for the ISA, firmware, DMA, and LCD regressions. The Doom SoC delivers DMA completion and error through its external interrupt.
 
 ## Verify the project
+
+For the host suite used in CI, install Node.js 20 or newer and run `cmake --build --preset default --target check-host` after configuring. This exercises the interpreter, renderer, SoC configuration, physical flow fixtures and viewer without submodules or game data.
 
 With both submodules initialized and the default preset configured, run `cmake --build --preset verify`. This builds the test inputs and simulator test providers, runs the four LLVM target suites and the RD32I, RD32IM, and RD32IMD core proofs, then runs CTest across RTL, firmware, Doom, and host tools. Use `ctest --preset default` to replay built tests. Its RTL discovery depends on which simulator targets have been built. The DEF/LEF viewer regression requires Node.js. The physical recovery tests use local fixtures. Build `pong-nangate45` separately for a live route.
 
@@ -188,6 +223,8 @@ Build `sweep-microarch-history-tp` to run the tp0 firmware across the same cores
 The core areas are given in the preceding table. The shared tp0 peripheral occupies 20,272.13 µm² on Nangate45, including its two 64 × 32 colormap RAMs.
 
 ## Explore the hardware
+
+Routing requires [the pinned Docker image or a native OpenROAD executable](AGENTS.md#offline-inputs-and-docker). Simulation works without either. Install Node.js 20 or newer for the TP1 viewer anchors and circuit activity tools.
 
 Build `pong-sim` for the Pong RTL tests and macOS Metal viewer. Build `pong-nangate45`, `risc-doom-core-nangate45` (RD32I), or `risc-doom-core-rd32im-nangate45` for a routed DEF bundled with matching LEFs. Open the bundle ZIP in the [layout viewer](tools/viewer/index.html) ([docs](docs/architecture/viewer.md)).
 
@@ -274,6 +311,12 @@ Each target writes a viewer ZIP with the DEF and matching LEFs under
 
 ### Signed instruction-cache layout
 
-The optional `risc-doom-core-rd32im-icache-nangate45-signed` target imports the [2016 DOOM series vector](https://commons.wikimedia.org/wiki/File:Doom_%E2%80%93_Game%E2%80%99s_logo.svg), credited to id Software and Bethesda. The [vendored SVG](cmake/platforms/nangate45/artwork/doom.svg) supplies the contours. Metal10 strokes sample the silhouette in a field of isolated squares at the northeast edge. The signed DEF extends the original die on the north side, preserving all routed geometry. This is a visualization variant. Bond pads, a seal ring and foundry signoff require a chip-level floorplan.
+The optional `risc-doom-core-rd32im-icache-nangate45-signed` target draws the [RISC-DOOM wordmark](assets/logos/risc-heavy-v2.svg) in Metal10 at the northeast edge. To substitute artwork, configure with `-DDOOM_CPU_SIGNATURE_SVG=/path/to/mark.svg`. Use one SVG path with closed, straight-line contours, either directly under the SVG root or inside one translated group. The signed DEF extends the original die on the north side, preserving all routed geometry. This is a visualization variant. Bond pads, a seal ring and foundry signoff require a chip-level floorplan.
 
-Set `DOOM_CPU_LAYOUT_PYTHON` to a Python interpreter with `klayout==0.30.4.post1` installed. The exporter supports the vendored SVG’s translated straight-line contours, checks clearance against imported layout layers and checks metal10 width and spacing. It rereads both the signed DEF and the artwork-only GDS and compares the exported geometry. Open the signed viewer bundle to inspect the mark on metal10.
+Set `DOOM_CPU_LAYOUT_PYTHON` to a Python interpreter with `klayout==0.30.4.post1` installed. The exporter checks clearance against imported layout layers and verifies metal10 width and spacing. It rereads both the signed DEF and the artwork-only GDS and compares the exported geometry. Open the signed viewer bundle to inspect the mark on metal10.
+
+## Contributing and licensing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the host test suite, formatting and pull requests.
+
+Original RISC-DOOM code and RTL are available under the [MIT license](LICENSE). [Third-party notices](THIRD_PARTY.md) cover the GPL-licensed Doom integration, toolchain, physical libraries and viewer dependencies. Game data is separate and is embedded in generated Doom firmware. This is an independent project unaffiliated with id Software or Bethesda.

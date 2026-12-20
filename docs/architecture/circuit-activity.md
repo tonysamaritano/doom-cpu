@@ -79,7 +79,7 @@ cmake --build --preset default --target film-silicon-video
 ### Make a new clip
 
 1. Copy [clock-tree.json](../../tools/film/shots/clock-tree.json) to `tools/film/shots/<name>.json`. Reconfigure, or let the build reconfigure itself, and the targets appear.
-2. Build `film-<name>`. Serve the repository root (`python3 -m http.server 8765`, or the `film` launch configuration) and open `http://localhost:8765/build/targets/film/<name>.html#edit=/tools/film/shots/<name>.json`. With `#edit`, a page refresh reloads the shot without a rebuild.
+2. Build `film-<name>`. Serve the repository root (`python3 -m http.server 8765 --bind 127.0.0.1`, or the `film` launch configuration) and open `http://localhost:8765/build/targets/film/<name>.html#edit=/tools/film/shots/<name>.json`. With `#edit`, a page refresh reloads the shot without a rebuild.
 3. Direct the camera. Space plays, the arrow keys step (Shift steps one second), and Home rewinds. Press C for a free camera. Drag to look, WASD to fly, Q and E to move down and up, and the wheel to set speed. Press K to record a camera key at the current time. The key goes to the panel and the clipboard, ready to paste into `camera`. Add `&t=12&pause` to open on a given second.
 4. Review stills before encoding: `FRAMES=300,450 CHROME_GPU=1 node tools/activity/export.mjs build/targets/film/<name>.html out/` writes PNGs for those frame numbers. Then build `film-<name>-video`.
 

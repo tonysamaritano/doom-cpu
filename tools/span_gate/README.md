@@ -18,7 +18,7 @@ The model supports proceeding to a span-only RTL experiment. Frame timing includ
 Run these commands with Python 3.10 or newer from the experiment worktree. Set `source` to the checkout with the existing default-preset `rd32imd-tp-index-bench-sim` build, the corresponding firmware ELF and ROM, and the verified 40-frame receipt. Capture reads that checkout and writes its outputs under this worktree's ignored `build/` tree.
 
 ```sh
-source=/Users/tonysamaritano/repos/doom-cpu
+source=/path/to/built/doom-cpu
 capture=build/span_gate
 receipt="$source/build/targets/rd32imd-tp-index-bench-sim/tests/receipt-parity"
 

@@ -7,7 +7,7 @@ in load order. `index.html` loads them, `tools/film/build.mjs` inlines them into
 
 ## Open a layout
 
-Serve the repository root (`python3 -m http.server 8765`) and open
+Serve the repository root (`python3 -m http.server 8765 --bind 127.0.0.1`) and open
 `http://localhost:8765/tools/viewer/index.html`. Choose a physical bundle ZIP, such as
 `build/targets/risc-doom-core-nangate45/risc-doom-core-nangate45-viewer.zip`, or a DEF with its LEFs.
 Optionally choose activity: a film bake (`build/targets/film/activity-*.json`) or a compiled 2D clip.

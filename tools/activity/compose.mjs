@@ -73,7 +73,8 @@ for (const [key, expected] of Object.entries(edit.sha256 ?? {})) {
 }
 const template = await readFile(new URL("player.html", import.meta.url), "utf8");
 // The player shares the viewer's frame-to-tick mapping.
-const player = [source("timeline.js"), await readFile(new URL("player.js", import.meta.url), "utf8")].join("\n");
+const player = [`/*\n${source("../../LICENSE")}*/`, source("timeline.js"),
+  await readFile(new URL("player.js", import.meta.url), "utf8")].join("\n");
 const tmp = output + "." + randomUUID() + ".tmp";
 try {
   await writeFile(tmp, template.replace("/*PLAYER*/", () => player)

@@ -183,7 +183,7 @@ called out one at a time, then the stack runs the trace.
   path: `signalViews` paints, `applyModeFinish` sets the signal-mode finish,
   and `subsystemLayers` places exploded layers. Extend those, never a
   film-only copy. `shot.callout(text, groups, from, to, { tag })` draws a
-  Tony Builds Things redline (`~/repos/tonybuildsthings`). It shows a tomato
+  Tony Builds Things redline. It shows a tomato
   dot on the subsystem at its exploded height and a leader to the margin. The
   tag is JetBrains Mono 600 with the measured cell count, and the name is
   Archivo ExtraCondensed Black. While a callout is up its subsystem brightens

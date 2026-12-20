@@ -16,6 +16,22 @@ ARTWORK = NANGATE45 / "artwork"
 
 
 class ChipTests(unittest.TestCase):
+    def test_signature_wordmark(self):
+        sys.path.insert(0, str(REPO / "tools/layout"))
+        self.addCleanup(sys.path.pop, 0)
+        import silicon_art as art
+
+        grid = art.signature_grid(REPO / "assets/logos/risc-heavy-v2.svg")
+        self.assertAlmostEqual(len(grid[0]) * art.PIXEL, 80)
+        boxes = art.rectangles(grid)
+        self.assertTrue(boxes)
+        art.check_rules(boxes)
+        for upper, lower in zip(grid, grid[1:]):
+            for x in range(len(upper) - 1):
+                # A pair of isolated diagonal pixels violates metal10 spacing.
+                self.assertNotIn((upper[x], upper[x + 1], lower[x], lower[x + 1]),
+                                 [(True, False, False, True), (False, True, True, False)])
+
     def test_pad_library_is_generated(self):
         subprocess.run([sys.executable, "-B", str(REPO / "tools/layout/padlib.py"), "--check", str(NANGATE45 / "io")],
                        check=True)

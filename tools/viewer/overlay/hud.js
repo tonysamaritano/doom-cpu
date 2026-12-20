@@ -4,8 +4,8 @@
 // titles, captions, credits, the cycle/fetch/retire readouts, stage labels
 // hung from points on the die, and the five-slot pipeline strip. Every value
 // shown comes from the bake (readouts, retirements, occupancy) or the shot.
-// Tony Builds Things ink (dark tokens, ~/repos/tonybuildsthings): Redline
-// for leaders, markers and tags, warm ink for names.
+// Tony Builds Things uses Redline for leaders, markers and tags
+// and warm ink for names.
 const TBT = (() => {
   const hsv = (h, s, v) => {
     const f = n => { const k = (n + h / 60) % 6; return v / 100 * (1 - s / 100 * Math.max(0, Math.min(k, 4 - k, 1))); };

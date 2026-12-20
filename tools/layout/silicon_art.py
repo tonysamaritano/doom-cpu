@@ -107,6 +107,11 @@ def compose(contours, width_px, margin=4):
     return join_diagonals(canvas)
 
 
+def signature_grid(path):
+    """Pack the optional cache signature into the 80 µm artwork strip."""
+    return compose(svg_contours(path), width_px=round(80 / PIXEL), margin=0)
+
+
 def rectangles(grid):
     """Merge pixel runs into maximal vertical stacks; y is flipped to layout (up)."""
     rows = len(grid)

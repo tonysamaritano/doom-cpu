@@ -41,10 +41,14 @@ const font = async (family, file, weight, stretch = "") => `@font-face { font-fa
   src: url(data:font/woff2;base64,${(await readFile(new URL("../viewer/fonts/" + file, import.meta.url))).toString("base64")}) format('woff2'); }`;
 const fonts = [await font("Archivo", "archivo-latin.woff2", "100 900", " font-stretch: 62% 125%;"),
   await font("JetBrains Mono", "jetbrains-mono-latin.woff2", "400 600")].join("\n");
+// The standalone page carries a copy of the runtime, Three.js and both fonts.
+const licenses = ["../../LICENSE", "vendor/LICENSE-three.txt", "fonts/archivo-OFL.txt",
+  "fonts/jetbrainsmono-OFL.txt"].map(source).join("\n");
 const page = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script type="text/plain" id="licenses">${licenses.replaceAll("</script", "<\\/script")}</script>
 <title>${String(edit.title ?? "Die film").replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</title>
 <style>
 ${fonts}

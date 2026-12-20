@@ -98,3 +98,14 @@ add_test(NAME toolchain.configure-recovery COMMAND "${CMAKE_COMMAND}"
 
 add_test(NAME viewer.circuit-activity
     COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/activity.mjs" "${CMAKE_COMMAND}")
+
+# Fast checks for a checkout without either submodule or downloaded tools.
+string(CONCAT host_tests "^("
+    "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
+    "texel_pipeline[.]register_map|synthesis[.]memory_macro[.]|"
+    "physical[.]|toolchain[.]configure-recovery|viewer[.])")
+add_custom_target(check-host
+    COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}"
+        --output-on-failure --no-tests=error -R "${host_tests}"
+    DEPENDS rd32-interpreter rd32-interpreter-test spi-lcd-test doom-poc-test
+    USES_TERMINAL VERBATIM)

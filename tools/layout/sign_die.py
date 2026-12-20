@@ -2,80 +2,30 @@
 import argparse
 from pathlib import Path
 import re
-import xml.etree.ElementTree as ET
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZIP_DEFLATED
 
 import klayout.db as db
 
-def logo_contours(path):
-    """Read closed straight-line subpaths from the published single-path SVG."""
-    root = ET.parse(path).getroot()
-    ns = {"s": "http://www.w3.org/2000/svg"}
-    groups = root.findall("s:g", ns)
-    if len(groups) != 1 or not re.fullmatch(r"translate\([-.\d]+,[-.\d]+\)", groups[0].get("transform", "")):
-        raise ValueError("Expected one translated artwork group")
-    element, = groups[0].findall("s:path", ns)
-    # Translation cancels when the contours are normalized to their own bounds.
-    contours = []
-    current = (0., 0.)
-    command = None
-    contour = []
-    for token in element.attrib["d"].split():
-        if token in ("Z", "z"):
-            if len(contour) < 3:
-                raise ValueError("Incomplete logo contour")
-            contours.append(contour)
-            current = contour[0]
-            contour = []
-            command = None
-        elif token in ("M", "m", "L", "l"):
-            command = token
-        else:
-            if command is None:
-                raise ValueError("Expected a move or line command")
-            x, y = map(float, token.split(","))
-            current = (x + current[0], y + current[1]) if command.islower() else (x, y)
-            contour.append(current)
-            command = "l" if command.islower() else "L"
-    if contour or not contours:
-        raise ValueError("Expected closed logo contours")
-    return contours
+from silicon_art import PIXEL, rectangles, signature_grid
 
 
 def artwork(path, units, die):
     """Form the stepped metal silhouette within a regular fill field."""
-    contours = logo_contours(path)
-    points = [p for contour in contours for p in contour]
-    xmin, xmax = min(x for x, y in points), max(x for x, y in points)
-    ymin, ymax = min(y for x, y in points), max(y for x, y in points)
-    scale = 80 * units / (xmax - xmin)
+    # Use the same grid and corner-joining rules as the chip plaques.
+    grid = signature_grid(path)
     pitch = 3 * units
     width = units
     x0 = die.right - 88 * units
     y0 = die.top + 4 * units
     if x0 < die.left + 4 * units:
         raise ValueError("Die is too narrow for the signature")
-    step = 2 * units
-    rows = round((ymax - ymin) * scale / step)
-    edges = [(p, q) for c in contours for p, q in zip(c, c[1:] + c[:1])]
     lettering = db.Region()
-    for row in range(rows):
-        y = y0 + row * step
-        scan = ymax - (row + 0.5) * step / scale
-        hits = sorted(a + (scan-b)*(c-a)/(d-b) for (a,b),(c,d) in edges
-                      if min(b,d) <= scan < max(b,d))
-        if len(hits) % 2:
-            raise ValueError("Open logo outline")
-        for left, right in zip(hits[::2], hits[1::2]):
-            # Snap both axes to metal tiles and open narrow letter gaps.
-            grid = step
-            a = x0 + round(((left-xmin)*scale + units*1.05)/grid)*grid
-            b = x0 + round(((right-xmin)*scale - units*1.05)/grid)*grid
-            if b - a >= step:
-                lettering.insert(db.Box(a, y, b, y + step))
+    for left, bottom, right, top in rectangles(grid):
+        lettering.insert(db.Box(x0 + round(left * units), y0 + round(bottom * units),
+                                x0 + round(right * units), y0 + round(top * units)))
     field = db.Region()
-    for y in range(y0, y0 + rows*step, pitch):
+    for y in range(y0, y0 + round(len(grid) * PIXEL * units), pitch):
         for x in range(die.left + 3*units, die.right - 3*units, pitch):
             field.insert(db.Box(x, y, x + width, y + width))
     return (lettering + field.not_interacting(lettering.sized(2*units))).merged()

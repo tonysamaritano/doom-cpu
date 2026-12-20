@@ -128,11 +128,11 @@ include(cmake/platforms/Nangate45.cmake)
 include(cmake/flows/OpenRoadHandoff.cmake)
 doom_cpu_nangate45()
 doom_cpu_add_synthesis(pong-nangate45-synth DESIGN pong CONFIG default PLATFORM nangate45)
-set(colormap_source_args "")
+set(nangate45_source_args "")
 if(DOOM_CPU_NANGATE45_SOURCE_DIR)
-    set(colormap_source_args FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
+    set(nangate45_source_args FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
 endif()
-doom_cpu_add_platform(colormap45 cmake/platforms/nangate45/colormap-assets.cmake ${colormap_source_args})
+doom_cpu_add_platform(colormap45 cmake/platforms/nangate45/colormap-assets.cmake ${nangate45_source_args})
 doom_cpu_bind_memory_macro(nangate45 texel_colormap_bank
     MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/colormap-bank.v"
     LIBERTY "${DOOM_CPU_COLORMAP45_MACRO_LIB}" LEF "${DOOM_CPU_COLORMAP45_MACRO_LEF}")
@@ -158,12 +158,10 @@ doom_cpu_add_physical(risc-doom-core-rd32im-nangate45
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-physical.cmake"
 )
 
-doom_cpu_add_platform(sram45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/characterization-assets.cmake"
-    FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
+doom_cpu_add_platform(sram45 cmake/platforms/nangate45/characterization-assets.cmake ${nangate45_source_args})
 
 doom_cpu_add_simulation(instruction-cache-sim DESIGN instruction_cache CONFIG four-lines)
-doom_cpu_add_platform(cache45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-assets.cmake"
-    FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
+doom_cpu_add_platform(cache45 cmake/platforms/nangate45/cache-assets.cmake ${nangate45_source_args})
 doom_cpu_bind_memory_macro(nangate45 instruction_cache_bank
     MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-bank.v"
     LIBERTY "${DOOM_CPU_CACHE45_MACRO_LIB}" LEF "${DOOM_CPU_CACHE45_MACRO_LEF}")
@@ -215,17 +213,19 @@ doom_cpu_add_physical(${cache_target} SYNTHESIS ${cache_target}-synth
 # Physical-only decoration consumes the verified bundle without changing its route.
 set(DOOM_CPU_LAYOUT_PYTHON "python3" CACHE STRING "Python with KLayout for signed layout export")
 set(signed_dir "${PROJECT_BINARY_DIR}/targets/${cache_target}-signed")
-set(die_artwork "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/artwork/doom.svg")
+set(DOOM_CPU_SIGNATURE_SVG "${PROJECT_SOURCE_DIR}/assets/logos/risc-heavy-v2.svg"
+    CACHE FILEPATH "Single-path SVG for the signed instruction-cache layout")
 get_target_property(routed_bundle ${cache_target} DOOM_CPU_VIEWER_BUNDLE)
 add_custom_command(OUTPUT "${signed_dir}/signed-viewer.zip" "${signed_dir}/risc_doom_core.def" "${signed_dir}/signature.gds"
-    COMMAND "${DOOM_CPU_LAYOUT_PYTHON}" "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py" "${routed_bundle}" "${signed_dir}" "${die_artwork}"
-    DEPENDS "${routed_bundle}" "${die_artwork}" "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py" VERBATIM)
+    COMMAND "${DOOM_CPU_LAYOUT_PYTHON}" -B "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py"
+        "${routed_bundle}" "${signed_dir}" "${DOOM_CPU_SIGNATURE_SVG}"
+    DEPENDS "${routed_bundle}" "${DOOM_CPU_SIGNATURE_SVG}" "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py"
+        "${PROJECT_SOURCE_DIR}/tools/layout/silicon_art.py" VERBATIM)
 add_custom_target(${cache_target}-signed DEPENDS "${signed_dir}/signed-viewer.zip")
 add_dependencies(${cache_target}-signed ${cache_target})
 
 
-doom_cpu_add_platform(data45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/data-sram-assets.cmake"
-    FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
+doom_cpu_add_platform(data45 cmake/platforms/nangate45/data-sram-assets.cmake ${nangate45_source_args})
 doom_cpu_bind_memory_macro(nangate45 sram
     MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/sram-bank.v"
     LIBERTY "${DOOM_CPU_DATA45_MACRO_LIB}" LEF "${DOOM_CPU_DATA45_MACRO_LEF}")

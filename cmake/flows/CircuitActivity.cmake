@@ -89,7 +89,8 @@ block()
         COMMAND node "${src}/compose.mjs" "${bundle}" "${out}/capture.vcd" "${src}/program.json"
             "${out}/program.html" "${out}/capture-source.json"
         DEPENDS "${out}/capture.vcd" "${out}/capture-source.json" "${bundle}" "${src}/program.json"
-            "${src}/compose.mjs" "${src}/trace.mjs" "${src}/player.html" "${src}/player.js" ${viewer_scripts} VERBATIM)
+            "${src}/compose.mjs" "${src}/trace.mjs" "${src}/player.html" "${src}/player.js"
+            "${PROJECT_SOURCE_DIR}/LICENSE" ${viewer_scripts} VERBATIM)
     add_custom_target(core-activity DEPENDS "${out}/program.html")
     add_custom_command(OUTPUT "${out}/program.mp4"
         COMMAND node "${src}/export.mjs" "${out}/program.html" "${out}/program.mp4"
@@ -101,7 +102,10 @@ block()
     # Shots select one capture by design and reuse bakes for matching tick windows.
     set(film_root "${PROJECT_BINARY_DIR}/targets/film")
     file(GLOB film_fonts CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tools/viewer/fonts/*.woff2")
-    set(film_scripts "${film_src}/build.mjs" "${film_src}/defaults.json" ${viewer_scripts} ${film_fonts})
+    set(film_scripts "${film_src}/build.mjs" "${film_src}/defaults.json" ${viewer_scripts} ${film_fonts}
+        "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/tools/viewer/vendor/LICENSE-three.txt"
+        "${PROJECT_SOURCE_DIR}/tools/viewer/fonts/archivo-OFL.txt"
+        "${PROJECT_SOURCE_DIR}/tools/viewer/fonts/jetbrainsmono-OFL.txt")
     file(GLOB shots CONFIGURE_DEPENDS "${film_src}/shots/*.json")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${film_src}/defaults.json" ${shots})
     file(READ "${film_src}/defaults.json" defaults_json)
