@@ -1,6 +1,7 @@
 name: Host tests
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -23,3 +24,20 @@ jobs:
           sudo apt-get install -y bison clang clang-tools ninja-build
       - run: cmake --preset default
       - run: cmake --build --preset default --target check-host
+
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install formatters
+        run: |
+          python3 -m venv build/toolchain/format
+          build/toolchain/format/bin/pip install -r tools/scripts/format-requirements.txt
+          npm install --prefix build/toolchain/format --ignore-scripts prettier@3.10.3
+      - name: Check first-party sources
+        run: |
+          export PATH="$PWD/build/toolchain/format/bin:$PWD/build/toolchain/format/node_modules/.bin:$PATH"
+          tools/scripts/format check --all

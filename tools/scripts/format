@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check or apply the repository's C-family and Verilog formatting."""
+"""Format C-family and RTL sources, optionally including build and scripting languages."""
 
 import argparse
 import os
@@ -33,9 +33,65 @@ EXTENSIONS = {
 }
 
 
+def format_scripts(files, mode):
+    check = mode == "check"
+    cmake = [f for f in files if f.endswith((".cmake", "CMakeLists.txt"))]
+    python = [
+        f
+        for f in files
+        if f.endswith(".py") or f in ("tools/scripts/format", "tools/scripts/render-sram-layout")
+    ]
+    shell = [
+        f for f in files if f.endswith(".sh") or f == "tools/characterization/replay-core-timing"
+    ]
+    tcl = [f for f in files if f.endswith((".tcl", ".tcl.in", ".sdc"))]
+    web = [
+        f
+        for f in files
+        if f.endswith((".js", ".mjs", ".cjs", ".json", ".css", ".html", ".yml", ".yaml"))
+        and not f.startswith(("tools/viewer/vendor/", "tools/viewer/fonts/"))
+        and f != "tools/viewer/surfaces/rd32i-wafer.js"
+    ]
+    commands = [
+        [
+            "ruff",
+            "format",
+            "--no-cache",
+            "--line-length",
+            "100",
+            *(["--check"] if check else []),
+            *python,
+        ],
+        ["shfmt", "-i", "4", "-ci", "-d" if check else "-w", *shell],
+        ["tclfmt", "--indent", "4", "--check" if check else "--in-place", *tcl],
+        [
+            "gersemi",
+            "--definitions",
+            *cmake,
+            "--safe",
+            "--no-cache",
+            "-l",
+            "100",
+            "-c" if check else "-i",
+            *cmake,
+        ],
+        ["prettier", "--print-width", "100", "--check" if check else "--write", *web],
+    ]
+    for command in commands:
+        if not shutil.which(command[0]):
+            sys.exit(f"Missing {command[0]}. See CONTRIBUTING.md for formatter setup.")
+        result = subprocess.run(command, cwd=ROOT)
+        if result.returncode:
+            return result.returncode
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("check", "fix"), default="check", nargs="?")
+    parser.add_argument(
+        "--all", action="store_true", help="also format scripts, build and web sources"
+    )
     args = parser.parse_args()
 
     formatter = shutil.which(os.environ.get("CLANG_FORMAT", "clang-format"))
@@ -50,13 +106,14 @@ def main():
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=ROOT,
     )
-    files = []
+    sources = []
     for name in filter(None, listing.split(b"\0")):
         path = Path(os.fsdecode(name))
         source = ROOT / path
-        if path.suffix.lower() in EXTENSIONS and source.is_file() and not source.is_symlink():
-            files.append(str(path))
+        if source.is_file() and not source.is_symlink():
+            sources.append(str(path))
 
+    files = [f for f in sources if Path(f).suffix.lower() in EXTENSIONS]
     options = ["--dry-run", "--Werror"] if args.mode == "check" else ["-i"]
     for offset in range(0, len(files), 100):
         batch = files[offset : offset + 100]
@@ -65,7 +122,7 @@ def main():
         if result.returncode:
             return result.returncode
     print(f"Format {args.mode} passed for {len(files)} files.")
-    return 0
+    return format_scripts(sources, args.mode) if args.all else 0
 
 
 if __name__ == "__main__":

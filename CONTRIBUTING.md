@@ -11,7 +11,24 @@ cmake --preset default
 cmake --build --preset default --target check-host
 ```
 
-For C, C++, Objective-C++ or RTL changes, use `tools/scripts/format check` with clang-format 20.1.8. Set `CLANG_FORMAT` to the executable if needed. Add a focused regression for the behavior you changed.
+For C, C++, Objective-C++ or RTL changes, use `tools/scripts/format check` with clang-format 20.1.8. Set `CLANG_FORMAT` to the executable if needed. To reproduce the full CI formatting check, including Python, CMake, shell, Tcl and web sources, run the following from the repository root. Substitute `fix` for `check` to apply changes.
+
+```sh
+python3 -m venv build/toolchain/format
+build/toolchain/format/bin/pip install -r tools/scripts/format-requirements.txt
+npm install --prefix build/toolchain/format --ignore-scripts prettier@3.10.3
+export PATH="$PWD/build/toolchain/format/bin:$PWD/build/toolchain/format/node_modules/.bin:$PATH"
+tools/scripts/format check --all
+```
+
+GitHub Actions runs the host and formatting checks on pull requests to `main` and pushes to `main`. Changes to RTL, RTL tests or shared build inputs also run directed and randomized programs on RD32I and RD32IMD. Both workflows can be started manually from Actions. To reproduce the CPU checks after configuring, run
+
+```sh
+cmake --build --preset default --target risc-doom-core-sim risc-doom-core-rd32imd-sim
+ctest --preset default -R '^risc_doom[.]core[.](rd32imd[.])?(programs|random)$'
+```
+
+Add a focused regression for the behavior you changed.
 
 | Area | Additional checks |
 | --- | --- |

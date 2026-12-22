@@ -1,0 +1,5 @@
+clang-format==20.1.8
+gersemi==0.30.0
+ruff==0.17.8
+shfmt-py==4.3.0
+tclint==0.9.0
