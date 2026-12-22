@@ -14,6 +14,9 @@ block()
         URL
             "https://github.com/westes/flex/releases/download/v${flex_version}/flex-${flex_version}.tar.gz"
         URL_HASH SHA256=e87aae032bf07c26f85ac0ed3250998c37621d95f8bd748b31f15b33c45ee995
+        # Keep the release's generated files newer than their Autotools inputs.
+        # Extraction order alone can trigger a rebuild with aclocal-1.15.
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         INSTALL_DIR "${flex_prefix}/install"
         CONFIGURE_COMMAND
             <SOURCE_DIR>/configure "--prefix=<INSTALL_DIR>" --disable-nls ${autoconf_compiler}
