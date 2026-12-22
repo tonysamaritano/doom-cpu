@@ -9,7 +9,11 @@ set(macro_placements "{instruction_sram 12 16} {data_sram 198 16}")
 set(die_area "0 0 370 300")
 set(core_area "5 5 365 295")
 set(extraction_rules "${DOOM_CPU_SRAM45_RCX_RULES}")
-set(DOOM_CPU_CORE_CHAR_PLACEMENT_SEED 1 CACHE STRING "Detailed-placement seed for core/SRAM characterization")
+set(DOOM_CPU_CORE_CHAR_PLACEMENT_SEED
+    1
+    CACHE STRING
+    "Detailed-placement seed for core/SRAM characterization"
+)
 if(NOT DOOM_CPU_CORE_CHAR_PLACEMENT_SEED MATCHES "^[0-9]+$")
     message(FATAL_ERROR "The core characterization placement seed must be a nonnegative integer")
 endif()

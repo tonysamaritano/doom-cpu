@@ -1,107 +1,132 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Physical layout viewer</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="modules.js"></script>
-  <script>
-    // Load the viewer's scripts in the order modules.js declares.
-    for (const file of [...VIEWER_MODULES.model, ...VIEWER_MODULES.core, ...VIEWER_MODULES.app]) {
-      const script = document.createElement("script");
-      script.src = file;
-      script.async = false;
-      document.head.append(script);
-    }
-  </script>
-</head>
-<body>
-  <header>
-    <h1>Physical layout viewer</h1>
-    <dl class="stats" id="stats"></dl>
-  </header>
-  <form id="loader">
-    <label>Physical bundle ZIP, or a routed DEF and its LEFs
-      <input id="bundleFiles" type="file" accept=".zip,.def,.lef,.tlef" multiple required></label>
-    <label>Activity (optional): a film bake JSON or a compiled clip HTML
-      <input id="activityFile" type="file" accept=".json,.html"></label>
-    <button type="submit">Open layout</button>
-    <output id="message" role="status"></output>
-  </form>
-  <main hidden>
-    <section class="stage" aria-label="Chip layout">
-      <div class="scene-frame">
-      <div id="viewport" tabindex="0" aria-label="3D viewport. Arrow keys orbit, plus and minus zoom."></div>
-      <canvas id="waveforms" hidden aria-label="Trace waveforms at the current tick"></canvas>
-      <div class="view-toolbar">
-        <div class="camera">
-          <span id="modes" role="group" aria-label="Mode"></span>
-          <button id="top" type="button" aria-pressed="true">Top</button>
-          <button id="perspective" type="button" aria-pressed="false">Orbit</button>
-          <button id="reset" type="button">Reset view</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Physical layout viewer</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="modules.js"></script>
+    <script>
+      // Load the viewer's scripts in the order modules.js declares.
+      for (const file of [...VIEWER_MODULES.model, ...VIEWER_MODULES.core, ...VIEWER_MODULES.app]) {
+        const script = document.createElement("script");
+        script.src = file;
+        script.async = false;
+        document.head.append(script);
+      }
+    </script>
+  </head>
+  <body>
+    <header>
+      <h1>Physical layout viewer</h1>
+      <dl class="stats" id="stats"></dl>
+    </header>
+    <form id="loader">
+      <label
+        >Physical bundle ZIP, or a routed DEF and its LEFs
+        <input id="bundleFiles" type="file" accept=".zip,.def,.lef,.tlef" multiple required
+      /></label>
+      <label
+        >Activity (optional): a film bake JSON or a compiled clip HTML
+        <input id="activityFile" type="file" accept=".json,.html"
+      /></label>
+      <button type="submit">Open layout</button>
+      <output id="message" role="status"></output>
+    </form>
+    <main hidden>
+      <section class="stage" aria-label="Chip layout">
+        <div class="scene-frame">
+          <div
+            id="viewport"
+            tabindex="0"
+            aria-label="3D viewport. Arrow keys orbit, plus and minus zoom."
+          ></div>
+          <canvas id="waveforms" hidden aria-label="Trace waveforms at the current tick"></canvas>
+          <div class="view-toolbar">
+            <div class="camera">
+              <span id="modes" role="group" aria-label="Mode"></span>
+              <button id="top" type="button" aria-pressed="true">Top</button>
+              <button id="perspective" type="button" aria-pressed="false">Orbit</button>
+              <button id="reset" type="button">Reset view</button>
+            </div>
+            <label class="label-filter" for="ioLabelMode">
+              I/O labels
+              <select id="ioLabelMode">
+                <option value="overview">Overview</option>
+                <option value="outputs">Outputs</option>
+                <option value="inputs">Inputs</option>
+                <option value="all">All pins</option>
+                <option value="off" selected>Off</option>
+              </select>
+            </label>
+          </div>
+          <div class="stage-footer">
+            <p id="failure" role="alert" hidden></p>
+            <p id="selection" aria-live="polite">Click a cell or pin label to inspect it</p>
+            <p class="help">Drag to pan · Scroll or pinch to zoom</p>
+          </div>
         </div>
-        <label class="label-filter" for="ioLabelMode">
-          I/O labels
-          <select id="ioLabelMode">
-            <option value="overview">Overview</option>
-            <option value="outputs">Outputs</option>
-            <option value="inputs">Inputs</option>
-            <option value="all">All pins</option>
-            <option value="off" selected>Off</option>
-          </select>
-        </label>
-      </div>
-      <div class="stage-footer">
-        <p id="failure" role="alert" hidden></p>
-        <p id="selection" aria-live="polite">Click a cell or pin label to inspect it</p>
-        <p class="help">Drag to pan · Scroll or pinch to zoom</p>
-      </div>
-      </div>
-    </section>
-    <aside>
-      <section id="diePanel" hidden>
-        <label for="metalLift">Lift metal</label>
-        <input type="range" id="metalLift" min="0" max="1" step="0.01" value="0">
-        <label for="dieLight">Light angle</label>
-        <input type="range" id="dieLight" min="0" max="1" step="0.01" value="0.2">
-        <label><input type="checkbox" id="texel"> Highlight texel logic</label>
-        <label><input type="checkbox" id="dieScope" checked> Show waveform</label>
       </section>
-      <section id="subsystemPanel" hidden>
-        <label for="explode">Explode subsystems</label>
-        <input id="explode" type="range" min="0" max="1" step="0.01" value="0.45">
-        <ul id="legend"></ul>
-      </section>
-      <label id="ioPanel" hidden>Inspect I/O <select id="ioChoice"></select></label>
-      <section id="powerPanel" hidden>
-        <button id="replayPower" type="button">Replay power-up</button>
-        <input id="powerProgress" type="range" min="0" max="1" step="0.001" value="0" aria-label="Power-up progress">
-      </section>
-      <p id="modeNote" class="aside-note"></p>
-      <details class="stack-controls" id="activityPanel"><summary>Circuit activity</summary>
-        <div id="activityControls" hidden><button id="activityPlay" type="button">Play</button>
-          <input id="activityFrame" type="range" min="0" value="0" aria-label="Activity frame">
-        </div>
-        <output id="activityStatus" aria-live="polite"></output>
-      </details>
-      <label for="signalPicker">Highlight net</label>
-      <select id="signalPicker"></select>
-      <details class="stack-controls" open>
-        <summary>Layer controls</summary>
-        <div class="aside-heading">
-        <label class="spacing" for="spacing">
-          Layer height <output id="spacingValue" for="spacing">1×</output>
-        </label>
-        <input id="spacing" type="range" min="1" max="20" step="0.1" value="1">
-      </div>
-      <label for="exposedLayer">Expose down to</label>
-      <select id="exposedLayer"></select>
-      <label id="surfaceControl" hidden><input id="surfaceEnabled" type="checkbox" checked> Illustrated die surface</label>
-      <div id="layers" class="layers"></div>
-      <p class="aside-note">1× uses the metal heights and thicknesses from the technology LEF.</p>
-      </details>
-    </aside>
-  </main>
-</body>
+      <aside>
+        <section id="diePanel" hidden>
+          <label for="metalLift">Lift metal</label>
+          <input type="range" id="metalLift" min="0" max="1" step="0.01" value="0" />
+          <label for="dieLight">Light angle</label>
+          <input type="range" id="dieLight" min="0" max="1" step="0.01" value="0.2" />
+          <label><input type="checkbox" id="texel" /> Highlight texel logic</label>
+          <label><input type="checkbox" id="dieScope" checked /> Show waveform</label>
+        </section>
+        <section id="subsystemPanel" hidden>
+          <label for="explode">Explode subsystems</label>
+          <input id="explode" type="range" min="0" max="1" step="0.01" value="0.45" />
+          <ul id="legend"></ul>
+        </section>
+        <label id="ioPanel" hidden
+          >Inspect I/O
+          <select id="ioChoice"></select
+        ></label>
+        <section id="powerPanel" hidden>
+          <button id="replayPower" type="button">Replay power-up</button>
+          <input
+            id="powerProgress"
+            type="range"
+            min="0"
+            max="1"
+            step="0.001"
+            value="0"
+            aria-label="Power-up progress"
+          />
+        </section>
+        <p id="modeNote" class="aside-note"></p>
+        <details class="stack-controls" id="activityPanel">
+          <summary>Circuit activity</summary>
+          <div id="activityControls" hidden>
+            <button id="activityPlay" type="button">Play</button>
+            <input id="activityFrame" type="range" min="0" value="0" aria-label="Activity frame" />
+          </div>
+          <output id="activityStatus" aria-live="polite"></output>
+        </details>
+        <label for="signalPicker">Highlight net</label>
+        <select id="signalPicker"></select>
+        <details class="stack-controls" open>
+          <summary>Layer controls</summary>
+          <div class="aside-heading">
+            <label class="spacing" for="spacing">
+              Layer height <output id="spacingValue" for="spacing">1×</output>
+            </label>
+            <input id="spacing" type="range" min="1" max="20" step="0.1" value="1" />
+          </div>
+          <label for="exposedLayer">Expose down to</label>
+          <select id="exposedLayer"></select>
+          <label id="surfaceControl" hidden
+            ><input id="surfaceEnabled" type="checkbox" checked /> Illustrated die surface</label
+          >
+          <div id="layers" class="layers"></div>
+          <p class="aside-note">
+            1× uses the metal heights and thicknesses from the technology LEF.
+          </p>
+        </details>
+      </aside>
+    </main>
+  </body>
 </html>

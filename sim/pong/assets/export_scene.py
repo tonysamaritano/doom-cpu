@@ -1,4 +1,5 @@
 """Regenerate runtime geometry from the packed scene: blender -b monitor.blend -P export_scene.py"""
+
 import struct
 from pathlib import Path
 import bpy
@@ -10,8 +11,18 @@ camera = scene.camera
 projection = camera.calc_matrix_camera(deps, x=1536, y=1024)
 transform = projection @ camera.matrix_world.inverted()
 # Stable material IDs shared with CRT.metal.
-materials = ["Warm ivory", "Graphite", "Shadow brown", "Almost black", "Deep graphite",
-             "Aged champagne", "Warm ivory screen printing", "CRT", "Walnut veneer", "Warm putty"]
+materials = [
+    "Warm ivory",
+    "Graphite",
+    "Shadow brown",
+    "Almost black",
+    "Deep graphite",
+    "Aged champagne",
+    "Warm ivory screen printing",
+    "CRT",
+    "Walnut veneer",
+    "Warm putty",
+]
 vertices, indices, lookup = [], [], {}
 for source in scene.objects:
     if source.type not in {"MESH", "CURVE"} or not source.visible_camera:

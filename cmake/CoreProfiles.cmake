@@ -2,9 +2,14 @@ include_guard(GLOBAL)
 
 function(doom_cpu_add_core_extension name)
     cmake_parse_arguments(PARSE_ARGV 1 EXT "" "MATTR;DEFINE;INTERPRETER_FIELD" "BLOCKS")
-    if(NOT EXT_MATTR MATCHES "^[a-z][a-z0-9]*$" OR NOT EXT_DEFINE MATCHES "^[A-Z][A-Z0-9_]*$"
+    if(
+        NOT EXT_MATTR MATCHES "^[a-z][a-z0-9]*$"
+        OR NOT EXT_DEFINE MATCHES "^[A-Z][A-Z0-9_]*$"
         OR (DEFINED EXT_INTERPRETER_FIELD AND NOT EXT_INTERPRETER_FIELD MATCHES "^[a-z][a-z0-9_]*$")
-        OR NOT EXT_BLOCKS OR EXT_UNPARSED_ARGUMENTS OR EXT_KEYWORDS_MISSING_VALUES)
+        OR NOT EXT_BLOCKS
+        OR EXT_UNPARSED_ARGUMENTS
+        OR EXT_KEYWORDS_MISSING_VALUES
+    )
         message(FATAL_ERROR "Invalid core extension '${name}'")
     endif()
     _doom_cpu_check_name("core extension" "${name}")
@@ -30,8 +35,13 @@ endfunction()
 # zero-based position in VALUES.
 function(doom_cpu_add_core_microarch name)
     cmake_parse_arguments(PARSE_ARGV 1 KNOB "" "DEFINE;DEFAULT" "VALUES;BLOCKS;REQUIRES")
-    if(NOT name MATCHES "^[a-z][a-z0-9_]*$" OR NOT KNOB_DEFINE MATCHES "^[A-Z][A-Z0-9_]*$"
-        OR NOT KNOB_DEFAULT IN_LIST KNOB_VALUES OR KNOB_UNPARSED_ARGUMENTS OR KNOB_KEYWORDS_MISSING_VALUES)
+    if(
+        NOT name MATCHES "^[a-z][a-z0-9_]*$"
+        OR NOT KNOB_DEFINE MATCHES "^[A-Z][A-Z0-9_]*$"
+        OR NOT KNOB_DEFAULT IN_LIST KNOB_VALUES
+        OR KNOB_UNPARSED_ARGUMENTS
+        OR KNOB_KEYWORDS_MISSING_VALUES
+    )
         message(FATAL_ERROR "Invalid core microarchitecture knob '${name}'")
     endif()
     get_property(knobs GLOBAL PROPERTY DOOM_CPU_CORE_MICROARCH)
@@ -46,7 +56,10 @@ function(doom_cpu_add_core_microarch name)
     set(seen "")
     foreach(value IN LISTS KNOB_VALUES)
         if(NOT value MATCHES "^([a-z][a-z0-9-]*|0|[1-9][0-9]*)$" OR value IN_LIST seen)
-            message(FATAL_ERROR "Invalid or duplicate value '${value}' for microarchitecture knob '${name}'")
+            message(
+                FATAL_ERROR
+                "Invalid or duplicate value '${value}' for microarchitecture knob '${name}'"
+            )
         endif()
         list(APPEND seen "${value}")
     endforeach()
@@ -57,7 +70,10 @@ function(doom_cpu_add_core_microarch name)
     endif()
     foreach(binding IN LISTS KNOB_BLOCKS)
         if(NOT binding MATCHES "^([^=]+)=([^=]+)$" OR NOT CMAKE_MATCH_1 IN_LIST KNOB_VALUES)
-            message(FATAL_ERROR "Invalid RTL block binding '${binding}' for microarchitecture knob '${name}'")
+            message(
+                FATAL_ERROR
+                "Invalid RTL block binding '${binding}' for microarchitecture knob '${name}'"
+            )
         endif()
         set(value "${CMAKE_MATCH_1}")
         set(block "${CMAKE_MATCH_2}")
@@ -66,12 +82,18 @@ function(doom_cpu_add_core_microarch name)
     endforeach()
     foreach(requirement IN LISTS KNOB_REQUIRES)
         if(NOT requirement MATCHES "^([a-z][a-z0-9_]*)=([^=]+)$" OR NOT CMAKE_MATCH_1 IN_LIST knobs)
-            message(FATAL_ERROR "Invalid prerequisite '${requirement}' for microarchitecture knob '${name}'")
+            message(
+                FATAL_ERROR
+                "Invalid prerequisite '${requirement}' for microarchitecture knob '${name}'"
+            )
         endif()
         set(required_value "${CMAKE_MATCH_2}")
         get_property(values GLOBAL PROPERTY "DOOM_CPU_CORE_MICROARCH.${CMAKE_MATCH_1}.VALUES")
         if(NOT required_value IN_LIST values)
-            message(FATAL_ERROR "Invalid prerequisite '${requirement}' for microarchitecture knob '${name}'")
+            message(
+                FATAL_ERROR
+                "Invalid prerequisite '${requirement}' for microarchitecture knob '${name}'"
+            )
         endif()
     endforeach()
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_CORE_MICROARCH "${name}")
@@ -89,14 +111,23 @@ function(_doom_cpu_resolve_core_microarch profile selections blocks)
         set(knob "${CMAKE_MATCH_1}")
         set(value "${CMAKE_MATCH_2}")
         if(NOT knob IN_LIST knobs)
-            message(FATAL_ERROR "Core profile '${profile}' selects unknown microarchitecture knob '${knob}'")
+            message(
+                FATAL_ERROR
+                "Core profile '${profile}' selects unknown microarchitecture knob '${knob}'"
+            )
         endif()
         if(DEFINED selected_${knob})
-            message(FATAL_ERROR "Core profile '${profile}' selects microarchitecture knob '${knob}' more than once")
+            message(
+                FATAL_ERROR
+                "Core profile '${profile}' selects microarchitecture knob '${knob}' more than once"
+            )
         endif()
         get_property(values GLOBAL PROPERTY "DOOM_CPU_CORE_MICROARCH.${knob}.VALUES")
         if(NOT value IN_LIST values)
-            message(FATAL_ERROR "Core profile '${profile}' selects illegal microarchitecture value '${selection}'")
+            message(
+                FATAL_ERROR
+                "Core profile '${profile}' selects illegal microarchitecture value '${selection}'"
+            )
         endif()
         set(selected_${knob} "${value}")
     endforeach()
@@ -118,7 +149,10 @@ function(_doom_cpu_resolve_core_microarch profile selections blocks)
         get_property(required_blocks GLOBAL PROPERTY "${key}.BLOCKS.${value}")
         foreach(block IN LISTS required_blocks)
             if(NOT block IN_LIST resolved_blocks)
-                message(FATAL_ERROR "Core profile '${profile}' selects '${knob}=${value}' but requires RTL block '${block}'")
+                message(
+                    FATAL_ERROR
+                    "Core profile '${profile}' selects '${knob}=${value}' but requires RTL block '${block}'"
+                )
             endif()
         endforeach()
         get_property(default GLOBAL PROPERTY "${key}.DEFAULT")
@@ -130,7 +164,10 @@ function(_doom_cpu_resolve_core_microarch profile selections blocks)
                 list(GET pair 0 dependency)
                 list(GET pair 1 required_value)
                 if(NOT selected_${dependency} STREQUAL required_value)
-                    message(FATAL_ERROR "Core profile '${profile}' selects '${knob}=${value}' but requires '${requirement}'")
+                    message(
+                        FATAL_ERROR
+                        "Core profile '${profile}' selects '${knob}=${value}' but requires '${requirement}'"
+                    )
                 endif()
             endforeach()
         endif()
@@ -172,21 +209,36 @@ function(_doom_cpu_check_core_features name mattr defines blocks)
         get_property(required_blocks GLOBAL PROPERTY "${key}.BLOCKS")
         if(feature IN_LIST enabled)
             if(NOT define IN_LIST defines)
-                message(FATAL_ERROR "SoC core profile '${name}' enables +${feature} but requires RTL define '${define}'")
+                message(
+                    FATAL_ERROR
+                    "SoC core profile '${name}' enables +${feature} but requires RTL define '${define}'"
+                )
             endif()
             foreach(block IN LISTS required_blocks)
                 if(NOT block IN_LIST resolved_blocks)
-                    message(FATAL_ERROR "SoC core profile '${name}' enables +${feature} but requires RTL block '${block}'")
+                    message(
+                        FATAL_ERROR
+                        "SoC core profile '${name}' enables +${feature} but requires RTL block '${block}'"
+                    )
                 endif()
             endforeach()
         elseif(define IN_LIST defines)
-            message(FATAL_ERROR "SoC core profile '${name}' defines '${define}' but the firmware feature '${feature}' is disabled")
+            message(
+                FATAL_ERROR
+                "SoC core profile '${name}' defines '${define}' but the firmware feature '${feature}' is disabled"
+            )
         endif()
     endforeach()
 endfunction()
 
 function(doom_cpu_add_core_profile name)
-    cmake_parse_arguments(PARSE_ARGV 1 CORE "RTL_ONLY" "" "EXTENSIONS;PARAMETERS;BLOCKS;CONFIG_ALIASES;MICROARCH")
+    cmake_parse_arguments(
+        PARSE_ARGV 1
+        CORE
+        "RTL_ONLY"
+        ""
+        "EXTENSIONS;PARAMETERS;BLOCKS;CONFIG_ALIASES;MICROARCH"
+    )
     if(CORE_UNPARSED_ARGUMENTS OR CORE_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid SoC core profile '${name}'")
     endif()
@@ -200,7 +252,10 @@ function(doom_cpu_add_core_profile name)
     list(REMOVE_DUPLICATES CORE_EXTENSIONS)
     foreach(extension IN LISTS CORE_EXTENSIONS)
         if(NOT extension IN_LIST registered)
-            message(FATAL_ERROR "SoC core profile '${name}' selects unknown extension '${extension}'")
+            message(
+                FATAL_ERROR
+                "SoC core profile '${name}' selects unknown extension '${extension}'"
+            )
         endif()
         set(key "DOOM_CPU_CORE_EXTENSION.${extension}")
         get_property(feature GLOBAL PROPERTY "${key}.MATTR")
@@ -228,7 +283,10 @@ function(doom_cpu_add_core_profile name)
         string(REGEX REPLACE "=.*$" "" parameter_name "${override}")
         string(TOLOWER "${parameter_name}" knob)
         if(knob IN_LIST knobs)
-            message(FATAL_ERROR "Core profile '${name}' must select '${parameter_name}' through MICROARCH")
+            message(
+                FATAL_ERROR
+                "Core profile '${name}' must select '${parameter_name}' through MICROARCH"
+            )
         endif()
     endforeach()
     list(APPEND defines ${microarch_defines})
@@ -287,7 +345,10 @@ function(doom_cpu_add_derived_core_profile name base)
     set(core "DOOM_CPU_SOC_CORE.${base}")
     get_property(selections GLOBAL PROPERTY "${core}.MICROARCH")
     if(NOT selections OR DERIVED_UNPARSED_ARGUMENTS OR NOT DERIVED_MICROARCH)
-        message(FATAL_ERROR "Derived core profile '${name}' needs a registered BASE and a MICROARCH delta")
+        message(
+            FATAL_ERROR
+            "Derived core profile '${name}' needs a registered BASE and a MICROARCH delta"
+        )
     endif()
     _doom_cpu_apply_microarch("${selections}" "${DERIVED_MICROARCH}" selected)
     get_property(extensions GLOBAL PROPERTY "${core}.EXTENSIONS")
@@ -324,8 +385,11 @@ function(doom_cpu_add_core_ablations base)
         string(REPLACE "_" "-" knob_label "${knob}")
         foreach(value IN LISTS values)
             if(NOT "${knob}=${value}" IN_LIST selections)
-                doom_cpu_add_derived_core_profile("${base}-${knob_label}-${value}" "${base}"
-                    MICROARCH "${knob}=${value}")
+                doom_cpu_add_derived_core_profile(
+                    "${base}-${knob_label}-${value}"
+                    "${base}"
+                    MICROARCH "${knob}=${value}"
+                )
             endif()
         endforeach()
     endforeach()

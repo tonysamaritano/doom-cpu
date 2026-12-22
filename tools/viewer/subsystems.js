@@ -29,7 +29,7 @@ const SUBSYSTEMS = {
     { id: "sram", label: "Data SRAM", color: [0.3, 0.88, 0.76], explode: 1 },
     { id: "clock", label: "Clock tree", color: [0.36, 0.42, 1.0], explode: 0 },
     { id: "io", label: "Pad ring", color: [0.82, 0.8, 0.74], explode: 0 },
-    { id: "other", label: "Other", color: [0.32, 0.36, 0.44], explode: 0 }
+    { id: "other", label: "Other", color: [0.32, 0.36, 0.44], explode: 0 },
   ],
   instances: [
     { master: "^(FILLCELL|TAPCELL|ANTENNA)", group: "other" },
@@ -39,7 +39,7 @@ const SUBSYSTEMS = {
     { class: "^BLOCK$", instance: "(^|\\.)(with_tp\\d*|colormaps)\\.", group: "texel" },
     { class: "^BLOCK$", master: "ram|RAM", group: "sram" },
     { class: "^BLOCK$", instance: "ram", group: "sram" },
-    { master: "^CLKBUF", group: "clock" }
+    { master: "^CLKBUF", group: "clock" },
   ],
   registers: [
     // SoC blocks around the core.
@@ -67,12 +67,10 @@ const SUBSYSTEMS = {
     ["(^|\\.)(commit\\.|retire_|wb_|halted$)", "writeback", "writeback"],
     ["(^|\\.)regfile\\.", "regfile", "regfile"],
     // SoC glue registers left over.
-    ["^soc\\.", "interconnect", "interconnect"]
+    ["^soc\\.", "interconnect", "interconnect"],
   ],
-  nets: [
-    ["(^|\\.)clk$|^clknet_", "clock"]
-  ],
+  nets: [["(^|\\.)clk$|^clknet_", "clock"]],
   // The groups each pipeline stage (fetch, decode, execute, memory, write back)
   // lights when an instruction enters it.
-  stages: [["fetch"], ["decode"], ["execute", "alu"], ["lsu", "csr"], ["writeback", "regfile"]]
+  stages: [["fetch"], ["decode"], ["execute", "alu"], ["lsu", "csr"], ["writeback", "regfile"]],
 };

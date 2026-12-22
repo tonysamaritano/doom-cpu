@@ -26,8 +26,14 @@ FRAME_COUNT = 40
 NATIVE_GOLDEN = Path(__file__).with_name("doomgeneric_index.sha256")
 INPUTS = ("sim", "rom", "elf", "objdump", "reference", "wad")
 RESULTS = ("intervals.csv", "frames.sha256")
-TEXEL_COUNTERS = ("engine_busy_clocks", "fence_wait_clocks", "submit_stall_clocks",
-                  "cpu_sram_grants", "dma_sram_grants", "tp0_sram_grants")
+TEXEL_COUNTERS = (
+    "engine_busy_clocks",
+    "fence_wait_clocks",
+    "submit_stall_clocks",
+    "cpu_sram_grants",
+    "dma_sram_grants",
+    "tp0_sram_grants",
+)
 TP1_COUNTERS = (*TEXEL_COUNTERS[:-1], "tp1_sram_grants", "pixel_busy_clocks", "setup_busy_clocks")
 RECEIPT = "receipt.json"
 CURRENT = ".current"
@@ -48,11 +54,14 @@ def source_state(directory):
     git = ["git", "--no-optional-locks", "-C", directory]
     try:
         revision = subprocess.check_output(
-            [*git, "rev-parse", "HEAD"], stderr=subprocess.DEVNULL, text=True,
+            [*git, "rev-parse", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
         ).strip()
         status = subprocess.check_output(
             [*git, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"],
-            stderr=subprocess.DEVNULL, text=True,
+            stderr=subprocess.DEVNULL,
+            text=True,
         )
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -138,11 +147,14 @@ def verify_expected_outputs(digests, expected_outputs, location):
         return
     for name, expected in zip(RESULTS, expected_outputs):
         if digests[name] != expected:
-            raise ValueError(f"{name} SHA-256 is {digests[name]}, expected {expected} in {location}")
+            raise ValueError(
+                f"{name} SHA-256 is {digests[name]}, expected {expected} in {location}"
+            )
 
 
-def publish_results(staging, output, request, native_digest, completed, sources=None,
-                    expected_outputs=None):
+def publish_results(
+    staging, output, request, native_digest, completed, sources=None, expected_outputs=None
+):
     receipt = {
         "version": 1,
         "request": request,
@@ -176,13 +188,18 @@ def verify_receipt(output, request, expected_outputs=None):
     generation = (output / CURRENT).resolve(strict=True)
     path = generation / RECEIPT
     receipt = json.loads(path.read_text(encoding="utf-8"))
-    if (not isinstance(receipt, dict) or receipt.get("version") != 1
-            or not isinstance(receipt.get("request"), dict)
-            or not isinstance(receipt.get("output_sha256"), dict)
-            or set(receipt["output_sha256"]) != set(RESULTS)):
+    if (
+        not isinstance(receipt, dict)
+        or receipt.get("version") != 1
+        or not isinstance(receipt.get("request"), dict)
+        or not isinstance(receipt.get("output_sha256"), dict)
+        or set(receipt["output_sha256"]) != set(RESULTS)
+    ):
         raise ValueError(f"Invalid benchmark receipt in {path}")
     if request is not None and receipt["request"] != request:
-        raise ValueError(f"No matching successful benchmark receipt in {path} for the requested inputs")
+        raise ValueError(
+            f"No matching successful benchmark receipt in {path} for the requested inputs"
+        )
     for name, digest in receipt["output_sha256"].items():
         if file_digest(generation / name) != digest:
             raise ValueError(f"{name} does not match {path}")
@@ -193,20 +210,29 @@ def verify_receipt(output, request, expected_outputs=None):
 def check_tier1_opcodes(objdump, elf, texel_metrics):
     required = {"FixedMul": {"d.fixmul": 1}, "FixedDiv": {"d.fixdiv": 1}}
     if not texel_metrics:
-        required.update({
-            "R_DrawColumn": {"d.lbux": 2},
-            "R_DrawSpan": {"d.spot": 1, "d.lbux": 2},
-        })
+        required.update(
+            {
+                "R_DrawColumn": {"d.lbux": 2},
+                "R_DrawSpan": {"d.spot": 1, "d.lbux": 2},
+            }
+        )
     for symbol, expected in required.items():
         listing = subprocess.check_output(
-            [objdump, "--mattr=+m,+dfix,+dspot,+dlbux", "--no-show-raw-insn",
-             f"--disassemble-symbols={symbol}", elf], text=True,
+            [
+                objdump,
+                "--mattr=+m,+dfix,+dspot,+dlbux",
+                "--no-show-raw-insn",
+                f"--disassemble-symbols={symbol}",
+                elf,
+            ],
+            text=True,
         )
         opcodes = re.findall(r"^\s*[0-9a-f]+:\s+([\w.]+)", listing, re.MULTILINE)
         for opcode, count in expected.items():
             if opcodes.count(opcode) < count:
-                raise ValueError(f"Expected at least {count} {opcode} instruction(s) "
-                                 f"in {symbol} in {elf}")
+                raise ValueError(
+                    f"Expected at least {count} {opcode} instruction(s) in {symbol} in {elf}"
+                )
 
 
 def frame_hashes(directory, frames):
@@ -215,8 +241,9 @@ def frame_hashes(directory, frames):
     for frame in range(1, frames + 1):
         pixels = (directory / f"frame-{frame}.idx").read_bytes()
         if len(pixels) != FRAME_BYTES:
-            raise ValueError(f"{directory.name} frame {frame} has {len(pixels)} bytes, "
-                             f"expected {FRAME_BYTES}")
+            raise ValueError(
+                f"{directory.name} frame {frame} has {len(pixels)} bytes, expected {FRAME_BYTES}"
+            )
         hashes.append(hashlib.sha256(pixels).hexdigest())
         aggregate.update(pixels)
     return hashes, aggregate.hexdigest()
@@ -230,11 +257,15 @@ def validate_timing_counters(counters, frame):
         busy, fence_wait, submit_stall, cpu, dma, tp0, *units = texel
         if units and not (0 <= min(units) <= max(units) <= busy <= sum(units)):
             raise ValueError(f"Invalid TP1 setup/pixel counters at frame {frame}")
-        if (not 0 <= busy <= cycles or not 0 <= fence_wait <= cycles
-                or not 0 <= submit_stall <= busy
-                or fence_wait + submit_stall > cycles
-                or min(cpu, dma, tp0) < 0 or cpu + dma + tp0 > cycles
-                or tp0 > busy):
+        if (
+            not 0 <= busy <= cycles
+            or not 0 <= fence_wait <= cycles
+            or not 0 <= submit_stall <= busy
+            or fence_wait + submit_stall > cycles
+            or min(cpu, dma, tp0) < 0
+            or cpu + dma + tp0 > cycles
+            or tp0 > busy
+        ):
             raise ValueError(f"Invalid texel timing counters at frame {frame}")
 
 
@@ -259,10 +290,18 @@ def frame_intervals(totals, frames, warmup, texel_metrics=False, tp1=False):
 
 
 def add_profile_options(parser):
-    parser.add_argument("--require-tier1", action="store_true",
-                        help="check for Tier 1 instructions in the intended Doom routines")
-    parser.add_argument("--texel-metrics", nargs="?", const="tp0", choices=("tp0", "tp1"),
-                        help="record engine, fence, stall and SRAM counters, plus setup and pixel clocks for TP1")
+    parser.add_argument(
+        "--require-tier1",
+        action="store_true",
+        help="check for Tier 1 instructions in the intended Doom routines",
+    )
+    parser.add_argument(
+        "--texel-metrics",
+        nargs="?",
+        const="tp0",
+        choices=("tp0", "tp1"),
+        help="record engine, fence, stall and SRAM counters, plus setup and pixel clocks for TP1",
+    )
 
 
 def benchmark_command(options, output):
@@ -287,18 +326,32 @@ def main():
     parser.add_argument("--memory-model", help="timing model used by the simulation")
     parser.add_argument("--frames", type=int)
     parser.add_argument("--warmup", type=int)
-    parser.add_argument("--cycle-limit-scale", type=int,
-                        help="multiply the simulated-cycle watchdog for a slower CPU")
+    parser.add_argument(
+        "--cycle-limit-scale",
+        type=int,
+        help="multiply the simulated-cycle watchdog for a slower CPU",
+    )
     add_profile_options(parser)
-    parser.add_argument("--verify-receipt", action="store_true",
-                        help="verify published outputs; repeat the run arguments to also check their identity")
-    parser.add_argument("--expect-output-sha256", nargs=2, metavar=("INTERVALS", "FRAMES"),
-                        help="require the interval CSV and frame manifest to match baseline hashes")
+    parser.add_argument(
+        "--verify-receipt",
+        action="store_true",
+        help="verify published outputs; repeat the run arguments to also check their identity",
+    )
+    parser.add_argument(
+        "--expect-output-sha256",
+        nargs=2,
+        metavar=("INTERVALS", "FRAMES"),
+        help="require the interval CSV and frame manifest to match baseline hashes",
+    )
     args = parser.parse_args()
 
     request_fields = (*INPUTS, "frames", "warmup", "cycle_limit_scale", "profile", "memory_model")
-    wants_request = (not args.verify_receipt or args.require_tier1 or args.texel_metrics
-                     or any(getattr(args, name) is not None for name in request_fields))
+    wants_request = (
+        not args.verify_receipt
+        or args.require_tier1
+        or args.texel_metrics
+        or any(getattr(args, name) is not None for name in request_fields)
+    )
 
     try:
         request = None
@@ -341,23 +394,33 @@ def main():
             guest = staging / "guest"
             native.mkdir()
             guest.mkdir()
-            subprocess.run([args.reference.absolute(), args.wad.absolute(), native],
-                           cwd=staging, check=True)
+            subprocess.run(
+                [args.reference.absolute(), args.wad.absolute(), native], cwd=staging, check=True
+            )
             expected, native_digest = frame_hashes(native, FRAME_COUNT)
             golden_digest = NATIVE_GOLDEN.read_text().splitlines()[-1]
             if native_digest != golden_digest:
-                raise ValueError(f"Native DEMO1 SHA-256 is {native_digest}, "
-                                 f"expected {golden_digest}")
+                raise ValueError(
+                    f"Native DEMO1 SHA-256 is {native_digest}, expected {golden_digest}"
+                )
             totals = subprocess.check_output(
-                [args.sim, args.rom, guest, str(args.frames), str(request["cycle_limit"]),
-                 *addresses, *completion],
+                [
+                    args.sim,
+                    args.rom,
+                    guest,
+                    str(args.frames),
+                    str(request["cycle_limit"]),
+                    *addresses,
+                    *completion,
+                ],
                 text=True,
             )
             actual, _ = frame_hashes(guest, args.frames)
             for frame, (digest, reference) in enumerate(zip(actual, expected), start=1):
                 if digest != reference:
-                    raise ValueError(f"Frame {frame} SHA-256 is {digest}, "
-                                     f"native Doom rendered {reference}")
+                    raise ValueError(
+                        f"Frame {frame} SHA-256 is {digest}, native Doom rendered {reference}"
+                    )
             tp1 = args.texel_metrics == "tp1"
             intervals = frame_intervals(totals, args.frames, args.warmup, args.texel_metrics, tp1)
             result = staging / "results"
@@ -365,39 +428,63 @@ def main():
             staged_report = result / report.name
             with staged_report.open("w", newline="") as csvfile:
                 writer = csv.writer(csvfile)
-                columns = (("frame", "cpu_clocks", "retired_instructions", *(TP1_COUNTERS if tp1 else TEXEL_COUNTERS))
-                           if args.texel_metrics else ("frame", "cycles", "retired_instructions"))
+                columns = (
+                    (
+                        "frame",
+                        "cpu_clocks",
+                        "retired_instructions",
+                        *(TP1_COUNTERS if tp1 else TEXEL_COUNTERS),
+                    )
+                    if args.texel_metrics
+                    else ("frame", "cycles", "retired_instructions")
+                )
                 writer.writerow(columns)
                 writer.writerows(intervals)
             staged_manifest = result / manifest.name
-            hash_lines = (f"{digest}  frame-{frame}.idx\n"
-                          for frame, digest in enumerate(actual, start=1))
+            hash_lines = (
+                f"{digest}  frame-{frame}.idx\n" for frame, digest in enumerate(actual, start=1)
+            )
             staged_manifest.write_text("".join(hash_lines))
             if benchmark_inputs(args) != request["input_sha256"]:
                 raise ValueError("Benchmark inputs changed during the run")
-            publish_results(result, args.output, request, native_digest, completed, sources,
-                            expected_outputs=args.expect_output_sha256)
+            publish_results(
+                result,
+                args.output,
+                request,
+                native_digest,
+                completed,
+                sources,
+                expected_outputs=args.expect_output_sha256,
+            )
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 
     cycles = [row[1] for row in intervals]
     instructions = [row[2] for row in intervals]
     print(f"Verified {args.frames} indexed DEMO1 frames (320 × 200) against native Doom")
-    print(f"Frames {args.warmup + 1}–{args.frames} average "
-          f"{statistics.mean(cycles):,.1f} cycles and "
-          f"{statistics.mean(instructions):,.1f} retired instructions per frame")
+    print(
+        f"Frames {args.warmup + 1}–{args.frames} average "
+        f"{statistics.mean(cycles):,.1f} cycles and "
+        f"{statistics.mean(instructions):,.1f} retired instructions per frame"
+    )
     print(f"Cycle range {min(cycles):,}–{max(cycles):,}")
     if args.texel_metrics:
         means = [statistics.mean(values) for values in zip(*(row[3:] for row in intervals))]
         busy, fence, stall, cpu, dma, grants, *units = means
-        device = 'TP1' if tp1 else 'TP0'
-        print(f"Per frame, {device} was busy for {busy:,.1f} clocks, fences waited {fence:,.1f} clocks "
-              f"and full-queue submissions stalled {stall:,.1f} clocks")
-        print(f"Mean SRAM grants per frame were {cpu:,.1f} CPU, {dma:,.1f} DMA and {grants:,.1f} {device}")
+        device = "TP1" if tp1 else "TP0"
+        print(
+            f"Per frame, {device} was busy for {busy:,.1f} clocks, fences waited {fence:,.1f} clocks "
+            f"and full-queue submissions stalled {stall:,.1f} clocks"
+        )
+        print(
+            f"Mean SRAM grants per frame were {cpu:,.1f} CPU, {dma:,.1f} DMA and {grants:,.1f} {device}"
+        )
         if units:
             pixel, setup = units
-            print(f"TP1 pixel engine {pixel:,.1f} clocks/frame, setup {setup:,.1f}, "
-                  f"overlapping {pixel + setup - busy:,.1f}")
+            print(
+                f"TP1 pixel engine {pixel:,.1f} clocks/frame, setup {setup:,.1f}, "
+                f"overlapping {pixel + setup - busy:,.1f}"
+            )
     print(f"Per-frame measurements in {report}")
     print(f"Verified frame hashes in {manifest}")
     print(f"Benchmark receipt in {args.output / RECEIPT}")

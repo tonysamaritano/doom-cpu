@@ -17,36 +17,47 @@ def prepare_benchmark_source(name, text):
     if name == "d_main.c":
         # Retain the level transition's status-bar redraw and skip the melt.
         text = replace_range(
-            text, "    // save the current screen if about to wipe",
+            text,
+            "    // save the current screen if about to wipe",
             "    if (gamestate == GS_LEVEL && gametic)",
             "    wipe = gamestate != wipegamestate;\n\n",
         )
         text = replace_range(
-            text, "    // normal update", "\n}\n\n//\n// Add configuration",
+            text,
+            "    // normal update",
+            "\n}\n\n//\n// Add configuration",
             "    I_FinishUpdate();",
         )
         text = replace_once(
-            text, "    int\t\t\t\tnowtime;\n    int\t\t\t\ttics;\n    int\t\t\t\twipestart;\n", "",
+            text,
+            "    int\t\t\t\tnowtime;\n    int\t\t\t\ttics;\n    int\t\t\t\twipestart;\n",
+            "",
         )
         text = replace_once(text, "    boolean\t\t\tdone;\n", "")
         text = replace_once(text, "        M_SetConfigDir(NULL);", '        M_SetConfigDir("");')
         # The usual priming call consumes a demo tic before graphics is ready.
         text = replace_once(
-            text, "    main_loop_started = true;\n\n    TryRunTics();\n",
+            text,
+            "    main_loop_started = true;\n\n    TryRunTics();\n",
             "    main_loop_started = true;\n",
         )
     elif name == "doomgeneric.c":
         text = replace_once(
-            text, "\tDG_ScreenBuffer = malloc(DOOMGENERIC_RESX * DOOMGENERIC_RESY * 4);\n\n", "",
+            text,
+            "\tDG_ScreenBuffer = malloc(DOOMGENERIC_RESX * DOOMGENERIC_RESY * 4);\n\n",
+            "",
         )
     elif name == "i_video.c":
         text = replace_once(
-            text, "byte *I_VideoBuffer = NULL;",
+            text,
+            "byte *I_VideoBuffer = NULL;",
             "extern uint8_t doom_framebuffer[SCREENWIDTH * SCREENHEIGHT];\n"
             "byte *I_VideoBuffer = doom_framebuffer;",
         )
         text = replace_range(
-            text, "void I_InitGraphics (void)", "void I_StartFrame (void)",
+            text,
+            "void I_InitGraphics (void)",
+            "void I_StartFrame (void)",
             "void I_InitGraphics (void)\n"
             "{\n"
             "    extern void I_InitInput(void);\n"
@@ -57,11 +68,14 @@ def prepare_benchmark_source(name, text):
             "{\n}\n\n",
         )
         text = replace_range(
-            text, "void I_FinishUpdate (void)", "\n//\n// I_ReadScreen",
+            text,
+            "void I_FinishUpdate (void)",
+            "\n//\n// I_ReadScreen",
             "void I_FinishUpdate (void)\n{\n    DG_DrawFrame();\n}\n",
         )
         text = replace_range(
-            text, "void I_SetPalette (byte* palette)",
+            text,
+            "void I_SetPalette (byte* palette)",
             "// Given an RGB value, find the closest matching palette index.",
             "void I_SetPalette (byte* palette)\n{\n    (void)palette;\n}\n\n",
         )

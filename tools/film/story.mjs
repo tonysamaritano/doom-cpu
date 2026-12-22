@@ -38,7 +38,7 @@ export async function readTiming(file) {
 
 export function voiceOver({ timing, wordsPerSecond = 2.8, tail = 0.25 } = {}) {
   const lines = new Map();
-  const get = id => {
+  const get = (id) => {
     const line = lines.get(id);
     if (!line) throw Error("No voice-over line " + id);
     return line;
@@ -51,13 +51,20 @@ export function voiceOver({ timing, wordsPerSecond = 2.8, tail = 0.25 } = {}) {
       const measured = timing?.[id];
       const start = measured?.start ?? at;
       const end = measured?.end ?? start + words / wordsPerSecond + tail;
-      lines.set(id, { id, text, start: +start.toFixed(3), end: +end.toFixed(3), words, measured: !!measured });
+      lines.set(id, {
+        id,
+        text,
+        start: +start.toFixed(3),
+        end: +end.toFixed(3),
+        words,
+        measured: !!measured,
+      });
       return this;
     },
-    start: id => get(id).start,
-    end: id => get(id).end,
-    length: id => get(id).end - get(id).start,
+    start: (id) => get(id).start,
+    end: (id) => get(id).end,
+    length: (id) => get(id).end - get(id).start,
     list: () => [...lines.values()],
-    unused: () => Object.keys(timing ?? {}).filter(id => !lines.has(id))
+    unused: () => Object.keys(timing ?? {}).filter((id) => !lines.has(id)),
   };
 }

@@ -1,37 +1,58 @@
-doom_cpu_add_firmware_image(boot-ok-rom
-    PROFILE rd32i-base IMAGE boot STARTUP OWN CONSOLE UART_TX
+doom_cpu_add_firmware_image(
+    boot-ok-rom
+    PROFILE rd32i-base
+    IMAGE boot
+    STARTUP OWN
+    CONSOLE UART_TX
     SOURCES examples/boot_ok/boot.S
-    BOOT_COMPAT TEST_CASE boot_ok.uart
+    BOOT_COMPAT
+    TEST_CASE boot_ok.uart
     EXPECTED_SHA256 4cdab38caf733ff74367d3e15be301bbe983f6df1a2c4ebf8f0529ff4f5af974
 )
 
 if(BUILD_TESTING)
     set(hello_boot_compat BOOT_COMPAT)
 endif()
-doom_cpu_add_firmware_image(hello-world-c
-    PROFILE rd32i-base STARTUP CRT0 CONSOLE UART_STDIO
+doom_cpu_add_firmware_image(
+    hello-world-c
+    PROFILE rd32i-base
+    STARTUP CRT0
+    CONSOLE UART_STDIO
     SOURCES examples/hello-world-c/main.c
-    LIBRARIES libc builtins C_HEADERS stdio.h C_OPTIONS -fno-builtin-printf
-    ${hello_boot_compat} TEST_CASE boot_ok.hello-world-c EXPECTED_LINE "Hello, world!"
+    LIBRARIES libc builtins
+    C_HEADERS stdio.h
+    C_OPTIONS -fno-builtin-printf ${hello_boot_compat}
+    TEST_CASE boot_ok.hello-world-c
+    EXPECTED_LINE "Hello, world!"
 )
 unset(hello_boot_compat)
 
 set(wall_expected "Wall POC checksum: 3d73ec9c")
 function(add_wall_example target profile)
     get_property(runner GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.RUNNER")
-    doom_cpu_add_firmware_image(${target}
-        PROFILE ${profile} STARTUP CRT0 CONSOLE UART_STDIO
+    doom_cpu_add_firmware_image(
+        ${target}
+        PROFILE ${profile}
+        STARTUP CRT0
+        CONSOLE UART_STDIO
         SOURCES examples/wall-poc/main.c
-        LIBRARIES doom-poc libc builtins C_HEADERS stdio.h C_OPTIONS -fno-builtin-printf
-        TEST_CASE firmware.${target} EXPECTED_LINE "${wall_expected}"
+        LIBRARIES doom-poc libc builtins
+        C_HEADERS stdio.h
+        C_OPTIONS -fno-builtin-printf
+        TEST_CASE firmware.${target}
+        EXPECTED_LINE "${wall_expected}"
     )
 
     get_target_property(simulator ${runner} DOOM_CPU_RUNNER_EXECUTABLE)
-    set(wall_benchmark_command "${CMAKE_COMMAND}"
+    set(wall_benchmark_command
+        "${CMAKE_COMMAND}"
         "-DREADOBJ=${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-readobj"
         "-DIMAGE=${PROJECT_BINARY_DIR}/targets/${target}/${target}"
-        "-DSIM=${simulator}" "-DEXPECTED_LINE=${wall_expected}"
-        -P "${CMAKE_CURRENT_LIST_DIR}/examples/wall-poc/benchmark.cmake")
+        "-DSIM=${simulator}"
+        "-DEXPECTED_LINE=${wall_expected}"
+        -P
+        "${CMAKE_CURRENT_LIST_DIR}/examples/wall-poc/benchmark.cmake"
+    )
     add_custom_target(benchmark-${target} COMMAND ${wall_benchmark_command} VERBATIM)
     add_dependencies(benchmark-${target} ${runner} ${target} llvm-readobj)
     if(BUILD_TESTING)

@@ -10,36 +10,45 @@
 // unknown. Use exact names first and the shallowest hierarchy second.
 function traceSignal(activity, graph, name) {
   const readout = activity.source?.readouts?.[name];
-  if (readout) return { edges: readout.events.map(([tick]) => tick),
-    value: tick => readout.events[eventIndex(readout, tick)]?.[1] ?? readout.initial ?? "x" };
-  const lookup = key => {
+  if (readout)
+    return {
+      edges: readout.events.map(([tick]) => tick),
+      value: (tick) => readout.events[eventIndex(readout, tick)]?.[1] ?? readout.initial ?? "x",
+    };
+  const lookup = (key) => {
     if (graph.netIndex.has(key)) return graph.netIndex.get(key);
     graph.suffixes ??= new Map();
-    if (!graph.suffixes.size) for (const [k, index] of graph.netIndex) {
-      for (let at = k.indexOf("."); at >= 0; at = k.indexOf(".", at + 1)) {
-        const tail = k.slice(at + 1), prior = graph.suffixes.get(tail);
-        if (!prior || prior[0].length > k.length) graph.suffixes.set(tail, [k, index]);
+    if (!graph.suffixes.size)
+      for (const [k, index] of graph.netIndex) {
+        for (let at = k.indexOf("."); at >= 0; at = k.indexOf(".", at + 1)) {
+          const tail = k.slice(at + 1),
+            prior = graph.suffixes.get(tail);
+          if (!prior || prior[0].length > k.length) graph.suffixes.set(tail, [k, index]);
+        }
       }
-    }
     return graph.suffixes.get(key)?.[1];
   };
-  const at = index => activity.byIndex.get(index);
+  const at = (index) => activity.byIndex.get(index);
   const single = at(lookup(name));
-  if (single) return { edges: single.toggles, value: t => netValue(single, t).value };
+  if (single) return { edges: single.toggles, value: (t) => netValue(single, t).value };
   const bits = Array.from({ length: 32 }, (_, i) => lookup(name + "[" + i + "]"));
-  const width = bits.findLastIndex(index => index !== undefined) + 1;
+  const width = bits.findLastIndex((index) => index !== undefined) + 1;
   const traced = bits.slice(0, width).map(at);
   if (!traced.some(Boolean)) return null;
-  const edges = [...new Set(traced.flatMap(b => b?.toggles ?? []))].sort((a, b) => a - b);
-  return { edges, value(t) {
-    const values = traced.map(n => n ? netValue(n, t).value : "x");
-    if (values.some(v => !/^[01]$/.test(v))) return "x";
-    return values.reduce((v, b, i) => v + Number(b) * 2 ** i, 0);
-  } };
+  const edges = [...new Set(traced.flatMap((b) => b?.toggles ?? []))].sort((a, b) => a - b);
+  return {
+    edges,
+    value(t) {
+      const values = traced.map((n) => (n ? netValue(n, t).value : "x"));
+      if (values.some((v) => !/^[01]$/.test(v))) return "x";
+      return values.reduce((v, b, i) => v + Number(b) * 2 ** i, 0);
+    },
+  };
 }
 
 // Recently changed: how strongly a transition at `at` still flashes at `tick`.
-const flashAt = (at, tick, tau = 1.2) => at === null || at > tick ? 0 : Math.exp(-(tick - at) / tau);
+const flashAt = (at, tick, tau = 1.2) =>
+  at === null || at > tick ? 0 : Math.exp(-(tick - at) / tau);
 
 // Rows of waveforms in `rect` ([x, y, w, h]). The time axis spans `span`
 // ticks with the cursor at 70%: the past is solid, the recorded future dim.
@@ -47,17 +56,38 @@ const flashAt = (at, tick, tau = 1.2) => at === null || at > tick ? 0 : Math.exp
 //   bit    a logic level: teal while high, gold where it switched
 //   bus    a value per interval with its text, gold at each change
 //   lanes  pipeline occupancy: lanes(tick) gives [edge, slot...] records
-const waveformWeight = row => row.kind === "lanes" ? row.labels?.length ?? 2 : 1;
-function drawWaveforms(ctx, [x, y, w, h], rows, tick, { span = 24, alpha = 1, held = [0.16, 0.78, 0.86],
-  hot = [1, 0.74, 0.3], laneColors = [], title = "", minTick = 0, maxTick = Infinity, font = "Menlo, monospace", ink = "#ece6d8" } = {}) {
+const waveformWeight = (row) => (row.kind === "lanes" ? (row.labels?.length ?? 2) : 1);
+function drawWaveforms(
+  ctx,
+  [x, y, w, h],
+  rows,
+  tick,
+  {
+    span = 24,
+    alpha = 1,
+    held = [0.16, 0.78, 0.86],
+    hot = [1, 0.74, 0.3],
+    laneColors = [],
+    title = "",
+    minTick = 0,
+    maxTick = Infinity,
+    font = "Menlo, monospace",
+    ink = "#ece6d8",
+  } = {},
+) {
   if (alpha <= 0.01 || !rows.length) return;
-  const css = (c, a = 1) => "rgba(" + c.map(v => Math.round(255 * Math.min(1, v))).join(",") + "," + a + ")";
-  const labelW = Math.min(158, w * 0.32), valueW = Math.min(118, w * 0.21);
-  const plotX = x + labelW, plotW = w - labelW - valueW - 12;
-  const t0 = tick - 0.7 * span, t1 = tick + 0.3 * span;
-  const X = t => plotX + (t - t0) / (t1 - t0) * plotW;
+  const css = (c, a = 1) =>
+    "rgba(" + c.map((v) => Math.round(255 * Math.min(1, v))).join(",") + "," + a + ")";
+  const labelW = Math.min(158, w * 0.32),
+    valueW = Math.min(118, w * 0.21);
+  const plotX = x + labelW,
+    plotW = w - labelW - valueW - 12;
+  const t0 = tick - 0.7 * span,
+    t1 = tick + 0.3 * span;
+  const X = (t) => plotX + ((t - t0) / (t1 - t0)) * plotW;
   // Rows share the height by weight; occupancy lanes take two shares.
-  const weights = rows.map(waveformWeight), unit = h / weights.reduce((a, b) => a + b, 0);
+  const weights = rows.map(waveformWeight),
+    unit = h / weights.reduce((a, b) => a + b, 0);
   const tops = weights.map((_, i) => y + unit * weights.slice(0, i).reduce((a, b) => a + b, 0));
   const rowH = unit;
   ctx.save();
@@ -73,7 +103,7 @@ function drawWaveforms(ctx, [x, y, w, h], rows, tick, { span = 24, alpha = 1, he
     ctx.textAlign = "left";
     ctx.fillText(title, x, y - 16, w);
   }
-  const clock = rows.find(r => r.clock)?.signal;
+  const clock = rows.find((r) => r.clock)?.signal;
   if (clock) {
     ctx.strokeStyle = "rgba(236,230,216,0.07)";
     ctx.lineWidth = 1;
@@ -91,24 +121,34 @@ function drawWaveforms(ctx, [x, y, w, h], rows, tick, { span = 24, alpha = 1, he
   ctx.rect(plotX, y - 4, plotW, h + 8);
   ctx.clip();
   rows.forEach((row, r) => {
-    const top = tops[r] + rowH * 0.18, bottom = tops[r] + weights[r] * rowH - rowH * 0.18, mid = (top + bottom) / 2;
+    const top = tops[r] + rowH * 0.18,
+      bottom = tops[r] + weights[r] * rowH - rowH * 0.18,
+      mid = (top + bottom) / 2;
     const color = row.color ?? held;
     if (row.kind === "lanes") {
       // One thin lane per stage; a bar per cycle the stage holds an
       // instruction, brightest on the edge that brought it in.
       const records = row.lanes;
       const lanes = records.length ? records[0].length - 1 : 0;
-      const laneTop = tops[r] + 2, laneH = (weights[r] * rowH - 4) / Math.max(1, lanes);
+      const laneTop = tops[r] + 2,
+        laneH = (weights[r] * rowH - 4) / Math.max(1, lanes);
       for (let k = 0; k < records.length; ++k) {
         const [edge, ...slots] = records[k];
-        const start = k ? records[k - 1][0] : Math.max(minTick, edge - (records[1]?.[0] - edge || 2));
+        const start = k
+          ? records[k - 1][0]
+          : Math.max(minTick, edge - (records[1]?.[0] - edge || 2));
         if (edge < t0 || start > t1) continue;
         slots.forEach((pc, s) => {
           if (pc < 0) return;
           const fresh = k === 0 || records[k - 1][1 + s] !== pc;
           const c = (row.laneColors ?? laneColors)[s] ?? color;
           ctx.fillStyle = css(c, fresh ? 0.95 : 0.55);
-          ctx.fillRect(X(start) + 1, laneTop + s * laneH + 0.5, Math.max(1, X(edge) - X(start) - 2), laneH - 1);
+          ctx.fillRect(
+            X(start) + 1,
+            laneTop + s * laneH + 0.5,
+            Math.max(1, X(edge) - X(start) - 2),
+            laneH - 1,
+          );
         });
       }
       return;
@@ -116,18 +156,28 @@ function drawWaveforms(ctx, [x, y, w, h], rows, tick, { span = 24, alpha = 1, he
     const s = row.signal;
     if (!s) return;
     const edges = s.edges;
-    let lo = 0, hi = edges.length;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (edges[m] < t0) lo = m + 1; else hi = m; }
-    const start = Math.max(t0, minTick), end = Math.min(t1, maxTick);
+    let lo = 0,
+      hi = edges.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (edges[m] < t0) lo = m + 1;
+      else hi = m;
+    }
+    const start = Math.max(t0, minTick),
+      end = Math.min(t1, maxTick);
     if (start >= end) return;
     let hiEdge = lo;
     while (hiEdge < edges.length && edges[hiEdge] <= end) ++hiEdge;
-    const points = [start, ...edges.slice(lo, hiEdge).filter(e => e > start), end];
+    const points = [start, ...edges.slice(lo, hiEdge).filter((e) => e > start), end];
     if (row.kind === "bus") {
       for (let i = 0; i + 1 < points.length; ++i) {
-        const a = points[i], b = points[i + 1];
+        const a = points[i],
+          b = points[i + 1];
         if (b <= a) continue;
-        const v = s.value(a), xa = X(a), xb = X(b), bevel = Math.min(5, (xb - xa) / 2);
+        const v = s.value(a),
+          xa = X(a),
+          xb = X(b),
+          bevel = Math.min(5, (xb - xa) / 2);
         const flash = i > 0 ? flashAt(a, tick) : 0;
         ctx.beginPath();
         ctx.moveTo(xa, mid);
@@ -139,7 +189,10 @@ function drawWaveforms(ctx, [x, y, w, h], rows, tick, { span = 24, alpha = 1, he
         ctx.closePath();
         ctx.fillStyle = css(color, 0.13 + 0.25 * flash);
         ctx.fill();
-        ctx.strokeStyle = flash > 0.05 ? css(hot.map((c, k) => c * flash + color[k] * (1 - flash))) : css(color, 0.8);
+        ctx.strokeStyle =
+          flash > 0.05
+            ? css(hot.map((c, k) => c * flash + color[k] * (1 - flash)))
+            : css(color, 0.8);
         ctx.lineWidth = 1.5;
         ctx.stroke();
         const label = (row.format ?? String)(v);
@@ -153,10 +206,17 @@ function drawWaveforms(ctx, [x, y, w, h], rows, tick, { span = 24, alpha = 1, he
     } else {
       ctx.lineWidth = 2;
       for (let i = 0; i + 1 < points.length; ++i) {
-        const a = points[i], b = points[i + 1], v = s.value(a);
-        const high = Number(v) === 1, known = /^[01]$/.test(v);
-        const yv = known ? (high ? top : bottom) : mid, flash = i > 0 ? flashAt(a, tick) : 0;
-        if (high) { ctx.fillStyle = css(color, 0.16); ctx.fillRect(X(a), top, X(b) - X(a), bottom - top); }
+        const a = points[i],
+          b = points[i + 1],
+          v = s.value(a);
+        const high = Number(v) === 1,
+          known = /^[01]$/.test(v);
+        const yv = known ? (high ? top : bottom) : mid,
+          flash = i > 0 ? flashAt(a, tick) : 0;
+        if (high) {
+          ctx.fillStyle = css(color, 0.16);
+          ctx.fillRect(X(a), top, X(b) - X(a), bottom - top);
+        }
         ctx.strokeStyle = known ? css(color, high ? 1 : 0.55) : "rgba(198,142,230,0.65)";
         ctx.beginPath();
         ctx.moveTo(X(a), yv);
@@ -185,7 +245,7 @@ function drawWaveforms(ctx, [x, y, w, h], rows, tick, { span = 24, alpha = 1, he
   ctx.lineTo(X(tick), y + h + 6);
   ctx.stroke();
   rows.forEach((row, r) => {
-    const mid = tops[r] + weights[r] * rowH / 2;
+    const mid = tops[r] + (weights[r] * rowH) / 2;
     ctx.font = "600 " + Math.round(Math.max(8, Math.min(17, rowH * 0.54))) + "px " + font;
     ctx.textAlign = "right";
     if (row.kind === "lanes" && row.labels) {
@@ -198,12 +258,18 @@ function drawWaveforms(ctx, [x, y, w, h], rows, tick, { span = 24, alpha = 1, he
         ctx.fillText(label, plotX - 10, textY, labelW - 7);
         if (record?.[index + 1] >= 0) {
           ctx.textAlign = "left";
-          ctx.fillText("0x" + record[index + 1].toString(16).padStart(8, "0"), plotX + plotW + 11, textY, valueW);
+          ctx.fillText(
+            "0x" + record[index + 1].toString(16).padStart(8, "0"),
+            plotX + plotW + 11,
+            textY,
+            valueW,
+          );
         }
       });
       return;
     }
-    ctx.fillStyle = row.signal || row.kind === "lanes" ? "rgba(236,230,216,0.78)" : "rgba(236,230,216,0.3)";
+    ctx.fillStyle =
+      row.signal || row.kind === "lanes" ? "rgba(236,230,216,0.78)" : "rgba(236,230,216,0.3)";
     ctx.fillText(row.label, plotX - 10, mid + 4, labelW - 7);
     const value = row.signal?.value(tick);
     if (value !== undefined) {
@@ -221,8 +287,8 @@ function drawWaveforms(ctx, [x, y, w, h], rows, tick, { span = 24, alpha = 1, he
 // response, the stage occupancy lanes, retirement and the data-memory port.
 // Only rows with recorded signals or occupancy are included.
 function cycleRows(activity, graph, { stageColors = [], asmAt } = {}) {
-  const hex = n => typeof n === "number" ? "0x" + n.toString(16).padStart(8, "0") : "untraced";
-  const signal = name => traceSignal(activity, graph, name);
+  const hex = (n) => (typeof n === "number" ? "0x" + n.toString(16).padStart(8, "0") : "untraced");
+  const signal = (name) => traceSignal(activity, graph, name);
   const rows = [
     { label: "clk", signal: signal("clk"), kind: "bit", clock: true, color: [0.42, 0.5, 1.0] },
     { label: "reset", signal: signal("reset"), kind: "bit", color: [1.0, 0.5, 0.35] },
@@ -231,19 +297,50 @@ function cycleRows(activity, graph, { stageColors = [], asmAt } = {}) {
     { label: "Fetch address", signal: signal("imem_req_addr"), kind: "bus", format: hex },
     { label: "ROM byte offset", signal: signal("rom_byte_offset"), kind: "bus", format: hex },
     { label: "Fetch response", signal: signal("imem_rsp_valid"), kind: "bit" },
-    activity.source?.pipeline && { label: "F D E M W", labels: activity.source.pipelineLabels,
-      kind: "lanes", lanes: activity.source.pipeline },
+    activity.source?.pipeline && {
+      label: "F D E M W",
+      labels: activity.source.pipelineLabels,
+      kind: "lanes",
+      lanes: activity.source.pipeline,
+    },
     { label: "Retire", signal: signal("retire_valid"), kind: "bit", color: [1.0, 0.36, 0.3] },
     { label: "Commit valid", signal: signal("commit_valid"), kind: "bit", color: [1.0, 0.36, 0.3] },
-    { label: "Commit PC", signal: signal("commit_pc"), kind: "bus", format: hex, color: [1.0, 0.36, 0.3] },
-    { label: "Retired PC", signal: signal("retire_pc"), kind: "bus", format: pc => (typeof pc === "number" ? asmAt?.(pc) : null) ?? hex(pc),
-      color: [1.0, 0.36, 0.3] },
-    { label: "Data request", signal: signal("dmem_req_valid"), kind: "bit", color: [0.88, 0.4, 1.0] },
+    {
+      label: "Commit PC",
+      signal: signal("commit_pc"),
+      kind: "bus",
+      format: hex,
+      color: [1.0, 0.36, 0.3],
+    },
+    {
+      label: "Retired PC",
+      signal: signal("retire_pc"),
+      kind: "bus",
+      format: (pc) => (typeof pc === "number" ? asmAt?.(pc) : null) ?? hex(pc),
+      color: [1.0, 0.36, 0.3],
+    },
+    {
+      label: "Data request",
+      signal: signal("dmem_req_valid"),
+      kind: "bit",
+      color: [0.88, 0.4, 1.0],
+    },
     { label: "SRAM request", signal: signal("sram_request"), kind: "bit", color: [0.88, 0.4, 1.0] },
     { label: "SRAM write", signal: signal("sram_write"), kind: "bit", color: [0.88, 0.4, 1.0] },
-    { label: "Data address", signal: signal("dmem_req_addr"), kind: "bus", format: hex, color: [0.88, 0.4, 1.0] },
-    { label: "Data response", signal: signal("dmem_rsp_valid"), kind: "bit", color: [0.88, 0.4, 1.0] }
-  ].filter(r => r && (r.signal || r.kind === "lanes"));
+    {
+      label: "Data address",
+      signal: signal("dmem_req_addr"),
+      kind: "bus",
+      format: hex,
+      color: [0.88, 0.4, 1.0],
+    },
+    {
+      label: "Data response",
+      signal: signal("dmem_rsp_valid"),
+      kind: "bit",
+      color: [0.88, 0.4, 1.0],
+    },
+  ].filter((r) => r && (r.signal || r.kind === "lanes"));
   for (const row of rows) if (row.kind === "lanes") row.laneColors = stageColors;
   return rows;
 }
@@ -251,22 +348,35 @@ function cycleRows(activity, graph, { stageColors = [], asmAt } = {}) {
 // The probe of an I/O selection: each of its nets, and the whole bus when a
 // net is one bit of one, over the clock for reference.
 function probeRows(activity, graph, layout, selection) {
-  const rows = [], seen = new Set();
+  const rows = [],
+    seen = new Set();
   const clock = traceSignal(activity, graph, "clk");
-  if (clock) rows.push({ label: "clk", signal: clock, kind: "bit", clock: true, color: [0.42, 0.5, 1.0] });
+  if (clock)
+    rows.push({ label: "clk", signal: clock, kind: "bit", clock: true, color: [0.42, 0.5, 1.0] });
   for (const [net, level] of selection.nets) {
     if (level !== 0) continue;
     const name = unescapeNet(layout.nets[net][0]);
     const s = activity.byIndex.get(net);
     const recorded = traceSignal(activity, graph, name);
-    rows.push({ label: name.length > 22 ? "…" + name.slice(-21) : name, kind: "bit", color: [1, 0.9, 0.7],
-      signal: s ? { name, width: 1, bits: [s], edges: s.toggles, value: t => netValue(s, t).value } : recorded });
+    rows.push({
+      label: name.length > 22 ? "…" + name.slice(-21) : name,
+      kind: "bit",
+      color: [1, 0.9, 0.7],
+      signal: s
+        ? { name, width: 1, bits: [s], edges: s.toggles, value: (t) => netValue(s, t).value }
+        : recorded,
+    });
     const bus = name.match(/^(.*)\[\d+\]$/)?.[1];
     if (bus && !seen.has(bus)) {
       seen.add(bus);
       const whole = traceSignal(activity, graph, bus);
-      if (whole) rows.push({ label: bus.length > 22 ? "…" + bus.slice(-21) : bus, kind: "bus", signal: whole,
-        format: n => typeof n === "number" ? "0x" + n.toString(16) : "untraced" });
+      if (whole)
+        rows.push({
+          label: bus.length > 22 ? "…" + bus.slice(-21) : bus,
+          kind: "bus",
+          signal: whole,
+          format: (n) => (typeof n === "number" ? "0x" + n.toString(16) : "untraced"),
+        });
     }
     if (rows.length > 6) break;
   }
@@ -278,21 +388,38 @@ function drawDieScope(ctx, activity, tick, alpha = 1) {
   const readouts = activity?.source?.readouts;
   if (!readouts?.clk || alpha <= 0) return;
   const column = readouts.pixel_write?.events.length;
-  const names = column ? [["Clock", "clk"], ["Texel", "texel_active"], ["Pixel WE", "pixel_write"]]
-    : [["Clock", "clk"], ["SRAM WE", "sram_write"], ["UART TX", "tx"]];
-  const rows = names.filter(([,key]) => readouts[key]).map(([label,key]) =>
-    ({ label, kind: "bit", signal: traceSignal(activity, null, key) }));
+  const names = column
+    ? [
+        ["Clock", "clk"],
+        ["Texel", "texel_active"],
+        ["Pixel WE", "pixel_write"],
+      ]
+    : [
+        ["Clock", "clk"],
+        ["SRAM WE", "sram_write"],
+        ["UART TX", "tx"],
+      ];
+  const rows = names
+    .filter(([, key]) => readouts[key])
+    .map(([label, key]) => ({ label, kind: "bit", signal: traceSignal(activity, null, key) }));
   const cycle = Math.floor((activity.from + tick) / 2) + 1;
   let title = "CYCLE " + cycle;
   if (column) {
     const we = rows.at(-1).signal;
-    const edges = rows[0].signal.edges.filter(t => t > 0 && rows[0].signal.value(t) && we.value(t - 1));
-    title += "    /    PIXELS  " + edges.filter(t => t <= tick).length + " OF " + edges.length;
+    const edges = rows[0].signal.edges.filter(
+      (t) => t > 0 && rows[0].signal.value(t) && we.value(t - 1),
+    );
+    title += "    /    PIXELS  " + edges.filter((t) => t <= tick).length + " OF " + edges.length;
   }
-  const scale = Math.min(ctx.canvas.width/1280, ctx.canvas.height/720);
+  const scale = Math.min(ctx.canvas.width / 1280, ctx.canvas.height / 720);
   ctx.save();
   ctx.scale(scale, scale);
-  drawWaveforms(ctx, [45,ctx.canvas.height/scale-125,510,86], rows, tick,
-    { title, alpha, maxTick: activity.to-activity.from, span: 24, font: "monospace" });
+  drawWaveforms(ctx, [45, ctx.canvas.height / scale - 125, 510, 86], rows, tick, {
+    title,
+    alpha,
+    maxTick: activity.to - activity.from,
+    span: 24,
+    font: "monospace",
+  });
   ctx.restore();
 }

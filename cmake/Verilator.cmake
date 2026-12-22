@@ -17,7 +17,8 @@ block()
         set(verilator_sdk_arg "-DCMAKE_OSX_SYSROOT:PATH=${CMAKE_OSX_SYSROOT}")
     endif()
 
-    ExternalProject_Add(verilator
+    ExternalProject_Add(
+        verilator
         DEPENDS flex
         PREFIX "${verilator_prefix}"
         DOWNLOAD_DIR "${DOOM_CPU_DOWNLOAD_DIR}"
@@ -29,16 +30,12 @@ block()
         CMAKE_ARGS
             "-DCMAKE_MAKE_PROGRAM:FILEPATH=${NINJA_EXECUTABLE}"
             "-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}"
-            "-DCMAKE_BUILD_TYPE:STRING=Release"
-            "-DCMAKE_INSTALL_PREFIX:PATH=<INSTALL_DIR>"
+            "-DCMAKE_BUILD_TYPE:STRING=Release" "-DCMAKE_INSTALL_PREFIX:PATH=<INSTALL_DIR>"
             "-DBISON_EXECUTABLE:FILEPATH=${BISON_EXECUTABLE}"
             "-DFLEX_EXECUTABLE:FILEPATH=${flex_install_dir}/bin/flex"
             "-DFLEX_INCLUDE_DIR:PATH=${flex_install_dir}/include"
-            "-DPython3_EXECUTABLE:FILEPATH=${Python3_EXECUTABLE}"
-            "-DOBJCACHE_ENABLED:BOOL=OFF"
+            "-DPython3_EXECUTABLE:FILEPATH=${Python3_EXECUTABLE}" "-DOBJCACHE_ENABLED:BOOL=OFF"
             ${verilator_sdk_arg}
-        INSTALL_BYPRODUCTS
-            "<INSTALL_DIR>/bin/verilator"
-            "<INSTALL_DIR>/verilator-config.cmake"
+        INSTALL_BYPRODUCTS "<INSTALL_DIR>/bin/verilator" "<INSTALL_DIR>/verilator-config.cmake"
     )
 endblock()

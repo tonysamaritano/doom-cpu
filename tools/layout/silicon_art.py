@@ -20,11 +20,12 @@ import struct
 import xml.etree.ElementTree as ET
 
 GRID = 0.005
-PIXEL = 1.6          # um: >= metal10 width 0.8 and spacing 1.5
+PIXEL = 1.6  # um: >= metal10 width 0.8 and spacing 1.5
 ART_LAYER = "metal10"
 GDS_LAYER = (29, 0)  # FreePDK45.lyt metal10 drawing
 BOUNDARY_LAYER = (235, 0)  # FreePDK45.lyt OUTLINE
 METALS = [f"metal{i}" for i in range(1, 11)]
+
 
 def svg_contours(path):
     """Closed straight-line contours of a single-path SVG (M/L/Z, absolute or relative)."""
@@ -148,9 +149,19 @@ def write_if_changed(path, data):
 
 
 def write_lef(path, name, size, layers, lef_class="BLOCK"):
-    out = ["VERSION 5.8 ;", 'BUSBITCHARS "[]" ;', 'DIVIDERCHAR "/" ;', "", f"MACRO {name}",
-           f"  CLASS {lef_class} ;", f"  FOREIGN {name} 0 0 ;", "  ORIGIN 0 0 ;",
-           f"  SIZE {q(size[0])} BY {q(size[1])} ;", "  SYMMETRY X Y ;", "  OBS"]
+    out = [
+        "VERSION 5.8 ;",
+        'BUSBITCHARS "[]" ;',
+        'DIVIDERCHAR "/" ;',
+        "",
+        f"MACRO {name}",
+        f"  CLASS {lef_class} ;",
+        f"  FOREIGN {name} 0 0 ;",
+        "  ORIGIN 0 0 ;",
+        f"  SIZE {q(size[0])} BY {q(size[1])} ;",
+        "  SYMMETRY X Y ;",
+        "  OBS",
+    ]
     for layer, boxes in layers.items():
         out.append(f"    LAYER {layer} ;")
         out += [f"      RECT {' '.join(q(v) for v in box)} ;" for box in boxes]
@@ -182,15 +193,26 @@ def write_gds(path, name, size, boxes):
         return record(kind, data + (b"\0" if len(data) % 2 else b""))
 
     date = struct.pack(">12h", 2026, 1, 1, 0, 0, 0, 2026, 1, 1, 0, 0, 0)
-    out = [record(0x0002, struct.pack(">h", 600)), record(0x0102, date), string(0x0206, "RISC_DOOM_ART"),
-           record(0x0305, gds_real(0.001) + gds_real(1e-9)), record(0x0502, date), string(0x0606, name)]
+    out = [
+        record(0x0002, struct.pack(">h", 600)),
+        record(0x0102, date),
+        string(0x0206, "RISC_DOOM_ART"),
+        record(0x0305, gds_real(0.001) + gds_real(1e-9)),
+        record(0x0502, date),
+        string(0x0606, name),
+    ]
     polygons = [(GDS_LAYER, box) for box in boxes]
     polygons.append((BOUNDARY_LAYER, (0, 0, *size)))
     for (layer, datatype), (x0, y0, x1, y1) in polygons:
         pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
         xy = b"".join(struct.pack(">2i", round(x * 1000), round(y * 1000)) for x, y in pts)
-        out += [record(0x0800), record(0x0D02, struct.pack(">h", layer)),
-                record(0x0E02, struct.pack(">h", datatype)), record(0x1003, xy), record(0x1100)]
+        out += [
+            record(0x0800),
+            record(0x0D02, struct.pack(">h", layer)),
+            record(0x0E02, struct.pack(">h", datatype)),
+            record(0x1003, xy),
+            record(0x1100),
+        ]
     out += [record(0x0700), record(0x0400)]
     write_if_changed(path, b"".join(out))
 
@@ -223,11 +245,21 @@ def seal_ring(path, die, band=6.0, edge=1.0):
             bottom.append((i * step, j * step, (i + 1) * step, (j + 1) * step))
             bottom.append((length - (i + 1) * step, j * step, length - i * step, (j + 1) * step))
     side = [(0, 0, band, h - 2 * (edge + band))]
-    macros = [("RD_SEALRING_H", (length, band), bottom), ("RD_SEALRING_V", (band, side[0][3]), side)]
+    macros = [
+        ("RD_SEALRING_H", (length, band), bottom),
+        ("RD_SEALRING_V", (band, side[0][3]), side),
+    ]
     out = ["VERSION 5.8 ;", 'BUSBITCHARS "[]" ;', 'DIVIDERCHAR "/" ;', ""]
     for name, size, boxes in macros:
-        out += [f"MACRO {name}", "  CLASS COVER ;", f"  FOREIGN {name} 0 0 ;", "  ORIGIN 0 0 ;",
-                f"  SIZE {q(size[0])} BY {q(size[1])} ;", "  SYMMETRY X Y ;", "  OBS"]
+        out += [
+            f"MACRO {name}",
+            "  CLASS COVER ;",
+            f"  FOREIGN {name} 0 0 ;",
+            "  ORIGIN 0 0 ;",
+            f"  SIZE {q(size[0])} BY {q(size[1])} ;",
+            "  SYMMETRY X Y ;",
+            "  OBS",
+        ]
         for layer in METALS:
             out.append(f"    LAYER {layer} ;")
             out += [f"      RECT {' '.join(q(v) for v in box)} ;" for box in boxes]
@@ -237,7 +269,9 @@ def seal_ring(path, die, band=6.0, edge=1.0):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--logo", type=Path, required=True)
     parser.add_argument("--width-px", type=int, default=120)
     parser.add_argument("--name", default="RD_SILICON_ART")

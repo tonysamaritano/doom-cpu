@@ -17,10 +17,10 @@ from pathlib import Path
 import sys
 
 GRID = 0.005
-WIDTH = 30.0   # pad pitch along the ring
+WIDTH = 30.0  # pad pitch along the ring
 DEPTH = 100.0  # die edge to core-facing edge
 FILLERS = (10, 5, 2, 1)
-BOND = (2.0, 6.0, 28.0, 56.0)       # bond pad opening on metal10, pad coordinates
+BOND = (2.0, 6.0, 28.0, 56.0)  # bond pad opening on metal10, pad coordinates
 LANDING = (10.0, 26.0, 20.0, 36.0)  # pad pin under the bond pad
 # Abutting ring buses on metal7/metal8, outermost first.
 RAILS = (("VSSIO", 58.0, 64.0), ("VDDIO", 66.0, 72.0), ("VSS", 76.0, 82.0), ("VDD", 84.0, 90.0))
@@ -94,7 +94,9 @@ def body(width, kind):
         shapes["metal2"] += stripes(1.0, y0, width - 1.0, y1, 1.2, GAP["metal2"], False)
         shapes["metal3"] += stripes(1.0, y0, width - 1.0, y1, 2.4, GAP["metal3"], True)
         for layer in ("metal4", "metal5", "metal6"):
-            shapes[layer] += stripes(0.6, y0, width - 0.6, y1, (width - 1.2 - GAP[layer]) / 2, GAP[layer], True)
+            shapes[layer] += stripes(
+                0.6, y0, width - 0.6, y1, (width - 1.2 - GAP[layer]) / 2, GAP[layer], True
+            )
     for layer in LOWER:
         shapes[layer].append((0, 28.15, width, 31.85))
         shapes[layer] += [(0, 4.15, 0.45, 56.0), (width - 0.45, 4.15, width, 56.0)]
@@ -148,13 +150,21 @@ def rail_pins(width, skip=()):
             continue
         use = "GROUND" if net.startswith("VSS") else "POWER"
         box = (0, y0, width, y1)
-        lines += pin(net, "INOUT", use, [(None, [("metal7", [box]), ("metal8", [box])])], "ABUTMENT")
+        lines += pin(
+            net, "INOUT", use, [(None, [("metal7", [box]), ("metal8", [box])])], "ABUTMENT"
+        )
     return lines
 
 
 def macro(name, lef_class, width, height, site, lines):
-    head = [f"MACRO {name}", f"  CLASS {lef_class} ;", f"  FOREIGN {name} 0 0 ;", "  ORIGIN 0 0 ;",
-            f"  SIZE {q(width)} BY {q(height)} ;", "  SYMMETRY X Y R90 ;"]
+    head = [
+        f"MACRO {name}",
+        f"  CLASS {lef_class} ;",
+        f"  FOREIGN {name} 0 0 ;",
+        "  ORIGIN 0 0 ;",
+        f"  SIZE {q(width)} BY {q(height)} ;",
+        "  SYMMETRY X Y R90 ;",
+    ]
     if site:
         head.append(f"  SITE {site} ;")
     return head + lines + [f"END {name}", ""]
@@ -164,14 +174,24 @@ def signal_pad(name, kind, core_pin, core_dir, pad_dir):
     x = WIDTH / 2
     access = (x - 0.2, 99.2, x + 0.2, DEPTH)
     lines = pin("PAD", pad_dir, "SIGNAL", [("BUMP", [("metal10", [LANDING])])])
-    lines += pin(core_pin, core_dir, "SIGNAL",
-                 [("CORE", [(layer, [access]) for layer in ("metal2", "metal3", "metal4")])])
+    lines += pin(
+        core_pin,
+        core_dir,
+        "SIGNAL",
+        [("CORE", [(layer, [access]) for layer in ("metal2", "metal3", "metal4")])],
+    )
     lines += rail_pins(WIDTH)
     shapes = body(WIDTH, kind)
     # Thin strap from the bond pad landing down to the driver.
     shapes["metal9"] = [(x - 2.0, LANDING[3], x + 2.0, 57.0), (x - 0.8, 90.5, x + 0.8, 97.0)]
-    return macro(name, "PAD " + ("INPUT" if kind == "in" else "OUTPUT"), WIDTH, DEPTH, "RDIO45_SITE",
-                 lines + obs(shapes))
+    return macro(
+        name,
+        "PAD " + ("INPUT" if kind == "in" else "OUTPUT"),
+        WIDTH,
+        DEPTH,
+        "RDIO45_SITE",
+        lines + obs(shapes),
+    )
 
 
 def supply_pad(name, net):
@@ -197,30 +217,61 @@ def corner():
     for net, o0, o1 in RAILS:
         use = "GROUND" if net.startswith("VSS") else "POWER"
         boxes = [(o0, o0, size, o1), (o0, o0, o1, size)]
-        lines += pin(net, "INOUT", use, [(None, [("metal7", boxes), ("metal8", boxes)])], "ABUTMENT")
+        lines += pin(
+            net, "INOUT", use, [(None, [("metal7", boxes), ("metal8", boxes)])], "ABUTMENT"
+        )
     shapes = {layer: [(0, 0, size, 4.0), (0, 4.0, 4.0, size)] for layer in LOWER}
     for layer in LOWER:
         gap = GAP[layer]
-        shapes[layer] += stripes(4.0 + gap, 4.0 + gap, size, CORE_EDGE, 3.2, gap, layer in ("metal2", "metal4", "metal6"))
-    return macro("RDIO45_CORNER", "ENDCAP BOTTOMLEFT", size, size, "RDIO45_CSITE", lines + obs(shapes))
+        shapes[layer] += stripes(
+            4.0 + gap, 4.0 + gap, size, CORE_EDGE, 3.2, gap, layer in ("metal2", "metal4", "metal6")
+        )
+    return macro(
+        "RDIO45_CORNER", "ENDCAP BOTTOMLEFT", size, size, "RDIO45_CSITE", lines + obs(shapes)
+    )
 
 
 def filler(width):
     lines = rail_pins(width)
-    return macro(f"RDIO45_FILL{width}", "PAD SPACER", width, DEPTH, "RDIO45_SITE", lines + obs(body(width, "fill")))
+    return macro(
+        f"RDIO45_FILL{width}",
+        "PAD SPACER",
+        width,
+        DEPTH,
+        "RDIO45_SITE",
+        lines + obs(body(width, "fill")),
+    )
 
 
 def bond_pad():
     w, h = BOND[2] - BOND[0], BOND[3] - BOND[1]
-    lines = pin("PAD", "INOUT", "SIGNAL", [(None, [("metal10", [(0, 0, w, h)]), ("metal9", [(1.0, 1.0, w - 1.0, h - 1.0)])])])
+    lines = pin(
+        "PAD",
+        "INOUT",
+        "SIGNAL",
+        [(None, [("metal10", [(0, 0, w, h)]), ("metal9", [(1.0, 1.0, w - 1.0, h - 1.0)])])],
+    )
     return macro("RDIO45_BOND", "COVER", w, h, None, lines)
 
 
 def lef():
     out = [HEADER, "VERSION 5.8 ;", 'BUSBITCHARS "[]" ;', 'DIVIDERCHAR "/" ;', ""]
-    out += ["SITE RDIO45_SITE", "  CLASS PAD ;", "  SYMMETRY Y ;", f"  SIZE 1.000 BY {q(DEPTH)} ;", "END RDIO45_SITE", ""]
-    out += ["SITE RDIO45_CSITE", "  CLASS PAD ;", "  SYMMETRY Y ;", f"  SIZE {q(DEPTH)} BY {q(DEPTH)} ;",
-            "END RDIO45_CSITE", ""]
+    out += [
+        "SITE RDIO45_SITE",
+        "  CLASS PAD ;",
+        "  SYMMETRY Y ;",
+        f"  SIZE 1.000 BY {q(DEPTH)} ;",
+        "END RDIO45_SITE",
+        "",
+    ]
+    out += [
+        "SITE RDIO45_CSITE",
+        "  CLASS PAD ;",
+        "  SYMMETRY Y ;",
+        f"  SIZE {q(DEPTH)} BY {q(DEPTH)} ;",
+        "END RDIO45_CSITE",
+        "",
+    ]
     out += signal_pad("RDIO45_IN", "in", "Y", "OUTPUT", "INPUT")
     out += signal_pad("RDIO45_OUT", "out", "A", "INPUT", "OUTPUT")
     for net in ("VDD", "VSS", "VDDIO", "VSSIO"):
@@ -295,15 +346,33 @@ CELL = """\
 
 def liberty():
     area = f"{WIDTH * DEPTH:.1f}"
-    cells = CELL.format(name="RDIO45_IN", area=area, input="PAD", output="Y", cap="2.0", max_cap="60.0",
-                        delay="0.600", slew="0.080")
-    cells += CELL.format(name="RDIO45_OUT", area=area, input="A", output="PAD", cap="4.0", max_cap="5000.0",
-                         delay="1.800", slew="0.500")
+    cells = CELL.format(
+        name="RDIO45_IN",
+        area=area,
+        input="PAD",
+        output="Y",
+        cap="2.0",
+        max_cap="60.0",
+        delay="0.600",
+        slew="0.080",
+    )
+    cells += CELL.format(
+        name="RDIO45_OUT",
+        area=area,
+        input="A",
+        output="PAD",
+        cap="4.0",
+        max_cap="5000.0",
+        delay="1.800",
+        slew="0.500",
+    )
     return LIBERTY.replace("@CELLS@", cells)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("output", type=Path, help="directory for rdio45.lef and rdio45.lib")
     parser.add_argument("--check", action="store_true", help="fail if the committed files differ")
     args = parser.parse_args()

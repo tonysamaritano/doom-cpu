@@ -22,10 +22,16 @@ function(doom_cpu_add_microarch_sweep ladder image benchmark)
     get_property(rungs GLOBAL PROPERTY "${prefix}.RUNGS")
     get_property(final GLOBAL PROPERTY "${prefix}.FINAL")
     list(GET rungs 0 start)
-    set(manifest "rung\tindex\tlabel\tkind\tcommit\tdelta\tprofile\tflags\tsim\tmarch\tmattr\tstats\ttop\txc7_stats\txc7_memories\txc7_macros\n")
+    set(manifest
+        "rung\tindex\tlabel\tkind\tcommit\tdelta\tprofile\tflags\tsim\tmarch\tmattr\tstats\ttop\txc7_stats\txc7_memories\txc7_macros\n"
+    )
     set(sweep_inputs "")
     foreach(rung IN LISTS rungs)
-        foreach(field IN ITEMS INDEX LABEL KIND COMMIT DELTA)
+        foreach(
+            field
+            IN
+            ITEMS INDEX LABEL KIND COMMIT DELTA
+        )
             get_property(${field} GLOBAL PROPERTY "${prefix}.${rung}.${field}")
         endforeach()
         list(JOIN DELTA ", " DELTA)
@@ -44,8 +50,10 @@ function(doom_cpu_add_microarch_sweep ladder image benchmark)
         list(JOIN xc7_macros "," xc7_macros)
         get_property(march GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${rung}.MARCH")
         get_property(mattr GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${rung}.MATTR")
-        string(APPEND manifest
-            "${rung}\t${INDEX}\t${LABEL}\t${KIND}\t${COMMIT}\t${DELTA}\t${profile}\t${flags}\t${sim}\t${march}\t${mattr}\t${stats}\t${top}\t${xc7_stats}\t${xc7_memories}\t${xc7_macros}\n")
+        string(
+            APPEND manifest
+            "${rung}\t${INDEX}\t${LABEL}\t${KIND}\t${COMMIT}\t${DELTA}\t${profile}\t${flags}\t${sim}\t${march}\t${mattr}\t${stats}\t${top}\t${xc7_stats}\t${xc7_memories}\t${xc7_macros}\n"
+        )
         list(APPEND sweep_inputs "${runner}" "${synthesis}" "${estimate}")
     endforeach()
     file(CONFIGURE OUTPUT "${directory}/rungs.tsv" CONTENT "@manifest@" @ONLY)
@@ -54,15 +62,36 @@ function(doom_cpu_add_microarch_sweep ladder image benchmark)
     foreach(field IN ITEMS ROM ELF MARCH MATTR)
         get_target_property(image_${field} "${image}" "DOOM_CPU_FIRMWARE_${field}")
     endforeach()
-    foreach(field IN ITEMS RECEIPT SIMULATOR PROFILE FRAMES WATCHDOG)
+    foreach(
+        field
+        IN
+        ITEMS RECEIPT SIMULATOR PROFILE FRAMES WATCHDOG
+    )
         get_target_property(base_${field} "${benchmark}" "DOOM_CPU_BENCHMARK_${field}")
     endforeach()
     set(checker "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/microarch_sweep.py")
-    set(common_command "${Python3_EXECUTABLE}" -B "${checker}"
-        --manifest "${directory}/rungs.tsv" --final "${final}"
-        --rom "${image_ROM}" --elf "${image_ELF}" --march "${image_MARCH}" "--mattr=${image_MATTR}"
-        --objdump "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
-        --reference "$<TARGET_FILE:doomgeneric_index_reference>" --wad "${doomgeneric_wad}")
+    set(common_command
+        "${Python3_EXECUTABLE}"
+        -B
+        "${checker}"
+        --manifest
+        "${directory}/rungs.tsv"
+        --final
+        "${final}"
+        --rom
+        "${image_ROM}"
+        --elf
+        "${image_ELF}"
+        --march
+        "${image_MARCH}"
+        "--mattr=${image_MATTR}"
+        --objdump
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+        --reference
+        "$<TARGET_FILE:doomgeneric_index_reference>"
+        --wad
+        "${doomgeneric_wad}"
+    )
     doom_cpu_index_benchmark_flags("${base_PROFILE}" base_flags)
     list(JOIN base_flags " " base_flags)
     set(firmware_inputs ${image} doomgeneric_index_reference doomgeneric-wad llvm-objdump)
@@ -78,17 +107,32 @@ function(doom_cpu_add_microarch_sweep ladder image benchmark)
     else()
         set(pin "")
     endif()
-    add_custom_target("${target}"
-        COMMAND ${common_command} ${pin} ${variant_area} --output "${directory}"
-            --base-receipt "${base_RECEIPT}" --base-sim "${base_SIMULATOR}"
-            "--base-flags=${base_flags}" --base-profile "${base_PROFILE}" --base-frames "${base_FRAMES}" --base-watchdog "${base_WATCHDOG}"
+    add_custom_target(
+        "${target}"
+        COMMAND
+            ${common_command} ${pin} ${variant_area} --output "${directory}" --base-receipt
+            "${base_RECEIPT}" --base-sim "${base_SIMULATOR}" "--base-flags=${base_flags}"
+            --base-profile "${base_PROFILE}" --base-frames "${base_FRAMES}" --base-watchdog
+            "${base_WATCHDOG}"
         DEPENDS ${sweep_inputs} ${firmware_inputs} "${benchmark}"
-        USES_TERMINAL VERBATIM)
+        USES_TERMINAL
+        VERBATIM
+    )
 
     if(BUILD_TESTING)
-        add_dependencies(doom-test-inputs ${firmware_inputs} "${start}${suffix}-index-bench-sim" "${final}${suffix}-index-bench-sim")
-        add_test(NAME "doom.ladder.${ladder}${suffix}.smoke"
-            COMMAND ${common_command} --output "${directory}/smoke" --smoke)
-        set_tests_properties("doom.ladder.${ladder}${suffix}.smoke" PROPERTIES LABELS doom TIMEOUT 600)
+        add_dependencies(
+            doom-test-inputs
+            ${firmware_inputs}
+            "${start}${suffix}-index-bench-sim"
+            "${final}${suffix}-index-bench-sim"
+        )
+        add_test(
+            NAME "doom.ladder.${ladder}${suffix}.smoke"
+            COMMAND ${common_command} --output "${directory}/smoke" --smoke
+        )
+        set_tests_properties(
+            "doom.ladder.${ladder}${suffix}.smoke"
+            PROPERTIES LABELS doom TIMEOUT 600
+        )
     endif()
 endfunction()

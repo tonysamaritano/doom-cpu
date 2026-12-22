@@ -1,4 +1,5 @@
 """Add isolated metal10 signature fill to a routed Nangate45 viewer bundle."""
+
 import argparse
 from pathlib import Path
 import re
@@ -22,13 +23,19 @@ def artwork(path, units, die):
         raise ValueError("Die is too narrow for the signature")
     lettering = db.Region()
     for left, bottom, right, top in rectangles(grid):
-        lettering.insert(db.Box(x0 + round(left * units), y0 + round(bottom * units),
-                                x0 + round(right * units), y0 + round(top * units)))
+        lettering.insert(
+            db.Box(
+                x0 + round(left * units),
+                y0 + round(bottom * units),
+                x0 + round(right * units),
+                y0 + round(top * units),
+            )
+        )
     field = db.Region()
     for y in range(y0, y0 + round(len(grid) * PIXEL * units), pitch):
-        for x in range(die.left + 3*units, die.right - 3*units, pitch):
+        for x in range(die.left + 3 * units, die.right - 3 * units, pitch):
             field.insert(db.Box(x, y, x + width, y + width))
-    return (lettering + field.not_interacting(lettering.sized(2*units))).merged()
+    return (lettering + field.not_interacting(lettering.sized(2 * units))).merged()
 
 
 def read_metal(path, lefs, units, keepout=None):
@@ -48,6 +55,7 @@ def read_metal(path, lefs, units, keepout=None):
             metal += db.Region(layout.top_cell().begin_shapes_rec(layer))
     return metal.merged()
 
+
 def sign(bundle, output, svg):
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output) as tmp, ZipFile(bundle) as src:
@@ -58,7 +66,7 @@ def sign(bundle, output, svg):
                 p = work / Path(name).name
                 p.write_bytes(src.read(name))
                 lefs.append(p)
-        name, = [n for n in src.namelist() if n.endswith(".def")]
+        (name,) = [n for n in src.namelist() if n.endswith(".def")]
         path = work / Path(name).name
         original = src.read(name).decode()
         path.write_text(original)
@@ -77,7 +85,10 @@ def sign(bundle, output, svg):
             raise ValueError("Artwork overlaps the original die keepout")
         if not (existing & shapes.sized(1600 * factor)).is_empty():
             raise ValueError("Signature conflicts with existing top metal")
-        if not shapes.width_check(800 * factor).is_empty() or not shapes.space_check(1500 * factor).is_empty():
+        if (
+            not shapes.width_check(800 * factor).is_empty()
+            or not shapes.space_check(1500 * factor).is_empty()
+        ):
             raise ValueError("Signature failed Nangate45 metal10 width/spacing checks")
         fills = []
         for shape in shapes.decompose_trapezoids().each():
@@ -102,7 +113,12 @@ def sign(bundle, output, svg):
         gds.write(str(mask))
         check = db.Layout()
         check.read(str(mask))
-        if check.dbu != gds.dbu or not (db.Region(check.top_cell().begin_shapes_rec(check.layer(29, 0))) ^ shapes).is_empty():
+        if (
+            check.dbu != gds.dbu
+            or not (
+                db.Region(check.top_cell().begin_shapes_rec(check.layer(29, 0))) ^ shapes
+            ).is_empty()
+        ):
             raise ValueError("Reread GDS differs from signed DEF")
         archive = work / "signed-viewer.zip"
         with ZipFile(archive, "w", ZIP_DEFLATED) as out:
@@ -112,6 +128,7 @@ def sign(bundle, output, svg):
         for p in (path, mask, archive):
             p.replace(output / p.name)
         print(f"{svg.name}: verified {len(fills)} metal10 rectangles in DEF and GDS layer 29/0")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

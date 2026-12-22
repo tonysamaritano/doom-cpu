@@ -12,9 +12,9 @@ case "$1" in
     prediction) rtl=cb89aaf12a97bfac9cf430e931a4fdd641a3c05e ;;
     *) usage ;;
 esac
-case "$2" in rd32i|rd32imd) ;; *) usage ;; esac
-case "$3" in 1|2|3) ;; *) usage ;; esac
-case "${4-}" in ''|--configure-only) ;; *) usage ;; esac
+case "$2" in rd32i | rd32imd) ;; *) usage ;; esac
+case "$3" in 1 | 2 | 3) ;; *) usage ;; esac
+case "${4-}" in '' | --configure-only) ;; *) usage ;; esac
 
 flow=a16b7fec9eb5e75660af4f4b5246a1d0d8846ed8
 root=$(git rev-parse --show-toplevel)
@@ -27,7 +27,7 @@ tar xf "$run/flow.tar" -C "$run/source"
 git -C "$root" archive --output="$run/rtl.tar" "$rtl" rtl/cores/risc_doom
 tar xf "$run/rtl.tar" -C "$run/source"
 target="risc-doom-core-$2-nangate45-characterization"
-printf 'flow=%s\ncore=%s\nseed=%s\ntarget=%s\n' "$flow" "$rtl" "$3" "$target" > "$run/replay.txt"
+printf 'flow=%s\ncore=%s\nseed=%s\ntarget=%s\n' "$flow" "$rtl" "$3" "$target" >"$run/replay.txt"
 cd "$run/source"
 cmake --preset default "-DDOOM_CPU_CORE_CHAR_PLACEMENT_SEED=$3"
 echo "Replay inputs and outputs: $run"

@@ -30,8 +30,15 @@ def read_coverage(path):
     return counts
 
 
-def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
-         report_only_toggle=False, unreachable_points=()):
+def main(
+    output_dir,
+    rtl_sources,
+    input_files,
+    required_kinds,
+    stable_bits=(),
+    report_only_toggle=False,
+    unreachable_points=(),
+):
     if not input_files:
         raise ValueError("Provide at least one test coverage file")
 
@@ -73,7 +80,9 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
         for line in range(first, last + 1):
             location = (source, line, kind, name)
             if location in unreachable_locations:
-                raise ValueError(f"{source}:{line}: overlapping unreachable exclusions for {kind} {name}")
+                raise ValueError(
+                    f"{source}:{line}: overlapping unreachable exclusions for {kind} {name}"
+                )
             unreachable_locations[location] = exclusion
     seen_unreachable = {}
     for key, hits in counts.items():
@@ -95,16 +104,16 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
         exception = unreachable_locations.get((source, line, kind, point[1]))
         if exception is not None:
             if hits or exception in seen_unreachable:
-                raise ValueError(f"Expected one unreachable counter: {source.name}:{line} {kind} {point[1]}")
+                raise ValueError(
+                    f"Expected one unreachable counter: {source.name}:{line} {kind} {point[1]}"
+                )
             seen_unreachable[exception] = (source, line, kind, point[1])
             continue
         if hits:
             covered[kind] += 1
             covered_by_source[source, kind] += 1
         else:
-            misses.append(
-                (source.name, line, int(fields.get("n", 0)), kind, point[1])
-            )
+            misses.append((source.name, line, int(fields.get("n", 0)), kind, point[1]))
 
     merged = [HEADER]
     merged.extend(f"C '{key}' {hits}" for key, hits in sorted(counts.items()))
@@ -121,15 +130,15 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
         summary.extend(f"  {source.name} {point}" for source, point in sorted(seen_stable))
     if seen_unreachable:
         summary.append(f"Expected unreachable points: {len(seen_unreachable)}")
-        summary.extend(f"  {source.name}:{line} {kind} {name}"
-                       for source, line, kind, name in sorted(seen_unreachable.values()))
+        summary.extend(
+            f"  {source.name}:{line} {kind} {name}"
+            for source, line, kind, name in sorted(seen_unreachable.values())
+        )
     details = [
         f"{source}:{line}:{column} {kind} {point}"
         for source, line, column, kind, point in sorted(misses)
     ]
-    (output_dir / "report.txt").write_text(
-        "\n".join(summary + details) + "\n", encoding="utf-8"
-    )
+    (output_dir / "report.txt").write_text("\n".join(summary + details) + "\n", encoding="utf-8")
     print("\n".join(summary))
 
     if not expected_files or files_seen != expected_files:
@@ -140,11 +149,17 @@ def main(output_dir, rtl_sources, input_files, required_kinds, stable_bits=(),
             raise ValueError(f"No {kind} coverage points")
     failures = [point for point in misses if not report_only_toggle or point[3] != "toggle"]
     if failures:
-        raise ValueError(f"{len(failures)} uncovered coverage points. See {output_dir / 'report.txt'}")
+        raise ValueError(
+            f"{len(failures)} uncovered coverage points. See {output_dir / 'report.txt'}"
+        )
     if seen_stable != stable_points:
-        raise ValueError(f"Expected stable coverage points missing: {sorted(stable_points - seen_stable)}")
+        raise ValueError(
+            f"Expected stable coverage points missing: {sorted(stable_points - seen_stable)}"
+        )
     if seen_unreachable.keys() != unreachable:
-        raise ValueError(f"Expected unreachable coverage points missing: {sorted(unreachable - seen_unreachable.keys())}")
+        raise ValueError(
+            f"Expected unreachable coverage points missing: {sorted(unreachable - seen_unreachable.keys())}"
+        )
 
 
 if __name__ == "__main__":
@@ -153,16 +168,37 @@ if __name__ == "__main__":
     parser.add_argument("input_files", type=Path, nargs="+")
     parser.add_argument("--rtl-sources", type=Path, nargs="+", required=True)
     parser.add_argument("--require-kinds", nargs="+", default=["line", "branch", "expr", "toggle"])
-    parser.add_argument("--stable-bit", nargs=2, action="append", default=[],
-                        metavar=("SOURCE", "BIT"), help="Require both toggle counters for this bit to be zero")
-    parser.add_argument("--report-only-toggle", action="store_true",
-                        help="Report toggle coverage without requiring every data bit to switch")
-    parser.add_argument("--unreachable-point", nargs=4, action="append", default=[],
-                        metavar=("SOURCE", "STATEMENT", "KIND", "NAME"),
-                        help="Require one matching counter to be present and unhit")
+    parser.add_argument(
+        "--stable-bit",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("SOURCE", "BIT"),
+        help="Require both toggle counters for this bit to be zero",
+    )
+    parser.add_argument(
+        "--report-only-toggle",
+        action="store_true",
+        help="Report toggle coverage without requiring every data bit to switch",
+    )
+    parser.add_argument(
+        "--unreachable-point",
+        nargs=4,
+        action="append",
+        default=[],
+        metavar=("SOURCE", "STATEMENT", "KIND", "NAME"),
+        help="Require one matching counter to be present and unhit",
+    )
     args = parser.parse_args()
     try:
-        main(args.output_dir, args.rtl_sources, args.input_files, args.require_kinds, args.stable_bit,
-             args.report_only_toggle, args.unreachable_point)
+        main(
+            args.output_dir,
+            args.rtl_sources,
+            args.input_files,
+            args.require_kinds,
+            args.stable_bit,
+            args.report_only_toggle,
+            args.unreachable_point,
+        )
     except (KeyError, OSError, ValueError) as error:
         sys.exit(str(error))

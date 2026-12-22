@@ -149,21 +149,27 @@ def compare(directory, first_frame, frame_count, display_event):
                     predicted.append((plane, y, x1, x2, fields))
             for index, (prediction, event) in enumerate(zip_longest(predicted, captured)):
                 if prediction is None or event is None:
-                    raise ValueError(f"Frame {frame} has {len(predicted)} predicted and "
-                                     f"{len(captured)} observed span commands")
+                    raise ValueError(
+                        f"Frame {frame} has {len(predicted)} predicted and "
+                        f"{len(captured)} observed span commands"
+                    )
                 plane, y, x1, x2, fields = prediction
                 observed = parse_command(event)
                 if fields != observed:
-                    differences = ", ".join(f"{field} expected {expected:#x} got {actual:#x}"
-                                            for field, expected, actual
-                                            in zip(FIELDS, fields, observed)
-                                            if expected != actual)
-                    raise ValueError(f"Frame {frame}, plane {plane['id']}, span {index}: "
-                                     f"{differences}")
+                    differences = ", ".join(
+                        f"{field} expected {expected:#x} got {actual:#x}"
+                        for field, expected, actual in zip(FIELDS, fields, observed)
+                        if expected != actual
+                    )
+                    raise ValueError(
+                        f"Frame {frame}, plane {plane['id']}, span {index}: {differences}"
+                    )
                 cycle = int(event["cycle"])
                 if not plane["begin_cycle"] <= cycle <= plane["end_cycle"]:
-                    raise ValueError(f"Frame {frame}, plane {plane['id']}, span {index} "
-                                     f"falls outside its visplane cycle interval")
+                    raise ValueError(
+                        f"Frame {frame}, plane {plane['id']}, span {index} "
+                        f"falls outside its visplane cycle interval"
+                    )
                 writer.writerow((frame, plane["id"], y, x1, x2, cycle) + fields)
                 counts["pixels"] += x2 - x1 + 1
             counts["frames"] += 1

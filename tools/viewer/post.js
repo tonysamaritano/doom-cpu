@@ -8,16 +8,31 @@ function bloomPost(renderer, width, height, { threshold = 0.95 } = {}) {
   const hdr = { type: THREE.HalfFloatType };
   const plate = new THREE.WebGLRenderTarget(width, height, { ...hdr, samples: 4 });
   const divisors = [2, 4, 8, 16, 32];
-  const levels = divisors.map(d => [0, 1].map(() =>
-    new THREE.WebGLRenderTarget(Math.ceil(width / d), Math.ceil(height / d), { ...hdr, depthBuffer: false })));
-  const quadScene = new THREE.Scene(), quadCamera = new THREE.Camera();
+  const levels = divisors.map((d) =>
+    [0, 1].map(
+      () =>
+        new THREE.WebGLRenderTarget(Math.ceil(width / d), Math.ceil(height / d), {
+          ...hdr,
+          depthBuffer: false,
+        }),
+    ),
+  );
+  const quadScene = new THREE.Scene(),
+    quadCamera = new THREE.Camera();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), []);
   quad.frustumCulled = false;
   quadScene.add(quad);
-  const vertexShader = "varying vec2 uv0; void main() { uv0 = uv; gl_Position = vec4(position.xy, 0., 1.); }";
+  const vertexShader =
+    "varying vec2 uv0; void main() { uv0 = uv; gl_Position = vec4(position.xy, 0., 1.); }";
   const blur = new THREE.ShaderMaterial({
-    vertexShader, depthTest: false, depthWrite: false,
-    uniforms: { source: { value: null }, stride: { value: new THREE.Vector2() }, threshold: { value: -1 } },
+    vertexShader,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      source: { value: null },
+      stride: { value: new THREE.Vector2() },
+      threshold: { value: -1 },
+    },
     fragmentShader: `
       varying vec2 uv0;
       uniform sampler2D source;
@@ -32,14 +47,19 @@ function bloomPost(renderer, width, height, { threshold = 0.95 } = {}) {
       void main() {
         vec3 c = 0.2270 * tap(0.) + 0.3162 * (tap(1.385) + tap(-1.385)) + 0.0703 * (tap(3.231) + tap(-3.231));
         gl_FragColor = vec4(c, 1.);
-      }`
+      }`,
   });
   const composite = new THREE.ShaderMaterial({
-    vertexShader, depthTest: false, depthWrite: false,
+    vertexShader,
+    depthTest: false,
+    depthWrite: false,
     uniforms: {
-      plate: { value: plate.texture }, strength: { value: 1 }, fade: { value: 1 }, haze: { value: 1 },
+      plate: { value: plate.texture },
+      strength: { value: 1 },
+      fade: { value: 1 },
+      haze: { value: 1 },
       grainSeed: { value: 0 },
-      ...Object.fromEntries(levels.map(([, b], i) => ["g" + i, { value: b.texture }]))
+      ...Object.fromEntries(levels.map(([, b], i) => ["g" + i, { value: b.texture }])),
     },
     fragmentShader: `
       varying vec2 uv0;
@@ -60,7 +80,7 @@ function bloomPost(renderer, width, height, { threshold = 0.95 } = {}) {
         c += (n - 0.5) * 0.012;
         gl_FragColor = vec4(max(c, 0.), 1.);
         #include <colorspace_fragment>
-      }`
+      }`,
   });
   function pass(material, target) {
     quad.material = material;
@@ -78,7 +98,9 @@ function bloomPost(renderer, width, height, { threshold = 0.95 } = {}) {
     setSize(w, h) {
       if (w === plate.width && h === plate.height) return;
       plate.setSize(w, h);
-      levels.forEach((pair, i) => pair.forEach(t => t.setSize(Math.ceil(w / divisors[i]), Math.ceil(h / divisors[i]))));
+      levels.forEach((pair, i) =>
+        pair.forEach((t) => t.setSize(Math.ceil(w / divisors[i]), Math.ceil(h / divisors[i]))),
+      );
     },
     render(scene, camera, { strength = 1, fade = 1, haze = 1, seed = 0 } = {}) {
       renderer.setRenderTarget(plate);
@@ -100,6 +122,6 @@ function bloomPost(renderer, width, height, { threshold = 0.95 } = {}) {
       composite.uniforms.haze.value = haze;
       composite.uniforms.grainSeed.value = seed;
       pass(composite, null);
-    }
+    },
   };
 }

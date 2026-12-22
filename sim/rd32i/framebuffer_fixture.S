@@ -4,15 +4,15 @@
 
     /* Two RGB565 pixels per row, with a six-byte stride from SRAM0 + 2. */
     li    r3, SRAM0_BASE
-    li    r4, 0xf800       /* Red */
+    li    r4, 0xf800        /* Red */
     sh    r4, 2(r3)
-    li    r4, 0x07e0       /* Green */
+    li    r4, 0x07e0        /* Green */
     sh    r4, 4(r3)
-    li    r4, 0x1234       /* Row padding */
+    li    r4, 0x1234        /* Row padding */
     sh    r4, 6(r3)
-    li    r4, 0x001f       /* Blue */
+    li    r4, 0x001f        /* Blue */
     sh    r4, 8(r3)
-    li    r4, 0xffff       /* White */
+    li    r4, 0xffff        /* White */
     sh    r4, 10(r3)
 
     /* Send a similar line, the exact stop line, and a byte after the stop. */

@@ -13,8 +13,23 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = "20.1.8"
 EXTENSIONS = {
-    ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp",
-    ".m", ".mm", ".metal", ".v", ".vh", ".sv", ".svh",
+    ".c",
+    ".cc",
+    ".cpp",
+    ".cxx",
+    ".h",
+    ".hh",
+    ".hpp",
+    ".hxx",
+    ".inl",
+    ".ipp",
+    ".m",
+    ".mm",
+    ".metal",
+    ".v",
+    ".vh",
+    ".sv",
+    ".svh",
 }
 
 
@@ -44,7 +59,7 @@ def main():
 
     options = ["--dry-run", "--Werror"] if args.mode == "check" else ["-i"]
     for offset in range(0, len(files), 100):
-        batch = files[offset:offset + 100]
+        batch = files[offset : offset + 100]
         command = [formatter, f"--style=file:{ROOT / '.clang-format'}", *options, "--", *batch]
         result = subprocess.run(command, cwd=ROOT)
         if result.returncode:

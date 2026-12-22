@@ -11,9 +11,11 @@ foreach(suite IN ITEMS edges bits random)
     set_tests_properties(risc_doom.alu.${suite} PROPERTIES FIXTURES_SETUP alu_coverage)
 endforeach()
 
-add_test(NAME risc_doom.alu.coverage
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../check_coverage.py"
-        "${coverage_dir}" ${coverage_inputs} --rtl-sources ${design_SOURCES}
-        --require-kinds line toggle
+add_test(
+    NAME risc_doom.alu.coverage
+    COMMAND
+        "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../check_coverage.py"
+        "${coverage_dir}" ${coverage_inputs} --rtl-sources ${design_SOURCES} --require-kinds line
+        toggle
 )
 set_tests_properties(risc_doom.alu.coverage PROPERTIES FIXTURES_REQUIRED alu_coverage)

@@ -24,23 +24,43 @@ function layoutAnchors(layout, groups) {
 function layoutAnchor(layout, name, anchors = layoutAnchors(layout)) {
   if (Object.hasOwn(anchors, name)) return anchors[name];
   const split = name.indexOf(":");
-  const kind = name.slice(0, split), id = name.slice(split + 1);
-  const cell = layout.cells.find(([instance, master]) => instance === id &&
-    (kind === "cell" || layout.macroClass.get(master)?.toLowerCase() === kind));
+  const kind = name.slice(0, split),
+    id = name.slice(split + 1);
+  const cell = layout.cells.find(
+    ([instance, master]) =>
+      instance === id && (kind === "cell" || layout.macroClass.get(master)?.toLowerCase() === kind),
+  );
   if (cell) return [cell[2], cell[3], cell[2] + cell[4], cell[3] + cell[5]];
 }
 
 function anchoredKey(key, layout, anchors) {
   const box = layoutAnchor(layout, key.anchor, anchors);
   if (!box) throw Error("Unknown camera anchor " + key.anchor);
-  const { distance, azimuth = keyDefault(FILM_KEYS, "azimuth"), elevation = keyDefault(FILM_KEYS, "elevation"),
-    targetHeight = keyDefault(FILM_KEYS, "targetHeight") } = key;
-  if ("pos" in key || "look" in key || !Number.isFinite(distance) || distance <= 0 ||
-      !Number.isFinite(targetHeight) || !Number.isFinite(azimuth) || !Number.isFinite(elevation) || elevation < 0 || elevation > 90)
+  const {
+    distance,
+    azimuth = keyDefault(FILM_KEYS, "azimuth"),
+    elevation = keyDefault(FILM_KEYS, "elevation"),
+    targetHeight = keyDefault(FILM_KEYS, "targetHeight"),
+  } = key;
+  if (
+    "pos" in key ||
+    "look" in key ||
+    !Number.isFinite(distance) ||
+    distance <= 0 ||
+    !Number.isFinite(targetHeight) ||
+    !Number.isFinite(azimuth) ||
+    !Number.isFinite(elevation) ||
+    elevation < 0 ||
+    elevation > 90
+  )
     throw Error("Invalid camera pose for " + key.anchor);
-  const rad = Math.PI / 180, horizontal = distance * Math.cos(elevation * rad);
+  const rad = Math.PI / 180,
+    horizontal = distance * Math.cos(elevation * rad);
   const look = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2, targetHeight];
-  const pos = [look[0] + horizontal * Math.sin(azimuth * rad), look[1] - horizontal * Math.cos(azimuth * rad),
-    targetHeight + distance * Math.sin(elevation * rad)];
+  const pos = [
+    look[0] + horizontal * Math.sin(azimuth * rad),
+    look[1] - horizontal * Math.cos(azimuth * rad),
+    targetHeight + distance * Math.sin(elevation * rad),
+  ];
   return { ...key, look, pos };
 }

@@ -4,6 +4,7 @@ Run with Python in an output directory under build/. Pass an OpenRAM source
 checkout at revision 2f7b3866418ac1ce17ad959207a1489033d8c577 as the argument.
 The FreePDK45 library supplies the single-port six-transistor bitcell.
 """
+
 import argparse
 import csv
 import os
@@ -27,12 +28,22 @@ def transform(inst):
 def check_array_connections(spice, mux):
     """Check every storage wordline, differential bitline and column selection."""
     statements = re.sub(r"\n\+ ?", " ", spice).splitlines()
-    instances = {line.split()[0]: line.split()[1:] for line in statements
-                 if line.startswith("X") and line.endswith((" cell_1rw", "_column_mux"))}
+    instances = {
+        line.split()[0]: line.split()[1:]
+        for line in statements
+        if line.startswith("X") and line.endswith((" cell_1rw", "_column_mux"))
+    }
     for col in range(64 * mux):
         bit, select = divmod(col, mux)
         pins = instances[f"XXMUX{col}"][:-1]
-        if pins != [f"bl_{col}", f"br_{col}", f"bl_out_{bit}", f"br_out_{bit}", f"sel_{select}", "gnd"]:
+        if pins != [
+            f"bl_{col}",
+            f"br_{col}",
+            f"bl_out_{bit}",
+            f"br_out_{bit}",
+            f"sel_{select}",
+            "gnd",
+        ]:
             raise ValueError(f"Unexpected column multiplexer at column {col}")
         for row in range(512 // mux):
             pins = instances[f"Xbit_r{row}_c{col}"][:-1]
@@ -43,6 +54,7 @@ def check_array_connections(spice, mux):
 def write_map(sram, separator):
     """Follow OpenRAM's named SPICE hierarchy and compose each physical placement."""
     import gdstk
+
     layout = gdstk.read_gds("icache.gds")
     bitcell = next(cell for cell in layout.cells if cell.name == "cell_1rw")
     nodes = {label.text: [*label.origin, 1] for label in bitcell.labels}
@@ -58,7 +70,9 @@ def write_map(sram, separator):
     check_array_connections(Path("icache.sp").read_text(), mux)
     with open("bitcells.csv", "w", newline="") as stream:
         out = csv.writer(stream)
-        out.writerow(["word", "bit", "row", "column", "instance", "q_x_um", "q_y_um", "qb_x_um", "qb_y_um"])
+        out.writerow(
+            ["word", "bit", "row", "column", "instance", "q_x_um", "q_y_um", "qb_x_um", "qb_y_um"]
+        )
         for word in range(512):
             for bit in range(64):
                 row, select = divmod(word, mux)
@@ -96,8 +110,10 @@ if __name__ == "__main__":
     os.environ["OPENRAM_HOME"] = str(source / "compiler")
     os.environ["OPENRAM_TECH"] = str(source / "technology")
     from common import make_openram_package
+
     make_openram_package()
     import openram
+
     openram.init_openram(str(Path(__file__).with_name("config.py").resolve()), is_unit_test=True)
     openram.setup_bitcell()
     macro = openram.sram()

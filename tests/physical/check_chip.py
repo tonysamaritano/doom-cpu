@@ -29,17 +29,29 @@ class ChipTests(unittest.TestCase):
         for upper, lower in zip(grid, grid[1:]):
             for x in range(len(upper) - 1):
                 # A pair of isolated diagonal pixels violates metal10 spacing.
-                self.assertNotIn((upper[x], upper[x + 1], lower[x], lower[x + 1]),
-                                 [(True, False, False, True), (False, True, True, False)])
+                self.assertNotIn(
+                    (upper[x], upper[x + 1], lower[x], lower[x + 1]),
+                    [(True, False, False, True), (False, True, True, False)],
+                )
 
     def test_pad_library_is_generated(self):
-        subprocess.run([sys.executable, "-B", str(REPO / "tools/layout/padlib.py"), "--check", str(NANGATE45 / "io")],
-                       check=True)
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(REPO / "tools/layout/padlib.py"),
+                "--check",
+                str(NANGATE45 / "io"),
+            ],
+            check=True,
+        )
 
     def test_every_netlist_pad_has_one_place(self):
         rtl = (REPO / "rtl/chip/risc_doom_chip.v").read_text()
         netlist = set(re.findall(r"chip_pad_(?:input|output)\s+(\w+)\s*\(", rtl))
-        floorplan = FLOORPLAN.read_text().split("proc chip_pads", 1)[1].split("proc chip_memory", 1)[0]
+        floorplan = (
+            FLOORPLAN.read_text().split("proc chip_pads", 1)[1].split("proc chip_memory", 1)[0]
+        )
         # The supply pads chip_pads declares: two core pairs and one IO pair
         # per side, plus a second IO pair on the north edge.
         supplies = {}
@@ -79,11 +91,28 @@ class ChipTests(unittest.TestCase):
                 logo = ARTWORK / f"{profile}.svg"
                 title = ET.parse(logo).getroot().findtext("{http://www.w3.org/2000/svg}title", "")
                 self.assertTrue(title.startswith(f"RISC-DOOM {label} —"))
-                subprocess.run([sys.executable, "-B", str(REPO / "tools/layout/silicon_art.py"),
-                                "--logo", str(logo), "--width-px", "184",
-                                "--lef", str(work / "art.lef"), "--gds", str(work / "art.gds"),
-                                "--die", die, die, "--seal-lef", str(work / "seal.lef")],
-                               check=True, capture_output=True)
+                subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        str(REPO / "tools/layout/silicon_art.py"),
+                        "--logo",
+                        str(logo),
+                        "--width-px",
+                        "184",
+                        "--lef",
+                        str(work / "art.lef"),
+                        "--gds",
+                        str(work / "art.gds"),
+                        "--die",
+                        die,
+                        die,
+                        "--seal-lef",
+                        str(work / "seal.lef"),
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
                 marks[profile] = self.check_art_metal(work)
         for profile, geometry in marks.items():
             with self.subTest(profile=profile):
@@ -92,7 +121,10 @@ class ChipTests(unittest.TestCase):
     def check_art_metal(self, work):
         lef = (work / "art.lef").read_text()
         size = tuple(map(float, re.search(r"SIZE ([\d.]+) BY ([\d.]+)", lef).groups()))
-        boxes = [tuple(map(float, m)) for m in re.findall(r"RECT ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ;", lef)]
+        boxes = [
+            tuple(map(float, m))
+            for m in re.findall(r"RECT ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ;", lef)
+        ]
         self.assertEqual(size, (307.2, 281.6))
         self.assertIn("LAYER metal10 ;", lef)
         self.assertNotRegex(lef, r"LAYER metal[1-9] ;")
@@ -108,7 +140,8 @@ class ChipTests(unittest.TestCase):
             dx = max(b[0] - a[2], a[0] - b[2], 0)
             dy = max(b[1] - a[3], a[1] - b[3], 0)
             touching = (dx == 0 and dy == 0) and not (
-                (a[2] == b[0] or b[2] == a[0]) and (a[3] == b[1] or b[3] == a[1]))
+                (a[2] == b[0] or b[2] == a[0]) and (a[3] == b[1] or b[3] == a[1])
+            )
             if not touching:
                 self.assertGreaterEqual((dx * dx + dy * dy) ** 0.5, 1.5 - 1e-9, (a, b))
         # The label sits below 145 um. The rectangles above it are the

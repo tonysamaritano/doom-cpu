@@ -23,11 +23,21 @@ def measure(directory):
             frame, cycle, plane = (int(row[key]) for key in ("frame", "cycle", "a"))
             event = row["event"]
             if event == "normal_begin":
-                planes[plane] = {"id": plane, "frame": frame, "normal_begin": cycle,
-                                 "allocations": 0, "frees": 0}
+                planes[plane] = {
+                    "id": plane,
+                    "frame": frame,
+                    "normal_begin": cycle,
+                    "allocations": 0,
+                    "frees": 0,
+                }
                 group.append(planes[plane])
-            elif event in {"normal_ready", "normal_release", "normal_end",
-                           "flat_cache_begin", "flat_cache_end"}:
+            elif event in {
+                "normal_ready",
+                "normal_release",
+                "normal_end",
+                "flat_cache_begin",
+                "flat_cache_end",
+            }:
                 record = planes[plane]
                 record[event] = cycle
                 if event == "flat_cache_begin":
@@ -55,19 +65,25 @@ def measure(directory):
         summary["groups"] += 1
         summary["distinct_flat_payload_bytes_max"] = max(
             summary["distinct_flat_payload_bytes_max"],
-            4096 * len({plane["lump"] for plane in group}))
+            4096 * len({plane["lump"] for plane in group}),
+        )
         summary["group_allocations"] += sum(plane["allocations"] for plane in group)
         summary["group_frees"] += sum(plane["frees"] for plane in group)
         for first, second in zip(group, group[1:]):
             gap_begin = first["normal_end"]
             gap_end = second["normal_ready"]
             gap_clocks = gap_end - gap_begin
-            gap_cpu = demand[gap_begin - 1:gap_end - 1].translate(cpu_grant).count(1)
-            item = {"frame": first["frame"], "previous": first["id"],
-                    "next": second["id"], "clocks": gap_clocks, "cpu_grants": gap_cpu,
-                    "cache_clocks": second["flat_cache_end"] - second["flat_cache_begin"],
-                    "release_clocks": gap_begin - first["normal_release"],
-                    "same_lump": first["lump"] == second["lump"]}
+            gap_cpu = demand[gap_begin - 1 : gap_end - 1].translate(cpu_grant).count(1)
+            item = {
+                "frame": first["frame"],
+                "previous": first["id"],
+                "next": second["id"],
+                "clocks": gap_clocks,
+                "cpu_grants": gap_cpu,
+                "cache_clocks": second["flat_cache_end"] - second["flat_cache_begin"],
+                "release_clocks": gap_begin - first["normal_release"],
+                "same_lump": first["lump"] == second["lump"],
+            }
             adjacent.append(item)
             summary["adjacent_pairs"] += 1
             summary["adjacent_same_lump"] += item["same_lump"]
@@ -76,10 +92,15 @@ def measure(directory):
             summary["preparation_cache_clocks"] += item["cache_clocks"]
             summary["deferred_release_clocks"] += item["release_clocks"]
             summary["maximum_preparation_clocks"] = max(
-                summary["maximum_preparation_clocks"], gap_clocks)
-    return {"frames": "2-40", "summary": summary,
-            "boundaries": {event: boundaries[event] for event in sorted(BOUNDARIES)},
-            "groups_by_size": dict(sorted(groups_by_size.items())), "adjacent": adjacent}
+                summary["maximum_preparation_clocks"], gap_clocks
+            )
+    return {
+        "frames": "2-40",
+        "summary": summary,
+        "boundaries": {event: boundaries[event] for event in sorted(BOUNDARIES)},
+        "groups_by_size": dict(sorted(groups_by_size.items())),
+        "adjacent": adjacent,
+    }
 
 
 if __name__ == "__main__":

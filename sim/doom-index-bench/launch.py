@@ -34,8 +34,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("sim", "rom", "elf", "objdump", "wad"):
         parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--frames", type=int,
-                        help="stop after this many frames (default: continuous window, 40 for export)")
+    parser.add_argument(
+        "--frames",
+        type=int,
+        help="stop after this many frames (default: continuous window, 40 for export)",
+    )
     parser.add_argument("--framebuffer-window", action="store_true")
     parser.add_argument("--framebuffer-out", type=Path)
     args = parser.parse_args()
@@ -52,8 +55,16 @@ def main():
         with tempfile.TemporaryDirectory(prefix="doom-index-display-") as directory:
             palette_path = Path(directory) / "playpal.rgb"
             palette_path.write_bytes(palette)
-            command = [args.sim.resolve(), args.rom, "-", str(frames), str(cycle_limit),
-                       *markers, "--palette", palette_path]
+            command = [
+                args.sim.resolve(),
+                args.rom,
+                "-",
+                str(frames),
+                str(cycle_limit),
+                *markers,
+                "--palette",
+                palette_path,
+            ]
             if args.framebuffer_window:
                 command.extend(("--framebuffer-window", "--live-stats"))
             if args.framebuffer_out is not None:

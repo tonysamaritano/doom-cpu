@@ -24,7 +24,8 @@ function(doom_cpu_add_simulation target)
     endif()
     ExternalProject_Get_Property(verilator INSTALL_DIR)
     # verilate() runs at configure time, after the pinned Verilator is installed.
-    ExternalProject_Add(${target}
+    ExternalProject_Add(
+        ${target}
         DEPENDS verilator
         SOURCE_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/simulation"
         BINARY_DIR "${sim_build_dir}"
@@ -32,13 +33,10 @@ function(doom_cpu_add_simulation target)
         CMAKE_ARGS
             "-DDOOM_CPU_SIM_MANIFEST:FILEPATH=${design_MANIFEST}"
             "-DDOOM_CPU_SIM_DESIGN:STRING=${SIM_DESIGN}"
-            "-DDOOM_CPU_SIM_CONFIG:STRING=${SIM_CONFIG}"
-            "-DDOOM_CPU_SIM_APP:PATH=${SIM_APP}"
+            "-DDOOM_CPU_SIM_CONFIG:STRING=${SIM_CONFIG}" "-DDOOM_CPU_SIM_APP:PATH=${SIM_APP}"
             "-Dverilator_DIR:PATH=${INSTALL_DIR}"
-            "-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}"
-            ${native_viewer_args}
-            "-DCMAKE_BUILD_TYPE:STRING=Release"
-            "-DBUILD_TESTING:BOOL=${sim_tests}"
+            "-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}" ${native_viewer_args}
+            "-DCMAKE_BUILD_TYPE:STRING=Release" "-DBUILD_TESTING:BOOL=${sim_tests}"
         BUILD_ALWAYS TRUE
         INSTALL_COMMAND ""
     )
@@ -48,7 +46,11 @@ function(doom_cpu_add_simulation target)
     # Reconfigure before Ninja tries to regenerate a model with old RTL flags.
     set(model_inputs "${PROJECT_BINARY_DIR}/sim-bootstrap/${target}/model-inputs.txt")
     set(resolved "")
-    foreach(field IN ITEMS TOP HDL SOURCES HEADERS INCLUDE_DIRS DEFINES PARAMETERS SIM_TESTS SIM_VIEWER SIM_APP)
+    foreach(
+        field
+        IN
+        ITEMS TOP HDL SOURCES HEADERS INCLUDE_DIRS DEFINES PARAMETERS SIM_TESTS SIM_VIEWER SIM_APP
+    )
         string(APPEND resolved "${field}=${design_${field}}\n")
     endforeach()
     file(CONFIGURE OUTPUT "${model_inputs}" CONTENT "@resolved@" @ONLY)

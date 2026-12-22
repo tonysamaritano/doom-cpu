@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Replay ordered wall setup, column pixels, and a fenced regular-plane pass."""
+
 from __future__ import annotations
 
 import argparse
@@ -10,7 +11,18 @@ import json
 from pathlib import Path
 from statistics import mean
 
-from replay_timing import BUSY, CPU, TP, WRITE, RATES, check_baseline, count_flags, load_trace, replay, require
+from replay_timing import (
+    BUSY,
+    CPU,
+    TP,
+    WRITE,
+    RATES,
+    check_baseline,
+    count_flags,
+    load_trace,
+    replay,
+    require,
+)
 
 TP_REQUEST = 128
 FIFO_DEPTH = 8
@@ -66,8 +78,12 @@ def read_events(path):
     frames = defaultdict(list)
     with path.open() as file:
         for row in csv.DictReader(file):
-            record = Event(int(row["cycle"]), int(row["frame"]), row["event"],
-                           tuple(int(row[key] or 0, 0) for key in "abcdefg"))
+            record = Event(
+                int(row["cycle"]),
+                int(row["frame"]),
+                row["event"],
+                tuple(int(row[key] or 0, 0) for key in "abcdefg"),
+            )
             frames[record.frame].append(record)
     return frames
 
@@ -89,7 +105,10 @@ def calibrate_columns(frames, demand):
             elif event.event == "engine_begin":
                 require(active is None and pending, "bad pixel engine dequeue")
                 go = pending.popleft()
-                require(bool(event.fields[0]) == (go.event == "column_go"), "pixel order differs at dequeue")
+                require(
+                    bool(event.fields[0]) == (go.event == "column_go"),
+                    "pixel order differs at dequeue",
+                )
                 active = (go, event.cycle)
             elif event.event == "engine_end":
                 require(active, "orphan engine end")
@@ -98,21 +117,34 @@ def calibrate_columns(frames, demand):
                 if go.event != "column_go":
                     continue
                 count = go.fields[1] + 1
-                block = demand[start - 1:event.cycle - 1]
+                block = demand[start - 1 : event.cycle - 1]
                 grants = sum(bool(edge & TP) for edge in block)
                 stores = sum((edge & (TP | WRITE)) == TP | WRITE for edge in block)
-                require(stores == count and grants - 2 * count in (0, 64),
-                        f"unmodeled column traffic at {go.cycle}")
+                require(
+                    stores == count and grants - 2 * count in (0, 64),
+                    f"unmodeled column traffic at {go.cycle}",
+                )
                 # Keep the trace's actual request placement and internal
                 # clocks. Remove only the observed SRAM denial edges.
-                recipe = b"\0" + bytes(int(bool(edge & TP)) for edge in block
-                                        if (edge & (TP | TP_REQUEST)) != TP_REQUEST)
-                require(len(recipe) == 3 + 2 * count + 2 * (grants - 2 * count),
-                        f"unmodeled column service time at {go.cycle}")
+                recipe = b"\0" + bytes(
+                    int(bool(edge & TP))
+                    for edge in block
+                    if (edge & (TP | TP_REQUEST)) != TP_REQUEST
+                )
+                require(
+                    len(recipe) == 3 + 2 * count + 2 * (grants - 2 * count),
+                    f"unmodeled column service time at {go.cycle}",
+                )
                 services[go.cycle] = recipe
-                calibration.update(columns=1, pixels=count, grants=grants, SRAM_writes=stores,
-                                   placed_edges=len(recipe), denied=len(block) + 1 - len(recipe),
-                                   refills=(grants - 2 * count) // 64)
+                calibration.update(
+                    columns=1,
+                    pixels=count,
+                    grants=grants,
+                    SRAM_writes=stores,
+                    placed_edges=len(recipe),
+                    denied=len(block) + 1 - len(recipe),
+                    refills=(grants - 2 * count) // 64,
+                )
     require(not pending and active is None, "incomplete command service trace")
     return services, calibration
 
@@ -128,8 +160,15 @@ def index_walls(frames, services):
             tag = event.event
             if tag.startswith("wall_math_"):
                 math[(a, b)][tag.removeprefix("wall_math_")] = event.cycle
-            elif tag in ("wall_get_begin", "wall_get_end", "wall_draw_begin", "wall_draw_end",
-                         "wall_composite_build", "wall_patch_cache", "wall_resource"):
+            elif tag in (
+                "wall_get_begin",
+                "wall_get_end",
+                "wall_draw_begin",
+                "wall_draw_end",
+                "wall_composite_build",
+                "wall_patch_cache",
+                "wall_resource",
+            ):
                 draw = draws[(a, b, c)]
                 if tag == "wall_resource":
                     draw.resource = (d, e, f, g)  # texture, lump or zero, base, backing bytes
@@ -213,8 +252,16 @@ def setup_edges(rate, resident):
 
 
 class Planner:
-    def __init__(self, runs, draws, math, go_keys, textures, rate, method, directory_budget, pin_budget):
-        self.runs, self.draws, self.math, self.go_keys, self.textures = runs, draws, math, go_keys, textures
+    def __init__(
+        self, runs, draws, math, go_keys, textures, rate, method, directory_budget, pin_budget
+    ):
+        self.runs, self.draws, self.math, self.go_keys, self.textures = (
+            runs,
+            draws,
+            math,
+            go_keys,
+            textures,
+        )
         self.first, self.bases, self.parts, self.extents = resident_resources(draws, textures)
         self.rate, self.method = rate, method
         self.directory_budget, self.pin_budget = directory_budget, pin_budget
@@ -241,8 +288,11 @@ class Planner:
             return b"", Counter()
         tangent_words = 0 if self.tangents else TANGENT_WORDS
         if self.rate.use_hot_lookup_api:
-            table_clocks = sum((158 if lump > 0 else 59) + 6
-                               for texture in additions for lump in self.textures[texture]["lumps"])
+            table_clocks = sum(
+                (158 if lump > 0 else 59) + 6
+                for texture in additions
+                for lump in self.textures[texture]["lumps"]
+            )
         else:
             table_clocks = words * self.rate.entry_build
         build_clocks = table_clocks + 32 * len(new_pins)
@@ -253,8 +303,12 @@ class Planner:
         self.tangents = True
         return (
             cpu_work(build_clocks, 1, 4) + cpu_work(tangent_clocks, 1, 12),
-            Counter(directory_build_clocks=build_clocks, directory_words=words,
-                    pin_resources=len(new_pins), tangent_init_clocks=tangent_clocks),
+            Counter(
+                directory_build_clocks=build_clocks,
+                directory_words=words,
+                pin_resources=len(new_pins),
+                tangent_init_clocks=tangent_clocks,
+            ),
         )
 
     def plan(self, frame_events):
@@ -276,7 +330,9 @@ class Planner:
                 continue
             prepare, prep_costs = self.prepare(textures, event.cycle)
             costs.update(prep_costs)
-            ops.append(Operation(event.cycle, event.cycle, prepare + cpu_work(self.rate.run_clocks)))
+            ops.append(
+                Operation(event.cycle, event.cycle, prepare + cpu_work(self.rate.run_clocks))
+            )
             costs["run_setup_clocks"] += self.rate.run_clocks
             groups = defaultdict(list)
             for (_, x, _), draw in members:
@@ -286,11 +342,20 @@ class Planner:
                 if not emitting:
                     continue
                 chain = self.math.get((run, x), {})
-                require({"begin", "split", "end"} <= chain.keys(), f"missing wall math at {run}/{x}")
-                resident = (self.method == "resident" and not metadata["maskedtexture"]
-                            and all(draw.go and draw.stages["texture_index"][0] in self.ready
-                                    and not draw.patch_cache_miss
-                                    and "wall_composite_build" not in draw.stages for draw in group))
+                require(
+                    {"begin", "split", "end"} <= chain.keys(), f"missing wall math at {run}/{x}"
+                )
+                resident = (
+                    self.method == "resident"
+                    and not metadata["maskedtexture"]
+                    and all(
+                        draw.go
+                        and draw.stages["texture_index"][0] in self.ready
+                        and not draw.patch_cache_miss
+                        and "wall_composite_build" not in draw.stages
+                        for draw in group
+                    )
+                )
                 # For a staged descriptor, retain tangent/texture-column
                 # work for R_GetColumn and any maskedtexturecol write.
                 cutoff = chain["begin"] if resident else chain["split"]
@@ -302,15 +367,24 @@ class Planner:
                     stages = draw.stages
                     get_start, get_end = stages["wall_get_begin"], stages["wall_get_end"]
                     draw_start, draw_end = stages["wall_draw_begin"], stages["wall_draw_end"]
-                    require(get_start < get_end <= draw_start < draw.go < draw_end, "bad wall draws")
+                    require(
+                        get_start < get_end <= draw_start < draw.go < draw_end, "bad wall draws"
+                    )
                     if resident:
                         ops.append(Operation(get_start, get_end))
                         costs["lookup_removed"] += get_end - get_start
                         costs["resident_columns"] += 1
                     else:
                         costs["staged_columns"] += 1
-                    ops.append(Operation(draw_start, draw_end, cpu_work(self.rate.tier_clocks), draw,
-                                         setup_edges(self.rate, resident)))
+                    ops.append(
+                        Operation(
+                            draw_start,
+                            draw_end,
+                            cpu_work(self.rate.tier_clocks),
+                            draw,
+                            setup_edges(self.rate, resident),
+                        )
+                    )
                     costs["draw_removed"] += draw_end - draw_start
                     costs["tier_submit_clocks"] += self.rate.tier_clocks
                     replaced.add(draw.go)
@@ -328,8 +402,10 @@ class Planner:
         # An allocation during an original texture lookup must be retained.
         for operation in ops:
             if operation.barrier:
-                require(not any(other.start < operation.start < other.end for other in ops),
-                        f"replacement crosses dependency barrier at {operation.start}")
+                require(
+                    not any(other.start < operation.start < other.end for other in ops),
+                    f"replacement crosses dependency barrier at {operation.start}",
+                )
         ops.sort(key=lambda operation: (operation.start, operation.end))
         return start, stop, ops, costs
 
@@ -409,8 +485,11 @@ def model_frame(events, planner, demand, serial):
     engine = Engine()
     cursor = start
     for operation in operations:
-        require(cursor <= operation.start <= operation.end <= stop, "overlapping wall replacement intervals")
-        engine.work(demand[cursor - 1:operation.start - 1])
+        require(
+            cursor <= operation.start <= operation.end <= stop,
+            "overlapping wall replacement intervals",
+        )
+        engine.work(demand[cursor - 1 : operation.start - 1])
         if operation.barrier:
             engine.fence()
         engine.work(operation.work)
@@ -419,18 +498,28 @@ def model_frame(events, planner, demand, serial):
             if serial and operation.setup:
                 engine.fence()
         cursor = operation.end
-    engine.work(demand[cursor - 1:stop - 1])
+    engine.work(demand[cursor - 1 : stop - 1])
     before_handoff = engine.counts["fence_wait"]
     engine.fence()
     costs["wall_handoff_drain_clocks"] = engine.counts["fence_wait"] - before_handoff
-    expected = [event.fields[:6] for event in events
-                if event.event == "column_go" and start <= event.cycle < stop]
+    expected = [
+        event.fields[:6]
+        for event in events
+        if event.event == "column_go" and start <= event.cycle < stop
+    ]
     require(engine.issued == expected, "candidate wall pixel command order differs")
-    original = demand[start - 1:stop - 1]
-    require(not original[0] & BUSY and not demand[stop - 1] & BUSY, "wall window crossed active baseline TP0")
+    original = demand[start - 1 : stop - 1]
+    require(
+        not original[0] & BUSY and not demand[stop - 1] & BUSY,
+        "wall window crossed active baseline TP0",
+    )
     costs.update(engine.counts)
-    costs.update(baseline_wall_clocks=stop - start, baseline_wall_busy=count_flags(original, BUSY),
-                 wall_commands=len(expected), wall_pixels=sum(fields[1] + 1 for fields in expected))
+    costs.update(
+        baseline_wall_clocks=stop - start,
+        baseline_wall_busy=count_flags(original, BUSY),
+        wall_commands=len(expected),
+        wall_pixels=sum(fields[1] + 1 for fields in expected),
+    )
     return costs
 
 
@@ -441,8 +530,11 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--directory-kib", type=int, default=16)
     parser.add_argument("--pinned-kib", type=int, default=64)
-    parser.add_argument("--scenario", action="append",
-                        choices=("tier", "resident", "resident_serial", "resident_slow", "resident_hot_api"))
+    parser.add_argument(
+        "--scenario",
+        action="append",
+        choices=("tier", "resident", "resident_serial", "resident_slow", "resident_hot_api"),
+    )
     args = parser.parse_args()
     if min(args.directory_kib, args.pinned_kib) < 0:
         parser.error("directory and backing budgets must be nonnegative")
@@ -450,23 +542,40 @@ def main():
     demand = (args.capture / "demand.bin").read_bytes()
     frame_markers, planes, _ = load_trace(args.capture / "events.csv")
     baseline = check_baseline(args.intervals, demand, frame_markers)
-    gate1 = replay(next(rate for rate in RATES if rate.name == "reference"),
-                   baseline, demand, frame_markers, planes)
+    gate1 = replay(
+        next(rate for rate in RATES if rate.name == "reference"),
+        baseline,
+        demand,
+        frame_markers,
+        planes,
+    )
     services, calibration = calibrate_columns(frames, demand)
     draws, math, gos = index_walls(frames, services)
     runs = read_jsonl(args.capture / "walls.jsonl", "id")
     textures = read_jsonl(args.capture / "wall_textures.jsonl", "texture")
     summary = {"column_calibration": dict(calibration), "scenarios": {}}
     rows = []
-    specs = {"tier": ("tier", REFERENCE, False), "resident": ("resident", REFERENCE, False),
-             "resident_serial": ("resident", REFERENCE, True),
-             "resident_slow": ("resident", SLOW, False),
-             "resident_hot_api": ("resident", HOT_API, False)}
+    specs = {
+        "tier": ("tier", REFERENCE, False),
+        "resident": ("resident", REFERENCE, False),
+        "resident_serial": ("resident", REFERENCE, True),
+        "resident_slow": ("resident", SLOW, False),
+        "resident_hot_api": ("resident", HOT_API, False),
+    }
     for scenario in args.scenario or specs:
         method, rate, serial = specs[scenario]
         print(f"Replaying {scenario}", flush=True)
-        planner = Planner(runs, draws, math, gos, textures, rate, method,
-                          args.directory_kib * 1024, args.pinned_kib * 1024)
+        planner = Planner(
+            runs,
+            draws,
+            math,
+            gos,
+            textures,
+            rate,
+            method,
+            args.directory_kib * 1024,
+            args.pinned_kib * 1024,
+        )
         data = []
         for frame in range(1, 41):
             values = model_frame(frames[frame], planner, demand, serial)
@@ -478,28 +587,40 @@ def main():
             change = values["wall_clocks"] - values["baseline_wall_clocks"]
             column_pixel_change = values["pixel_busy"] - values["baseline_wall_busy"]
             column_total_change = values["total_busy"] - values["baseline_wall_busy"]
-            values.update(baseline_clocks=previous["cpu_clocks"], baseline_busy=previous["engine_busy_clocks"],
-                          gate1_clocks=span["modeled_clocks"], wall_only_clocks=previous["cpu_clocks"] + change,
-                          mixed_clocks=span["modeled_clocks"] + change,
-                          wall_only_pixel_busy=previous["engine_busy_clocks"] + column_pixel_change,
-                          wall_only_total_busy=previous["engine_busy_clocks"] + column_total_change,
-                          mixed_pixel_busy=span["modeled_pixel_busy"] + column_pixel_change,
-                          mixed_total_busy=span["modeled_tp_total_busy"] + column_total_change)
+            values.update(
+                baseline_clocks=previous["cpu_clocks"],
+                baseline_busy=previous["engine_busy_clocks"],
+                gate1_clocks=span["modeled_clocks"],
+                wall_only_clocks=previous["cpu_clocks"] + change,
+                mixed_clocks=span["modeled_clocks"] + change,
+                wall_only_pixel_busy=previous["engine_busy_clocks"] + column_pixel_change,
+                wall_only_total_busy=previous["engine_busy_clocks"] + column_total_change,
+                mixed_pixel_busy=span["modeled_pixel_busy"] + column_pixel_change,
+                mixed_total_busy=span["modeled_tp_total_busy"] + column_total_change,
+            )
             data.append({"frame": frame, **values})
         rows.extend({"scenario": scenario, **row} for row in data)
         counters = sorted(set().union(*(row.keys() for row in data)) - {"frame"})
         means = {key: mean(row.get(key, 0) for row in data) for key in counters}
         for category in ("wall_only", "mixed"):
-            means[f"{category}_reduction"] = 100 * (1 - means[f"{category}_clocks"] / means["baseline_clocks"])
+            means[f"{category}_reduction"] = 100 * (
+                1 - means[f"{category}_clocks"] / means["baseline_clocks"]
+            )
             for kind in ("pixel", "total"):
-                means[f"{category}_{kind}_percent"] = (100 * means[f"{category}_{kind}_busy"]
-                                                        / means[f"{category}_clocks"])
+                means[f"{category}_{kind}_percent"] = (
+                    100 * means[f"{category}_{kind}_busy"] / means[f"{category}_clocks"]
+                )
         summary["scenarios"][scenario] = {
-            "means": means, "frame1": warmup, "rate": vars(rate),
-            "directory_bytes": planner.directory_bytes, "resident_textures": sorted(planner.ready),
+            "means": means,
+            "frame1": warmup,
+            "rate": vars(rate),
+            "directory_bytes": planner.directory_bytes,
+            "resident_textures": sorted(planner.ready),
             "pinned_resources": len(planner.pinned),
             "pinned_extent_bytes": sum(planner.extents[key] for key in planner.pinned),
-            "wall_handoff_frames_with_no_wait": sum(row["wall_handoff_drain_clocks"] == 0 for row in data),
+            "wall_handoff_frames_with_no_wait": sum(
+                row["wall_handoff_drain_clocks"] == 0 for row in data
+            ),
             "wall_handoff_max_drain_clocks": max(row["wall_handoff_drain_clocks"] for row in data),
         }
     args.output.mkdir(parents=True, exist_ok=True)

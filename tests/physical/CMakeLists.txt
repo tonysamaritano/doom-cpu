@@ -10,13 +10,19 @@ doom_cpu_add_platform(nangate45 "${FIXTURES}/assets.cmake")
 
 # Start at the checked netlist boundary. OpenROAD runs against fixture data.
 add_custom_target(fixture-synth)
-set_target_properties(fixture-synth PROPERTIES
-    DOOM_CPU_DESIGN fixture
-    DOOM_CPU_CONFIG default
-    DOOM_CPU_PLATFORM nangate45
-    DOOM_CPU_TOP fixture
-    DOOM_CPU_MAPPED_NETLIST "${FIXTURES}/mapped.v"
-    DOOM_CPU_OPENROAD_LINK_REPORT "${FIXTURES}/link.log"
+set_target_properties(
+    fixture-synth
+    PROPERTIES
+        DOOM_CPU_DESIGN fixture
+        DOOM_CPU_CONFIG default
+        DOOM_CPU_PLATFORM nangate45
+        DOOM_CPU_TOP fixture
+        DOOM_CPU_MAPPED_NETLIST "${FIXTURES}/mapped.v"
+        DOOM_CPU_OPENROAD_LINK_REPORT "${FIXTURES}/link.log"
 )
 doom_cpu_add_physical(fixture-route SYNTHESIS fixture-synth SETTINGS "${FIXTURES}/settings.cmake")
-doom_cpu_add_physical(fixture-timing SYNTHESIS fixture-synth SETTINGS "${FIXTURES}/timing-settings.cmake")
+doom_cpu_add_physical(
+    fixture-timing
+    SYNTHESIS fixture-synth
+    SETTINGS "${FIXTURES}/timing-settings.cmake"
+)

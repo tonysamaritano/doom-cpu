@@ -14,16 +14,29 @@ doom_cpu_add_rtl_block(NAME sram SOURCES "../../rtl/memory/sram.v" DEPENDS sram_
 doom_cpu_add_memory_macro(sram BLOCK sram)
 doom_cpu_add_rtl_block(NAME external_rom)
 doom_cpu_register_soc_rtl_instances(
-    rom0=external_rom sram0=sram uart0=uart spi0=spi dma0=dma_controller tp0=texel_pipeline
-    tp1=texel_pipeline_v1)
+    rom0=external_rom
+    sram0=sram
+    uart0=uart
+    spi0=spi
+    dma0=dma_controller
+    tp0=texel_pipeline
+    tp1=texel_pipeline_v1
+)
 
 doom_cpu_add_mmio_instance(rom0 external_rom 0 16384)
 doom_cpu_add_mmio_instance(sram0 sram 0x10000000 16384)
 doom_cpu_add_mmio_instance(uart0 uart 0x40000000 8 PARAMETERS CLKS_PER_BIT=16)
 set(base_peripherals uart0)
 foreach(core IN ITEMS rd32i rd32im rd32imd rd32im-icache)
-    doom_cpu_add_soc_config(${core}-base CORE ${core} BSP rd32i-base
-        ROM_REGION rom0 MEMORIES rom0 sram0 STACK_REGION sram0 PERIPHERALS ${base_peripherals})
+    doom_cpu_add_soc_config(
+        ${core}-base
+        CORE ${core}
+        BSP rd32i-base
+        ROM_REGION rom0
+        MEMORIES rom0 sram0
+        STACK_REGION sram0
+        PERIPHERALS ${base_peripherals}
+    )
 endforeach()
 
 doom_cpu_add_mmio_instance(doom_rom external_rom 0 4194304 RTL_INSTANCE rom0)
@@ -33,11 +46,25 @@ doom_cpu_add_mmio_instance(dma0 dma_controller 0x40000020 32)
 doom_cpu_add_mmio_instance(tp0 texel_pipeline 0x40000040 32)
 doom_cpu_add_mmio_instance(tp1 texel_pipeline_v1 0x40000040 64)
 if(BUILD_TESTING)
-    doom_cpu_add_soc_config(test-tp0 CORE rd32imd BSP rd32i-base
-        ROM_REGION doom_rom MEMORIES doom_rom doom_sram STACK_REGION doom_sram PERIPHERALS ${base_peripherals} tp0)
+    doom_cpu_add_soc_config(
+        test-tp0
+        CORE rd32imd
+        BSP rd32i-base
+        ROM_REGION doom_rom
+        MEMORIES doom_rom doom_sram
+        STACK_REGION doom_sram
+        PERIPHERALS ${base_peripherals} tp0
+    )
 endif()
-doom_cpu_add_soc_config(rd32im-doom CORE rd32im BSP rd32i-base
-    ROM_REGION doom_rom MEMORIES doom_rom doom_sram STACK_REGION doom_sram PERIPHERALS ${base_peripherals} spi0 dma0)
+doom_cpu_add_soc_config(
+    rd32im-doom
+    CORE rd32im
+    BSP rd32i-base
+    ROM_REGION doom_rom
+    MEMORIES doom_rom doom_sram
+    STACK_REGION doom_sram
+    PERIPHERALS ${base_peripherals} spi0 dma0
+)
 doom_cpu_add_mmio_instance(index_rom external_rom 0 8388608 RTL_INSTANCE rom0)
 doom_cpu_add_mmio_instance(index_sram sram 0x10000000 8388608 RTL_INSTANCE sram0)
 # A sweep runs one linked image against every rung of a variant.
@@ -52,14 +79,24 @@ function(_doom_cpu_require_same_benchmark_map profile reference)
         get_property(actual GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.${field}")
         get_property(expected GLOBAL PROPERTY "DOOM_CPU_SOC.${reference}.${field}")
         if(NOT actual STREQUAL expected)
-            message(FATAL_ERROR "${profile} differs from ${reference} in ${field}: '${actual}' vs '${expected}'")
+            message(
+                FATAL_ERROR
+                "${profile} differs from ${reference} in ${field}: '${actual}' vs '${expected}'"
+            )
         endif()
     endforeach()
 endfunction()
 
 function(_doom_cpu_add_index_board profile core)
-    doom_cpu_add_soc_config("${profile}" CORE "${core}" BSP headless
-        ROM_REGION index_rom MEMORIES index_rom index_sram STACK_REGION index_sram ${ARGN})
+    doom_cpu_add_soc_config(
+        "${profile}"
+        CORE "${core}"
+        BSP headless
+        ROM_REGION index_rom
+        MEMORIES index_rom index_sram
+        STACK_REGION index_sram
+        ${ARGN}
+    )
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_INDEX_BENCH_PROFILES "${profile}")
 endfunction()
 
@@ -94,14 +131,33 @@ endforeach()
 
 # The comparison chips share the external ROM window and four data SRAM banks.
 block()
-    set(chip_profiles rd32i-rev1-chip rd32im-unoptimized-chip rd32imd-unoptimized-chip rd32imd-optimized-chip)
+    set(chip_profiles
+        rd32i-rev1-chip
+        rd32im-unoptimized-chip
+        rd32imd-unoptimized-chip
+        rd32imd-optimized-chip
+    )
     set(chip_cores rd32i-history-0-base rd32im-history-0-base rd32imd-history-0-base rd32imd)
     foreach(profile core IN ZIP_LISTS chip_profiles chip_cores)
-        doom_cpu_add_soc_config(${profile} CORE ${core} BSP rd32i-base
-            ROM_REGION index_rom MEMORIES index_rom sram0 STACK_REGION sram0 PERIPHERALS uart0)
+        doom_cpu_add_soc_config(
+            ${profile}
+            CORE ${core}
+            BSP rd32i-base
+            ROM_REGION index_rom
+            MEMORIES index_rom sram0
+            STACK_REGION sram0
+            PERIPHERALS uart0
+        )
     endforeach()
 endblock()
 
 # The packaged TP1 SoC uses the indexed ROM window and banked on-die SRAM.
-doom_cpu_add_soc_config(rd32imd-tp1-chip CORE rd32imd BSP rd32i-base
-    ROM_REGION index_rom MEMORIES index_rom doom_sram STACK_REGION doom_sram PERIPHERALS uart0 tp1)
+doom_cpu_add_soc_config(
+    rd32imd-tp1-chip
+    CORE rd32imd
+    BSP rd32i-base
+    ROM_REGION index_rom
+    MEMORIES index_rom doom_sram
+    STACK_REGION doom_sram
+    PERIPHERALS uart0 tp1
+)

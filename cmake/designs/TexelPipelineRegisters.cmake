@@ -1,9 +1,17 @@
 include_guard(GLOBAL)
 
 function(doom_cpu_generate_texel_pipeline_registers output)
-    set(c_header "/* Generated texel pipeline register definitions. */\n#ifndef TEXEL_PIPELINE_REGS_H\n#define TEXEL_PIPELINE_REGS_H\n")
-    set(rtl_header "// Generated texel pipeline register definitions.\n`ifndef TEXEL_PIPELINE_REGS_VH\n`define TEXEL_PIPELINE_REGS_VH\n")
-    foreach(register IN ITEMS DEST=00 COUNT=04 POS=08 STEP=0c SOURCE=10 SPAN_GO=14 COLUMN_GO=18 STATUS=1c)
+    set(c_header
+        "/* Generated texel pipeline register definitions. */\n#ifndef TEXEL_PIPELINE_REGS_H\n#define TEXEL_PIPELINE_REGS_H\n"
+    )
+    set(rtl_header
+        "// Generated texel pipeline register definitions.\n`ifndef TEXEL_PIPELINE_REGS_VH\n`define TEXEL_PIPELINE_REGS_VH\n"
+    )
+    foreach(
+        register
+        IN
+        ITEMS DEST=00 COUNT=04 POS=08 STEP=0c SOURCE=10 SPAN_GO=14 COLUMN_GO=18 STATUS=1c
+    )
         string(REPLACE "=" ";" fields "${register}")
         list(GET fields 0 name)
         list(GET fields 1 offset)

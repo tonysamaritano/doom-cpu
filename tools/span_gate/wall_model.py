@@ -56,24 +56,42 @@ def wall_draws(run, tangent_table, coverage):
 
         if run["segtextured"]:
             angle = word(run["rw_centerangle"] + run["xtoviewangle"][x]) >> 19
-            texture_column = signed(
-                run["rw_offset"] - fixed_mul(tangent_table[angle], run["rw_distance"])
-            ) >> 16
+            texture_column = (
+                signed(run["rw_offset"] - fixed_mul(tangent_table[angle], run["rw_distance"])) >> 16
+            )
             light_index = min(word(scale >> 12), 47)
             reciprocal = 0xFFFFFFFF // word(scale)
         else:
             texture_column = light_index = reciprocal = 0
 
         if run["midtexture"]:
-            yield Draw(x, SOLID, top_y, bottom_y, run["midtexture"], texture_column,
-                       light_index, reciprocal, run["rw_midtexturemid"])
+            yield Draw(
+                x,
+                SOLID,
+                top_y,
+                bottom_y,
+                run["midtexture"],
+                texture_column,
+                light_index,
+                reciprocal,
+                run["rw_midtexturemid"],
+            )
         else:
             if run["toptexture"]:
                 upper_end = min(high >> HEIGHT_BITS, lower_clip - 1)
                 high = signed(high + run["pixhighstep"])
                 if upper_end >= top_y:
-                    yield Draw(x, UPPER, top_y, upper_end, run["toptexture"], texture_column,
-                               light_index, reciprocal, run["rw_toptexturemid"])
+                    yield Draw(
+                        x,
+                        UPPER,
+                        top_y,
+                        upper_end,
+                        run["toptexture"],
+                        texture_column,
+                        light_index,
+                        reciprocal,
+                        run["rw_toptexturemid"],
+                    )
                     upper_clip = upper_end
                 else:
                     coverage["upper_clipped_before_lookup"] += 1
@@ -85,8 +103,17 @@ def wall_draws(run, tangent_table, coverage):
                 lower_start = max(signed(low + HEIGHT_UNIT - 1) >> HEIGHT_BITS, upper_clip + 1)
                 low = signed(low + run["pixlowstep"])
                 if lower_start <= bottom_y:
-                    yield Draw(x, LOWER, lower_start, bottom_y, run["bottomtexture"], texture_column,
-                               light_index, reciprocal, run["rw_bottomtexturemid"])
+                    yield Draw(
+                        x,
+                        LOWER,
+                        lower_start,
+                        bottom_y,
+                        run["bottomtexture"],
+                        texture_column,
+                        light_index,
+                        reciprocal,
+                        run["rw_bottomtexturemid"],
+                    )
                 else:
                     coverage["lower_clipped_before_lookup"] += 1
 
@@ -120,8 +147,7 @@ class SourceDirectory:
     """Resolve one modeled asset lookup against the observed residency events."""
 
     def __init__(self, directory):
-        self.textures = {item["texture"]: item
-                         for item in jsonl(directory / "wall_textures.jsonl")}
+        self.textures = {item["texture"]: item for item in jsonl(directory / "wall_textures.jsonl")}
         self.resources = {}
         self.lookups = {}
         self.resident = {}
@@ -138,8 +164,10 @@ class SourceDirectory:
         if table is self.resources:
             asset = self.asset(texture, lump)
             binding = (base, int(row["g"]))
-            require(self.resident.setdefault(asset, binding) == binding,
-                    f"Residency changes within trace for {asset}")
+            require(
+                self.resident.setdefault(asset, binding) == binding,
+                f"Residency changes within trace for {asset}",
+            )
         table[key] = (texture, lump, base)
 
     def prepare(self):
@@ -148,16 +176,22 @@ class SourceDirectory:
         self.directory = {}
         for number, texture in self.textures.items():
             keys = [self.asset(number, lump) for lump in texture["lumps"]]
-            require(len(keys) == len(texture["offsets"]),
-                    f"Texture {number} has mismatched lump and offset tables")
-            require(all(key in self.resident for key in keys),
-                    f"Texture {number} has a nonresident backing asset")
+            require(
+                len(keys) == len(texture["offsets"]),
+                f"Texture {number} has mismatched lump and offset tables",
+            )
+            require(
+                all(key in self.resident for key in keys),
+                f"Texture {number} has a nonresident backing asset",
+            )
             self.directory[number] = [
                 word(self.resident[key][0] + offset)
                 for key, offset in zip(keys, texture["offsets"])
             ]
-            require(len(self.directory[number]) == texture["mask"] + 1,
-                    f"Texture {number} has an invalid full-width directory")
+            require(
+                len(self.directory[number]) == texture["mask"] + 1,
+                f"Texture {number} has an invalid full-width directory",
+            )
 
     def resolve(self, run, draw):
         key = (*run_key(run), draw.x, draw.tier)
@@ -169,20 +203,26 @@ class SourceDirectory:
         allocation = self.resources.pop(key, None)
         require(allocation is not None, f"No resource residency event for {key}")
         resident_texture, resident_lump, base = allocation
-        require(self.asset(resident_texture, resident_lump) == asset
-                and self.resident[asset][0] == base,
-                f"Texture lookup selected a different resident asset for {key}")
+        require(
+            self.asset(resident_texture, resident_lump) == asset
+            and self.resident[asset][0] == base,
+            f"Texture lookup selected a different resident asset for {key}",
+        )
 
         diagnostic = self.lookups.pop(key, None)
         require(diagnostic is not None, f"No texture lookup diagnostic for {key}")
         actual_texture, actual_column, _ = diagnostic
-        require((draw.texture, word(draw.texture_column)) == (actual_texture, actual_column),
-                f"Predicted texture or unmasked column differs for {key}")
+        require(
+            (draw.texture, word(draw.texture_column)) == (actual_texture, actual_column),
+            f"Predicted texture or unmasked column differs for {key}",
+        )
         return self.directory[draw.texture][index]
 
     def finish(self):
-        require(not self.resources and not self.lookups,
-                "Some wall texture lookups were not generated by the model")
+        require(
+            not self.resources and not self.lookups,
+            "Some wall texture lookups were not generated by the model",
+        )
 
 
 def observed_commands(directory, sources):
@@ -207,8 +247,10 @@ def observed_commands(directory, sources):
             require(frame not in frames, f"Duplicate frame marker {frame}")
             frames.add(frame)
     require(frames == set(range(1, 41)), "Expected forty DEMO1 frame markers")
-    require(set(scopes) == {cycle for events in out.values() for cycle, _ in events},
-            "Expected a scope marker for every captured column")
+    require(
+        set(scopes) == {cycle for events in out.values() for cycle, _ in events},
+        "Expected a scope marker for every captured column",
+    )
     return out, walls, Counter(scopes.values())
 
 
@@ -247,15 +289,23 @@ def compare(directory):
                 cycle, recorded = next(observed, (None, None))
                 expected = draw.command(run, source)
                 if expected != recorded:
-                    differences = ("missing observed command" if recorded is None else
-                                   ", ".join(f"{key} expected {a:#x} saw {b:#x}"
-                                             for key, a, b in zip(FIELDS, expected, recorded)
-                                             if a != b))
-                    raise ValueError(f"{context}, x={draw.x}, {TIERS[draw.tier]}, cycle {cycle}: "
-                                     f"{differences}")
+                    differences = (
+                        "missing observed command"
+                        if recorded is None
+                        else ", ".join(
+                            f"{key} expected {a:#x} saw {b:#x}"
+                            for key, a, b in zip(FIELDS, expected, recorded)
+                            if a != b
+                        )
+                    )
+                    raise ValueError(
+                        f"{context}, x={draw.x}, {TIERS[draw.tier]}, cycle {cycle}: {differences}"
+                    )
                 marker = wall_markers.pop(cycle, None)
-                require(marker == (frame, identity, draw.x, draw.tier),
-                        f"{context}: unexpected wall marker for cycle {cycle}")
+                require(
+                    marker == (frame, identity, draw.x, draw.tier),
+                    f"{context}: unexpected wall marker for cycle {cycle}",
+                )
                 writer.writerow((frame, identity, draw.x, draw.tier, draw.low, cycle) + expected)
                 counts[TIERS[draw.tier]] += 1
                 counts["wall_columns"] += 1

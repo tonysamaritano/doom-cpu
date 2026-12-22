@@ -34,9 +34,15 @@ def main():
             lef = f"technology-{index}.lef"
             shutil.copyfile(source, work_dir / lef)
             lefs.append(lef)
-        environment = {"DESIGN_TOP": args.top, "MAPPED_NETLIST": netlist, "LIBERTY_FILE": "\n".join(libraries),
-                       "LEF_FILES": "\n".join(lefs)}
-        run_openroad(work_dir, script, args.log, threads=1, executable=args.openroad, environment=environment)
+        environment = {
+            "DESIGN_TOP": args.top,
+            "MAPPED_NETLIST": netlist,
+            "LIBERTY_FILE": "\n".join(libraries),
+            "LEF_FILES": "\n".join(lefs),
+        }
+        run_openroad(
+            work_dir, script, args.log, threads=1, executable=args.openroad, environment=environment
+        )
 
 
 if __name__ == "__main__":

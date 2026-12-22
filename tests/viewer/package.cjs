@@ -21,7 +21,8 @@ const ports = layout.pins
   .filter((name) => !/^V(DD|SS)(IO)?$/.test(name));
 assert.deepEqual(data.readouts.filter((name) => !name.startsWith("ram_ce:")).sort(), ports.sort());
 for (const name of data.readouts) assert.ok(readouts[name], "Missing waveform for " + name);
-for (const bank of data.ram) assert.match(data.readouts[bank[5] - model.owners.ownedNets.length - 1], /^ram_ce:/);
+for (const bank of data.ram)
+  assert.match(data.readouts[bank[5] - model.owners.ownedNets.length - 1], /^ram_ce:/);
 for (const row of [...data.metal, ...data.cells, ...data.vias]) {
   const slot = row.at(-1);
   assert.ok(row.every(Number.isFinite) && slot >= 0 && slot <= model.owners.ownedNets.length);

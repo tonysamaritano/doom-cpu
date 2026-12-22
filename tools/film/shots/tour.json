@@ -5,17 +5,55 @@
   "captionY": 105,
   "trace": { "from": 0, "to": 79 },
   "programs": [],
-  "time": [[0,0], [4,8], [9,24], [15,54], [21,79], [28,79]],
+  "time": [
+    [0, 0],
+    [4, 8],
+    [9, 24],
+    [15, 54],
+    [21, 79],
+    [28, 79]
+  ],
   "camera": [
-    { "t": 0, "mode": "power-up", "anchor": "die", "distance": 1250, "elevation": 68, "progress": 0 },
+    {
+      "t": 0,
+      "mode": "power-up",
+      "anchor": "die",
+      "distance": 1250,
+      "elevation": 68,
+      "progress": 0
+    },
     { "t": 2.8, "progress": 1 },
     { "t": 3, "mode": "silicon", "anchor": "die", "distance": 1300, "elevation": 78 },
-    { "t": 4, "mode": "stack", "surface": 1, "grid": 1, "anchor": "die", "distance": 1120, "elevation": 42, "spacing": 5 },
-    { "t": 6, "mode": "subsystems", "surface": 0.30, "grid": 0.09, "explode": 0 },
-    { "t": 9, "anchor": "subsystem:execute", "distance": 1000, "targetHeight": 125, "elevation": 28, "explode": 0.78, "fog": 0.001 },
+    {
+      "t": 4,
+      "mode": "stack",
+      "surface": 1,
+      "grid": 1,
+      "anchor": "die",
+      "distance": 1120,
+      "elevation": 42,
+      "spacing": 5
+    },
+    { "t": 6, "mode": "subsystems", "surface": 0.3, "grid": 0.09, "explode": 0 },
+    {
+      "t": 9,
+      "anchor": "subsystem:execute",
+      "distance": 1000,
+      "targetHeight": 125,
+      "elevation": 28,
+      "explode": 0.78,
+      "fog": 0.001
+    },
     { "t": 10, "mode": "cycle", "anchor": "subsystem:execute", "distance": 770, "elevation": 66 },
     { "t": 13, "mode": "io", "io": "pad:tx", "anchor": "pad:tx", "distance": 630, "elevation": 63 },
-    { "t": 16, "mode": "die", "anchor": "macro:sram0", "distance": 370, "elevation": 72, "spacing": 1 },
+    {
+      "t": 16,
+      "mode": "die",
+      "anchor": "macro:sram0",
+      "distance": 370,
+      "elevation": 72,
+      "spacing": 1
+    },
     { "t": 19, "anchor": "art:doom", "distance": 470, "elevation": 85 },
     { "t": 21, "mode": "wafer", "anchor": "die", "distance": 1250, "elevation": 89.9 },
     { "t": 27.5, "anchor": "die", "distance": 460000, "elevation": 89.9 }

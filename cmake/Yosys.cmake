@@ -19,7 +19,8 @@ block()
     endif()
 
     # The release bundles ABC. Keep optional host libraries out of this CLI build.
-    ExternalProject_Add(yosys
+    ExternalProject_Add(
+        yosys
         DEPENDS bison flex
         PREFIX "${yosys_prefix}"
         DOWNLOAD_DIR "${DOOM_CPU_DOWNLOAD_DIR}"
@@ -32,20 +33,14 @@ block()
             "-DCMAKE_MAKE_PROGRAM:FILEPATH=${NINJA_EXECUTABLE}"
             "-DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}"
             "-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}"
-            "-DCMAKE_BUILD_TYPE:STRING=Release"
-            "-DCMAKE_INSTALL_PREFIX:PATH=<INSTALL_DIR>"
+            "-DCMAKE_BUILD_TYPE:STRING=Release" "-DCMAKE_INSTALL_PREFIX:PATH=<INSTALL_DIR>"
             "-DBISON_EXECUTABLE:FILEPATH=${bison_executable}"
             "-DFLEX_EXECUTABLE:FILEPATH=${flex_executable}"
-            "-DPython3_EXECUTABLE:FILEPATH=${Python3_EXECUTABLE}"
-            "-DBUILD_SHARED_LIBS:BOOL=OFF"
+            "-DPython3_EXECUTABLE:FILEPATH=${Python3_EXECUTABLE}" "-DBUILD_SHARED_LIBS:BOOL=OFF"
             # Use the release archive's revision metadata instead of the parent checkout.
             "-DCMAKE_DISABLE_FIND_PACKAGE_Git:BOOL=ON"
-            "-DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig:BOOL=ON"
-            "-DYOSYS_ENABLE_UNIT_TESTS:BOOL=OFF"
-            "-DYOSYS_WITHOUT_SLANG:BOOL=ON"
-            ${yosys_sdk_arg}
-        INSTALL_BYPRODUCTS
-            "<INSTALL_DIR>/bin/yosys"
-            "<INSTALL_DIR>/bin/yosys-abc"
+            "-DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig:BOOL=ON" "-DYOSYS_ENABLE_UNIT_TESTS:BOOL=OFF"
+            "-DYOSYS_WITHOUT_SLANG:BOOL=ON" ${yosys_sdk_arg}
+        INSTALL_BYPRODUCTS "<INSTALL_DIR>/bin/yosys" "<INSTALL_DIR>/bin/yosys-abc"
     )
 endblock()

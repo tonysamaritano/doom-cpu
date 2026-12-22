@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Replay bounded batches of safe, consecutive regular visplanes."""
+
 from __future__ import annotations
 
 import argparse
@@ -10,17 +11,33 @@ import json
 from pathlib import Path
 from statistics import mean
 
-from replay_timing import (ACTIVE_SPAN, BUSY, CPU, RATES, ROW_CACHE_CLEAR_CLOCKS,
-                           check_baseline, load_trace, replay, require, simulate_plane)
+from replay_timing import (
+    ACTIVE_SPAN,
+    BUSY,
+    CPU,
+    RATES,
+    ROW_CACHE_CLEAR_CLOCKS,
+    check_baseline,
+    load_trace,
+    replay,
+    require,
+    simulate_plane,
+)
 
 PIN_CLOCKS, UNPIN_CLOCKS = 12, 12
 # The captured demand contains grants on the real CPU's fixed schedule.
 # Descriptor preparation is new code; assume a word load every four edges.
 DESCRIPTOR_LOAD_SPACING = 4
-BARRIER_EVENTS = {"column_go", "sky_begin", "draw_planes_end", "render_end",
-                  "masked_begin", "zone_alloc", "zone_free"}
-REQUIRED_EVENTS = {"draw_planes_end", "masked_begin",
-                   "flat_cache_begin", "flat_cache_end"}
+BARRIER_EVENTS = {
+    "column_go",
+    "sky_begin",
+    "draw_planes_end",
+    "render_end",
+    "masked_begin",
+    "zone_alloc",
+    "zone_free",
+}
+REQUIRED_EVENTS = {"draw_planes_end", "masked_begin", "flat_cache_begin", "flat_cache_end"}
 
 
 def read_boundaries(directory):
@@ -55,8 +72,9 @@ def groups_for_frame(planes, barriers):
 
 
 def descriptor_edges(rate, pin):
-    prepare = bytes(CPU if i % DESCRIPTOR_LOAD_SPACING == 0 else 0
-                    for i in range(rate.descriptor_prepare))
+    prepare = bytes(
+        CPU if i % DESCRIPTOR_LOAD_SPACING == 0 else 0 for i in range(rate.descriptor_prepare)
+    )
     mmio = bytes(rate.descriptor_words * rate.descriptor_word_cycles)
     # Record the already PU_STATIC flat in the deferred-release list.
     pin_work = bytes([CPU]) + bytes(PIN_CLOCKS - 1) if pin else b""
@@ -72,7 +90,7 @@ class Producer:
         for index in range(1, len(group)):
             previous, upcoming = group[index - 1], group[index]
             # Defer W_ReleaseLumpNum (release..end) for every plane.
-            retained = demand[previous.end - 1:upcoming.ready - 1]
+            retained = demand[previous.end - 1 : upcoming.ready - 1]
             self.jobs.append((index, retained + descriptor))
         self.depth = depth
         self.current = None
@@ -112,7 +130,7 @@ def simulate_group(group, depth, rate, local_rows, demand, sources):
     result = defaultdict(int)
     lead = 0
     first = group[0]
-    for edge in demand[first.ready - 1:first.release - 1]:
+    for edge in demand[first.ready - 1 : first.release - 1]:
         if not (edge & BUSY) or edge & ACTIVE_SPAN:
             break
         lead += 1
@@ -143,12 +161,20 @@ def simulate_group(group, depth, rate, local_rows, demand, sources):
         for key in ("pixel_cpu_stall", "pixel_busy", "issued_commands", "issued_pixels"):
             result[key] += service[key]
         result["plane_service"] += service["modeled_plane_clocks"]
-    require(not producer.current and not producer.jobs and not producer.ready,
-            "producer left a plane pending")
+    require(
+        not producer.current and not producer.jobs and not producer.ready,
+        "producer left a plane pending",
+    )
     result.update(producer.counters)
     result["pin_unpin_clocks"] = (PIN_CLOCKS + UNPIN_CLOCKS) * len(group)
-    result["group_clocks"] = (lead + len(descriptor_edges(rate, True)) + 2 * rate.poll_cycles
-                              + producer.counters["wall"] + deferred + UNPIN_CLOCKS * len(group))
+    result["group_clocks"] = (
+        lead
+        + len(descriptor_edges(rate, True))
+        + 2 * rate.poll_cycles
+        + producer.counters["wall"]
+        + deferred
+        + UNPIN_CLOCKS * len(group)
+    )
     return result
 
 
@@ -169,27 +195,49 @@ def run(depth, rate, baseline, demand, frames, planes, barriers, sources, fenced
                 else:
                     frame_result[key] += value
         reference = fenced[frame - 2]
-        retained_busy = reference["modeled_pixel_busy"] - reference["pixel_busy"] - reference["entry_drain"]
-        frame_result["modeled_clocks"] = (baseline[frame]["cpu_clocks"] + ROW_CACHE_CLEAR_CLOCKS
-                                          - frame_result["baseline_window"] + frame_result["group_clocks"])
+        retained_busy = (
+            reference["modeled_pixel_busy"] - reference["pixel_busy"] - reference["entry_drain"]
+        )
+        frame_result["modeled_clocks"] = (
+            baseline[frame]["cpu_clocks"]
+            + ROW_CACHE_CLEAR_CLOCKS
+            - frame_result["baseline_window"]
+            + frame_result["group_clocks"]
+        )
         frame_result["modeled_pixel_busy"] = (
             retained_busy + frame_result["pixel_busy"] + frame_result["entry_drain"]
         )
         frame_result["modeled_tp_total_busy"] = (
-            retained_busy + frame_result["plane_service"] + frame_result["entry_drain"] + ROW_CACHE_CLEAR_CLOCKS
+            retained_busy
+            + frame_result["plane_service"]
+            + frame_result["entry_drain"]
+            + ROW_CACHE_CLEAR_CLOCKS
         )
         frame_result["fenced_clocks"] = reference["modeled_clocks"]
         frame_result["saved_clocks"] = reference["modeled_clocks"] - frame_result["modeled_clocks"]
-        frame_result["extra_engine_clocks"] = frame_result["plane_service"] - reference["modeled_plane_clocks"]
-        frame_result["saved_poll_clocks"] = (frame_result["planes"] - frame_result["groups"]) * 2 * rate.poll_cycles
-        require(frame_result["saved_clocks"] == frame_result["cpu_concurrent"]
-                + frame_result["saved_poll_clocks"] - frame_result["pin_unpin_clocks"]
-                - frame_result["extra_engine_clocks"], f"frame {frame}: inconsistent batch accounting")
+        frame_result["extra_engine_clocks"] = (
+            frame_result["plane_service"] - reference["modeled_plane_clocks"]
+        )
+        frame_result["saved_poll_clocks"] = (
+            (frame_result["planes"] - frame_result["groups"]) * 2 * rate.poll_cycles
+        )
+        require(
+            frame_result["saved_clocks"]
+            == frame_result["cpu_concurrent"]
+            + frame_result["saved_poll_clocks"]
+            - frame_result["pin_unpin_clocks"]
+            - frame_result["extra_engine_clocks"],
+            f"frame {frame}: inconsistent batch accounting",
+        )
         for key in ("issued_commands", "issued_pixels"):
-            require(frame_result[key] == reference[key], f"frame {frame}: {key} differs from fenced")
+            require(
+                frame_result[key] == reference[key], f"frame {frame}: {key} differs from fenced"
+            )
         if depth == 1:
             for key in ("modeled_clocks", "modeled_pixel_busy", "modeled_tp_total_busy"):
-                require(frame_result[key] == reference[key], f"frame {frame}: blocking {key} differs")
+                require(
+                    frame_result[key] == reference[key], f"frame {frame}: blocking {key} differs"
+                )
         results.append({"frame": frame, **frame_result})
     return results
 
@@ -199,8 +247,12 @@ def main():
     parser.add_argument("capture", type=Path)
     parser.add_argument("intervals", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--depth", action="append", metavar="COUNT|all",
-                        help="maximum in-flight planes including active, repeatable (default: 1, 2, 4, all)")
+    parser.add_argument(
+        "--depth",
+        action="append",
+        metavar="COUNT|all",
+        help="maximum in-flight planes including active, repeatable (default: 1, 2, 4, all)",
+    )
     args = parser.parse_args()
     scenario_names = list(dict.fromkeys(args.depth or ("1", "2", "4", "all")))
     for depth in scenario_names:
@@ -224,7 +276,9 @@ def main():
         keys = sorted(set().union(*(row.keys() for row in values)) - {"frame"})
         means = {key: mean(row.get(key, 0) for row in values) for key in keys}
         means["pixel_busy_percent"] = 100 * means["modeled_pixel_busy"] / means["modeled_clocks"]
-        means["tp_total_busy_percent"] = 100 * means["modeled_tp_total_busy"] / means["modeled_clocks"]
+        means["tp_total_busy_percent"] = (
+            100 * means["modeled_tp_total_busy"] / means["modeled_clocks"]
+        )
         means["saved_percent_of_fenced"] = 100 * means["saved_clocks"] / means["fenced_clocks"]
         scenarios[scenario] = {
             "means": means,

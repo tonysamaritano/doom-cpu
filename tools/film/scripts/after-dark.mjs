@@ -4,7 +4,9 @@ const args = process.argv.slice(2);
 const option = (key, fallback) => (args.includes(key) ? args[args.indexOf(key) + 1] : fallback);
 const chip = option("--chip", "rd32i");
 if (!args[0] || !["rd32i", "tp1"].includes(chip))
-  throw Error("Usage: node after-dark.mjs out.json --chip rd32i|tp1 [--duration seconds] [--clean] [--master]");
+  throw Error(
+    "Usage: node after-dark.mjs out.json --chip rd32i|tp1 [--duration seconds] [--clean] [--master]",
+  );
 const tp = chip === "tp1";
 const seconds = tp ? 13 : 10;
 const factor = Number(option("--duration", seconds)) / seconds;
@@ -31,7 +33,16 @@ const shot = new Shot({
   ).map(([t, v]) => [t * factor, v]),
 });
 function frame(x, y, z, distance, elevation, azimuth, explode, dieLight, texel = 0) {
-  return mark([x, y, z], { distance, elevation, azimuth, explode, dieLight, texel, fov: 34, scope });
+  return mark([x, y, z], {
+    distance,
+    elevation,
+    azimuth,
+    explode,
+    dieLight,
+    texel,
+    fov: 34,
+    scope,
+  });
 }
 const logo = frame(tp ? 1300 : 483.6, tp ? 2171.2 : 490.8, 34, 546, 75, -4, 0, 0.36);
 if (tp) {

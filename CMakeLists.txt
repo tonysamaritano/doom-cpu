@@ -43,22 +43,32 @@ foreach(config IN ITEMS registered-load registered-offer registered-load-offer)
     doom_cpu_add_simulation(risc-doom-lsu-${config}-sim DESIGN risc_doom_lsu CONFIG ${config})
 endforeach()
 doom_cpu_add_simulation(risc-doom-fetch-sim DESIGN risc_doom_fetch CONFIG default)
-doom_cpu_add_simulation(risc-doom-fetch-redirect-next-cycle-sim
-    DESIGN risc_doom_fetch CONFIG redirect-next-cycle)
+doom_cpu_add_simulation(
+    risc-doom-fetch-redirect-next-cycle-sim
+    DESIGN risc_doom_fetch
+    CONFIG redirect-next-cycle
+)
 foreach(config IN ITEMS serial serial-next-cycle)
     doom_cpu_add_simulation(risc-doom-fetch-${config}-sim DESIGN risc_doom_fetch CONFIG ${config})
 endforeach()
 doom_cpu_add_simulation(risc-doom-regfile-sim DESIGN risc_doom_regfile CONFIG default)
 doom_cpu_add_simulation(risc-doom-decode-sim DESIGN risc_doom_decode CONFIG default)
-doom_cpu_add_simulation(risc-doom-decode-extension-port-sim DESIGN risc_doom_decode CONFIG extension-port)
+doom_cpu_add_simulation(
+    risc-doom-decode-extension-port-sim
+    DESIGN risc_doom_decode
+    CONFIG extension-port
+)
 doom_cpu_add_simulation(risc-doom-execute-sim DESIGN risc_doom_execute CONFIG default)
 doom_cpu_add_simulation(risc-doom-alu-sim DESIGN risc_doom_alu CONFIG default)
 doom_cpu_add_simulation(risc-doom-muldiv-sim DESIGN risc_doom_muldiv CONFIG default)
 doom_cpu_add_simulation(risc-doom-muldiv-dfix-sim DESIGN risc_doom_muldiv CONFIG dfix)
 doom_cpu_add_simulation(risc-doom-muldiv-radix2-sim DESIGN risc_doom_muldiv CONFIG radix2)
 doom_cpu_add_simulation(risc-doom-muldiv-radix2-dfix-sim DESIGN risc_doom_muldiv CONFIG radix2-dfix)
-doom_cpu_add_simulation(risc-doom-muldiv-pipelined-final-div19-dfix-sim
-    DESIGN risc_doom_muldiv CONFIG pipelined-final-div19-dfix)
+doom_cpu_add_simulation(
+    risc-doom-muldiv-pipelined-final-div19-dfix-sim
+    DESIGN risc_doom_muldiv
+    CONFIG pipelined-final-div19-dfix
+)
 # Every distinct core configuration, including ablations and ladder rungs,
 # runs the base core regressions and the induction proofs once.
 doom_cpu_core_regression_profiles(core_configs)
@@ -79,8 +89,12 @@ add_custom_target(rd32i-base-sim)
 add_dependencies(rd32i-base-sim rd32i-sim)
 get_property(bench_profiles GLOBAL PROPERTY DOOM_CPU_INDEX_BENCH_PROFILES)
 foreach(profile IN LISTS bench_profiles)
-    doom_cpu_add_firmware_runner(${profile}-sim ${profile}
-        APP sim/doom-index-bench EXECUTABLE doom_index_bench)
+    doom_cpu_add_firmware_runner(
+        ${profile}-sim
+        ${profile}
+        APP sim/doom-index-bench
+        EXECUTABLE doom_index_bench
+    )
 endforeach()
 get_property(ladders GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS)
 include(cmake/Firmware.cmake)
@@ -97,7 +111,10 @@ foreach(arch IN LISTS core_architectures)
 endforeach()
 if(BUILD_TESTING)
     include(tests/firmware/Tests.cmake)
-    add_test(NAME soc.profiles COMMAND "${CMAKE_COMMAND}" -P "${PROJECT_SOURCE_DIR}/tests/cmake/SocProfiles.cmake")
+    add_test(
+        NAME soc.profiles
+        COMMAND "${CMAKE_COMMAND}" -P "${PROJECT_SOURCE_DIR}/tests/cmake/SocProfiles.cmake"
+    )
     include(tests/cmake/SocProfileCases.cmake)
 endif()
 include(firmware/Images.cmake)
@@ -132,61 +149,139 @@ set(nangate45_source_args "")
 if(DOOM_CPU_NANGATE45_SOURCE_DIR)
     set(nangate45_source_args FALLBACK_SOURCE_DIR "${DOOM_CPU_NANGATE45_SOURCE_DIR}")
 endif()
-doom_cpu_add_platform(colormap45 cmake/platforms/nangate45/colormap-assets.cmake ${nangate45_source_args})
-doom_cpu_bind_memory_macro(nangate45 texel_colormap_bank
+doom_cpu_add_platform(
+    colormap45
+    cmake/platforms/nangate45/colormap-assets.cmake
+    ${nangate45_source_args}
+)
+doom_cpu_bind_memory_macro(
+    nangate45
+    texel_colormap_bank
     MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/colormap-bank.v"
-    LIBERTY "${DOOM_CPU_COLORMAP45_MACRO_LIB}" LEF "${DOOM_CPU_COLORMAP45_MACRO_LEF}")
-doom_cpu_add_synthesis(texel-colormap-cache-nangate45-synth DESIGN texel_colormap_cache CONFIG default PLATFORM nangate45)
-doom_cpu_add_synthesis(texel-pipeline-v1-nangate45-synth DESIGN texel_pipeline_v1 CONFIG default PLATFORM nangate45)
-doom_cpu_add_synthesis(texel-pipeline-nangate45-synth DESIGN texel_pipeline CONFIG default PLATFORM nangate45)
+    LIBERTY "${DOOM_CPU_COLORMAP45_MACRO_LIB}"
+    LEF "${DOOM_CPU_COLORMAP45_MACRO_LEF}"
+)
+doom_cpu_add_synthesis(
+    texel-colormap-cache-nangate45-synth
+    DESIGN texel_colormap_cache
+    CONFIG default
+    PLATFORM nangate45
+)
+doom_cpu_add_synthesis(
+    texel-pipeline-v1-nangate45-synth
+    DESIGN texel_pipeline_v1
+    CONFIG default
+    PLATFORM nangate45
+)
+doom_cpu_add_synthesis(
+    texel-pipeline-nangate45-synth
+    DESIGN texel_pipeline
+    CONFIG default
+    PLATFORM nangate45
+)
 
 include(cmake/flows/Physical.cmake)
-doom_cpu_add_physical(pong-nangate45
+doom_cpu_add_physical(
+    pong-nangate45
     SYNTHESIS pong-nangate45-synth
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/pong-physical.cmake"
 )
 
-doom_cpu_add_synthesis(risc-doom-core-nangate45-synth DESIGN risc_doom_core CONFIG default PLATFORM nangate45)
-doom_cpu_add_synthesis(risc-doom-core-rd32im-nangate45-synth DESIGN risc_doom_core CONFIG rd32im PLATFORM nangate45)
-doom_cpu_add_synthesis(risc-doom-core-rd32imd-nangate45-synth DESIGN risc_doom_core CONFIG rd32imd PLATFORM nangate45)
-doom_cpu_add_physical(risc-doom-core-nangate45
+doom_cpu_add_synthesis(
+    risc-doom-core-nangate45-synth
+    DESIGN risc_doom_core
+    CONFIG default
+    PLATFORM nangate45
+)
+doom_cpu_add_synthesis(
+    risc-doom-core-rd32im-nangate45-synth
+    DESIGN risc_doom_core
+    CONFIG rd32im
+    PLATFORM nangate45
+)
+doom_cpu_add_synthesis(
+    risc-doom-core-rd32imd-nangate45-synth
+    DESIGN risc_doom_core
+    CONFIG rd32imd
+    PLATFORM nangate45
+)
+doom_cpu_add_physical(
+    risc-doom-core-nangate45
     SYNTHESIS risc-doom-core-nangate45-synth
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-physical.cmake"
 )
-doom_cpu_add_physical(risc-doom-core-rd32im-nangate45
+doom_cpu_add_physical(
+    risc-doom-core-rd32im-nangate45
     SYNTHESIS risc-doom-core-rd32im-nangate45-synth
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-physical.cmake"
 )
 
-doom_cpu_add_platform(sram45 cmake/platforms/nangate45/characterization-assets.cmake ${nangate45_source_args})
+doom_cpu_add_platform(
+    sram45
+    cmake/platforms/nangate45/characterization-assets.cmake
+    ${nangate45_source_args}
+)
 
 doom_cpu_add_simulation(instruction-cache-sim DESIGN instruction_cache CONFIG four-lines)
 doom_cpu_add_platform(cache45 cmake/platforms/nangate45/cache-assets.cmake ${nangate45_source_args})
-doom_cpu_bind_memory_macro(nangate45 instruction_cache_bank
+doom_cpu_bind_memory_macro(
+    nangate45
+    instruction_cache_bank
     MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/cache-bank.v"
-    LIBERTY "${DOOM_CPU_CACHE45_MACRO_LIB}" LEF "${DOOM_CPU_CACHE45_MACRO_LEF}")
+    LIBERTY "${DOOM_CPU_CACHE45_MACRO_LIB}"
+    LEF "${DOOM_CPU_CACHE45_MACRO_LEF}"
+)
 set(cache_target risc-doom-core-rd32im-icache-nangate45)
-doom_cpu_add_synthesis(${cache_target}-synth DESIGN risc_doom_core CONFIG rd32im-icache PLATFORM nangate45)
+doom_cpu_add_synthesis(
+    ${cache_target}-synth
+    DESIGN risc_doom_core
+    CONFIG rd32im-icache
+    PLATFORM nangate45
+)
 doom_cpu_add_platform(xc7-estimate cmake/platforms/xc7-estimate/synth.ys ESTIMATE_ONLY)
-doom_cpu_add_synthesis_estimate(texel-pipeline-v1-xc7-estimate-synth
-    DESIGN texel_pipeline_v1 CONFIG default PLATFORM xc7-estimate)
-doom_cpu_add_synthesis_estimate(texel-pipeline-xc7-estimate-synth
-    DESIGN texel_pipeline CONFIG default PLATFORM xc7-estimate)
-doom_cpu_add_synthesis_estimate(risc-doom-core-rd32imd-xc7-estimate-synth
-    DESIGN risc_doom_core CONFIG rd32imd PLATFORM xc7-estimate)
+doom_cpu_add_synthesis_estimate(
+    texel-pipeline-v1-xc7-estimate-synth
+    DESIGN texel_pipeline_v1
+    CONFIG default
+    PLATFORM xc7-estimate
+)
+doom_cpu_add_synthesis_estimate(
+    texel-pipeline-xc7-estimate-synth
+    DESIGN texel_pipeline
+    CONFIG default
+    PLATFORM xc7-estimate
+)
+doom_cpu_add_synthesis_estimate(
+    risc-doom-core-rd32imd-xc7-estimate-synth
+    DESIGN risc_doom_core
+    CONFIG rd32imd
+    PLATFORM xc7-estimate
+)
 foreach(ladder IN LISTS ladders)
     get_property(rungs GLOBAL PROPERTY "DOOM_CPU_CORE_LADDERS.${ladder}.RUNGS")
     foreach(rung IN LISTS rungs)
-        doom_cpu_add_synthesis(risc-doom-core-${rung}-nangate45-synth
-            DESIGN risc_doom_core CONFIG ${rung} PLATFORM nangate45)
-        doom_cpu_add_synthesis_estimate(risc-doom-core-${rung}-xc7-estimate-synth
-            DESIGN risc_doom_core CONFIG ${rung} PLATFORM xc7-estimate)
+        doom_cpu_add_synthesis(
+            risc-doom-core-${rung}-nangate45-synth
+            DESIGN risc_doom_core
+            CONFIG ${rung}
+            PLATFORM nangate45
+        )
+        doom_cpu_add_synthesis_estimate(
+            risc-doom-core-${rung}-xc7-estimate-synth
+            DESIGN risc_doom_core
+            CONFIG ${rung}
+            PLATFORM xc7-estimate
+        )
     endforeach()
 endforeach()
 set(video_cores rd32i-history-0-base rd32im-history-0-base rd32imd-history-0-base rd32imd)
 foreach(config IN ITEMS rd32i-history-0-base rd32im-history-0-base)
-    doom_cpu_add_synthesis(risc-doom-core-${config}-nangate45-synth
-        DESIGN risc_doom_core CONFIG ${config} PLATFORM nangate45)
+    doom_cpu_add_synthesis(
+        risc-doom-core-${config}-nangate45-synth
+        DESIGN risc_doom_core
+        CONFIG ${config}
+        PLATFORM nangate45
+    )
 endforeach()
 foreach(config IN ITEMS rd32i ${video_cores})
     if(config STREQUAL "rd32i")
@@ -194,65 +289,125 @@ foreach(config IN ITEMS rd32i ${video_cores})
     else()
         set(core_synthesis risc-doom-core-${config}-nangate45-synth)
     endif()
-    doom_cpu_add_physical(risc-doom-core-${config}-nangate45-characterization
+    doom_cpu_add_physical(
+        risc-doom-core-${config}-nangate45-characterization
         SYNTHESIS ${core_synthesis}
-        SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-characterization.cmake")
+        SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/risc-doom-core-characterization.cmake"
+    )
     add_dependencies(risc-doom-core-${config}-nangate45-characterization sram45_platform)
 endforeach()
 
 include(tests/firmware/MicroarchSweep.cmake)
-doom_cpu_add_microarch_sweep(history doom-index-uncompressed-rd32imd benchmark-doom-index-rd32imd
-    TABLE_SHA256 1665026ec9eb1aec026ec1bf8b6e3d0abb8101614dc45e78129855c509343d8c)
-doom_cpu_add_microarch_sweep(history doom-index-uncompressed-rd32imd-tp benchmark-doom-index-rd32imd-tp
-    VARIANT tp VARIANT_SYNTHESIS texel-pipeline-nangate45-synth
-    TABLE_SHA256 64ce64cef0765f4923fc05b9426e05f00444ecaf8268bf28e5feb9e7c32245a1)
+doom_cpu_add_microarch_sweep(
+    history
+    doom-index-uncompressed-rd32imd
+    benchmark-doom-index-rd32imd
+    TABLE_SHA256 1665026ec9eb1aec026ec1bf8b6e3d0abb8101614dc45e78129855c509343d8c
+)
+doom_cpu_add_microarch_sweep(
+    history
+    doom-index-uncompressed-rd32imd-tp
+    benchmark-doom-index-rd32imd-tp
+    VARIANT tp
+    VARIANT_SYNTHESIS texel-pipeline-nangate45-synth
+    TABLE_SHA256 64ce64cef0765f4923fc05b9426e05f00444ecaf8268bf28e5feb9e7c32245a1
+)
 
-doom_cpu_add_physical(${cache_target} SYNTHESIS ${cache_target}-synth
-    SETTINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/designs/risc-doom-cache-physical.cmake")
+doom_cpu_add_physical(
+    ${cache_target}
+    SYNTHESIS ${cache_target}-synth
+    SETTINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/designs/risc-doom-cache-physical.cmake"
+)
 
 # Physical-only decoration consumes the verified bundle without changing its route.
 set(DOOM_CPU_LAYOUT_PYTHON "python3" CACHE STRING "Python with KLayout for signed layout export")
 set(signed_dir "${PROJECT_BINARY_DIR}/targets/${cache_target}-signed")
-set(DOOM_CPU_SIGNATURE_SVG "${PROJECT_SOURCE_DIR}/assets/logos/risc-heavy-v2.svg"
-    CACHE FILEPATH "Single-path SVG for the signed instruction-cache layout")
+set(DOOM_CPU_SIGNATURE_SVG
+    "${PROJECT_SOURCE_DIR}/assets/logos/risc-heavy-v2.svg"
+    CACHE FILEPATH
+    "Single-path SVG for the signed instruction-cache layout"
+)
 get_target_property(routed_bundle ${cache_target} DOOM_CPU_VIEWER_BUNDLE)
-add_custom_command(OUTPUT "${signed_dir}/signed-viewer.zip" "${signed_dir}/risc_doom_core.def" "${signed_dir}/signature.gds"
-    COMMAND "${DOOM_CPU_LAYOUT_PYTHON}" -B "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py"
+add_custom_command(
+    OUTPUT
+        "${signed_dir}/signed-viewer.zip"
+        "${signed_dir}/risc_doom_core.def"
+        "${signed_dir}/signature.gds"
+    COMMAND
+        "${DOOM_CPU_LAYOUT_PYTHON}" -B "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py"
         "${routed_bundle}" "${signed_dir}" "${DOOM_CPU_SIGNATURE_SVG}"
-    DEPENDS "${routed_bundle}" "${DOOM_CPU_SIGNATURE_SVG}" "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py"
-        "${PROJECT_SOURCE_DIR}/tools/layout/silicon_art.py" VERBATIM)
+    DEPENDS
+        "${routed_bundle}"
+        "${DOOM_CPU_SIGNATURE_SVG}"
+        "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py"
+        "${PROJECT_SOURCE_DIR}/tools/layout/silicon_art.py"
+    VERBATIM
+)
 add_custom_target(${cache_target}-signed DEPENDS "${signed_dir}/signed-viewer.zip")
 add_dependencies(${cache_target}-signed ${cache_target})
 
-
-doom_cpu_add_platform(data45 cmake/platforms/nangate45/data-sram-assets.cmake ${nangate45_source_args})
-doom_cpu_bind_memory_macro(nangate45 sram
+doom_cpu_add_platform(
+    data45
+    cmake/platforms/nangate45/data-sram-assets.cmake
+    ${nangate45_source_args}
+)
+doom_cpu_bind_memory_macro(
+    nangate45
+    sram
     MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/sram-bank.v"
-    LIBERTY "${DOOM_CPU_DATA45_MACRO_LIB}" LEF "${DOOM_CPU_DATA45_MACRO_LEF}")
-doom_cpu_add_platform(io45 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/io-assets.cmake"
-    FALLBACK_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/io")
-doom_cpu_bind_pad_cells(nangate45 chip_pads
+    LIBERTY "${DOOM_CPU_DATA45_MACRO_LIB}"
+    LEF "${DOOM_CPU_DATA45_MACRO_LEF}"
+)
+doom_cpu_add_platform(
+    io45
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/io-assets.cmake"
+    FALLBACK_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/io"
+)
+doom_cpu_bind_pad_cells(
+    nangate45
+    chip_pads
     MAP "${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms/nangate45/io-pads.v"
-    LIBERTY "${DOOM_CPU_IO45_PAD_LIB}" LEF "${DOOM_CPU_IO45_PAD_LEF}")
-set(video_comparison_chips rd32i-rev1-chip rd32im-unoptimized-chip rd32imd-unoptimized-chip rd32imd-optimized-chip)
+    LIBERTY "${DOOM_CPU_IO45_PAD_LIB}"
+    LEF "${DOOM_CPU_IO45_PAD_LEF}"
+)
+set(video_comparison_chips
+    rd32i-rev1-chip
+    rd32im-unoptimized-chip
+    rd32imd-unoptimized-chip
+    rd32imd-optimized-chip
+)
 foreach(config IN LISTS video_comparison_chips)
-    doom_cpu_add_synthesis(${config}-nangate45-synth
-        DESIGN risc_doom_chip CONFIG ${config} PLATFORM nangate45)
-    doom_cpu_add_physical(${config}-nangate45
+    doom_cpu_add_synthesis(
+        ${config}-nangate45-synth
+        DESIGN risc_doom_chip
+        CONFIG ${config}
+        PLATFORM nangate45
+    )
+    doom_cpu_add_physical(
+        ${config}-nangate45
         SYNTHESIS ${config}-nangate45-synth
         SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/rd32i-rev1-chip-physical.cmake"
-        VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl")
+        VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl"
+    )
 endforeach()
 
-doom_cpu_add_synthesis(rd32imd-tp1-chip-nangate45-synth
-    DESIGN risc_doom_chip CONFIG rd32imd-tp1-chip PLATFORM nangate45)
-doom_cpu_add_chip_plan(rd32imd-tp1-chip-nangate45-plan
+doom_cpu_add_synthesis(
+    rd32imd-tp1-chip-nangate45-synth
+    DESIGN risc_doom_chip
+    CONFIG rd32imd-tp1-chip
+    PLATFORM nangate45
+)
+doom_cpu_add_chip_plan(
+    rd32imd-tp1-chip-nangate45-plan
     SYNTHESIS rd32imd-tp1-chip-nangate45-synth
-    SPEC "${PROJECT_SOURCE_DIR}/cmake/designs/rd32imd-tp1-chip.json")
-doom_cpu_add_physical(rd32imd-tp1-chip-nangate45
+    SPEC "${PROJECT_SOURCE_DIR}/cmake/designs/rd32imd-tp1-chip.json"
+)
+doom_cpu_add_physical(
+    rd32imd-tp1-chip-nangate45
     SYNTHESIS rd32imd-tp1-chip-nangate45-synth
     SETTINGS "${PROJECT_SOURCE_DIR}/cmake/designs/rd32imd-tp1-chip-physical.cmake"
-    VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl")
+    VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl"
+)
 
 add_custom_target(doom-video-layouts DEPENDS rd32imd-tp1-chip-nangate45)
 foreach(config IN LISTS video_comparison_chips)
@@ -261,11 +416,20 @@ endforeach()
 
 get_target_property(chip_bundle rd32imd-tp1-chip-nangate45 DOOM_CPU_VIEWER_BUNDLE)
 cmake_path(GET chip_bundle PARENT_PATH chip_output)
-file(GLOB_RECURSE anchor_scripts CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tools/viewer/*.js"
-    "${PROJECT_SOURCE_DIR}/tools/viewer/*.cjs")
-add_custom_command(OUTPUT "${chip_output}/viewer-anchors.json"
-    COMMAND node "${PROJECT_SOURCE_DIR}/tools/viewer/anchors.mjs" "${chip_bundle}" "${chip_output}/viewer-anchors.json"
-    DEPENDS "${chip_bundle}" "${PROJECT_SOURCE_DIR}/tools/viewer/anchors.mjs" ${anchor_scripts} VERBATIM)
+file(
+    GLOB_RECURSE anchor_scripts
+    CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/tools/viewer/*.js"
+    "${PROJECT_SOURCE_DIR}/tools/viewer/*.cjs"
+)
+add_custom_command(
+    OUTPUT "${chip_output}/viewer-anchors.json"
+    COMMAND
+        node "${PROJECT_SOURCE_DIR}/tools/viewer/anchors.mjs" "${chip_bundle}"
+        "${chip_output}/viewer-anchors.json"
+    DEPENDS "${chip_bundle}" "${PROJECT_SOURCE_DIR}/tools/viewer/anchors.mjs" ${anchor_scripts}
+    VERBATIM
+)
 add_custom_target(rd32imd-tp1-chip-anchors DEPENDS "${chip_output}/viewer-anchors.json")
 add_dependencies(rd32imd-tp1-chip-nangate45 rd32imd-tp1-chip-anchors)
 

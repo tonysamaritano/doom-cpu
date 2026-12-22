@@ -11,7 +11,10 @@ function zipEntries(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); --i) {
-    if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
+    if (view.getUint32(i, true) === 0x06054b50) {
+      end = i;
+      break;
+    }
   }
   if (end < 0) throw Error("Not a ZIP archive");
   const count = view.getUint16(end + 10, true);
@@ -20,10 +23,14 @@ function zipEntries(bytes) {
   const decoder = new TextDecoder();
   for (let n = 0; n < count; ++n) {
     if (view.getUint32(at, true) !== 0x02014b50) throw Error("Corrupt ZIP central directory");
-    const flags = view.getUint16(at + 8, true), method = view.getUint16(at + 10, true);
-    const compressed = view.getUint32(at + 20, true), size = view.getUint32(at + 24, true);
-    const nameLength = view.getUint16(at + 28, true), extra = view.getUint16(at + 30, true);
-    const comment = view.getUint16(at + 32, true), local = view.getUint32(at + 42, true);
+    const flags = view.getUint16(at + 8, true),
+      method = view.getUint16(at + 10, true);
+    const compressed = view.getUint32(at + 20, true),
+      size = view.getUint32(at + 24, true);
+    const nameLength = view.getUint16(at + 28, true),
+      extra = view.getUint16(at + 30, true);
+    const comment = view.getUint16(at + 32, true),
+      local = view.getUint32(at + 42, true);
     const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
     at += 46 + nameLength + extra + comment;
     if (name.endsWith("/")) continue;
@@ -38,12 +45,14 @@ function zipEntries(bytes) {
 
 // One DEF and at least one LEF, in archive order.
 function bundleFiles(names) {
-  const base = name => name.slice(name.lastIndexOf("/") + 1);
-  const defs = names.filter(n => /\.def$/i.test(n));
-  const lefs = names.filter(n => /\.t?lef$/i.test(n));
-  if (defs.length !== 1 || !lefs.length) throw Error("Expected one DEF and its LEFs in the physical bundle");
+  const base = (name) => name.slice(name.lastIndexOf("/") + 1);
+  const defs = names.filter((n) => /\.def$/i.test(n));
+  const lefs = names.filter((n) => /\.t?lef$/i.test(n));
+  if (defs.length !== 1 || !lefs.length)
+    throw Error("Expected one DEF and its LEFs in the physical bundle");
   for (const name of [...defs, ...lefs]) {
-    if (!/^[\w.-]+$/.test(base(name)) || name.split("/").includes("..")) throw Error("Unsupported bundle entry: " + name);
+    if (!/^[\w.-]+$/.test(base(name)) || name.split("/").includes(".."))
+      throw Error("Unsupported bundle entry: " + name);
   }
   return { def: defs[0], lefs };
 }
@@ -53,25 +62,31 @@ async function openBundle(source) {
   const buffer = source instanceof ArrayBuffer ? source : await source.arrayBuffer();
   const bytes = new Uint8Array(buffer);
   const entries = zipEntries(bytes);
-  const files = bundleFiles(entries.map(e => e.name));
-  const text = async entry => {
+  const files = bundleFiles(entries.map((e) => e.name));
+  const text = async (entry) => {
     if (entry.method === 0) return new TextDecoder().decode(entry.data);
-    const stream = new Blob([entry.data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    const stream = new Blob([entry.data])
+      .stream()
+      .pipeThrough(new DecompressionStream("deflate-raw"));
     return new Response(stream).text();
   };
-  const byName = new Map(entries.map(e => [e.name, e]));
-  const [def, ...libraries] = await Promise.all([files.def, ...files.lefs].map(name => text(byName.get(name))));
+  const byName = new Map(entries.map((e) => [e.name, e]));
+  const [def, ...libraries] = await Promise.all(
+    [files.def, ...files.lefs].map((name) => text(byName.get(name))),
+  );
   return { def, libraries, names: [files.def, ...files.lefs], bytes };
 }
 
 // Browser: a gzip-compressed, base64 JSON blob embedded in the page.
 async function unpackEmbedded(id) {
   const text = document.getElementById(id).textContent.trim();
-  const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
-  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
+  const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  return new Response(
+    new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
+  ).json();
 }
 
 async function sha256Hex(bytes) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }

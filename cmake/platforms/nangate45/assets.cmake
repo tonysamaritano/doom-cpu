@@ -3,7 +3,8 @@
 # https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/58710a4b342a6f8b3e4b1a87b51def0e2121bcc6/flow/platforms/nangate45/LICENSE
 set(platform_revision 58710a4b342a6f8b3e4b1a87b51def0e2121bcc6)
 set(platform_base_url
-    "https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${platform_revision}/flow/platforms/nangate45")
+    "https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${platform_revision}/flow/platforms/nangate45"
+)
 
 set(platform_asset_roles LIBERTY TECH_LEF CELL_LEF)
 set(platform_asset_lef_roles TECH_LEF CELL_LEF)

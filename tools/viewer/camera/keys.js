@@ -17,14 +17,14 @@ function cameraKeys(input) {
     scalar: path.scalar,
     vector: path.scalar,
     step: path.step,
-    spline: (name, t) => new THREE.Vector3(...path.at(t)[name === "pos" ? "eye" : "look"])
+    spline: (name, t) => new THREE.Vector3(...path.at(t)[name === "pos" ? "eye" : "look"]),
   };
 }
 
 // Place a perspective camera on the keyed path at time t. `world` maps a
 // layout-space point to the scene (stack.world).
 function poseCamera(camera, keys, t, world) {
-  const toScene = v => new THREE.Vector3(...world(v.x, v.y, v.z));
+  const toScene = (v) => new THREE.Vector3(...world(v.x, v.y, v.z));
   aimCamera(camera, toScene(keys.spline("pos", t)), toScene(keys.spline("look", t)));
   camera.fov = keys.scalar("fov", t, keyDefault(FILM_KEYS, "fov"));
   frameOnScreen(camera, keys.scalar("screen", t, keyDefault(FILM_KEYS, "screen")));
@@ -46,8 +46,9 @@ function aimCamera(camera, eye, look) {
 function frameOnScreen(camera, screen) {
   if (!screen) camera.clearViewOffset();
   else {
-    const h = 1000, w = h * camera.aspect;
-    camera.setViewOffset(w, h, -screen * w / 2, 0, w, h);
+    const h = 1000,
+      w = h * camera.aspect;
+    camera.setViewOffset(w, h, (-screen * w) / 2, 0, w, h);
   }
 }
 
@@ -61,8 +62,16 @@ function fitClipPlanes(camera, bounds) {
   const height = Math.max(0.01, Math.min(1, Math.abs(y) * 0.004));
   if (bounds) {
     const { halfWidth: hw, halfDepth: hd, top, bottom = -0.5 } = bounds;
-    const outside = Math.hypot(Math.max(0, Math.abs(x) - hw), Math.max(0, y - top, bottom - y), Math.max(0, Math.abs(z) - hd));
-    const farthest = Math.hypot(Math.abs(x) + hw, Math.max(Math.abs(y - top), Math.abs(y - bottom)), Math.abs(z) + hd);
+    const outside = Math.hypot(
+      Math.max(0, Math.abs(x) - hw),
+      Math.max(0, y - top, bottom - y),
+      Math.max(0, Math.abs(z) - hd),
+    );
+    const farthest = Math.hypot(
+      Math.abs(x) + hw,
+      Math.max(Math.abs(y - top), Math.abs(y - bottom)),
+      Math.abs(z) + hd,
+    );
     camera.near = Math.max(height, outside * 0.6);
     camera.far = Math.max(camera.near * 2, farthest * 1.05 + 1);
   } else camera.near = height;

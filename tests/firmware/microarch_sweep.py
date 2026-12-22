@@ -37,7 +37,11 @@ def bench_args(args, simulator, profile, frames, scale, flags):
     parser = argparse.ArgumentParser(add_help=False)
     benchmark.add_profile_options(parser)
     return argparse.Namespace(
-        **{name: getattr(args, name).resolve(strict=True) for name in benchmark.INPUTS if name != "sim"},
+        **{
+            name: getattr(args, name).resolve(strict=True)
+            for name in benchmark.INPUTS
+            if name != "sim"
+        },
         sim=Path(simulator).resolve(strict=True),
         **vars(parser.parse_args(flags.split())),
         profile=profile,
@@ -131,8 +135,11 @@ def macro_bits(path, top, macros):
         raise ValueError(f"Expected Yosys memory statistics for {top} in {path}")
     bits = 0
     for macro in filter(None, macros.split(",")):
-        matches = [stats for name, stats in modules.items()
-                   if name == f"\\{macro}" or name.startswith(f"$paramod\\{macro}\\")]
+        matches = [
+            stats
+            for name, stats in modules.items()
+            if name == f"\\{macro}" or name.startswith(f"$paramod\\{macro}\\")
+        ]
         if len(matches) != 1 or matches[0].get("num_memory_bits", 0) <= 0:
             raise ValueError(f"Expected one {macro} memory in {path}")
         bits += matches[0]["num_memory_bits"]
@@ -140,7 +147,7 @@ def macro_bits(path, top, macros):
 
 
 def compare(rung_name, intervals, hashes, reference_intervals, reference_hashes):
-    if hashes != reference_hashes[:len(hashes)]:
+    if hashes != reference_hashes[: len(hashes)]:
         raise ValueError(f"Frame hashes differ for {rung_name}")
     for frame, (_, retired) in intervals.items():
         if retired != reference_intervals[frame][1]:
@@ -158,14 +165,19 @@ def measure_rows(rungs, measurements, final):
         report = [intervals[frame] for frame in range(FIRST_INTERVAL, FRAMES + 1)]
         cycles = statistics.mean(cycles for cycles, _ in report)
         retired = statistics.mean(retired for _, retired in report)
-        rows.append({
-            **{field: rung[field] for field in ("rung", "label", "kind", "commit", "delta")},
-            "clocks": cycles, "retired": retired, "cpi": cycles / retired,
-            "area": chip_area(rung["stats"], rung["top"]), "hash_match": True,
-            "receipt": str(receipt),
-            **xc7_estimates(rung["xc7_stats"], rung["top"]),
-            "macro_bits": macro_bits(rung["xc7_memories"], rung["top"], rung["xc7_macros"]),
-        })
+        rows.append(
+            {
+                **{field: rung[field] for field in ("rung", "label", "kind", "commit", "delta")},
+                "clocks": cycles,
+                "retired": retired,
+                "cpi": cycles / retired,
+                "area": chip_area(rung["stats"], rung["top"]),
+                "hash_match": True,
+                "receipt": str(receipt),
+                **xc7_estimates(rung["xc7_stats"], rung["top"]),
+                "macro_bits": macro_bits(rung["xc7_memories"], rung["top"], rung["xc7_macros"]),
+            }
+        )
     base = rows[0]
     final_row = next(row for row in rows if row["rung"] == final)
     previous = None
@@ -174,7 +186,9 @@ def measure_rows(rungs, measurements, final):
         comparison = final_row if branch else previous
         for name, reference in (("previous", comparison), ("base", base)):
             for field in ("clocks", "area"):
-                change, percentage = delta(row[field], reference[field]) if reference else (None, None)
+                change, percentage = (
+                    delta(row[field], reference[field]) if reference else (None, None)
+                )
                 row[f"{field}_delta_{name}"] = change
                 row[f"{field}_pct_{name}"] = percentage
         if not branch:
@@ -220,7 +234,9 @@ def publish(args, rows, reference_receipt):
         if args.expect_table_sha256:
             digest = benchmark.file_digest(temporary / "table.csv")
             if digest != args.expect_table_sha256:
-                raise ValueError(f"table.csv SHA-256 is {digest}, expected {args.expect_table_sha256}")
+                raise ValueError(
+                    f"table.csv SHA-256 is {digest}, expected {args.expect_table_sha256}"
+                )
 
         def markdown_cells(row):
             for field, _, style in COLUMNS:
@@ -245,13 +261,21 @@ def publish(args, rows, reference_receipt):
         ]
         if args.variant_stats:
             area = chip_area(args.variant_stats, args.variant_top)
-            table.extend(["", f"The area columns describe the core. The shared "
-                          f"{args.variant_top} peripheral occupies {area:,.2f} µm² on Nangate45."])
+            table.extend(
+                [
+                    "",
+                    f"The area columns describe the core. The shared "
+                    f"{args.variant_top} peripheral occupies {area:,.2f} µm² on Nangate45.",
+                ]
+            )
         (temporary / "table.md").write_text("\n".join(table) + "\n", encoding="utf-8")
         report = {
-            "first_interval": FIRST_INTERVAL, "last_interval": FRAMES,
-            "memory_model": MEMORY_MODEL, "firmware": {"march": args.march, "mattr": args.mattr},
-            "reference_receipt": str(reference_receipt), "rungs": rows,
+            "first_interval": FIRST_INTERVAL,
+            "last_interval": FRAMES,
+            "memory_model": MEMORY_MODEL,
+            "firmware": {"march": args.march, "mattr": args.mattr},
+            "reference_receipt": str(reference_receipt),
+            "rungs": rows,
         }
         (temporary / "sweep.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         for artifact in ("table.csv", "table.md", "sweep.json"):
@@ -260,8 +284,17 @@ def publish(args, rows, reference_receipt):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("manifest", "output", "rom", "elf", "objdump", "reference", "wad",
-                   "base-receipt", "base-sim"):
+    for option in (
+        "manifest",
+        "output",
+        "rom",
+        "elf",
+        "objdump",
+        "reference",
+        "wad",
+        "base-receipt",
+        "base-sim",
+    ):
         parser.add_argument(f"--{option}", type=Path, required=not option.startswith("base-"))
     for option in ("final", "march", "mattr"):
         parser.add_argument(f"--{option}", required=True)
@@ -284,7 +317,9 @@ def main():
         if args.smoke:
             final = next(rung for rung in rungs if rung["rung"] == args.final)
             start = rungs[0]
-            options = bench_args(args, start["sim"], start["profile"], 2, WATCHDOG_SCALE, start["flags"])
+            options = bench_args(
+                args, start["sim"], start["profile"], 2, WATCHDOG_SCALE, start["flags"]
+            )
             shared_hashes = shared_input_digests(benchmark.benchmark_request(options))
             _, intervals, hashes = run_rung(args, start, 2, shared_hashes)
             _, final_intervals, final_hashes = run_rung(args, final, 2, shared_hashes)
@@ -292,29 +327,49 @@ def main():
             print("Oldest and final rungs match the native hashes and retired counts")
             return
 
-        if not all((args.base_receipt, args.base_sim, args.base_profile,
-                    args.base_frames, args.base_watchdog)):
+        if not all(
+            (
+                args.base_receipt,
+                args.base_sim,
+                args.base_profile,
+                args.base_frames,
+                args.base_watchdog,
+            )
+        ):
             parser.error("The full sweep requires the independent benchmark receipt and its inputs")
-        base_options = bench_args(args, args.base_sim, args.base_profile,
-                                  args.base_frames, args.base_watchdog, args.base_flags)
+        base_options = bench_args(
+            args,
+            args.base_sim,
+            args.base_profile,
+            args.base_frames,
+            args.base_watchdog,
+            args.base_flags,
+        )
         final = next(rung for rung in rungs if rung["rung"] == args.final)
         if Path(final["sim"]).samefile(base_options.sim):
             raise ValueError("The independent benchmark and final rung share a runner")
         base_request = benchmark.benchmark_request(base_options)
         reference_path, reference_intervals, reference_hashes = checked_receipt(
-            args.base_receipt, base_request, args.base_frames, complete=True,
+            args.base_receipt,
+            base_request,
+            args.base_frames,
+            complete=True,
         )
         shared_hashes = shared_input_digests(base_request)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda rung: run_rung(args, rung, FRAMES, shared_hashes), rungs))
+            results = list(
+                pool.map(lambda rung: run_rung(args, rung, FRAMES, shared_hashes), rungs)
+            )
         for rung, (receipt, intervals, hashes) in zip(rungs, results):
             compare(rung["rung"], intervals, hashes, reference_intervals, reference_hashes)
             if rung["rung"] == args.final:
                 measured = receipt.with_name("intervals.csv").read_bytes()
                 reference = reference_path.with_name("intervals.csv").read_bytes()
                 if not reference.startswith(measured):
-                    raise ValueError("Final rung interval counters differ from the independent receipt")
+                    raise ValueError(
+                        "Final rung interval counters differ from the independent receipt"
+                    )
 
         publish(args, measure_rows(rungs, results, args.final), reference_path)
         print(f"Verified {len(rungs)} rungs and wrote {args.output / 'table.md'}")

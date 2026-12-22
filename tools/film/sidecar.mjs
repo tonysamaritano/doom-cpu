@@ -18,7 +18,8 @@ const shot = JSON.parse(await readFile(shotPath, "utf8"));
 const defaults = JSON.parse(await readFile(new URL("defaults.json", import.meta.url), "utf8"));
 let layout;
 if (bundlePath) {
-  if (await viewer.digest(bundlePath) !== activity.sources.bundle) throw Error("Activity belongs to a different bundle");
+  if ((await viewer.digest(bundlePath)) !== activity.sources.bundle)
+    throw Error("Activity belongs to a different bundle");
   const { def, libraries } = viewer.readBundle(bundlePath);
   layout = viewer.parseLayout(def, libraries, true);
 }
@@ -37,18 +38,24 @@ function seconds(tick) {
   const i = keys.findIndex(([, t]) => t >= tick);
   const [t0, k0] = keys[i - 1];
   const [t1, k1] = keys[i];
-  return t0 + (t1 - t0) * (tick - k0) / (k1 - k0);
+  return t0 + ((t1 - t0) * (tick - k0)) / (k1 - k0);
 }
-const round = t => Math.round(t * 1000) / 1000;
+const round = (t) => Math.round(t * 1000) / 1000;
 const cycles = activity.pipeline
   .map(([edge, ...slots]) => ({ t: seconds(edge), slots, traceTick: activity.from + edge }))
-  .filter(c => c.t !== null)
-  .map(c => ({ ...c, t: round(c.t) }));
+  .filter((c) => c.t !== null)
+  .map((c) => ({ ...c, t: round(c.t) }));
 const retire = (activity.retirements ?? [])
-  .filter(r => r.write && r.rd)
-  .map(r => ({ t: seconds(r.at), pc: r.pc, rd: r.rd, value: r.data >>> 0, traceTick: activity.from + r.at }))
-  .filter(r => r.t !== null)
-  .map(r => ({ ...r, t: round(r.t) }));
+  .filter((r) => r.write && r.rd)
+  .map((r) => ({
+    t: seconds(r.at),
+    pc: r.pc,
+    rd: r.rd,
+    value: r.data >>> 0,
+    traceTick: activity.from + r.at,
+  }))
+  .filter((r) => r.t !== null)
+  .map((r) => ({ ...r, t: round(r.t) }));
 const programs = edit.programs ?? [];
 const assembly = new Map();
 for (const program of programs)
@@ -64,13 +71,18 @@ const data = {
   source: {
     activity: basename(activityPath),
     design: activity.design,
-    sources: activity.sources
+    sources: activity.sources,
   },
-  cycles, retire, programs, asm
+  cycles,
+  retire,
+  programs,
+  asm,
 };
 const temp = outPath + "." + randomUUID() + ".tmp";
 try {
   await writeFile(temp, JSON.stringify(data, null, 1) + "\n");
   await rename(temp, outPath);
-} finally { await rm(temp, { force: true }); }
+} finally {
+  await rm(temp, { force: true });
+}
 console.log(`${cycles.length} edges, ${retire.length} retirements in ${edit.duration} s`);

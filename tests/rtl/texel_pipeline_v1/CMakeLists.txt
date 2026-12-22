@@ -6,15 +6,26 @@ target_include_directories(texel_pipeline_v1_test PRIVATE "${DOOM_CPU_TEXEL_PIPE
 set(coverage "${CMAKE_CURRENT_BINARY_DIR}/coverage")
 file(MAKE_DIRECTORY "${coverage}")
 set(coverage_inputs "")
-foreach(case IN ITEMS mmio ordered reset planes walls mixed captured data-toggle)
+foreach(
+    case
+    IN
+    ITEMS mmio ordered reset planes walls mixed captured data-toggle
+)
     list(APPEND coverage_inputs "${coverage}/${case}.dat")
-    add_test(NAME texel_pipeline_v1.${case}
-        COMMAND texel_pipeline_v1_test ${case} "${coverage}/${case}.dat")
+    add_test(
+        NAME texel_pipeline_v1.${case}
+        COMMAND texel_pipeline_v1_test ${case} "${coverage}/${case}.dat"
+    )
     list(APPEND coverage_inputs "${coverage}/${case}-write-ack.dat")
-    add_test(NAME texel_pipeline_v1.write_ack.${case}
-        COMMAND texel_pipeline_v1_test ${case} "${coverage}/${case}-write-ack.dat" --write-ack)
-    set_tests_properties(texel_pipeline_v1.${case} texel_pipeline_v1.write_ack.${case}
-        PROPERTIES FIXTURES_SETUP texel_pipeline_v1_coverage)
+    add_test(
+        NAME texel_pipeline_v1.write_ack.${case}
+        COMMAND texel_pipeline_v1_test ${case} "${coverage}/${case}-write-ack.dat" --write-ack
+    )
+    set_tests_properties(
+        texel_pipeline_v1.${case}
+        texel_pipeline_v1.write_ack.${case}
+        PROPERTIES FIXTURES_SETUP texel_pipeline_v1_coverage
+    )
 endforeach()
 
 set(wrapper "${CMAKE_CURRENT_LIST_DIR}/../../../rtl/peripherals/texel/texel_pipeline_v1.v")
@@ -31,7 +42,14 @@ foreach(bit IN LISTS reserved_status_bits)
     endforeach()
 endforeach()
 # The setup state induction proves the defensive recovery branch unreachable.
-list(APPEND exclusions --unreachable-point "${setup}" "Invalid setup state recovery." line case)
+list(
+    APPEND exclusions
+    --unreachable-point
+    "${setup}"
+    "Invalid setup state recovery."
+    line
+    case
+)
 
 # Accepted SRAM requests occupy the configured 512 KiB window. The pixel
 # side always presents aligned words. The setup address may cross the window
@@ -54,16 +72,26 @@ foreach(bit RANGE 0 1)
 endforeach()
 list(APPEND exclusions --stable-bit "${wrapper}" "setup_req_addr[1]")
 foreach(bit RANGE 0 7)
-    list(APPEND exclusions --unreachable-point "${wrapper}" "wire [31 : 0] legacy_cmap_last ="
-        toggle "legacy_cmap_last[${bit}]:1->0")
+    list(
+        APPEND exclusions
+        --unreachable-point
+        "${wrapper}"
+        "wire [31 : 0] legacy_cmap_last ="
+        toggle
+        "legacy_cmap_last[${bit}]:1->0"
+    )
 endforeach()
 
 include("${CMAKE_CURRENT_LIST_DIR}/SetupCoverage.cmake")
 
-add_test(NAME texel_pipeline_v1.coverage
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../check_coverage.py"
-        "${coverage}" ${coverage_inputs} --rtl-sources "${wrapper}" "${setup}"
-        --require-kinds line branch expr fsm_state fsm_arc toggle
-        ${exclusions})
-set_tests_properties(texel_pipeline_v1.coverage PROPERTIES
-    FIXTURES_REQUIRED "texel_pipeline_v1_coverage;texel_pipeline_v1_proven_coverage")
+add_test(
+    NAME texel_pipeline_v1.coverage
+    COMMAND
+        "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../check_coverage.py" "${coverage}"
+        ${coverage_inputs} --rtl-sources "${wrapper}" "${setup}" --require-kinds line branch expr
+        fsm_state fsm_arc toggle ${exclusions}
+)
+set_tests_properties(
+    texel_pipeline_v1.coverage
+    PROPERTIES FIXTURES_REQUIRED "texel_pipeline_v1_coverage;texel_pipeline_v1_proven_coverage"
+)

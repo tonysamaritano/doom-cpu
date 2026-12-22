@@ -25,8 +25,9 @@ def stable_bits():
 
     word = (1 << 64) - 1
     correction = sum(1 << (2 * digit) for digit in range(17))
-    yield from (f"array_multiply.correction[{bit}]"
-                for bit in range(64) if not correction & (1 << bit))
+    yield from (
+        f"array_multiply.correction[{bit}]" for bit in range(64) if not correction & (1 << bit)
+    )
     # Track where a row can contain a one. A sum needs any input bit to be
     # nonzero. A carry needs two and moves one bit left.
     rows = [(word << (2 * digit)) & word for digit in range(17)] + [correction]
@@ -34,14 +35,15 @@ def stable_bits():
         groups = len(rows) // 3
         compressed = []
         for group in range(groups):
-            a, b, c = rows[3 * group:3 * group + 3]
+            a, b, c = rows[3 * group : 3 * group + 3]
             prefix = f"array_multiply.reduction[{stage}].carry_save[{group}]"
             for operand, mask in zip("abc", (a, b, c)):
-                yield from (f"{prefix}.{operand}_row[{bit}]"
-                            for bit in range(64) if not mask & (1 << bit))
+                yield from (
+                    f"{prefix}.{operand}_row[{bit}]" for bit in range(64) if not mask & (1 << bit)
+                )
             carry = (a & b) | (a & c) | (b & c)
             compressed.extend((a | b | c, (carry << 1) & word))
-        rows = compressed + rows[3 * groups:]
+        rows = compressed + rows[3 * groups :]
 
     # The seed is at most 48 bits. Each row appends two quotient bits and
     # subtracts only a fitting nonnegative multiple from its trial remainder,
@@ -68,9 +70,13 @@ def main():
     parser.add_argument("--rtl-sources", type=Path, required=True)
     args = parser.parse_args()
     try:
-        check_coverage(args.output, [args.rtl_sources], args.inputs,
-                       ("line", "branch", "expr", "toggle"),
-                       stable_bits=((args.rtl_sources, bit) for bit in stable_bits()))
+        check_coverage(
+            args.output,
+            [args.rtl_sources],
+            args.inputs,
+            ("line", "branch", "expr", "toggle"),
+            stable_bits=((args.rtl_sources, bit) for bit in stable_bits()),
+        )
     except (KeyError, OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

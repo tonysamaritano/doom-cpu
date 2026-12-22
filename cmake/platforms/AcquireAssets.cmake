@@ -36,15 +36,23 @@ foreach(role IN LISTS platform_asset_roles)
         set(source "${ASSET_SOURCE_DIR}/${relative_path}")
         asset_has_hash("${source}" "${expected}" source_matches)
         if(NOT source_matches)
-            message(FATAL_ERROR
-                "The platform source file '${source}' is missing or does not match SHA-256 ${expected}.")
+            message(
+                FATAL_ERROR
+                "The platform source file '${source}' is missing or does not match SHA-256 ${expected}."
+            )
         endif()
         file(COPY_FILE "${source}" "${staged}")
     else()
         set(url "${platform_base_url}/${relative_path}")
         message(STATUS "Downloading ${url}")
-        file(DOWNLOAD "${url}" "${staged}" TLS_VERIFY ON
-            TIMEOUT 120 INACTIVITY_TIMEOUT 30 STATUS download_status)
+        file(
+            DOWNLOAD "${url}"
+            "${staged}"
+            TLS_VERIFY ON
+            TIMEOUT 120
+            INACTIVITY_TIMEOUT 30
+            STATUS download_status
+        )
         list(GET download_status 0 download_code)
         if(NOT download_code STREQUAL "0")
             list(GET download_status 1 download_error)
@@ -56,8 +64,10 @@ foreach(role IN LISTS platform_asset_roles)
     asset_has_hash("${staged}" "${expected}" staged_matches)
     if(NOT staged_matches)
         file(REMOVE "${staged}")
-        message(FATAL_ERROR
-            "The fetched platform file '${relative_path}' does not match SHA-256 ${expected}.")
+        message(
+            FATAL_ERROR
+            "The fetched platform file '${relative_path}' does not match SHA-256 ${expected}."
+        )
     endif()
     file(RENAME "${staged}" "${cached}")
 endforeach()

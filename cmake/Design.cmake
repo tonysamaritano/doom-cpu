@@ -34,9 +34,18 @@ function(doom_cpu_add_rtl_block)
 endfunction()
 
 function(doom_cpu_add_design)
-    cmake_parse_arguments(PARSE_ARGV 0 DESIGN "" "NAME;ROOT;TOP;HDL;SIM_TESTS;SIM_VIEWER;SIM_APP" "")
-    if(DEFINED DESIGN_UNPARSED_ARGUMENTS OR DEFINED DESIGN_KEYWORDS_MISSING_VALUES
-        OR "${DESIGN_HDL}" STREQUAL "")
+    cmake_parse_arguments(
+        PARSE_ARGV 0
+        DESIGN
+        ""
+        "NAME;ROOT;TOP;HDL;SIM_TESTS;SIM_VIEWER;SIM_APP"
+        ""
+    )
+    if(
+        DEFINED DESIGN_UNPARSED_ARGUMENTS
+        OR DEFINED DESIGN_KEYWORDS_MISSING_VALUES
+        OR "${DESIGN_HDL}" STREQUAL ""
+    )
         message(FATAL_ERROR "Invalid design declaration for '${DESIGN_NAME}'")
     endif()
     _doom_cpu_check_name("design" "${DESIGN_NAME}")
@@ -73,7 +82,10 @@ function(doom_cpu_add_design_config)
     set(key "${design_key}.CONFIG.${CONFIG_NAME}")
     get_property(registered GLOBAL PROPERTY "${key}.DEFINES" SET)
     if(registered)
-        message(FATAL_ERROR "Configuration '${CONFIG_NAME}' is already declared for '${CONFIG_DESIGN}'")
+        message(
+            FATAL_ERROR
+            "Configuration '${CONFIG_NAME}' is already declared for '${CONFIG_DESIGN}'"
+        )
     endif()
     foreach(define IN LISTS CONFIG_DEFINES)
         if(NOT define MATCHES "^[A-Za-z_][A-Za-z0-9_$]*(=.*)?$")
@@ -139,7 +151,11 @@ function(doom_cpu_resolve_design design config output)
         list(REMOVE_DUPLICATES paths)
         set(${output}_${field} "${paths}" PARENT_SCOPE)
     endforeach()
-    foreach(field IN ITEMS TOP HDL MANIFEST SIM_TESTS SIM_VIEWER SIM_APP)
+    foreach(
+        field
+        IN
+        ITEMS TOP HDL MANIFEST SIM_TESTS SIM_VIEWER SIM_APP
+    )
         get_property(value GLOBAL PROPERTY "${design_key}.${field}")
         set(${output}_${field} "${value}" PARENT_SCOPE)
     endforeach()
@@ -153,14 +169,20 @@ endfunction()
 # a hard RAM. Logic estimates exclude it and report its storage separately.
 function(doom_cpu_add_memory_macro module)
     cmake_parse_arguments(PARSE_ARGV 1 MACRO "" "BLOCK" "")
-    if(DEFINED MACRO_UNPARSED_ARGUMENTS OR DEFINED MACRO_KEYWORDS_MISSING_VALUES
-        OR NOT module MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+    if(
+        DEFINED MACRO_UNPARSED_ARGUMENTS
+        OR DEFINED MACRO_KEYWORDS_MISSING_VALUES
+        OR NOT module MATCHES "^[A-Za-z_][A-Za-z0-9_]*$"
+    )
         message(FATAL_ERROR "Invalid memory macro declaration for '${module}'")
     endif()
     get_property(sources GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.${MACRO_BLOCK}.SOURCES")
     get_property(macros GLOBAL PROPERTY DOOM_CPU_MEMORY_MACROS)
     if(NOT sources OR module IN_LIST macros)
-        message(FATAL_ERROR "Memory macro '${module}' needs one declaration in a declared RTL block")
+        message(
+            FATAL_ERROR
+            "Memory macro '${module}' needs one declaration in a declared RTL block"
+        )
     endif()
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_MEMORY_MACROS "${module}")
     set_property(GLOBAL PROPERTY "DOOM_CPU_MEMORY_MACRO.${module}.BLOCK" "${MACRO_BLOCK}")
@@ -190,8 +212,13 @@ function(doom_cpu_add_pad_cells)
     cmake_parse_arguments(PARSE_ARGV 0 PADS "" "BLOCK" "MODULES")
     get_property(sources GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.${PADS_BLOCK}.SOURCES")
     get_property(blocks GLOBAL PROPERTY DOOM_CPU_PAD_CELL_BLOCKS)
-    if(DEFINED PADS_UNPARSED_ARGUMENTS OR DEFINED PADS_KEYWORDS_MISSING_VALUES
-        OR NOT sources OR NOT PADS_MODULES OR PADS_BLOCK IN_LIST blocks)
+    if(
+        DEFINED PADS_UNPARSED_ARGUMENTS
+        OR DEFINED PADS_KEYWORDS_MISSING_VALUES
+        OR NOT sources
+        OR NOT PADS_MODULES
+        OR PADS_BLOCK IN_LIST blocks
+    )
         message(FATAL_ERROR "Pad cells need one declaration in a declared RTL block")
     endif()
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_PAD_CELL_BLOCKS "${PADS_BLOCK}")

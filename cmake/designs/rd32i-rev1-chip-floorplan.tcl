@@ -27,9 +27,9 @@ proc place_design_floorplan {} {
     set block [ord::get_db_block]
     set banks {}
     foreach inst [$block getInsts] {
-        if {[[$inst getMaster] getName] eq $::macro_master} { lappend banks [$inst getName] }
+        if {[[$inst getMaster] getName] eq $::macro_master} {lappend banks [$inst getName]}
     }
-    if {[llength $banks] != 4} { error "Expected four data SRAM banks; found [llength $banks]" }
+    if {[llength $banks] != 4} {error "Expected four data SRAM banks; found [llength $banks]"}
     set y 150
     foreach bank [lsort -dictionary $banks] {
         # Match the Metal2 track phase at both tall edges of the SRAM.

@@ -14,18 +14,40 @@ const dir = await mkdtemp(join(dirname(destination), ".stills-"));
 function run(executable, args, options) {
   const result = spawnSync(executable, args, { stdio: ["pipe", "inherit", "inherit"], ...options });
   if (result.error) throw result.error;
-  if (result.status !== 0) throw Error(executable + " exited with " + (result.signal ?? result.status));
+  if (result.status !== 0)
+    throw Error(executable + " exited with " + (result.signal ?? result.status));
 }
 try {
   const exporter = fileURLToPath(new URL("../activity/export.mjs", import.meta.url));
   run(process.execPath, [exporter, page, dir + "/"], { env: { ...process.env, FRAMES: list } });
   const columns = Math.min(3, frames.length);
-  const filter = 'scale=540:-2,tile=' + columns + 'x' + Math.ceil(frames.length / columns) + ':padding=4:color=black';
+  const filter =
+    "scale=540:-2,tile=" +
+    columns +
+    "x" +
+    Math.ceil(frames.length / columns) +
+    ":padding=4:color=black";
   const images = [];
   for (const frame of frames)
     images.push(await readFile(join(dir, "frame-" + String(frame).padStart(5, "0") + ".png")));
-  run("ffmpeg", ["-loglevel", "error", "-y", "-f", "image2pipe", "-i", "pipe:0", "-vf", filter,
-    "-frames:v", "1", destination], { input: Buffer.concat(images) });
+  run(
+    "ffmpeg",
+    [
+      "-loglevel",
+      "error",
+      "-y",
+      "-f",
+      "image2pipe",
+      "-i",
+      "pipe:0",
+      "-vf",
+      filter,
+      "-frames:v",
+      "1",
+      destination,
+    ],
+    { input: Buffer.concat(images) },
+  );
   console.log(destination);
 } finally {
   await rm(dir, { recursive: true, force: true });

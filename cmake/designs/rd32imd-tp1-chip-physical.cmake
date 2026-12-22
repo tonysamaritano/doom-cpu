@@ -7,5 +7,8 @@ set(signal_routing_layers metal2-metal8)
 set(route_threads 6)
 set(macro_master fakeram45_1024x32)
 set(silicon_art
-    --logo "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/artwork/rd32imd-tp1-revision-1.0.svg"
-    --width-px 184)
+    --logo
+    "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/artwork/rd32imd-tp1-revision-1.0.svg"
+    --width-px
+    184
+)

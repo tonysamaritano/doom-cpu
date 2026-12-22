@@ -33,9 +33,10 @@ function layoutPicker(layout, stack, bin = 5) {
       const [px, py] = hit;
       for (const index of grid.get(key(Math.floor(px / bin), Math.floor(py / bin))) ?? []) {
         const [, , x, y, w, h] = layout.cells[index];
-        if (px >= x && px <= x + w && py >= y && py <= y + h && (!accept || accept(index))) return index;
+        if (px >= x && px <= x + w && py >= y && py <= y + h && (!accept || accept(index)))
+          return index;
       }
       return -1;
-    }
+    },
   };
 }

@@ -9,7 +9,11 @@ function(doom_cpu_register_soc_rtl_instances)
     endif()
     file(READ "${top_file}" rtl)
     string(REGEX REPLACE "//[^\n]*|/\\*([^*]|\\*+[^*/])*\\*+/" "" rtl "${rtl}")
-    string(REGEX MATCH "module[ \t\r\n]+risc_doom_soc[ \t\r\n]*#[ \t\r\n]*\\([^;]*\\)[ \t\r\n]*\\(" header "${rtl}")
+    string(
+        REGEX MATCH "module[ \t\r\n]+risc_doom_soc[ \t\r\n]*#[ \t\r\n]*\\([^;]*\\)[ \t\r\n]*\\("
+        header
+        "${rtl}"
+    )
     string(REGEX MATCHALL "[, \t\r\n][A-Za-z_][A-Za-z0-9_$]*[ \t\r\n]*=" declarations "${header}")
     set(top_parameters "")
     foreach(declaration IN LISTS declarations)
@@ -25,7 +29,10 @@ function(doom_cpu_register_soc_rtl_instances)
         set(block "${CMAKE_MATCH_2}")
         string(TOUPPER "${rtl_instance}" id)
         if(NOT "ENABLE_${id}" IN_LIST top_parameters)
-            message(FATAL_ERROR "SoC top must expose ENABLE_${id} for RTL instance '${rtl_instance}'")
+            message(
+                FATAL_ERROR
+                "SoC top must expose ENABLE_${id} for RTL instance '${rtl_instance}'"
+            )
         endif()
         set_property(GLOBAL PROPERTY "DOOM_CPU_SOC_RTL_INSTANCE.${rtl_instance}.BLOCK" "${block}")
     endforeach()
@@ -65,7 +72,13 @@ function(doom_cpu_add_mmio_instance name block base size)
 endfunction()
 
 function(doom_cpu_add_soc_config name)
-    cmake_parse_arguments(PARSE_ARGV 1 SOC "" "CORE;STACK_REGION;ROM_REGION;BSP" "MEMORIES;PERIPHERALS")
+    cmake_parse_arguments(
+        PARSE_ARGV 1
+        SOC
+        ""
+        "CORE;STACK_REGION;ROM_REGION;BSP"
+        "MEMORIES;PERIPHERALS"
+    )
     if(NOT SOC_CORE OR SOC_UNPARSED_ARGUMENTS OR SOC_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid SoC configuration '${name}'")
     endif()
@@ -102,19 +115,31 @@ function(doom_cpu_add_soc_config name)
             get_property(other_first GLOBAL PROPERTY "DOOM_CPU_MMIO.${other}.FIRST")
             get_property(other_last GLOBAL PROPERTY "DOOM_CPU_MMIO.${other}.LAST")
             if(first LESS_EQUAL other_last AND other_first LESS_EQUAL last)
-                message(FATAL_ERROR "Overlapping MMIO windows in '${name}': ${instance} and ${other}")
+                message(
+                    FATAL_ERROR
+                    "Overlapping MMIO windows in '${name}': ${instance} and ${other}"
+                )
             endif()
         endforeach()
         get_property(rtl_instance GLOBAL PROPERTY "${key}.RTL_INSTANCE")
         get_property(rtl_block GLOBAL PROPERTY "DOOM_CPU_SOC_RTL_INSTANCE.${rtl_instance}.BLOCK")
         if(NOT rtl_block)
-            message(FATAL_ERROR "Unsupported RTL instance '${rtl_instance}' selected by '${instance}' in SoC profile '${name}'")
+            message(
+                FATAL_ERROR
+                "Unsupported RTL instance '${rtl_instance}' selected by '${instance}' in SoC profile '${name}'"
+            )
         endif()
         if(NOT block STREQUAL rtl_block)
-            message(FATAL_ERROR "RTL instance '${rtl_instance}' belongs to block '${rtl_block}', but '${instance}' selects '${block}' in SoC profile '${name}'")
+            message(
+                FATAL_ERROR
+                "RTL instance '${rtl_instance}' belongs to block '${rtl_block}', but '${instance}' selects '${block}' in SoC profile '${name}'"
+            )
         endif()
         if(rtl_instance IN_LIST selected_rtl_instances)
-            message(FATAL_ERROR "Multiple windows select RTL instance '${rtl_instance}' in '${name}'")
+            message(
+                FATAL_ERROR
+                "Multiple windows select RTL instance '${rtl_instance}' in '${name}'"
+            )
         endif()
         list(APPEND selected "${instance}")
         list(APPEND selected_rtl_instances "${rtl_instance}")
@@ -139,17 +164,25 @@ function(doom_cpu_add_soc_config name)
         get_property(instance_parameters GLOBAL PROPERTY "${key}.PARAMETERS")
         foreach(parameter IN LISTS instance_parameters)
             if(NOT parameter MATCHES "^([A-Z][A-Z0-9_]*)=(.+)$")
-                message(FATAL_ERROR "Expected NAME=VALUE for '${instance}' parameter '${parameter}'")
+                message(
+                    FATAL_ERROR
+                    "Expected NAME=VALUE for '${instance}' parameter '${parameter}'"
+                )
             endif()
             if(CMAKE_MATCH_1 STREQUAL "BASE" OR CMAKE_MATCH_1 STREQUAL "MASK")
-                message(FATAL_ERROR "Use the MMIO window to set '${instance}' parameter '${CMAKE_MATCH_1}'")
+                message(
+                    FATAL_ERROR
+                    "Use the MMIO window to set '${instance}' parameter '${CMAKE_MATCH_1}'"
+                )
             endif()
             set_property(GLOBAL PROPERTY "${profile}.${id}_${CMAKE_MATCH_1}" "${CMAKE_MATCH_2}")
             list(APPEND parameters "${id}_${parameter}")
         endforeach()
     endforeach()
     set(asm_symbols "# Generated from the ${name} SoC memory map.\n")
-    set(c_symbols "/* Generated from the ${name} SoC memory map. */\n#ifndef DOOM_CPU_SOC_H\n#define DOOM_CPU_SOC_H\n")
+    set(c_symbols
+        "/* Generated from the ${name} SoC memory map. */\n#ifndef DOOM_CPU_SOC_H\n#define DOOM_CPU_SOC_H\n"
+    )
     foreach(symbol IN LISTS symbols)
         string(REPLACE "=" ", " asm_symbol "${symbol}")
         string(REGEX REPLACE "^([^=]+)=(.*)$" "\\1 (\\2)" c_symbol "${symbol}")
@@ -165,7 +198,10 @@ function(doom_cpu_add_soc_config name)
     foreach(parameter IN LISTS parameters)
         string(REGEX REPLACE "=.*$" "" parameter_name "${parameter}")
         if(NOT parameter_name IN_LIST top_parameters)
-            message(FATAL_ERROR "Unknown SoC top parameter '${parameter_name}' in SoC profile '${name}'")
+            message(
+                FATAL_ERROR
+                "Unknown SoC top parameter '${parameter_name}' in SoC profile '${name}'"
+            )
         endif()
     endforeach()
     if(parameters)
@@ -174,6 +210,9 @@ function(doom_cpu_add_soc_config name)
     if(defines)
         list(PREPEND defines DEFINES)
     endif()
-    doom_cpu_add_design_config(DESIGN risc_doom_soc NAME "${name}"
-        DEPENDS ${blocks} ${defines} ${parameters})
+    doom_cpu_add_design_config(
+        DESIGN risc_doom_soc
+        NAME "${name}"
+        DEPENDS ${blocks} ${defines} ${parameters}
+    )
 endfunction()

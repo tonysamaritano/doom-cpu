@@ -7,19 +7,26 @@ include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline_v1/Proof.cmake")
 get_property(simulations GLOBAL PROPERTY DOOM_CPU_TEST_SIMULATIONS)
 add_executable(spi-lcd-test "${CMAKE_CURRENT_LIST_DIR}/software/spi_lcd.cpp")
 target_link_libraries(spi-lcd-test PRIVATE rd32-sim-io)
-set_target_properties(spi-lcd-test PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/spi-lcd-test")
+set_target_properties(
+    spi-lcd-test
+    PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/spi-lcd-test"
+)
 add_test(NAME display.spi-lcd COMMAND spi-lcd-test)
 
 add_executable(rd32-interpreter-test "${CMAKE_CURRENT_LIST_DIR}/software/rd32_interpreter.cpp")
 target_link_libraries(rd32-interpreter-test PRIVATE rd32-machine)
-add_test(NAME interpreter.runner-errors COMMAND "${CMAKE_COMMAND}"
-    "-DSIM=$<TARGET_FILE:rd32-interpreter>"
-    "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/runner-errors"
-    -P "${CMAKE_CURRENT_LIST_DIR}/software/interpreter_errors.cmake")
+add_test(
+    NAME interpreter.runner-errors
+    COMMAND
+        "${CMAKE_COMMAND}" "-DSIM=$<TARGET_FILE:rd32-interpreter>"
+        "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/runner-errors" -P
+        "${CMAKE_CURRENT_LIST_DIR}/software/interpreter_errors.cmake"
+)
 set_tests_properties(interpreter.runner-errors PROPERTIES LABELS interpreter)
-set_target_properties(rd32-interpreter-test PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/rd32-interpreter")
+set_target_properties(
+    rd32-interpreter-test
+    PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/rd32-interpreter"
+)
 get_target_property(interpreter_profiles rd32-interpreter DOOM_CPU_PROFILES)
 foreach(profile IN LISTS interpreter_profiles)
     get_property(core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
@@ -31,42 +38,77 @@ foreach(profile IN LISTS interpreter_profiles)
     add_test(NAME interpreter.isa.${profile} COMMAND rd32-interpreter-test ${profile} ${expected_m})
     set_tests_properties(interpreter.isa.${profile} PROPERTIES LABELS interpreter)
 endforeach()
-add_test(NAME interpreter.profile-configuration COMMAND "${CMAKE_COMMAND}"
-    "-DREPO=${PROJECT_SOURCE_DIR}"
-    "-DCXX=${CMAKE_CXX_COMPILER}"
-    "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/profiles"
-    -P "${CMAKE_CURRENT_LIST_DIR}/cmake/InterpreterProfiles.cmake")
+add_test(
+    NAME interpreter.profile-configuration
+    COMMAND
+        "${CMAKE_COMMAND}" "-DREPO=${PROJECT_SOURCE_DIR}" "-DCXX=${CMAKE_CXX_COMPILER}"
+        "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/profiles" -P
+        "${CMAKE_CURRENT_LIST_DIR}/cmake/InterpreterProfiles.cmake"
+)
 set_tests_properties(interpreter.profile-configuration PROPERTIES LABELS interpreter)
 add_dependencies(interpreter-test-inputs rd32-interpreter-test)
-add_custom_target(check-rd32-interpreter
-    COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" -L "^interpreter$"
+add_custom_target(
+    check-rd32-interpreter
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" -L "^interpreter$"
         --no-tests=error --output-on-failure
-    DEPENDS interpreter-test-inputs USES_TERMINAL VERBATIM)
+    DEPENDS interpreter-test-inputs
+    USES_TERMINAL
+    VERBATIM
+)
 
-add_custom_target(check-project
-    COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}"
-        --output-on-failure --no-tests=error
-    USES_TERMINAL VERBATIM)
+add_custom_target(
+    check-project
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error
+    USES_TERMINAL
+    VERBATIM
+)
 get_property(rtl_proofs GLOBAL PROPERTY DOOM_CPU_RTL_PROOFS)
-add_dependencies(check-project interpreter-test-inputs ${simulations} rtl-firmware-test-inputs doom-test-inputs doom-poc-test spi-lcd-test
-    check-rd32i-mc check-rd32i-link check-rd32i-codegen check-rd32i-clang
-    ${rtl_proofs} verilator)
+add_dependencies(
+    check-project
+    interpreter-test-inputs
+    ${simulations}
+    rtl-firmware-test-inputs
+    doom-test-inputs
+    doom-poc-test
+    spi-lcd-test
+    check-rd32i-mc
+    check-rd32i-link
+    check-rd32i-codegen
+    check-rd32i-clang
+    ${rtl_proofs}
+    verilator
+)
 
-add_test(NAME texel_pipeline.register_map COMMAND "${CMAKE_COMMAND}"
-    "-DREGISTERS=${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}"
-    -P "${CMAKE_CURRENT_LIST_DIR}/cmake/TexelPipelineRegisters.cmake")
-add_test(NAME soc.firmware_map COMMAND "${CMAKE_COMMAND}"
-    "-DTARGETS=${PROJECT_BINARY_DIR}/targets"
-    -P "${CMAKE_CURRENT_LIST_DIR}/cmake/FirmwareSocMap.cmake")
-
+add_test(
+    NAME texel_pipeline.register_map
+    COMMAND
+        "${CMAKE_COMMAND}" "-DREGISTERS=${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}" -P
+        "${CMAKE_CURRENT_LIST_DIR}/cmake/TexelPipelineRegisters.cmake"
+)
+add_test(
+    NAME soc.firmware_map
+    COMMAND
+        "${CMAKE_COMMAND}" "-DTARGETS=${PROJECT_BINARY_DIR}/targets" -P
+        "${CMAKE_CURRENT_LIST_DIR}/cmake/FirmwareSocMap.cmake"
+)
 
 foreach(case IN ITEMS unbound unbound-second)
-    add_test(NAME synthesis.memory_macro.reject.${case}
-        COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/cmake/memory-macro"
-            -B "${PROJECT_BINARY_DIR}/targets/test-memory-macro-${case}" "-DCASE=${case}")
+    add_test(
+        NAME synthesis.memory_macro.reject.${case}
+        COMMAND
+            "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/cmake/memory-macro" -B
+            "${PROJECT_BINARY_DIR}/targets/test-memory-macro-${case}" "-DCASE=${case}"
+    )
 endforeach()
-set_tests_properties(synthesis.memory_macro.reject.unbound synthesis.memory_macro.reject.unbound-second PROPERTIES
-    PASS_REGULAR_EXPRESSION "has no binding for memory macro[ \r\n]+'texel_colormap_bank'")
+set_tests_properties(
+    synthesis.memory_macro.reject.unbound
+    synthesis.memory_macro.reject.unbound-second
+    PROPERTIES
+        PASS_REGULAR_EXPRESSION "has no binding for memory macro[ \r\n]+'texel_colormap_bank'"
+)
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 
@@ -76,36 +118,58 @@ block()
     get_property(final GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.FINAL)
     set(reference "risc-doom-core-${base}-xc7-estimate-synth")
     set(final_rung "risc-doom-core-${final}-xc7-estimate-synth")
-    add_test(NAME synthesis.xc7-history-parity
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/firmware/check_xc7_estimates.py"
+    add_test(
+        NAME synthesis.xc7-history-parity
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/firmware/check_xc7_estimates.py"
             "$<TARGET_PROPERTY:${reference},DOOM_CPU_TOP>"
             "$<TARGET_PROPERTY:${reference},DOOM_CPU_ESTIMATE_STATS>"
-            "$<TARGET_PROPERTY:${final_rung},DOOM_CPU_ESTIMATE_STATS>")
+            "$<TARGET_PROPERTY:${final_rung},DOOM_CPU_ESTIMATE_STATS>"
+    )
     add_dependencies(check-project "${reference}" "${final_rung}")
 endblock()
 
 include("${CMAKE_CURRENT_LIST_DIR}/physical/Tests.cmake")
-add_test(NAME viewer.def-lef
-    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/layout.cjs" "${PROJECT_SOURCE_DIR}/tools/viewer/layout.js")
+add_test(
+    NAME viewer.def-lef
+    COMMAND
+        node "${CMAKE_CURRENT_LIST_DIR}/viewer/layout.cjs"
+        "${PROJECT_SOURCE_DIR}/tools/viewer/layout.js"
+)
 add_test(NAME viewer.signal-modes COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/signal-modes.cjs")
-add_test(NAME viewer.model
-    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/model.cjs" "${CMAKE_COMMAND}")
+add_test(
+    NAME viewer.model
+    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/model.cjs" "${CMAKE_COMMAND}"
+)
 add_test(NAME viewer.director COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/director.mjs")
 add_test(NAME viewer.shot-keys COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/shot-keys.mjs")
-add_test(NAME toolchain.configure-recovery COMMAND "${CMAKE_COMMAND}"
-    "-DMODULE=${PROJECT_SOURCE_DIR}/cmake/LLVM.cmake"
-    "-DWORK=${PROJECT_BINARY_DIR}/tests/llvm-recovery" -P "${CMAKE_CURRENT_LIST_DIR}/cmake/LlvmBuildRecovery.cmake")
+add_test(
+    NAME toolchain.configure-recovery
+    COMMAND
+        "${CMAKE_COMMAND}" "-DMODULE=${PROJECT_SOURCE_DIR}/cmake/LLVM.cmake"
+        "-DWORK=${PROJECT_BINARY_DIR}/tests/llvm-recovery" -P
+        "${CMAKE_CURRENT_LIST_DIR}/cmake/LlvmBuildRecovery.cmake"
+)
 
-add_test(NAME viewer.circuit-activity
-    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/activity.mjs" "${CMAKE_COMMAND}")
+add_test(
+    NAME viewer.circuit-activity
+    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/activity.mjs" "${CMAKE_COMMAND}"
+)
 
 # Fast checks for a checkout without either submodule or downloaded tools.
-string(CONCAT host_tests "^("
+string(
+    CONCAT host_tests
+    "^("
     "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
     "texel_pipeline[.]register_map|synthesis[.]memory_macro[.]|"
-    "physical[.]|toolchain[.]configure-recovery|viewer[.])")
-add_custom_target(check-host
-    COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}"
-        --output-on-failure --no-tests=error -R "${host_tests}"
+    "physical[.]|toolchain[.]configure-recovery|viewer[.])"
+)
+add_custom_target(
+    check-host
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R "${host_tests}"
     DEPENDS rd32-interpreter rd32-interpreter-test spi-lcd-test doom-poc-test
-    USES_TERMINAL VERBATIM)
+    USES_TERMINAL
+    VERBATIM
+)

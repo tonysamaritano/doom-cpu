@@ -35,7 +35,7 @@ def calibrate(directory):
         # idle before dequeue, which is CPU dispatch time rather than service.
         if interval.start() + 1 <= int(row["cycle"]):
             raise ValueError("Span became active before its GO was accepted")
-        block = demand[interval.start():interval.end()]
+        block = demand[interval.start() : interval.end()]
         if not any(value & TP_REQUEST for value in block):
             raise ValueError("Capture lacks TP0 request signal")
         granted = count_where(block, TP_GRANT, TP_GRANT)
@@ -51,8 +51,14 @@ def calibrate(directory):
         actual = len(block) + 1  # include the required dequeue clock
         key = f"{'contended' if denied else 'uncontended'}_{'miss' if extra_reads else 'hit'}"
         group = groups.setdefault(key, Counter())
-        group.update(spans=1, pixels=count + 1, actual=actual,
-                     estimated=estimated, denied=denied, measured_grants=granted)
+        group.update(
+            spans=1,
+            pixels=count + 1,
+            actual=actual,
+            estimated=estimated,
+            denied=denied,
+            measured_grants=granted,
+        )
         corrected[actual - denied - estimated] += 1
         if not denied:
             differences[actual - estimated] += 1
@@ -61,9 +67,13 @@ def calibrate(directory):
         adjusted = group["actual"] - group["denied"]
         group["adjusted_over_estimated"] = adjusted / group["estimated"]
         group["adjusted_minus_estimated"] = adjusted - group["estimated"]
-    return {"spans": len(spans), "fixed_clocks": PIXEL_FIXED_CLOCKS, "service": groups,
-            "uncontended_difference_histogram": dict(sorted(differences.items())),
-            "denial_adjusted_difference_histogram": dict(sorted(corrected.items()))}
+    return {
+        "spans": len(spans),
+        "fixed_clocks": PIXEL_FIXED_CLOCKS,
+        "service": groups,
+        "uncontended_difference_histogram": dict(sorted(differences.items())),
+        "denial_adjusted_difference_histogram": dict(sorted(corrected.items())),
+    }
 
 
 if __name__ == "__main__":

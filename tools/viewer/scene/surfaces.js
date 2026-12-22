@@ -21,7 +21,7 @@ function manufacturedMaterial(options, fragment) {
       varying vec3 worldPoint;
       ${fragment}
     `,
-    ...options
+    ...options,
   });
 }
 
@@ -47,7 +47,8 @@ function sramSurface(master) {
   const [, words = 1024, bits = 32] = master.match(/(\d+)x(\d+)/i) ?? [];
   const rows = Math.max(8, Math.min(256, Number(words) / 8));
   const columns = Math.max(8, Math.min(128, Number(bits) * 2));
-  const cellWidth = 0.377 / columns, cellHeight = 0.327 / rows;
+  const cellWidth = 0.377 / columns,
+    cellHeight = 0.327 / rows;
   for (const x of [0.137, 0.525]) {
     for (const y of [0.114, 0.544]) {
       rect("#80648d", x, y, 0.377, 0.327);
@@ -61,8 +62,12 @@ function sramSurface(master) {
       for (let row = 0; row < rows; row++) {
         for (let col = 0; col < columns; col++) {
           const offset = row % 2 ? 0.65 : 0.23;
-          islands.rect(x + (col + offset) * cellWidth, y + (row + 0.29) * cellHeight,
-            cellWidth * 0.18, cellHeight * 0.57);
+          islands.rect(
+            x + (col + offset) * cellWidth,
+            y + (row + 0.29) * cellHeight,
+            cellWidth * 0.18,
+            cellHeight * 0.57,
+          );
         }
       }
       ctx.fillStyle = "#60757a";
@@ -75,7 +80,7 @@ function sramSurface(master) {
       // Sense amplifiers and multiplexers along each bank's column edge.
       for (let col = 0; col < columns / 2; col++) {
         const bx = x + 2 * col * cellWidth;
-        rect("#aa8573", bx, y + 0.332, cellWidth * 1.40, 0.045);
+        rect("#aa8573", bx, y + 0.332, cellWidth * 1.4, 0.045);
         rect("#d1b4a2", bx + cellWidth * 0.23, y + 0.348, cellWidth * 0.76, 0.013);
       }
     }
@@ -88,14 +93,16 @@ function sramSurface(master) {
   }
   for (let i = 0; i < 37; i++) {
     const x = 0.04 + i * 0.025;
-    rect(i % 3 === 0 ? "#ae8a70" : "#765568", x, 0.040, 0.022, 0.048);
-    rect("#dbb490", x + 0.011, 0.056, 0.005, 0.020);
+    rect(i % 3 === 0 ? "#ae8a70" : "#765568", x, 0.04, 0.022, 0.048);
+    rect("#dbb490", x + 0.011, 0.056, 0.005, 0.02);
   }
-  for (const x of [0.127, 0.515, 0.912]) rect("#c9a587", x, 0.10, 0.004, 0.83);
+  for (const x of [0.127, 0.515, 0.912]) rect("#c9a587", x, 0.1, 0.004, 0.83);
   for (const y of [0.104, 0.506, 0.946]) rect("#bd967d", 0.04, y, 0.912, 0.004);
   const texture = new THREE.CanvasTexture(ctx.canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  return manufacturedMaterial({ uniforms: { finish: { value: texture } } }, `
+  return manufacturedMaterial(
+    { uniforms: { finish: { value: texture } } },
+    `
     uniform sampler2D finish;
     void main() {
       vec3 color = texture2D(finish, surfaceUV).rgb;
@@ -103,19 +110,22 @@ function sramSurface(master) {
       color *= 0.88 + 0.22 * eye.y + 0.12 * sin(surfaceUV.x * 5. + eye.x);
       gl_FragColor = vec4(color, 1.);
       #include <colorspace_fragment>
-    }`);
+    }`,
+  );
 }
 
 // Draw macro rectangles using the same DEF placement transform as cell pins.
 function manufacturedGeometry(model, scene) {
   const { layout, stack } = model;
   const [left, bottom, right, top] = layout.die;
-  const width = right - left, depth = top - bottom;
+  const width = right - left,
+    depth = top - bottom;
   const ramMaterials = new Map();
   // Die-mode metal has no owner: the manufactured look is lit, not animated.
-  const unowned = specs => specs.map(spec => spec.with(6, -1));
+  const unowned = (specs) => specs.map((spec) => spec.with(6, -1));
   const { internal, bond, art, edge } = Object.fromEntries(
-    Object.entries(model.macros).map(([name, specs]) => [name, unowned(specs)]));
+    Object.entries(model.macros).map(([name, specs]) => [name, unowned(specs)]),
+  );
   for (const [index, [, master, , , w, h]] of layout.cells.entries()) {
     const kind = layout.macroClass.get(master);
     if (kind !== "BLOCK" || !/ram/i.test(master)) continue;
@@ -124,8 +134,10 @@ function manufacturedGeometry(model, scene) {
     // signal routing still occlude it.
     if (!ramMaterials.has(master)) ramMaterials.set(master, sramSurface(master));
     const plane = surfacePlane(a ? w : h, d ? h : w, stack.H1 + 0.012, ramMaterials.get(master));
-    const [x, , z] = stack.world(ox + (a * (a ? w : h) + c * (d ? h : w)) / 2,
-      oy + (b * (a ? w : h) + d * (d ? h : w)) / 2);
+    const [x, , z] = stack.world(
+      ox + (a * (a ? w : h) + c * (d ? h : w)) / 2,
+      oy + (b * (a ? w : h) + d * (d ? h : w)) / 2,
+    );
     plane.position.x = x;
     plane.position.z = z;
     plane.rotation.order = "YXZ";
@@ -138,7 +150,7 @@ function manufacturedGeometry(model, scene) {
     [internal, 0xb88663, 220, 0.62],
     [bond, 0xd8c9b4, 108, 0.95],
     [art, 0xf2c082, 173, 0.96],
-    [edge, 0x8e785e, 173, 0.65]
+    [edge, 0x8e785e, 173, 0.65],
   ]) {
     if (!specs.length) continue;
     const uniforms = micrographUniforms(layout, stack);
@@ -149,14 +161,23 @@ function manufacturedGeometry(model, scene) {
   }
 
   const margin = Math.min(width, depth) * 0.007;
-  const rim = new THREE.Mesh(new THREE.BoxGeometry(width + margin, margin, depth + margin),
-    new THREE.MeshBasicMaterial({ color: 0x2e2936 }));
+  const rim = new THREE.Mesh(
+    new THREE.BoxGeometry(width + margin, margin, depth + margin),
+    new THREE.MeshBasicMaterial({ color: 0x2e2936 }),
+  );
   rim.position.y = -0.25 - margin / 2;
   scene.add(rim);
-  const coating = surfacePlane(width, depth, stack.top + 0.03, manufacturedMaterial({
-    transparent: true, depthWrite: false,
-    uniforms: { extent: { value: new THREE.Vector2(width, depth) } }
-  }, `
+  const coating = surfacePlane(
+    width,
+    depth,
+    stack.top + 0.03,
+    manufacturedMaterial(
+      {
+        transparent: true,
+        depthWrite: false,
+        uniforms: { extent: { value: new THREE.Vector2(width, depth) } },
+      },
+      `
     uniform vec2 extent;
     void main() {
       vec3 eye = normalize(cameraPosition - worldPoint);
@@ -170,7 +191,9 @@ function manufacturedGeometry(model, scene) {
       float sheen = 0.035 + 0.14 * strip + 0.14 * pow(1. - max(0., eye.y), 2.);
       gl_FragColor = vec4(film + 0.15 * strip + 0.25 * edge, sheen + edge * 0.25);
       #include <colorspace_fragment>
-    }`));
+    }`,
+    ),
+  );
   scene.add(coating);
   return () => {
     for (const material of ramMaterials.values()) material.uniforms.finish.value.dispose();
@@ -194,7 +217,9 @@ function buildManufacturedScene(model, tables, { renderer, getScene }) {
     return silicon.update({ ...settings, wafer: 1, scale: 1, ceiling: Infinity, surfaceWeight: 0 });
   }
   return {
-    silicon, view, pickHeight: MICROGRAPH.cell.height / 2,
+    silicon,
+    view,
+    pickHeight: MICROGRAPH.cell.height / 2,
     render(camera) {
       renderer.setRenderTarget(null);
       renderer.render(silicon.scene, camera);
@@ -205,7 +230,7 @@ function buildManufacturedScene(model, tables, { renderer, getScene }) {
       overlays.removeFromParent();
       delete silicon.manufactured;
       if (!base) silicon.dispose();
-    }
+    },
   };
 }
 
@@ -268,12 +293,21 @@ function buildWaferScene(model, tables, context) {
   const manufactured = buildManufacturedScene(model, tables, context);
   const { silicon } = manufactured;
   const [x0, y0, x1, y1] = model.layout.die;
-  const width = x1 - x0, depth = y1 - y0, size = model.stack.size;
+  const width = x1 - x0,
+    depth = y1 - y0,
+    size = model.stack.size;
   const texture = new THREE.WebGLRenderTarget(512, 512, {
-    generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter
+    generateMipmaps: true,
+    minFilter: THREE.LinearMipmapLinearFilter,
   });
-  const overhead = new THREE.OrthographicCamera(-width / 2, width / 2, depth / 2, -depth / 2,
-    0.01, size + model.stack.top + 10);
+  const overhead = new THREE.OrthographicCamera(
+    -width / 2,
+    width / 2,
+    depth / 2,
+    -depth / 2,
+    0.01,
+    size + model.stack.top + 10,
+  );
   overhead.position.set(0, size + model.stack.top, 0);
   overhead.up.set(0, 0, -1);
   overhead.lookAt(0, 0, 0);
@@ -281,8 +315,9 @@ function buildWaferScene(model, tables, context) {
   // The reticle image is a static photograph. Keep current activity and
   // selection in the live scene, including when a film seeks into wafer mode.
   const { uPaintActivity } = silicon.uniforms;
-  const decorations = silicon.scene.children.filter(child => child.visible &&
-    child !== silicon.content && child !== silicon.manufactured);
+  const decorations = silicon.scene.children.filter(
+    (child) => child.visible && child !== silicon.content && child !== silicon.manufactured,
+  );
   const previousTarget = renderer.getRenderTarget();
   const previousPaint = uPaintActivity.value;
   try {
@@ -300,19 +335,34 @@ function buildWaferScene(model, tables, context) {
   scene.background = new THREE.Color(0x0a1118);
   const lane = 65;
   const pitch = new THREE.Vector2(width + lane, depth + lane);
-  const material = manufacturedMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: {
-    dieImage: { value: texture.texture }, extent: { value: new THREE.Vector2(width, depth) },
-    pitch: { value: pitch }, diameter: { value: WAFER_DIAMETER },
-    diesPerField: { value: new THREE.Vector2(Math.max(1, Math.floor(26000 / pitch.x)),
-      Math.max(1, Math.floor(32000 / pitch.y))) },
-    live: { value: 0 }
-  } }, WAFER_FRAGMENT);
+  const material = manufacturedMaterial(
+    {
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      uniforms: {
+        dieImage: { value: texture.texture },
+        extent: { value: new THREE.Vector2(width, depth) },
+        pitch: { value: pitch },
+        diameter: { value: WAFER_DIAMETER },
+        diesPerField: {
+          value: new THREE.Vector2(
+            Math.max(1, Math.floor(26000 / pitch.x)),
+            Math.max(1, Math.floor(32000 / pitch.y)),
+          ),
+        },
+        live: { value: 0 },
+      },
+    },
+    WAFER_FRAGMENT,
+  );
   // Composite the periodic surface over the live centre exposure. The
   // centre fades out as its screen footprint approaches die-view scale.
   const wafer = surfacePlane(WAFER_DIAMETER, WAFER_DIAMETER, 0, material);
   wafer.renderOrder = 100;
   scene.add(wafer);
-  const left = new THREE.Vector3(), right = new THREE.Vector3();
+  const left = new THREE.Vector3(),
+    right = new THREE.Vector3();
   function liveBlend(camera) {
     left.set(-width / 2, 0, 0).project(camera);
     right.set(width / 2, 0, 0).project(camera);
@@ -320,7 +370,7 @@ function buildWaferScene(model, tables, context) {
   }
   return {
     ...manufactured,
-    isLive: camera => liveBlend(camera) > 0.9,
+    isLive: (camera) => liveBlend(camera) > 0.9,
     render(camera) {
       const live = liveBlend(camera);
       material.uniforms.live.value = live;
@@ -337,6 +387,6 @@ function buildWaferScene(model, tables, context) {
       wafer.geometry.dispose();
       material.dispose();
       texture.dispose();
-    }
+    },
   };
 }

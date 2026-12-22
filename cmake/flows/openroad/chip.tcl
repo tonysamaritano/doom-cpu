@@ -11,7 +11,7 @@ proc place_pad_ring {offset rows supplies} {
     set db [ord::get_db]
     foreach {name net} $supplies {
         set master [$db findMaster [dict get $::pad_supply_masters $net]]
-        if {$master eq "NULL"} { error "No supply pad master for $net" }
+        if {$master eq "NULL"} {error "No supply pad master for $net"}
         odb::dbInst_create $block $master $name
     }
     foreach {net use} $::pad_ring_nets {
@@ -39,9 +39,9 @@ proc place_pad_ring {offset rows supplies} {
     dict for {row names} $rows {
         set row_cells {}
         foreach name $names {
-            if {![dict exists $cells $name]} { error "Pad $name in $row is not a pad instance" }
+            if {![dict exists $cells $name]} {error "Pad $name in $row is not a pad instance"}
             set cell [dict get $cells $name]
-            if {[lsearch -exact $placed $cell] >= 0} { error "Pad $name is listed twice" }
+            if {[lsearch -exact $placed $cell] >= 0} {error "Pad $name is listed twice"}
             lappend placed $cell
             lappend row_cells $cell
         }
@@ -72,7 +72,7 @@ proc place_pad_ring {offset rows supplies} {
 proc place_decoration {master name x y {orient R0} {keepout_layers {}}} {
     set block [ord::get_db_block]
     set lib_master [[ord::get_db] findMaster $master]
-    if {$lib_master eq "NULL"} { error "Unknown decoration master $master" }
+    if {$lib_master eq "NULL"} {error "Unknown decoration master $master"}
     set inst [odb::dbInst_create $block $lib_master $name]
     set dbu [$block getDbUnitsPerMicron]
     $inst setOrient $orient

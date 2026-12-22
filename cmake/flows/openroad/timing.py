@@ -14,12 +14,18 @@ from runner import IMAGE_DIGEST, run_openroad
 
 GROUPS = {"reg_reg", "input_reg", "reg_output", "macro_read", "macro_write", "overall"}
 COUNTS = {
-    "clock_count", "setup_violating_endpoints", "hold_violating_endpoints",
-    "max_slew_violations", "max_capacitance_violations",
+    "clock_count",
+    "setup_violating_endpoints",
+    "hold_violating_endpoints",
+    "max_slew_violations",
+    "max_capacitance_violations",
 }
 FLAGS = {"constraints_ok", "constrained_endpoints_ok"}
-SLACKS = {f"{check}_{metric}" for check in ("setup", "hold")
-          for metric in ("worst_slack", "total_negative_slack")}
+SLACKS = {
+    f"{check}_{metric}"
+    for check in ("setup", "hold")
+    for metric in ("worst_slack", "total_negative_slack")
+}
 
 
 def one_match(pattern, text, description):
@@ -77,19 +83,33 @@ def parse_timing(log):
         violations = counts[f"{check}_violating_endpoints"]
         if tns > 0 or (worst < 0) != (violations > 0) or (tns < 0) != (violations > 0):
             raise ValueError(f"Inconsistent {check} timing metrics")
-        checks[check] = {"worst_slack_ns": worst, "total_negative_slack_ns": tns,
-                         "violating_endpoints": violations}
-    if not math.isclose(checks["setup"]["worst_slack_ns"], paths["overall"]["setup_slack_ns"], abs_tol=1e-6):
+        checks[check] = {
+            "worst_slack_ns": worst,
+            "total_negative_slack_ns": tns,
+            "violating_endpoints": violations,
+        }
+    if not math.isclose(
+        checks["setup"]["worst_slack_ns"], paths["overall"]["setup_slack_ns"], abs_tol=1e-6
+    ):
         raise ValueError("Setup worst slack disagrees with the overall path")
     hold_report = one_match(r"^worst slack min ([-+]?[0-9]+\.[0-9]+)$", log, "reported hold slack")
     hold_precision = len(hold_report.partition(".")[2])
-    if not math.isclose(checks["hold"]["worst_slack_ns"], number(hold_report),
-                        abs_tol=0.5 * 10 ** -hold_precision + 1e-9):
+    if not math.isclose(
+        checks["hold"]["worst_slack_ns"],
+        number(hold_report),
+        abs_tol=0.5 * 10**-hold_precision + 1e-9,
+    ):
         raise ValueError("Hold worst slack disagrees with the path report")
 
-    electrical = {name: counts[name] for name in ("max_slew_violations", "max_capacitance_violations")}
-    closed = (counts["clock_count"] == 1 and all(flags.values()) and not any(electrical.values())
-              and not any(check["violating_endpoints"] for check in checks.values()))
+    electrical = {
+        name: counts[name] for name in ("max_slew_violations", "max_capacitance_violations")
+    }
+    closed = (
+        counts["clock_count"] == 1
+        and all(flags.values())
+        and not any(electrical.values())
+        and not any(check["violating_endpoints"] for check in checks.values())
+    )
     return {
         "clock": {"name": "core_clock", "count": counts["clock_count"], "period_ns": period},
         "constraints": flags,
@@ -134,11 +154,16 @@ def publish(args):
             shutil.copyfile(source, stage / name)
         inputs = {name: digest(stage / name) for name in staged}
         for source, checksum in (
-            (layout, inputs["layout.odb"]), (args.liberty, inputs["library.lib"]),
-            (args.macro_liberty, inputs["macro.lib"]), (args.constraints, inputs["constraints.sdc"]),
-            (design_def, digest(design_def)), (drc, digest(drc)),
+            (layout, inputs["layout.odb"]),
+            (args.liberty, inputs["library.lib"]),
+            (args.macro_liberty, inputs["macro.lib"]),
+            (args.constraints, inputs["constraints.sdc"]),
+            (design_def, digest(design_def)),
+            (drc, digest(drc)),
         ):
-            recorded = one_match(rf"^([0-9a-f]{{64}})  {re.escape(source.name)}$", geometry_text, source.name)
+            recorded = one_match(
+                rf"^([0-9a-f]{{64}})  {re.escape(source.name)}$", geometry_text, source.name
+            )
             if recorded != checksum:
                 raise ValueError(f"{source.name} differs from the verified physical route receipt")
 
@@ -155,20 +180,35 @@ def publish(args):
             "schema_version": 1,
             "target": args.target,
             "top": args.top,
-            "corner": {"liberty": "Nangate45 typical with fakeram45_512x64",
-                       "extraction": one_match(r"Defined process_corner (\S+)", report, "extraction corner")},
-            "engine": {
-                "version": one_match(r"^OpenROAD (\S+(?: [^\r\n]+)?)\s*$", report, "OpenROAD version").strip(),
-                "threads": 2,
-                **({"native_sha256": digest(Path(args.openroad))} if args.openroad else {"image": IMAGE_DIGEST}),
+            "corner": {
+                "liberty": "Nangate45 typical with fakeram45_512x64",
+                "extraction": one_match(
+                    r"Defined process_corner (\S+)", report, "extraction corner"
+                ),
             },
-            "geometry": {"provenance_sha256": hashlib.sha256(geometry).hexdigest(),
-                         "verified": True, "router_violations": 0},
+            "engine": {
+                "version": one_match(
+                    r"^OpenROAD (\S+(?: [^\r\n]+)?)\s*$", report, "OpenROAD version"
+                ).strip(),
+                "threads": 2,
+                **(
+                    {"native_sha256": digest(Path(args.openroad))}
+                    if args.openroad
+                    else {"image": IMAGE_DIGEST}
+                ),
+            },
+            "geometry": {
+                "provenance_sha256": hashlib.sha256(geometry).hexdigest(),
+                "verified": True,
+                "router_violations": 0,
+            },
             "sha256": {"inputs": inputs, "outputs": outputs},
             **analysis,
         }
         receipt_file = stage / "timing-receipt.json"
-        receipt_file.write_text(json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + "\n")
+        receipt_file.write_text(
+            json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + "\n"
+        )
 
         # The receipt marks publication of matching report and SPEF bytes.
         # The build stamp makes an interrupted publication retryable.
@@ -182,7 +222,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True)
     parser.add_argument("--top", required=True)
-    for name in ("output-dir", "liberty", "macro-liberty", "constraints", "rcx-rules", "script", "checks"):
+    for name in (
+        "output-dir",
+        "liberty",
+        "macro-liberty",
+        "constraints",
+        "rcx-rules",
+        "script",
+        "checks",
+    ):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--openroad")
     args = parser.parse_args()

@@ -18,8 +18,9 @@ import viewer from "../../viewer/node.cjs";
 import { Shot, busiestGates, writeShot } from "../director.mjs";
 import { DIE_SIDE_SECONDS, thumbnailMarks } from "./thumbnail-framing.mjs";
 
-const args = process.argv.slice(2), preview = args.includes("--preview");
-const [bundle, activity, output] = args.filter(a => a !== "--preview");
+const args = process.argv.slice(2),
+  preview = args.includes("--preview");
+const [bundle, activity, output] = args.filter((a) => a !== "--preview");
 if (!output) throw Error("Usage: node die-side.mjs viewer.zip activity.json shot.json [--preview]");
 const { def, libraries } = viewer.readBundle(bundle);
 const layout = viewer.parseLayout(def, libraries, true);
@@ -30,14 +31,21 @@ if (!busiest) throw Error("No switching standard cell in this bake");
 const { right, left, block, cell, transistor } = thumbnailMarks(layout, busiest.anchor);
 
 const END = DIE_SIDE_SECONDS;
-const shot = new Shot({ title: "Die beside a title", trace: { from: bake.from, to: bake.to },
-  ...(preview ? { width: 960, height: 540 } : {}), time: [[0, 0], [END, bake.to - bake.from]] })
+const shot = new Shot({
+  title: "Die beside a title",
+  trace: { from: bake.from, to: bake.to },
+  ...(preview ? { width: 960, height: 540 } : {}),
+  time: [
+    [0, 0],
+    [END, bake.to - bake.from],
+  ],
+})
   .open({ ...right, fade: 0 })
   .hold(0.6, { fade: 1 })
   .hold(1.2)
-  .fly([block, cell, transistor], 4.2)      // dive: the lens recentres as the die fills the frame
+  .fly([block, cell, transistor], 4.2) // dive: the lens recentres as the die fills the frame
   .hold(1.2)
-  .fly([block, left], 4.0)                  // back out to the other side
+  .fly([block, left], 4.0) // back out to the other side
   .hold(1.2)
   .hold(0.6, { fade: 0 });
 console.log(`${busiest.anchor} (${busiest.master}) → ${await writeShot(output, shot)}`);

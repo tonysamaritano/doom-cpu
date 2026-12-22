@@ -11,26 +11,33 @@ function stackShading(layout, stack, look = {}, layerFilters = false) {
   const topReal = stack.top + 0.9;
 
   const uniforms = {
-    uScale: { value: 1 }, uGain: { value: 1 }, uH1: { value: H1 },
+    uScale: { value: 1 },
+    uGain: { value: 1 },
+    uH1: { value: H1 },
     uBoxMin: { value: new THREE.Vector3(x0 - centerX, 0, centerY - y1) },
     uBoxMax: { value: new THREE.Vector3(x1 - centerX, topReal, centerY - y0) },
     uTop: { value: topReal },
     uFog: { value: look.fog ?? 0.006 },
-    uFogTop: { value: new THREE.Color(...(look.fogTop ?? [0.10, 0.13, 0.16])) },
+    uFogTop: { value: new THREE.Color(...(look.fogTop ?? [0.1, 0.13, 0.16])) },
     uFogBottom: { value: new THREE.Color(...(look.fogBottom ?? [0.012, 0.022, 0.032])) },
     uLamp: { value: new THREE.Color(...(look.lamp ?? [1.0, 0.9, 0.78])) },
     uLampDir: { value: new THREE.Vector3(...(look.lampDir ?? [0.35, 1, 0.25])).normalize() },
-    uCopper: { value: new THREE.Color(...(look.copper ?? [0.97, 0.58, 0.40])) },
+    uCopper: { value: new THREE.Color(...(look.copper ?? [0.97, 0.58, 0.4])) },
     uTaper: { value: look.taper ?? 0.16 },
     uHeld: { value: new THREE.Color(...(look.held ?? [0.05, 0.42, 0.62])) },
-    uNetGlow: { value: null }, uCellGlow: { value: null }, uGlowWidth: { value: 256 },
+    uNetGlow: { value: null },
+    uCellGlow: { value: null },
+    uGlowWidth: { value: 256 },
     // Per-owner stage state: visibility, lift in scene units, stage index.
-    uNetAux: { value: null }, uCellAux: { value: null }, uNeutral: { value: new THREE.Vector3(1, 0, 6) },
-    uStageColor: { value: Array.from({ length: 7 }, () => new THREE.Color(0, 0, 0)) }, uTint: { value: 0 },
+    uNetAux: { value: null },
+    uCellAux: { value: null },
+    uNeutral: { value: new THREE.Vector3(1, 0, 6) },
+    uStageColor: { value: Array.from({ length: 7 }, () => new THREE.Color(0, 0, 0)) },
+    uTint: { value: 0 },
     // Bare-surface brightness; stage scenes lower it so emitted light reads.
     uSurface: { value: 1 },
     // Delayering: material above this real height is etched away.
-    uStrip: { value: 1e3 }
+    uStrip: { value: 1e3 },
   };
   const common = `
     uniform float uScale, uGain, uH1, uTop, uFog, uTaper, uGlowWidth, uStrip;
@@ -93,9 +100,10 @@ function stackShading(layout, stack, look = {}, layerFilters = false) {
       vec3 c = uStageColor[0];
       for (int k = 1; k < 7; ++k) if (k == s) c = uStageColor[k];
       return mix(uHeld, c, uTint);
-    }`
+    }`;
   const finish = "gl_FragColor = vec4(color, 1.);\n#include <colorspace_fragment>";
-  const routeFilter = layerFilters ? `
+  const routeFilter = layerFilters
+    ? `
     attribute vec2 tag;
     uniform float uRouteLayers[16], uRouteKinds[${Object.keys(KIND).length}];
     bool visibleRoute() {
@@ -108,7 +116,8 @@ function stackShading(layout, stack, look = {}, layerFilters = false) {
       }
       for (int i = 0; i < ${Object.keys(KIND).length}; ++i) if (i == kind) shown = uRouteKinds[i];
       return lower * shown > 0.5 && (!via || upper > 0.5);
-    }` : "";
+    }`
+    : "";
   if (layerFilters) {
     uniforms.uRouteLayers = { value: Array(16).fill(1) };
     uniforms.uRouteKinds = { value: Object.keys(KIND).map(() => 1) };
@@ -118,9 +127,15 @@ function stackShading(layout, stack, look = {}, layerFilters = false) {
 
 // The activity tables: one RGBA float texel per owner, 256 owners per row.
 function ownerTable(count) {
-  const width = 256, height = Math.max(1, Math.ceil(count / width));
-  const texture = new THREE.DataTexture(new Float32Array(width * height * 4), width, height,
-    THREE.RGBAFormat, THREE.FloatType);
+  const width = 256,
+    height = Math.max(1, Math.ceil(count / width));
+  const texture = new THREE.DataTexture(
+    new Float32Array(width * height * 4),
+    width,
+    height,
+    THREE.RGBAFormat,
+    THREE.FloatType,
+  );
   texture.needsUpdate = true;
   return texture;
 }

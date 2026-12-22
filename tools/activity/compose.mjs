@@ -6,28 +6,58 @@ const { readBundle, digest, parseLayout, source } = viewer;
 import { readTrace } from "./trace.mjs";
 
 const [bundle, vcd, editFile, output, receiptFile] = process.argv.slice(2);
-if (!output) throw Error("Usage: node compose.mjs layout-viewer.zip trace.vcd edit.json output.html");
+if (!output)
+  throw Error("Usage: node compose.mjs layout-viewer.zip trace.vcd edit.json output.html");
 const edit = JSON.parse(await readFile(editFile, "utf8"));
 const integer = Number.isSafeInteger;
-if (!integer(edit.fps) || edit.fps < 1 || edit.fps > 120 ||
-    !Array.isArray(edit.shots) || !edit.shots.length || typeof edit.scope !== "string" || typeof edit.design !== "string")
+if (
+  !integer(edit.fps) ||
+  edit.fps < 1 ||
+  edit.fps > 120 ||
+  !Array.isArray(edit.shots) ||
+  !edit.shots.length ||
+  typeof edit.scope !== "string" ||
+  typeof edit.design !== "string"
+)
   throw Error("An edit requires a design, VCD scope, fps (1–120) and shots");
 const names = new Set();
 for (const shot of edit.shots) {
-  if (typeof shot.title !== "string" || !integer(shot.from) || shot.from < 0 || !integer(shot.to) ||
-      shot.to < shot.from || !integer(shot.frames) || shot.frames < 1 ||
-      !Array.isArray(shot.signals) || !shot.signals.length || new Set(shot.signals).size !== shot.signals.length || shot.signals.some(s => typeof s !== "string" || !s))
+  if (
+    typeof shot.title !== "string" ||
+    !integer(shot.from) ||
+    shot.from < 0 ||
+    !integer(shot.to) ||
+    shot.to < shot.from ||
+    !integer(shot.frames) ||
+    shot.frames < 1 ||
+    !Array.isArray(shot.signals) ||
+    !shot.signals.length ||
+    new Set(shot.signals).size !== shot.signals.length ||
+    shot.signals.some((s) => typeof s !== "string" || !s)
+  )
     throw Error("Invalid title, trace range, frame count or signals in shot");
-  if (shot.ticks && (!Array.isArray(shot.ticks) || shot.ticks.length !== shot.frames ||
-      shot.ticks[0] !== shot.from || shot.ticks.at(-1) !== shot.to ||
-      shot.ticks.some((t, i) => !integer(t) || (i > 0 && t < shot.ticks[i - 1]))))
+  if (
+    shot.ticks &&
+    (!Array.isArray(shot.ticks) ||
+      shot.ticks.length !== shot.frames ||
+      shot.ticks[0] !== shot.from ||
+      shot.ticks.at(-1) !== shot.to ||
+      shot.ticks.some((t, i) => !integer(t) || (i > 0 && t < shot.ticks[i - 1])))
+  )
     throw Error("Invalid frame ticks in " + shot.title);
-  if (shot.view && (!Array.isArray(shot.view) || shot.view.length !== 4 || !shot.view.every(Number.isFinite) ||
-      shot.view[2] <= shot.view[0] || shot.view[3] <= shot.view[1])) throw Error("Invalid view in " + shot.title);
-  shot.signals.forEach(s => names.add(s));
+  if (
+    shot.view &&
+    (!Array.isArray(shot.view) ||
+      shot.view.length !== 4 ||
+      !shot.view.every(Number.isFinite) ||
+      shot.view[2] <= shot.view[0] ||
+      shot.view[3] <= shot.view[1])
+  )
+    throw Error("Invalid view in " + shot.title);
+  shot.signals.forEach((s) => names.add(s));
 }
 const { def, libraries } = readBundle(bundle);
-const trace = await readTrace(vcd, edit.scope, names, Math.max(...edit.shots.map(s => s.to)));
+const trace = await readTrace(vcd, edit.scope, names, Math.max(...edit.shots.map((s) => s.to)));
 function bitKey(channel, offset) {
   if (channel.keys) return channel.keys[offset];
   if (channel.width === 1) return channel.name;
@@ -38,9 +68,10 @@ const selectedNets = new Set();
 for (const c of trace.channels.values())
   for (let i = 0; i < c.width; ++i) selectedNets.add(bitKey(c, i));
 const layout = parseLayout(def, libraries, selectedNets);
-const contentHash = text => createHash("sha256").update(text).digest("hex");
-if (layout.name !== edit.design) throw Error("Expected design " + edit.design + ", got " + layout.name);
-if (edit.shots.some(s => s.to > trace.end)) throw Error("A shot extends beyond the VCD");
+const contentHash = (text) => createHash("sha256").update(text).digest("hex");
+if (layout.name !== edit.design)
+  throw Error("Expected design " + edit.design + ", got " + layout.name);
+if (edit.shots.some((s) => s.to > trace.end)) throw Error("A shot extends beyond the VCD");
 const nets = new Map();
 for (const [name, special, segments] of layout.nets) {
   if (special || !segments.length) continue;
@@ -53,13 +84,22 @@ for (const channel of trace.channels.values()) {
   for (let offset = 0; offset < channel.width; ++offset) {
     const key = bitKey(channel, offset);
     const segments = nets.get(key);
-    if (segments) channel.bits.push({ offset, key, segments, terminals: layout.terminals.get(key) });
+    if (segments)
+      channel.bits.push({ offset, key, segments, terminals: layout.terminals.get(key) });
   }
   if (!channel.bits.length) throw Error("No routed DEF wire for " + channel.name);
   console.log(channel.name + ": " + channel.bits.length + "/" + channel.width + " bits routed");
 }
-const data = { format: "doom-cpu.activity.v1", edit, geometry: { def: contentHash(def), lefs: libraries.map(contentHash).sort() }, timescale: trace.timescale, die: layout.die, cells: layout.cells.map(c => c.slice(2)),
-  channels: [...trace.channels.values()], sources: { bundle: await digest(bundle), vcd: await digest(vcd) } };
+const data = {
+  format: "doom-cpu.activity.v1",
+  edit,
+  geometry: { def: contentHash(def), lefs: libraries.map(contentHash).sort() },
+  timescale: trace.timescale,
+  die: layout.die,
+  cells: layout.cells.map((c) => c.slice(2)),
+  channels: [...trace.channels.values()],
+  sources: { bundle: await digest(bundle), vcd: await digest(vcd) },
+};
 if (receiptFile) {
   const receipt = JSON.parse(await readFile(receiptFile, "utf8"));
   for (const key of ["bundle", "vcd"]) {
@@ -73,11 +113,20 @@ for (const [key, expected] of Object.entries(edit.sha256 ?? {})) {
 }
 const template = await readFile(new URL("player.html", import.meta.url), "utf8");
 // The player shares the viewer's frame-to-tick mapping.
-const player = [`/*\n${source("../../LICENSE")}*/`, source("timeline.js"),
-  await readFile(new URL("player.js", import.meta.url), "utf8")].join("\n");
+const player = [
+  `/*\n${source("../../LICENSE")}*/`,
+  source("timeline.js"),
+  await readFile(new URL("player.js", import.meta.url), "utf8"),
+].join("\n");
 const tmp = output + "." + randomUUID() + ".tmp";
 try {
-  await writeFile(tmp, template.replace("/*PLAYER*/", () => player)
-    .replace("/*DATA*/", () => JSON.stringify(data).replaceAll("<", "\\u003c")));
+  await writeFile(
+    tmp,
+    template
+      .replace("/*PLAYER*/", () => player)
+      .replace("/*DATA*/", () => JSON.stringify(data).replaceAll("<", "\\u003c")),
+  );
   await rename(tmp, output);
-} finally { await rm(tmp, { force: true }); }
+} finally {
+  await rm(tmp, { force: true });
+}

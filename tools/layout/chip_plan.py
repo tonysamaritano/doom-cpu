@@ -6,6 +6,7 @@ macro halo, pad geometry, supply-pad rules) and decides whether the die is
 core-limited or pad-limited. Writes chip-plan.md and receipt.json; exits 1 if the
 pad ring would take more of the die than the spec allows.
 """
+
 import argparse
 import hashlib
 import json
@@ -30,9 +31,11 @@ def lef_sizes(paths):
 def stat_cells(path, top):
     """Cell counts of the top module's flattened report."""
     text = Path(path).read_text()
-    section = text[text.rfind("=== " + top):] if ("=== " + top) in text else text
-    return {name: int(count) for count, _, name in
-            re.findall(r"^\s+(\d+)\s+([\d.E+]+)\s+(\S+)\s*$", section, re.M)}
+    section = text[text.rfind("=== " + top) :] if ("=== " + top) in text else text
+    return {
+        name: int(count)
+        for count, _, name in re.findall(r"^\s+(\d+)\s+([\d.E+]+)\s+(\S+)\s*$", section, re.M)
+    }
 
 
 def plan(spec, cells, sizes, classes):
@@ -62,13 +65,20 @@ def plan(spec, cells, sizes, classes):
     pad_limited = math.ceil(total_pads / 4) * p["pitch_um"] + 2 * (p["corner_um"] + p["edge_um"])
     die = math.ceil(max(core_limited, pad_limited) / 10) * 10
     return {
-        "logic_um2": round(logic), "macros": {k: v[0] for k, v in macros.items()},
-        "macro_area_um2": round(macro_area), "core_side_um": round(core_side, 1),
-        "signal_pads": signal_pads, "core_supply_pairs": core_pairs, "io_supply_pairs": io_pairs,
-        "total_pads": total_pads, "die_core_limited_um": round(core_limited, 1),
-        "die_pad_limited_um": round(pad_limited, 1), "die_um": die,
+        "logic_um2": round(logic),
+        "macros": {k: v[0] for k, v in macros.items()},
+        "macro_area_um2": round(macro_area),
+        "core_side_um": round(core_side, 1),
+        "signal_pads": signal_pads,
+        "core_supply_pairs": core_pairs,
+        "io_supply_pairs": io_pairs,
+        "total_pads": total_pads,
+        "die_core_limited_um": round(core_limited, 1),
+        "die_pad_limited_um": round(pad_limited, 1),
+        "die_um": die,
         "limit": "core" if core_limited >= pad_limited else "pad",
-        "ring_fraction": round(ring / die, 4), "art_max_um2": round(spec["art_budget"] * die * die),
+        "ring_fraction": round(ring / die, 4),
+        "art_max_um2": round(spec["art_budget"] * die * die),
     }
 
 
@@ -86,24 +96,41 @@ def main():
     result["pass"] = result["ring_fraction"] <= spec["max_ring_fraction"]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    inputs = {str(Path(f).name): hashlib.sha256(Path(f).read_bytes()).hexdigest()
-              for f in [args.spec, args.stat, *args.lefs]}
-    (out / "receipt.json").write_text(json.dumps({"spec": spec, "plan": result, "inputs": inputs}, indent=2) + "\n")
+    inputs = {
+        str(Path(f).name): hashlib.sha256(Path(f).read_bytes()).hexdigest()
+        for f in [args.spec, args.stat, *args.lefs]
+    }
+    (out / "receipt.json").write_text(
+        json.dumps({"spec": spec, "plan": result, "inputs": inputs}, indent=2) + "\n"
+    )
     r = result
-    rows = [("Standard-cell logic", f"{r['logic_um2'] / 1e6:.3f} mm² at {spec['utilization']:.0%} utilisation"),
-            ("Memory macros", ", ".join(f"{n} × {m}" for m, n in r["macros"].items()) or "none"),
-            ("Macro area with halos", f"{r['macro_area_um2'] / 1e6:.3f} mm²"),
-            ("Core side", f"{r['core_side_um']} µm"),
-            ("Pads", f"{r['total_pads']} ({r['signal_pads']} signal, {r['core_supply_pairs']} core and "
-                     f"{r['io_supply_pairs']} IO supply pairs)"),
-            ("Die if core-limited", f"{r['die_core_limited_um']} µm"),
-            ("Die if pad-limited", f"{r['die_pad_limited_um']} µm"),
-            ("**Die**", f"**{r['die_um']} × {r['die_um']} µm, {r['limit']}-limited**"),
-            ("Pad ring depth / die", f"{r['ring_fraction']:.1%} (limit {spec['max_ring_fraction']:.0%})"),
-            ("Art budget", f"≤ {r['art_max_um2']} µm² ({spec['art_budget']:.0%} of die)")]
+    rows = [
+        (
+            "Standard-cell logic",
+            f"{r['logic_um2'] / 1e6:.3f} mm² at {spec['utilization']:.0%} utilisation",
+        ),
+        ("Memory macros", ", ".join(f"{n} × {m}" for m, n in r["macros"].items()) or "none"),
+        ("Macro area with halos", f"{r['macro_area_um2'] / 1e6:.3f} mm²"),
+        ("Core side", f"{r['core_side_um']} µm"),
+        (
+            "Pads",
+            f"{r['total_pads']} ({r['signal_pads']} signal, {r['core_supply_pairs']} core and "
+            f"{r['io_supply_pairs']} IO supply pairs)",
+        ),
+        ("Die if core-limited", f"{r['die_core_limited_um']} µm"),
+        ("Die if pad-limited", f"{r['die_pad_limited_um']} µm"),
+        ("**Die**", f"**{r['die_um']} × {r['die_um']} µm, {r['limit']}-limited**"),
+        (
+            "Pad ring depth / die",
+            f"{r['ring_fraction']:.1%} (limit {spec['max_ring_fraction']:.0%})",
+        ),
+        ("Art budget", f"≤ {r['art_max_um2']} µm² ({spec['art_budget']:.0%} of die)"),
+    ]
     table = "\n".join(f"| {a} | {b} |" for a, b in rows)
-    (out / "chip-plan.md").write_text(f"# {spec['chip']} plan\n\n| Item | Value |\n|---|---|\n{table}\n\n"
-                                      f"Verdict: {'PASS' if r['pass'] else 'FAIL'}\n")
+    (out / "chip-plan.md").write_text(
+        f"# {spec['chip']} plan\n\n| Item | Value |\n|---|---|\n{table}\n\n"
+        f"Verdict: {'PASS' if r['pass'] else 'FAIL'}\n"
+    )
     print((out / "chip-plan.md").read_text())
     raise SystemExit(0 if r["pass"] else 1)
 

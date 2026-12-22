@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Replay only the regular-plane setup interval of the shipping TP0 trace."""
+
 from __future__ import annotations
 import argparse
 from collections import defaultdict, deque
@@ -100,9 +101,13 @@ def load_trace(path):
             elif event == "normal_end":
                 require(plane and plane.identity == args[0], "orphan end")
                 plane.end = cycle
-                require(plane.begin <= plane.ready < plane.release <= plane.end, "bad plane interval")
-                require(list(plane.columns) == list(range(min(plane.columns), max(plane.columns) + 1)),
-                        "non-contiguous MakeSpans trace")
+                require(
+                    plane.begin <= plane.ready < plane.release <= plane.end, "bad plane interval"
+                )
+                require(
+                    list(plane.columns) == list(range(min(plane.columns), max(plane.columns) + 1)),
+                    "non-contiguous MakeSpans trace",
+                )
                 planes[plane.frame].append(plane)
                 plane = None
     require(not plane and not span, "truncated trace")
@@ -116,18 +121,28 @@ def count_flags(demand, flag):
 
 def check_baseline(receipt, demand, frames):
     with receipt.open() as file:
-        rows = {int(row["frame"]): {k: int(v) for k, v in row.items()} for row in csv.DictReader(file)}
+        rows = {
+            int(row["frame"]): {k: int(v) for k, v in row.items()} for row in csv.DictReader(file)
+        }
     for frame in range(2, 41):
         # demand[0] is edge 1, so this covers (previous marker, current marker].
-        data = demand[frames[frame - 1]:frames[frame]]
+        data = demand[frames[frame - 1] : frames[frame]]
         row = rows[frame]
         require(len(data) == row["cpu_clocks"], f"frame {frame} clocks differ from receipt")
-        for flag, name in ((CPU, "cpu_sram_grants"), (TP, "tp0_sram_grants"),
-                           (DMA_GRANT, "dma_sram_grants"), (BUSY, "engine_busy_clocks")):
-            require(count_flags(data, flag) == row[name], f"frame {frame} {name} differs from receipt")
+        for flag, name in (
+            (CPU, "cpu_sram_grants"),
+            (TP, "tp0_sram_grants"),
+            (DMA_GRANT, "dma_sram_grants"),
+            (BUSY, "engine_busy_clocks"),
+        ):
+            require(
+                count_flags(data, flag) == row[name], f"frame {frame} {name} differs from receipt"
+            )
         require(not count_flags(data, DMA_REQUEST), f"frame {frame} has unmodeled DMA demand")
-        require(all((edge & (CPU | TP | DMA_GRANT)) in (0, CPU, TP, DMA_GRANT) for edge in data),
-                f"frame {frame} violates exclusive SRAM grants")
+        require(
+            all((edge & (CPU | TP | DMA_GRANT)) in (0, CPU, TP, DMA_GRANT) for edge in data),
+            f"frame {frame} violates exclusive SRAM grants",
+        )
     return rows
 
 
@@ -211,7 +226,10 @@ def setup_tasks(plane, local_rows, rate, counters):
 
 def pixel_cost(command, cache, rate):
     dest, count, _, _, source, cmap = command
-    require(dest + count < source or dest >= source + 4096, "aliased flat; model needs ordered byte path")
+    require(
+        dest + count < source or dest >= source + 4096,
+        "aliased flat; model needs ordered byte path",
+    )
     miss = cmap not in cache
     if not miss:
         cache.remove(cmap)
@@ -250,7 +268,9 @@ def simulate_plane(plane, rate, local_rows, entry_drain, cpu_request=None):
             # This service model represents fill/drain edges and serialized
             # refill reads. Texture/store beats are bandwidth-equivalent.
             refill = [True, False] * 64 if miss else []
-            pixel_edges = iter([False] * (PIXEL_FIXED_CLOCKS + rate.pixel_extra) + refill + [True] * grants)
+            pixel_edges = iter(
+                [False] * (PIXEL_FIXED_CLOCKS + rate.pixel_extra) + refill + [True] * grants
+            )
             pixel = next(pixel_edges)
         counters["modeled_plane_clocks"] += 1
         counters["pixel_busy"] += int(pixel is not None or bool(fifo))
@@ -278,7 +298,9 @@ def simulate_plane(plane, rate, local_rows, entry_drain, cpu_request=None):
             if uses_sram and (cpu_uses_sram or pixel_uses_sram):
                 counters["setup_port_stall"] += 1
             else:
-                counters["setup_sram_clocks" if uses_sram else "setup_compute_clocks"] += int(clocks > 0)
+                counters["setup_sram_clocks" if uses_sram else "setup_compute_clocks"] += int(
+                    clocks > 0
+                )
                 if clocks > 1:
                     task = uses_sram, clocks - 1, command
                 elif command and len(fifo) == 8:
@@ -305,11 +327,11 @@ def replay(rate, baseline, demand, frames, planes):
     for frame in range(2, 41):
         totals = defaultdict(int)
         local_rows = {}
-        captured = demand[frames[frame - 1]:frames[frame]]
+        captured = demand[frames[frame - 1] : frames[frame]]
         all_active_spans = count_flags(captured, ACTIVE_SPAN)
         require(all_active_spans, f"frame {frame} lacks active-span demand bit")
         for plane in planes[frame]:
-            old = demand[plane.ready - 1:plane.release - 1]
+            old = demand[plane.ready - 1 : plane.release - 1]
             drain = 0
             for edge in old:
                 if not (edge & BUSY) or edge & ACTIVE_SPAN:
@@ -335,17 +357,28 @@ def replay(rate, baseline, demand, frames, planes):
         original = baseline[frame]["cpu_clocks"]
         original_busy = baseline[frame]["engine_busy_clocks"]
         clocks = original - totals["removed"] + totals["replacement"]
-        retained = (original_busy - totals["removed_busy"] + totals["entry_drain"]
-                    - totals["retained_interval_span_tail"])
+        retained = (
+            original_busy
+            - totals["removed_busy"]
+            + totals["entry_drain"]
+            - totals["retained_interval_span_tail"]
+        )
         pixel = retained + totals["pixel_busy"]
         # Setup mode is asserted throughout the internal plane execution,
         # including any tail pixel drain after setup has issued the final span.
         combined = retained + totals["modeled_plane_clocks"] + ROW_CACHE_CLEAR_CLOCKS
-        output.append({
-            "scenario": rate.name, "frame": frame, "baseline_clocks": original,
-            "baseline_busy": original_busy, "modeled_clocks": clocks,
-            "modeled_pixel_busy": pixel, "modeled_tp_total_busy": combined, **totals,
-        })
+        output.append(
+            {
+                "scenario": rate.name,
+                "frame": frame,
+                "baseline_clocks": original,
+                "baseline_busy": original_busy,
+                "modeled_clocks": clocks,
+                "modeled_pixel_busy": pixel,
+                "modeled_tp_total_busy": combined,
+                **totals,
+            }
+        )
     return output
 
 
@@ -373,25 +406,38 @@ def main():
     for rate in RATES:
         data = replay(rate, baseline, demand, frames, planes)
         all_rows.extend(data)
-        fixed = {key: mean(row[key] for row in data)
-                 for key in ("baseline_clocks", "baseline_busy", "modeled_clocks",
-                             "modeled_pixel_busy", "modeled_tp_total_busy")}
+        fixed = {
+            key: mean(row[key] for row in data)
+            for key in (
+                "baseline_clocks",
+                "baseline_busy",
+                "modeled_clocks",
+                "modeled_pixel_busy",
+                "modeled_tp_total_busy",
+            )
+        }
         fixed["reduction_percent"] = 100 * (1 - fixed["modeled_clocks"] / fixed["baseline_clocks"])
         fixed["baseline_busy_percent"] = 100 * fixed["baseline_busy"] / fixed["baseline_clocks"]
         fixed["pixel_busy_percent"] = 100 * fixed["modeled_pixel_busy"] / fixed["modeled_clocks"]
-        fixed["tp_total_busy_percent"] = 100 * fixed["modeled_tp_total_busy"] / fixed["modeled_clocks"]
+        fixed["tp_total_busy_percent"] = (
+            100 * fixed["modeled_tp_total_busy"] / fixed["modeled_clocks"]
+        )
         summary["scenarios"][rate.name] = {
             **fixed,
             "rates": vars(rate),
             "mean_counters": {
                 key: mean(row.get(key, 0) for row in data)
-                for key in sorted(set().union(*(row.keys() for row in data)) - fixed.keys()
-                                  - {"scenario", "frame"})
+                for key in sorted(
+                    set().union(*(row.keys() for row in data))
+                    - fixed.keys()
+                    - {"scenario", "frame"}
+                )
             },
         }
     with (args.output / "timing.csv").open("w") as file:
-        columns = list(all_rows[0]) + sorted(set().union(*(row.keys() for row in all_rows))
-                                            - all_rows[0].keys())
+        columns = list(all_rows[0]) + sorted(
+            set().union(*(row.keys() for row in all_rows)) - all_rows[0].keys()
+        )
         writer = csv.DictWriter(file, columns)
         writer.writeheader()
         writer.writerows(all_rows)

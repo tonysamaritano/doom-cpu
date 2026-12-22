@@ -6,7 +6,8 @@ function(doom_cpu_add_yosys_proof target test script)
     cmake_path(GET script PARENT_PATH directory)
     set(stamp "${directory}/proved")
     set(log "${directory}/proof.log")
-    add_custom_command(OUTPUT "${stamp}"
+    add_custom_command(
+        OUTPUT "${stamp}"
         COMMAND "${CMAKE_COMMAND}" -E rm -f "${stamp}"
         COMMAND "${INSTALL_DIR}/bin/yosys" -Q -T -q -l "${log}" "${script}"
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
@@ -14,12 +15,15 @@ function(doom_cpu_add_yosys_proof target test script)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         DEPENDS yosys "${INSTALL_DIR}/bin/yosys" "${script}" ${PROOF_DEPENDS}
         COMMENT "${PROOF_COMMENT}"
-        VERBATIM)
+        VERBATIM
+    )
     add_custom_target("${target}" DEPENDS "${stamp}")
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_RTL_PROOFS "${target}")
     if(BUILD_TESTING)
-        add_test(NAME "${test}"
-            COMMAND "${CMAKE_COMMAND}" --build "${PROJECT_BINARY_DIR}" --target "${target}")
+        add_test(
+            NAME "${test}"
+            COMMAND "${CMAKE_COMMAND}" --build "${PROJECT_BINARY_DIR}" --target "${target}"
+        )
         set_tests_properties("${test}" PROPERTIES RESOURCE_LOCK doom_cpu_proof_build)
     endif()
 endfunction()

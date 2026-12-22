@@ -9,17 +9,27 @@ function(doom_cpu_assemble_object name source output mc_option)
     endforeach()
     add_custom_command(
         OUTPUT "${output}/${name}.o"
-        COMMAND "${assembler}" --triple=rd32i ${mc_option} --filetype=obj ${include_args} "${source}" -o "${output}/${name}.o"
+        COMMAND
+            "${assembler}" --triple=rd32i ${mc_option} --filetype=obj ${include_args} "${source}" -o
+            "${output}/${name}.o"
         DEPENDS "${assembler}" "${source}" "${output}/soc.inc" ${ARGN}
         VERBATIM
     )
 endfunction()
 
-function(doom_cpu_compile_ir name source output opt mc_option)
+function(
+    doom_cpu_compile_ir
+    name
+    source
+    output
+    opt
+    mc_option
+)
     set(llc "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llc")
     add_custom_command(
         OUTPUT "${output}/${name}.o"
-        COMMAND "${llc}" -mtriple=rd32i-unknown-none-elf ${mc_option} -${opt} -verify-machineinstrs
+        COMMAND
+            "${llc}" -mtriple=rd32i-unknown-none-elf ${mc_option} -${opt} -verify-machineinstrs
             -filetype=obj "${source}" -o "${output}/${name}.o"
         DEPENDS "${llc}" "${source}"
         VERBATIM
@@ -36,9 +46,10 @@ function(doom_cpu_compile_source name source output opt)
     set(clang "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/clang")
     add_custom_command(
         OUTPUT "${output}/${name}.o"
-        COMMAND "${clang}" --target=rd32i-unknown-none-elf -ffreestanding ${language_options}
-            -${opt} -Wall -Wextra -Werror -MD -MF "${output}/${name}.d"
-            ${C_OPTIONS} -c "${source}" -o "${output}/${name}.o"
+        COMMAND
+            "${clang}" --target=rd32i-unknown-none-elf -ffreestanding ${language_options} -${opt}
+            -Wall -Wextra -Werror -MD -MF "${output}/${name}.d" ${C_OPTIONS} -c "${source}" -o
+            "${output}/${name}.o"
         DEPENDS "${clang}" "${source}" ${C_DEPENDS}
         DEPFILE "${output}/${name}.d"
         VERBATIM
@@ -74,7 +85,13 @@ function(doom_cpu_add_firmware_library library arch)
         cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${directory}" NORMALIZE)
         cmake_path(GET source FILENAME filename)
         list(LENGTH objects index)
-        doom_cpu_compile_source("${index}-${filename}" "${source}" "${output}" O2 OPTIONS "-march=${march}" ${options})
+        doom_cpu_compile_source(
+            "${index}-${filename}"
+            "${source}"
+            "${output}"
+            O2
+            OPTIONS "-march=${march}" ${options}
+        )
         list(APPEND objects "${output}/${index}-${filename}.o")
     endforeach()
     set(archive "${output}/lib${library}.a")
@@ -95,25 +112,37 @@ function(doom_cpu_link_rom name output script)
     # Apply --defsym before the script evaluates defaults and derived symbols.
     add_custom_command(
         OUTPUT "${output}/${name}.elf"
-        COMMAND "${tools}/lld" -flavor gnu -L "${output}" ${LINK_OPTIONS}
-            -T "${script}" --print-memory-usage ${LINK_INPUTS} -o "${output}/${name}.elf"
+        COMMAND
+            "${tools}/lld" -flavor gnu -L "${output}" ${LINK_OPTIONS} -T "${script}"
+            --print-memory-usage ${LINK_INPUTS} -o "${output}/${name}.elf"
         DEPENDS "${tools}/lld" "${script}" "${output}/memory.ld" ${LINK_INPUTS}
         VERBATIM
     )
     add_custom_command(
         OUTPUT "${output}/${name}.bin"
-        COMMAND "${tools}/llvm-objcopy" ${sections} -O binary "${output}/${name}.elf" "${output}/${name}.bin"
+        COMMAND
+            "${tools}/llvm-objcopy" ${sections} -O binary "${output}/${name}.elf"
+            "${output}/${name}.bin"
         DEPENDS "${output}/${name}.elf" "${tools}/llvm-objcopy"
         VERBATIM
     )
 endfunction()
 
 function(doom_cpu_add_firmware_image target)
-    cmake_parse_arguments(PARSE_ARGV 1 IMAGE "BOOT_COMPAT"
+    cmake_parse_arguments(
+        PARSE_ARGV 1
+        IMAGE
+        "BOOT_COMPAT"
         "PROFILE;IMAGE;STARTUP;CONSOLE;OPTIMIZATION;TEST_CASE;EXPECTED_LINE;EXPECTED_SHA256;LINKER_SCRIPT"
-        "SOURCES;LIBRARIES;ASM_INCLUDES;C_OPTIONS;C_HEADERS;LINK_OPTIONS;ROM_SECTIONS")
-    if(DEFINED IMAGE_UNPARSED_ARGUMENTS OR DEFINED IMAGE_KEYWORDS_MISSING_VALUES
-            OR NOT IMAGE_PROFILE OR NOT IMAGE_SOURCES OR NOT IMAGE_STARTUP MATCHES "^(OWN|CRT0)$")
+        "SOURCES;LIBRARIES;ASM_INCLUDES;C_OPTIONS;C_HEADERS;LINK_OPTIONS;ROM_SECTIONS"
+    )
+    if(
+        DEFINED IMAGE_UNPARSED_ARGUMENTS
+        OR DEFINED IMAGE_KEYWORDS_MISSING_VALUES
+        OR NOT IMAGE_PROFILE
+        OR NOT IMAGE_SOURCES
+        OR NOT IMAGE_STARTUP MATCHES "^(OWN|CRT0)$"
+    )
         message(FATAL_ERROR "Invalid firmware image declaration for '${target}'")
     endif()
     get_property(asm_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.${IMAGE_PROFILE}.ASM")
@@ -122,7 +151,10 @@ function(doom_cpu_add_firmware_image target)
     get_property(rom_size GLOBAL PROPERTY "DOOM_CPU_SOC.${IMAGE_PROFILE}.ROM_SIZE")
     get_property(stack_size GLOBAL PROPERTY "DOOM_CPU_SOC.${IMAGE_PROFILE}.STACK_SIZE")
     if(NOT rom_size OR NOT stack_size)
-        message(FATAL_ERROR "Firmware image '${target}' needs ROM and SRAM from SoC profile '${IMAGE_PROFILE}'")
+        message(
+            FATAL_ERROR
+            "Firmware image '${target}' needs ROM and SRAM from SoC profile '${IMAGE_PROFILE}'"
+        )
     endif()
     if(NOT IMAGE_IMAGE)
         set(IMAGE_IMAGE "${target}")
@@ -211,14 +243,32 @@ function(doom_cpu_add_firmware_image target)
         list(LENGTH objects index)
         set(object "${index}-${filename}")
         if(extension STREQUAL ".S")
-            doom_cpu_assemble_object("${object}" "${source}" "${output}" "${mc_option}" ${asm_includes})
+            doom_cpu_assemble_object(
+                "${object}"
+                "${source}"
+                "${output}"
+                "${mc_option}"
+                ${asm_includes}
+            )
             list(APPEND tool_targets llvm-mc)
         elseif(extension STREQUAL ".c")
-            doom_cpu_compile_source("${object}" "${source}" "${output}" "${IMAGE_OPTIMIZATION}"
-                OPTIONS ${IMAGE_C_OPTIONS} DEPENDS ${c_headers})
+            doom_cpu_compile_source(
+                "${object}"
+                "${source}"
+                "${output}"
+                "${IMAGE_OPTIMIZATION}"
+                OPTIONS ${IMAGE_C_OPTIONS}
+                DEPENDS ${c_headers}
+            )
             list(APPEND tool_targets clang)
         elseif(extension STREQUAL ".ll")
-            doom_cpu_compile_ir("${object}" "${source}" "${output}" "${IMAGE_OPTIMIZATION}" "${mc_option}")
+            doom_cpu_compile_ir(
+                "${object}"
+                "${source}"
+                "${output}"
+                "${IMAGE_OPTIMIZATION}"
+                "${mc_option}"
+            )
             list(APPEND tool_targets llc)
         else()
             message(FATAL_ERROR "Unsupported source '${source}' for firmware image '${target}'")
@@ -230,12 +280,23 @@ function(doom_cpu_add_firmware_image target)
     if(NOT IMAGE_LINKER_SCRIPT)
         set(IMAGE_LINKER_SCRIPT "${PROJECT_SOURCE_DIR}/firmware/runtime/rom.ld")
     endif()
-    doom_cpu_link_rom("${IMAGE_IMAGE}" "${output}" "${IMAGE_LINKER_SCRIPT}" INPUTS ${objects} ${libraries}
-        OPTIONS ${IMAGE_LINK_OPTIONS} SECTIONS ${IMAGE_ROM_SECTIONS})
+    doom_cpu_link_rom(
+        "${IMAGE_IMAGE}"
+        "${output}"
+        "${IMAGE_LINKER_SCRIPT}"
+        INPUTS ${objects} ${libraries}
+        OPTIONS ${IMAGE_LINK_OPTIONS}
+        SECTIONS ${IMAGE_ROM_SECTIONS}
+    )
     add_custom_target(${target} DEPENDS "${rom}")
-    set_target_properties(${target} PROPERTIES
-        DOOM_CPU_FIRMWARE_MARCH "${march}" DOOM_CPU_FIRMWARE_MATTR "${features}"
-        DOOM_CPU_FIRMWARE_ROM "${rom}" DOOM_CPU_FIRMWARE_ELF "${output}/${IMAGE_IMAGE}.elf")
+    set_target_properties(
+        ${target}
+        PROPERTIES
+            DOOM_CPU_FIRMWARE_MARCH "${march}"
+            DOOM_CPU_FIRMWARE_MATTR "${features}"
+            DOOM_CPU_FIRMWARE_ROM "${rom}"
+            DOOM_CPU_FIRMWARE_ELF "${output}/${IMAGE_IMAGE}.elf"
+    )
     list(REMOVE_DUPLICATES tool_targets)
     add_dependencies(${target} ${tool_targets})
 
@@ -245,16 +306,28 @@ function(doom_cpu_add_firmware_image target)
             OUTPUT "${legacy}.bin" "${legacy}.elf"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_BINARY_DIR}/targets/boot-ok-sim"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${rom}" "${legacy}.bin"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${output}/${IMAGE_IMAGE}.elf" "${legacy}.elf"
+            COMMAND
+                "${CMAKE_COMMAND}" -E copy_if_different "${output}/${IMAGE_IMAGE}.elf"
+                "${legacy}.elf"
             DEPENDS "${rom}" "${output}/${IMAGE_IMAGE}.elf"
             VERBATIM
         )
-        set_property(GLOBAL APPEND PROPERTY DOOM_CPU_BOOT_COMPAT_IMAGES "${legacy}.bin" "${legacy}.elf")
+        set_property(
+            GLOBAL
+            APPEND
+            PROPERTY DOOM_CPU_BOOT_COMPAT_IMAGES "${legacy}.bin" "${legacy}.elf"
+        )
         set_property(GLOBAL APPEND PROPERTY DOOM_CPU_BOOT_COMPAT_TARGETS "${target}")
     endif()
 
     if(BUILD_TESTING AND DEFINED IMAGE_TEST_CASE)
-        doom_cpu_add_firmware_case("${target}" "${rom}" "${IMAGE_PROFILE}"
-            "${IMAGE_TEST_CASE}" "${IMAGE_EXPECTED_LINE}" "${IMAGE_EXPECTED_SHA256}")
+        doom_cpu_add_firmware_case(
+            "${target}"
+            "${rom}"
+            "${IMAGE_PROFILE}"
+            "${IMAGE_TEST_CASE}"
+            "${IMAGE_EXPECTED_LINE}"
+            "${IMAGE_EXPECTED_SHA256}"
+        )
     endif()
 endfunction()

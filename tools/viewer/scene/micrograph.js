@@ -13,26 +13,35 @@
 
 function micrographUniforms(layout, stack, surface) {
   const id = [...Array(16).keys()];
-  const layer = i => stack.layers[i];
-  const color = c => new THREE.Color(c);
+  const layer = (i) => stack.layers[i];
+  const color = (c) => new THREE.Color(c);
   return {
-    dieSize: { value: stack.size }, wafer: { value: 1 },
-    stackTop: { value: 0 }, opticalDensity: { value: 0 },
-    uScale: { value: 1 }, uH1: { value: stack.H1 },
-    uLayerColor: { value: id.map(i => color(layer(i)?.color ?? 0)) },
-    uLayerFilm: { value: id.map(i => layer(i)?.film ?? 0) },
+    dieSize: { value: stack.size },
+    wafer: { value: 1 },
+    stackTop: { value: 0 },
+    opticalDensity: { value: 0 },
+    uScale: { value: 1 },
+    uH1: { value: stack.H1 },
+    uLayerColor: { value: id.map((i) => color(layer(i)?.color ?? 0)) },
+    uLayerFilm: { value: id.map((i) => layer(i)?.film ?? 0) },
     // Visibility: per routing layer, and per kind (signal, power, fill, cell
     // metal, via, power via, pin; see KIND in stack.js).
-    uLayerOn: { value: id.map(() => 1) }, uKindOn: { value: Object.keys(KIND).map(() => 1) },
+    uLayerOn: { value: id.map(() => 1) },
+    uKindOn: { value: Object.keys(KIND).map(() => 1) },
     uSignal: { value: MICROGRAPH.signal.reflectance },
-    uPower: { value: color(MICROGRAPH.power.color) }, uPowerRefl: { value: MICROGRAPH.power.reflectance },
-    uVia: { value: color(MICROGRAPH.via.color) }, uViaFilm: { value: MICROGRAPH.via.film },
+    uPower: { value: color(MICROGRAPH.power.color) },
+    uPowerRefl: { value: MICROGRAPH.power.reflectance },
+    uVia: { value: color(MICROGRAPH.via.color) },
+    uViaFilm: { value: MICROGRAPH.via.film },
     uViaRefl: { value: MICROGRAPH.via.reflectance },
-    uPin: { value: color(MICROGRAPH.pin.color) }, uPinFilm: { value: MICROGRAPH.pin.film },
+    uPin: { value: color(MICROGRAPH.pin.color) },
+    uPinFilm: { value: MICROGRAPH.pin.film },
     uPinRefl: { value: MICROGRAPH.pin.reflectance },
-    uNetGlow: { value: null }, uCellGlow: { value: null }, uGlowWidth: { value: 256 },
+    uNetGlow: { value: null },
+    uCellGlow: { value: null },
+    uGlowWidth: { value: 256 },
     uPaintActivity: { value: true },
-    ...(surface && { surfaceImage: { value: surface }, surfaceWeight: { value: 1 } })
+    ...(surface && { surfaceImage: { value: surface }, surfaceWeight: { value: 1 } }),
   };
 }
 
@@ -139,7 +148,7 @@ const MICROGRAPH_VERTEX = {
       face = normal;
       base = uBase; thickness = uFilm; reflectance = uRefl; owner = -1.;
       gl_Position = projectionMatrix * viewMatrix * world;
-    }`
+    }`,
 };
 
 function micrographMaterial(uniforms, program, extra = {}, defines = {}) {
@@ -147,7 +156,7 @@ function micrographMaterial(uniforms, program, extra = {}, defines = {}) {
     defines: { ...defines, ...(uniforms.surfaceImage && { DIE_SURFACE: 1 }) },
     uniforms: { ...uniforms, ...extra },
     vertexShader: MICROGRAPH_VERTEX[program],
-    fragmentShader: `${MICROGRAPH_FRAGMENT}`
+    fragmentShader: `${MICROGRAPH_FRAGMENT}`,
   });
 }
 

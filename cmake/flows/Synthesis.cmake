@@ -9,8 +9,15 @@ function(doom_cpu_prepare_yosys_sources output_dir design)
         # Yosys leaves quotes in -I values. A local alias keeps spaces in an
         # include directory from changing how the command is tokenized.
         set(include_alias "rtl-include-${include_index}")
-        list(APPEND prepare_inputs COMMAND "${CMAKE_COMMAND}" -E create_symlink
-            "${include_dir}" "${include_alias}")
+        list(
+            APPEND prepare_inputs
+            COMMAND
+            "${CMAKE_COMMAND}"
+            -E
+            create_symlink
+            "${include_dir}"
+            "${include_alias}"
+        )
         string(APPEND verilog_arguments " -I${include_alias}")
         math(EXPR include_index "${include_index} + 1")
     endforeach()
@@ -47,7 +54,13 @@ function(doom_cpu_prepare_yosys_sources output_dir design)
 endfunction()
 
 function(doom_cpu_add_mapped_netlist target)
-    cmake_parse_arguments(PARSE_ARGV 1 SYNTH "" "DESIGN;CONFIG;PLATFORM;OUTPUT_DIR;PAD_LIBERTY;PAD_MAP" "MACRO_LIBERTY;MACRO_LEF;MEMORY_MAP")
+    cmake_parse_arguments(
+        PARSE_ARGV 1
+        SYNTH
+        ""
+        "DESIGN;CONFIG;PLATFORM;OUTPUT_DIR;PAD_LIBERTY;PAD_MAP"
+        "MACRO_LIBERTY;MACRO_LEF;MEMORY_MAP"
+    )
     if(DEFINED SYNTH_UNPARSED_ARGUMENTS OR DEFINED SYNTH_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid mapped synthesis declaration for '${target}'")
     endif()
@@ -64,8 +77,12 @@ function(doom_cpu_add_mapped_netlist target)
     endif()
 
     if(DEFINED SYNTH_OUTPUT_DIR)
-        cmake_path(ABSOLUTE_PATH SYNTH_OUTPUT_DIR BASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-            NORMALIZE OUTPUT_VARIABLE output_dir)
+        cmake_path(
+            ABSOLUTE_PATH SYNTH_OUTPUT_DIR
+            BASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+            NORMALIZE
+            OUTPUT_VARIABLE output_dir
+        )
     else()
         set(output_dir "${PROJECT_BINARY_DIR}/targets/${target}")
     endif()
@@ -98,16 +115,31 @@ function(doom_cpu_add_mapped_netlist target)
     set(synthesis_script "${output_dir}/synthesize.ys")
     set(synthesis_platform_script "${output_dir}/platform-map.ys")
     configure_file("${platform_recipe}" "${synthesis_platform_script}" COPYONLY)
-    configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/synthesis/map.ys.in" "${synthesis_script}" @ONLY)
+    configure_file(
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/synthesis/map.ys.in"
+        "${synthesis_script}"
+        @ONLY
+    )
     add_custom_command(
         OUTPUT "${netlist}" "${stats}" "${log}"
-        COMMAND "${CMAKE_COMMAND}" -E rm -f "${netlist}"
-        ${prepare_inputs}
+        COMMAND "${CMAKE_COMMAND}" -E rm -f "${netlist}" ${prepare_inputs}
         COMMAND "${yosys_bin}" -Q -q -l "${log}" -s "${synthesis_script}"
         COMMAND "${CMAKE_COMMAND}" -E rename mapped.tmp.v "${netlist}"
-        DEPENDS yosys "${yosys_bin}" "${INSTALL_DIR}/bin/yosys-abc"
-            "${design_MANIFEST}" ${design_SOURCES} ${design_HEADERS} ${config_inputs} ${SYNTH_MACRO_LIBERTY} ${SYNTH_MEMORY_MAP} ${SYNTH_PAD_LIBERTY} ${SYNTH_PAD_MAP}
-            "${synthesis_script}" "${synthesis_platform_script}" "${liberty}"
+        DEPENDS
+            yosys
+            "${yosys_bin}"
+            "${INSTALL_DIR}/bin/yosys-abc"
+            "${design_MANIFEST}"
+            ${design_SOURCES}
+            ${design_HEADERS}
+            ${config_inputs}
+            ${SYNTH_MACRO_LIBERTY}
+            ${SYNTH_MEMORY_MAP}
+            ${SYNTH_PAD_LIBERTY}
+            ${SYNTH_PAD_MAP}
+            "${synthesis_script}"
+            "${synthesis_platform_script}"
+            "${liberty}"
         WORKING_DIRECTORY "${output_dir}"
         COMMENT "Mapping ${SYNTH_DESIGN} (${SYNTH_CONFIG}) to ${SYNTH_PLATFORM} standard cells"
         VERBATIM
@@ -141,8 +173,11 @@ function(doom_cpu_add_synthesis_estimate target)
     doom_cpu_design_memory_macros("${ESTIMATE_DESIGN}" "${ESTIMATE_CONFIG}" macros)
     set(macro_commands "")
     foreach(macro IN LISTS macros)
-        string(APPEND macro_commands "select -assert-min 1 =$paramod\\${macro}\\* =${macro} %u\n"
-            "blackbox =$paramod\\${macro}\\* =${macro} %u\n")
+        string(
+            APPEND macro_commands
+            "select -assert-min 1 =$paramod\\${macro}\\* =${macro} %u\n"
+            "blackbox =$paramod\\${macro}\\* =${macro} %u\n"
+        )
     endforeach()
     set(log "${output_dir}/synthesis.log")
     set(script "${output_dir}/estimate.ys")
@@ -154,21 +189,33 @@ function(doom_cpu_add_synthesis_estimate target)
     ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(yosys_bin "${INSTALL_DIR}/bin/yosys")
     add_custom_command(
-        OUTPUT "${stats}" "${memories}" "${log}"
-        ${prepare_inputs}
+        OUTPUT "${stats}" "${memories}" "${log}" ${prepare_inputs}
         COMMAND "${CMAKE_COMMAND}" -E rm -f estimate.tmp.json memories.tmp.json
         COMMAND "${yosys_bin}" -Q -q -l "${log}" -s "${script}"
         COMMAND "${CMAKE_COMMAND}" -E rename memories.tmp.json "${memories}"
         COMMAND "${CMAKE_COMMAND}" -E rename estimate.tmp.json "${stats}"
-        DEPENDS yosys "${yosys_bin}" "${INSTALL_DIR}/bin/yosys-abc"
-            "${design_MANIFEST}" ${design_SOURCES} ${design_HEADERS} ${config_inputs}
-            "${script}" "${platform_script}"
+        DEPENDS
+            yosys
+            "${yosys_bin}"
+            "${INSTALL_DIR}/bin/yosys-abc"
+            "${design_MANIFEST}"
+            ${design_SOURCES}
+            ${design_HEADERS}
+            ${config_inputs}
+            "${script}"
+            "${platform_script}"
         WORKING_DIRECTORY "${output_dir}"
-        COMMENT "Estimating ${ESTIMATE_DESIGN} (${ESTIMATE_CONFIG}) on ${ESTIMATE_PLATFORM} with Yosys"
+        COMMENT
+            "Estimating ${ESTIMATE_DESIGN} (${ESTIMATE_CONFIG}) on ${ESTIMATE_PLATFORM} with Yosys"
         VERBATIM
     )
     add_custom_target("${target}" DEPENDS "${stats}")
-    set_target_properties("${target}" PROPERTIES
-        DOOM_CPU_ESTIMATE_STATS "${stats}" DOOM_CPU_ESTIMATE_MEMORIES "${memories}"
-        DOOM_CPU_ESTIMATE_MACROS "${macros}" DOOM_CPU_TOP "${design_TOP}")
+    set_target_properties(
+        "${target}"
+        PROPERTIES
+            DOOM_CPU_ESTIMATE_STATS "${stats}"
+            DOOM_CPU_ESTIMATE_MEMORIES "${memories}"
+            DOOM_CPU_ESTIMATE_MACROS "${macros}"
+            DOOM_CPU_TOP "${design_TOP}"
+    )
 endfunction()

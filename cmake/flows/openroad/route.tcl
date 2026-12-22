@@ -1,16 +1,16 @@
 source inputs.tcl
 source platform.tcl
 source chip.tcl
-if {$design_floorplan ne ""} { source $design_floorplan }
+if {$design_floorplan ne ""} {source $design_floorplan}
 
 foreach lef $layout_lefs {
     read_lef $lef
 }
 read_liberty library.lib
-foreach lib $macro_liberties { read_liberty $lib }
-if {$pad_liberty ne ""} { read_liberty $pad_liberty }
+foreach lib $macro_liberties {read_liberty $lib}
+if {$pad_liberty ne ""} {read_liberty $pad_liberty}
 read_verilog mapped.v
-if {[info exists fixture_netlist] && $fixture_netlist ne ""} { read_verilog $fixture_netlist }
+if {[info exists fixture_netlist] && $fixture_netlist ne ""} {read_verilog $fixture_netlist}
 link_design $design_top
 read_sdc constraints.sdc
 
@@ -27,16 +27,16 @@ if {$packaged} {
     if {$macro_master ne ""} {
         set macros {}
         foreach inst [[ord::get_db_block] getInsts] {
-            if {[[$inst getMaster] getName] eq $macro_master} { lappend macros $inst }
+            if {[[$inst getMaster] getName] eq $macro_master} {lappend macros $inst}
         }
         if {[info exists macro_placements] && [llength $macro_placements]} {
-            if {[llength $macros] != [llength $macro_placements]} { error "Unexpected SRAM count" }
+            if {[llength $macros] != [llength $macro_placements]} {error "Unexpected SRAM count"}
             foreach placement $macro_placements {
                 lassign $placement instance x y
                 place_macro -macro_name $instance -location [list $x $y]
             }
         } else {
-            if {[llength $macros] != 1} { error "Expected one $macro_master instance" }
+            if {[llength $macros] != 1} {error "Expected one $macro_master instance"}
             place_macro -macro_name [[lindex $macros 0] getName] -location $macro_location
         }
     }

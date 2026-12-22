@@ -10,12 +10,21 @@ function orbitCamera(size) {
   let overview = 1;
   const perspective = new THREE.Matrix4();
   const target = new THREE.Vector3();
-  const home = { theta: -0.33, phi: 0.70 };
-  const state = { theta: 0, phi: 0, zoom: 1, blend: 1, top: true, layered: { ...home }, viewHeight: size, animation: null };
+  const home = { theta: -0.33, phi: 0.7 };
+  const state = {
+    theta: 0,
+    phi: 0,
+    zoom: 1,
+    blend: 1,
+    top: true,
+    layered: { ...home },
+    viewHeight: size,
+    animation: null,
+  };
 
   // Keep the wafer in front of the perspective lens as it pulls back.
   // Below the die scale, further zoom is normal lens magnification.
-  const distanceOf = () => overview < 1 ? dieDistance / Math.min(1, state.zoom) : dieDistance;
+  const distanceOf = () => (overview < 1 ? dieDistance / Math.min(1, state.zoom) : dieDistance);
 
   // framing: the fraction of the die's size shown at zoom 1.
   // Clip planes hug the die's bounding sphere: the stack's layers are tenths
@@ -36,32 +45,54 @@ function orbitCamera(size) {
     }
     camera.userData.clip = { near, far };
     const aspect = w / h;
-    const halfHeight = size * (framing + 0.23 * (1 - state.blend)) / (Math.min(aspect, 1) * state.zoom);
+    const halfHeight =
+      (size * (framing + 0.23 * (1 - state.blend))) / (Math.min(aspect, 1) * state.zoom);
     state.viewHeight = 2 * halfHeight;
     const halfWidth = halfHeight * aspect;
     const projection = camera.projectionMatrix;
     projection.makeOrthographic(-halfWidth, halfWidth, halfHeight, -halfHeight, near, far);
     // Normalize the perspective matrix at the target plane before blending.
     const nearScale = near / distance;
-    perspective.makePerspective(
-      -halfWidth * nearScale, halfWidth * nearScale, halfHeight * nearScale, -halfHeight * nearScale, near, far
-    ).multiplyScalar(1 / distance);
+    perspective
+      .makePerspective(
+        -halfWidth * nearScale,
+        halfWidth * nearScale,
+        halfHeight * nearScale,
+        -halfHeight * nearScale,
+        near,
+        far,
+      )
+      .multiplyScalar(1 / distance);
     for (let i = 0; i < projection.elements.length; i++) {
-      projection.elements[i] = THREE.MathUtils.lerp(perspective.elements[i], projection.elements[i], state.blend);
+      projection.elements[i] = THREE.MathUtils.lerp(
+        perspective.elements[i],
+        projection.elements[i],
+        state.blend,
+      );
     }
     camera.projectionMatrixInverse.copy(projection).invert();
   }
   function place() {
-    const offset = new THREE.Vector3().setFromSphericalCoords(distanceOf(), Math.max(0.0001, state.phi), state.theta);
+    const offset = new THREE.Vector3().setFromSphericalCoords(
+      distanceOf(),
+      Math.max(0.0001, state.phi),
+      state.theta,
+    );
     camera.position.copy(target).add(offset);
     camera.lookAt(target);
     camera.updateMatrixWorld();
   }
   const orbit = {
-    camera, state,
-    get blend() { return state.blend; },
-    get top() { return state.top; },
-    project, place,
+    camera,
+    state,
+    get blend() {
+      return state.blend;
+    },
+    get top() {
+      return state.top;
+    },
+    project,
+    place,
     overview(zoom) {
       if (zoom === overview) return;
       overview = zoom;
@@ -97,7 +128,7 @@ function orbitCamera(size) {
       const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
       const start = performance.now();
       const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 850;
-      const step = now => {
+      const step = (now) => {
         const t = duration ? THREE.MathUtils.clamp((now - start) / duration, 0, 1) : 1;
         const eased = t * t * (3 - 2 * t);
         state.theta = from.theta + turn * eased;
@@ -120,7 +151,7 @@ function orbitCamera(size) {
       state.phi = state.top ? 0 : home.phi;
       state.blend = Number(state.top);
       place();
-    }
+    },
   };
   place();
   return orbit;

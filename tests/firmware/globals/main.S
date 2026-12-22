@@ -41,7 +41,7 @@ main:
     bne   r3, r0, .Lfail
 
     lw    r8, 8(r8)
-    sb    r0, 0(r8)        /* An attempted store must leave the ROM intact. */
+    sb    r0, 0(r8)         /* An attempted store must leave the ROM intact. */
     li    r5, UART0_BASE
 .Lprint:
     lbu   r3, 0(r8)

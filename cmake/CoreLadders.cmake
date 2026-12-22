@@ -1,14 +1,28 @@
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/CoreProfiles.cmake")
 
-function(_doom_cpu_add_core_ladder_rung ladder base index label kind commit delta selections)
+function(
+    _doom_cpu_add_core_ladder_rung
+    ladder
+    base
+    index
+    label
+    kind
+    commit
+    delta
+    selections
+)
     _doom_cpu_check_name("ladder rung" "${label}")
     set(rung "${base}-${ladder}-${index}-${label}")
     doom_cpu_add_derived_core_profile("${rung}" "${base}" MICROARCH ${selections})
 
     set(prefix "DOOM_CPU_CORE_LADDERS.${ladder}")
     set_property(GLOBAL APPEND PROPERTY "${prefix}.RUNGS" "${rung}")
-    foreach(field IN ITEMS index label kind commit delta)
+    foreach(
+        field
+        IN
+        ITEMS index label kind commit delta
+    )
         string(TOUPPER "${field}" key)
         set_property(GLOBAL PROPERTY "${prefix}.${rung}.${key}" "${${field}}")
     endforeach()
@@ -83,8 +97,16 @@ function(doom_cpu_add_core_ladder name)
             message(FATAL_ERROR "Ladder '${name}' rung '${label}' requires COMMIT")
         endif()
         _doom_cpu_apply_microarch("${selections}" "${delta}" selected)
-        _doom_cpu_add_core_ladder_rung("${name}" "${base}" "${index}" "${label}" "${kind}"
-            "${commit}" "${delta}" "${selected}")
+        _doom_cpu_add_core_ladder_rung(
+            "${name}"
+            "${base}"
+            "${index}"
+            "${label}"
+            "${kind}"
+            "${commit}"
+            "${delta}"
+            "${selected}"
+        )
         if(NOT seen_branch)
             set(selections "${selected}")
         endif()

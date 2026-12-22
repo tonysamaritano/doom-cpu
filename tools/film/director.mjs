@@ -39,8 +39,16 @@ const STEPS = new Set(["mode", "io", "dissolve"]);
 
 export function mark(anchor, framing = {}) {
   const base = typeof anchor === "string" ? { anchor } : { at: anchor };
-  const m = { ...Object.fromEntries(["azimuth", "elevation", "targetHeight"].map(n => [n, viewer.keyDefault(viewer.FILM_KEYS, n)])),
-    ...base, ...framing };
+  const m = {
+    ...Object.fromEntries(
+      ["azimuth", "elevation", "targetHeight"].map((n) => [
+        n,
+        viewer.keyDefault(viewer.FILM_KEYS, n),
+      ]),
+    ),
+    ...base,
+    ...framing,
+  };
   if (!(m.distance > 0)) throw Error("A mark needs a positive distance");
   return m;
 }
@@ -54,7 +62,9 @@ export function mark(anchor, framing = {}) {
 // the camera dives into; the whole-die framing centres the die. Other framing
 // fields (azimuth, elevation, screen, ...) pass through.
 export const DEPTHS = { die: 0, block: 0.45, cell: 0.85, transistor: 1 };
-const ABOVE_METAL = 12, GATES = 0.36, GATE_DISTANCE = 8;
+const ABOVE_METAL = 12,
+  GATES = 0.36,
+  GATE_DISTANCE = 8;
 export function depth(layout, target, level, { mode = "die", dissolve = 0.8, ...framing } = {}) {
   const d = typeof level === "string" ? DEPTHS[level] : level;
   if (!(d >= 0 && d <= 1)) throw Error("Depth is 0–1 or one of " + Object.keys(DEPTHS).join(", "));
@@ -62,12 +72,21 @@ export function depth(layout, target, level, { mode = "die", dissolve = 0.8, ...
   const whole = Math.max(x1 - x0, y1 - y0) * 1.6;
   const lerp = (a, b, k) => Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * k);
   const etch = Math.max(0, (d - DEPTHS.cell) / (1 - DEPTHS.cell));
-  return mark(d === 0 ? "die" : target, { distance: lerp(whole, GATE_DISTANCE, d), spacing: 1 + d,
+  return mark(d === 0 ? "die" : target, {
+    distance: lerp(whole, GATE_DISTANCE, d),
+    spacing: 1 + d,
     strip: d < DEPTHS.cell ? 1e3 : lerp(ABOVE_METAL, GATES, etch),
-    mode: d < DEPTHS.cell ? mode : "stack", dissolve, ...framing });
+    mode: d < DEPTHS.cell ? mode : "stack",
+    dissolve,
+    ...framing,
+  });
 }
 // Variations on a mark.
-export const closer = (m, factor, extra = {}) => ({ ...m, distance: m.distance / factor, ...extra });
+export const closer = (m, factor, extra = {}) => ({
+  ...m,
+  distance: m.distance / factor,
+  ...extra,
+});
 export const orbit = (m, degrees, extra = {}) => ({ ...m, azimuth: m.azimuth + degrees, ...extra });
 export const raise = (m, elevation, extra = {}) => ({ ...m, elevation, ...extra });
 
@@ -80,8 +99,11 @@ function key(m, t) {
     // Literal framing: resolve here; distance and angles keep it on the pose path.
     const h = m.distance * Math.cos(m.elevation * DEG);
     out.look = [m.at[0], m.at[1], m.at[2] ?? m.targetHeight];
-    out.pos = [out.look[0] + h * Math.sin(m.azimuth * DEG), out.look[1] - h * Math.cos(m.azimuth * DEG),
-      out.look[2] + m.distance * Math.sin(m.elevation * DEG)];
+    out.pos = [
+      out.look[0] + h * Math.sin(m.azimuth * DEG),
+      out.look[1] - h * Math.cos(m.azimuth * DEG),
+      out.look[2] + m.distance * Math.sin(m.elevation * DEG),
+    ];
     delete out.targetHeight;
   }
   return out;
@@ -98,14 +120,25 @@ function combine(current, m) {
 export class Shot {
   constructor({ title = "Die film", fps = 30, time, ...rest } = {}) {
     if (!time) throw Error("A shot needs trace time keys, e.g. [[0, 0], [12, 79]]");
-    Object.assign(this, { title, fps, time, rest, camera: [], captions: [], now: 0, current: null });
+    Object.assign(this, {
+      title,
+      fps,
+      time,
+      rest,
+      camera: [],
+      captions: [],
+      now: 0,
+      current: null,
+    });
   }
   // Scene values carry from framing to framing so a hold or a move keeps them.
   // Step values (mode, io, dissolve) apply once. A carried copy gives way to
   // a cue that changed the value since it was set (see toJSON).
   #push(m, t, extra = {}, explicit = Object.keys(m)) {
-    if (this.camera.length && t <= this.now) throw Error(`Camera key at ${t}s must come after ${this.now}s`);
-    if (this.camera.some(k => Math.abs(k.t - t) < 1e-4)) throw Error(`A cue already sits at ${t}s`);
+    if (this.camera.length && t <= this.now)
+      throw Error(`Camera key at ${t}s must come after ${this.now}s`);
+    if (this.camera.some((k) => Math.abs(k.t - t) < 1e-4))
+      throw Error(`A cue already sits at ${t}s`);
     this.pose = { ...key(m, t), ...extra };
     const carried = new Set();
     for (const name of Object.keys(m)) {
@@ -138,15 +171,29 @@ export class Shot {
     if (marks.length === 1) start.flight = true;
     // Through-key times are placeholders: the runtime places them where the
     // steady pace reaches each mark.
-    marks.forEach((m, i) => this.#push(combine(this.current, m), t0 + seconds * (i + 1) / marks.length,
-      i < marks.length - 1 ? { through: true } : {}, Object.keys(m)));
+    marks.forEach((m, i) =>
+      this.#push(
+        combine(this.current, m),
+        t0 + (seconds * (i + 1)) / marks.length,
+        i < marks.length - 1 ? { through: true } : {},
+        Object.keys(m),
+      ),
+    );
     start.ramp = ramp;
     return this;
   }
-  push(factor, seconds, extra) { return this.move(closer(this.current, factor, extra), seconds); }
-  pull(factor, seconds, extra) { return this.move(closer(this.current, 1 / factor, extra), seconds); }
-  orbitBy(degrees, seconds, extra) { return this.move(orbit(this.current, degrees, extra), seconds); }
-  crane(elevation, seconds, extra) { return this.move(raise(this.current, elevation, extra), seconds); }
+  push(factor, seconds, extra) {
+    return this.move(closer(this.current, factor, extra), seconds);
+  }
+  pull(factor, seconds, extra) {
+    return this.move(closer(this.current, 1 / factor, extra), seconds);
+  }
+  orbitBy(degrees, seconds, extra) {
+    return this.move(orbit(this.current, degrees, extra), seconds);
+  }
+  crane(elevation, seconds, extra) {
+    return this.move(raise(this.current, elevation, extra), seconds);
+  }
   cut(m) {
     this.pose.ease = false;
     return this.#push(m, this.now + 1 / this.fps);
@@ -160,9 +207,9 @@ export class Shot {
   // Scene values at an absolute time, independent of the camera's moves
   // (an etch that starts mid-move, a mode change, a bloom pulse).
   cue(t, values) {
-    if (POSE.some(name => name in values) || "pos" in values || "look" in values)
+    if (POSE.some((name) => name in values) || "pos" in values || "look" in values)
       throw Error("cue() sets scene values; frame the camera with a mark");
-    const same = this.camera.find(k => Math.abs(k.t - t) < 1e-4);
+    const same = this.camera.find((k) => Math.abs(k.t - t) < 1e-4);
     if (same) Object.assign(same, values);
     else {
       this.camera.push({ t: +t.toFixed(4), ...values });
@@ -177,32 +224,56 @@ export class Shot {
   // reveal.
   callout(text, groups, from, to, extra = {}) {
     if (!(to > from)) throw Error(`Callout ${text} needs from < to`);
-    (this.labels ??= []).push({ from: +from.toFixed(3), to: +to.toFixed(3), text, groups, emphasis: 1, ...extra });
+    (this.labels ??= []).push({
+      from: +from.toFixed(3),
+      to: +to.toFixed(3),
+      text,
+      groups,
+      emphasis: 1,
+      ...extra,
+    });
     return this;
   }
   // Record the voice-over plan (tools/film/story.mjs); it is never drawn.
-  voice(vo) { this.vo = vo; return this; }
-  caption(text, from, to) { this.captions.push({ from, to, text }); return this; }
+  voice(vo) {
+    this.vo = vo;
+    return this;
+  }
+  caption(text, from, to) {
+    this.captions.push({ from, to, text });
+    return this;
+  }
   toJSON() {
     const end = this.time.at(-1)[0];
-    if (end < this.now) throw Error(`Trace time keys end at ${end}s but the camera runs to ${this.now}s`);
+    if (end < this.now)
+      throw Error(`Trace time keys end at ${end}s but the camera runs to ${this.now}s`);
     // Drop carried copies that a cue has since overridden.
-    const camera = this.camera.map(k => ({ ...k }));
+    const camera = this.camera.map((k) => ({ ...k }));
     this.camera.forEach((k, i) => {
       for (const name of this.carried?.get(k) ?? []) {
-        const pose = c => this.carried.has(c);
-        const source = this.camera.findLast(s => s.t < k.t && name in s && pose(s) && !this.carried.get(s).has(name));
-        const cued = this.camera.some(c => !pose(c) && name in c && c.t > (source?.t ?? -Infinity) && c.t < k.t);
+        const pose = (c) => this.carried.has(c);
+        const source = this.camera.findLast(
+          (s) => s.t < k.t && name in s && pose(s) && !this.carried.get(s).has(name),
+        );
+        const cued = this.camera.some(
+          (c) => !pose(c) && name in c && c.t > (source?.t ?? -Infinity) && c.t < k.t,
+        );
         if (cued) delete camera[i][name];
       }
     });
-    const shot = { title: this.title, ...this.rest, fps: this.fps, duration: +Math.max(end, this.now).toFixed(4),
-      time: this.time, camera };
+    const shot = {
+      title: this.title,
+      ...this.rest,
+      fps: this.fps,
+      duration: +Math.max(end, this.now).toFixed(4),
+      time: this.time,
+      camera,
+    };
     if (this.captions.length) shot.captions = this.captions;
     if (this.labels) shot.labels = this.labels;
     if (this.vo) {
       shot.voiceover = this.vo.list();
-      const late = shot.voiceover.find(l => l.end > shot.duration);
+      const late = shot.voiceover.find((l) => l.end > shot.duration);
       if (late) throw Error(`Voice-over ${late.id} ends at ${late.end}s, after the shot`);
     }
     return shot;
@@ -216,23 +287,46 @@ export class Shot {
 export class Lineup {
   // `size` { width, height, fps } overrides the render format; `preview` is 960×540.
   constructor({ title = "Lineup", duration, preview = false, size, bundles, layout }) {
-    this.json = { kind: "lineup", title, bundles: [...bundles], chips: [], ring: [], views: {},
+    this.json = {
+      kind: "lineup",
+      title,
+      bundles: [...bundles],
+      chips: [],
+      ring: [],
+      views: {},
       ...(layout ? { layout } : {}),
-      ...(preview ? { width: 960, height: 540 } : {}), ...size, ...(duration ? { duration } : {}) };
+      ...(preview ? { width: 960, height: 540 } : {}),
+      ...size,
+      ...(duration ? { duration } : {}),
+    };
     this.state = { ring: {}, views: {} };
   }
   // `fps` shows a measured frame rate; `note` replaces the stats line while
   // the rate shows; `die` [w, h] µm simulates a die size.
   chip(id, { name = id, bundle = 0, color, fps, note, die, redact = [], view } = {}) {
-    this.json.chips.push({ id, name, bundle, ...(color ? { color } : {}), ...(fps ? { fps } : {}), ...(note ? { note } : {}),
-      ...(die ? { die } : {}), redact, ...(view ? { view } : {}) });
+    this.json.chips.push({
+      id,
+      name,
+      bundle,
+      ...(color ? { color } : {}),
+      ...(fps ? { fps } : {}),
+      ...(note ? { note } : {}),
+      ...(die ? { die } : {}),
+      redact,
+      ...(view ? { view } : {}),
+    });
     return this;
   }
   #key(list, state, t, values) {
     if (list.length && t < list.at(-1).t) throw Error(`Key at ${t} s is before ${list.at(-1).t} s`);
     const { mode, dissolve, ...carried } = values;
     Object.assign(state, carried);
-    const key = { t: +t.toFixed(3), ...state, ...(mode ? { mode } : {}), ...(dissolve ? { dissolve } : {}) };
+    const key = {
+      t: +t.toFixed(3),
+      ...state,
+      ...(mode ? { mode } : {}),
+      ...(dissolve ? { dissolve } : {}),
+    };
     if (list.length && list.at(-1).t === key.t) list[list.length - 1] = { ...list.at(-1), ...key };
     else list.push(key);
     return this;
@@ -240,17 +334,27 @@ export class Lineup {
   // Ring values: spin (degrees), radius, tilt, distance, scale (sprite size),
   // lift (ring height in frame), card (ring card size, 1 = comparison),
   // rowScale and rowY (horizontal layout), compare, callout, fade.
-  ring(t, values) { return this.#key(this.json.ring, this.state.ring, t, values); }
+  ring(t, values) {
+    return this.#key(this.json.ring, this.state.ring, t, values);
+  }
   // Chip values: mode (+ dissolve), azimuth, elevation, distance, explode,
   // emphasis, select, redactName, redactStats, redactFps, stage, stageX,
   // stageY, stageSize, opacity, card, rate, focus, aim.
   view(id, t, values) {
     this.state.views[id] ??= {};
-    return this.#key(this.json.views[id] ??= [], this.state.views[id], t, values);
+    return this.#key((this.json.views[id] ??= []), this.state.views[id], t, values);
   }
-  compare(chips, { highlight = "auto" } = {}) { this.json.compare = { chips, highlight }; return this; }
+  compare(chips, { highlight = "auto" } = {}) {
+    this.json.compare = { chips, highlight };
+    return this;
+  }
   toJSON() {
-    const end = Math.max(...this.json.ring.map(k => k.t), ...Object.values(this.json.views).flat().map(k => k.t));
+    const end = Math.max(
+      ...this.json.ring.map((k) => k.t),
+      ...Object.values(this.json.views)
+        .flat()
+        .map((k) => k.t),
+    );
     return { duration: +end.toFixed(3), ...this.json };
   }
 }
@@ -267,13 +371,26 @@ export function busiestGates(layout, bake, count = 10) {
   // Each baked net is [layout net, initial value, toggle ticks, driver cell].
   for (const [, , changes, cell] of bake.nets) {
     const master = layout.cells[cell]?.[1];
-    if (!master || layout.macroClass.get(master) !== "CORE" || /^(CLKBUF|FILL|TAP|ANTENNA)/.test(master)) continue;
+    if (
+      !master ||
+      layout.macroClass.get(master) !== "CORE" ||
+      /^(CLKBUF|FILL|TAP|ANTENNA)/.test(master)
+    )
+      continue;
     toggles.set(cell, (toggles.get(cell) ?? 0) + changes.length);
   }
-  return [...toggles].sort((a, b) => b[1] - a[1]).slice(0, count).map(([cell, n]) => {
-    const [name, master, x, y, w, h] = layout.cells[cell];
-    return { anchor: "cell:" + name, master, toggles: n, centre: [+(x + w / 2).toFixed(2), +(y + h / 2).toFixed(2)] };
-  });
+  return [...toggles]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, count)
+    .map(([cell, n]) => {
+      const [name, master, x, y, w, h] = layout.cells[cell];
+      return {
+        anchor: "cell:" + name,
+        master,
+        toggles: n,
+        centre: [+(x + w / 2).toFixed(2), +(y + h / 2).toFixed(2)],
+      };
+    });
 }
 
 export { POSE };

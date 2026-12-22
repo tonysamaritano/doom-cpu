@@ -17,7 +17,11 @@ endif()
 if(INPUT)
     file(COPY_FILE "${INPUT}" "${OUTPUT}.tmp")
 else()
-    file(DOWNLOAD "https://raw.githubusercontent.com/Akbar30Bill/DOOM_wads/master/doom1.wad"
-        "${OUTPUT}.tmp" EXPECTED_HASH "SHA256=${expected}" TLS_VERIFY ON)
+    file(
+        DOWNLOAD "https://raw.githubusercontent.com/Akbar30Bill/DOOM_wads/master/doom1.wad"
+        "${OUTPUT}.tmp"
+        EXPECTED_HASH "SHA256=${expected}"
+        TLS_VERIFY ON
+    )
 endif()
 file(RENAME "${OUTPUT}.tmp" "${OUTPUT}")

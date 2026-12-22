@@ -35,10 +35,12 @@ class RecoveryTests(unittest.TestCase):
             contents = f"fixture {role}\n".encode()
             digest = hashlib.sha256(contents).hexdigest()
             (self.upstream / filename).write_bytes(contents)
-            manifest.extend([
-                f"set(platform_asset_{role}_path {filename})",
-                f"set(platform_asset_{role}_sha256 {digest})",
-            ])
+            manifest.extend(
+                [
+                    f"set(platform_asset_{role}_path {filename})",
+                    f"set(platform_asset_{role}_sha256 {digest})",
+                ]
+            )
         (self.root / "assets.cmake").write_text("\n".join(manifest) + "\n")
         (self.root / "mapped.v").write_text("module fixture; endmodule\n")
         (self.root / "link.log").write_text("Checked fixture netlist\n")
@@ -61,35 +63,45 @@ class RecoveryTests(unittest.TestCase):
         self.set_timing_report()
         stub = self.root / "openroad"
         stub.write_text(
-            '#!/bin/sh\n'
+            "#!/bin/sh\n"
             'case "$5" in\n'
-            '    route.tcl)\n'
+            "    route.tcl)\n"
             '        echo "OpenROAD fixture route"\n'
             '        echo "fixture DEF" > viewer/fixture.def\n'
             '        echo "fixture ODB" > layout.odb\n'
-            '        : > drc.rpt\n'
-            '        ;;\n'
-            '    verify-route.tcl)\n'
+            "        : > drc.rpt\n"
+            "        ;;\n"
+            "    verify-route.tcl)\n"
             '        test -f viewer/fixture.def && echo "OpenROAD fixture verify"\n'
-            '        ;;\n'
-            '    closure.tcl)\n'
-            '        test -f layout.odb && test -f macro.lib && test -f rcx_patterns.rules || exit 2\n'
+            "        ;;\n"
+            "    closure.tcl)\n"
+            "        test -f layout.odb && test -f macro.lib && test -f rcx_patterns.rules || exit 2\n"
             '        echo "OpenROAD fixture extraction"\n'
             '        printf \'*SPEF "ieee 1481-1999"\\n*DESIGN "fixture"\\n\' > design.spef\n'
             f'        test "$(cat {shlex.quote(str(self.timing_control))})" = ok || exit 2\n'
-            f'        cat {shlex.quote(str(self.timing_report))}\n'
-            '        ;;\n'
-            '    *) exit 1 ;;\n'
-            'esac\n'
+            f"        cat {shlex.quote(str(self.timing_report))}\n"
+            "        ;;\n"
+            "    *) exit 1 ;;\n"
+            "esac\n"
         )
         stub.chmod(0o755)
         self.run_command(
-            CMAKE, "-S", HERE, "-B", self.build, "-G", "Ninja",
-            f"-DCMAKE_MAKE_PROGRAM={NINJA}", f"-DFIXTURES={self.root}", f"-DDOOM_CPU_OPENROAD_EXECUTABLE={stub}",
+            CMAKE,
+            "-S",
+            HERE,
+            "-B",
+            self.build,
+            "-G",
+            "Ninja",
+            f"-DCMAKE_MAKE_PROGRAM={NINJA}",
+            f"-DFIXTURES={self.root}",
+            f"-DDOOM_CPU_OPENROAD_EXECUTABLE={stub}",
         )
 
     def run_command(self, *command, succeeds=True):
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+        result = subprocess.run(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30
+        )
         self.assertEqual(result.returncode == 0, succeeds, result.stdout)
         return result.stdout
 
@@ -150,10 +162,19 @@ class RecoveryTests(unittest.TestCase):
         self.assertNotIn("OpenROAD fixture", warm_build)
 
     def set_timing_report(self, **overrides):
-        fields = {"clock_count": 1, "constraints_ok": 1, "constrained_endpoints_ok": 1,
-                  "setup_worst_slack": 0.1, "setup_total_negative_slack": 0, "setup_violating_endpoints": 0,
-                  "hold_worst_slack": 0.05, "hold_total_negative_slack": 0, "hold_violating_endpoints": 0,
-                  "max_slew_violations": 0, "max_capacitance_violations": 0}
+        fields = {
+            "clock_count": 1,
+            "constraints_ok": 1,
+            "constrained_endpoints_ok": 1,
+            "setup_worst_slack": 0.1,
+            "setup_total_negative_slack": 0,
+            "setup_violating_endpoints": 0,
+            "hold_worst_slack": 0.05,
+            "hold_total_negative_slack": 0,
+            "hold_violating_endpoints": 0,
+            "max_slew_violations": 0,
+            "max_capacitance_violations": 0,
+        }
         fields.update(overrides)
         groups = ("reg_reg", "input_reg", "reg_output", "macro_read", "macro_write", "overall")
         self.timing_report.write_text(
@@ -171,16 +192,30 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(receipt["closed"])
         self.assertEqual(receipt["corner"]["extraction"], "MinMax0")
         self.assertEqual(receipt["clock"], {"name": "core_clock", "count": 1, "period_ns": 2.2})
-        self.assertEqual(receipt["sha256"]["inputs"]["layout.odb"], self.hash(output / "fixture.odb"))
-        self.assertEqual(receipt["sha256"]["inputs"]["library.lib"], self.hash(self.cache / "typical.lib"))
-        self.assertEqual(receipt["sha256"]["inputs"]["macro.lib"], self.hash(self.root / "macro.lib"))
-        self.assertEqual(receipt["geometry"]["provenance_sha256"], self.hash(output / "physical-provenance.txt"))
+        self.assertEqual(
+            receipt["sha256"]["inputs"]["layout.odb"], self.hash(output / "fixture.odb")
+        )
+        self.assertEqual(
+            receipt["sha256"]["inputs"]["library.lib"], self.hash(self.cache / "typical.lib")
+        )
+        self.assertEqual(
+            receipt["sha256"]["inputs"]["macro.lib"], self.hash(self.root / "macro.lib")
+        )
+        self.assertEqual(
+            receipt["geometry"]["provenance_sha256"], self.hash(output / "physical-provenance.txt")
+        )
         for name, digest in receipt["sha256"]["outputs"].items():
             self.assertEqual(digest, self.hash(output / name))
 
-        for metrics in ({"constraints_ok": 0, "constrained_endpoints_ok": 0},
-                        {"hold_worst_slack": -0.06, "hold_total_negative_slack": -0.09,
-                         "hold_violating_endpoints": 2}, {"max_capacitance_violations": 3}):
+        for metrics in (
+            {"constraints_ok": 0, "constrained_endpoints_ok": 0},
+            {
+                "hold_worst_slack": -0.06,
+                "hold_total_negative_slack": -0.09,
+                "hold_violating_endpoints": 2,
+            },
+            {"max_capacitance_violations": 3},
+        ):
             with self.subTest(metrics=metrics):
                 self.set_timing_report(**metrics)
                 receipt_path.unlink()
@@ -214,17 +249,21 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(previous, {path: path.read_bytes() for path in previous})
 
         self.set_timing_report()
-        self.timing_report.write_text(self.timing_report.read_text().replace("CLOSURE hold_worst_slack 0.05\n", ""))
+        self.timing_report.write_text(
+            self.timing_report.read_text().replace("CLOSURE hold_worst_slack 0.05\n", "")
+        )
         missing_hold = self.build_target("fixture-timing", succeeds=False)
         self.assert_extracted_only(missing_hold)
         self.assertIn("Missing or unexpected timing metrics", missing_hold)
         self.assertEqual(previous, {path: path.read_bytes() for path in previous})
 
         self.set_timing_report()
-        self.timing_report.write_text(self.timing_report.read_text().replace(
-            "CHAR overall period 2.2 slack 0.1 achieved 2.1",
-            "CHAR overall period 2.2 slack -0.34 achieved 2.54",
-        ))
+        self.timing_report.write_text(
+            self.timing_report.read_text().replace(
+                "CHAR overall period 2.2 slack 0.1 achieved 2.1",
+                "CHAR overall period 2.2 slack -0.34 achieved 2.54",
+            )
+        )
         contradictory = self.build_target("fixture-timing", succeeds=False)
         self.assert_extracted_only(contradictory)
         self.assertIn("Setup worst slack disagrees with the overall path", contradictory)

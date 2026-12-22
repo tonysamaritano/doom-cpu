@@ -109,33 +109,29 @@ def capture(source, output, baseline):
             except ValueError:
                 continue
     bindings = {name: symbols[name] for name in LOOKUPS}
-    bindings.update({name: symbols[symbol] + offset
-                     for name, (symbol, offset) in SITES.items()})
+    bindings.update({name: symbols[symbol] + offset for name, (symbol, offset) in SITES.items()})
     (output / "capture_symbols.hpp").write_text(
         "#pragma once\n#include <cstdint>\nnamespace capture_symbols {\n"
-        + "".join(f"inline constexpr uint32_t {name} = {address:#x};\n"
-                  for name, address in sorted(bindings.items()))
+        + "".join(
+            f"inline constexpr uint32_t {name} = {address:#x};\n"
+            for name, address in sorted(bindings.items())
+        )
         + "}\n"
     )
 
     stock = (source / "sim" / "doom-index-bench" / "main.cpp").read_text()
     patches = {
-        '#include "verilated_sram.h"\n':
-            '#include "verilated_sram.h"\n#include "capture.hpp"\n#include "replay.h"\n',
-        "    const VerilatedSram sram(soc);":
-            "    const VerilatedSram sram(soc);\n"
-            "    SpanCapture trace(directory.parent_path(), sram, rom);\n"
-            "    SpanReplay replay;",
-        "        const uint32_t pc = soc.retire_pc;":
-            "        const uint32_t pc = soc.retire_pc;\n"
-            "        trace.sample(soc, cycle + 1, retiring, pc, ready_pc);\n"
-            "        if (!soc.reset)\n"
-            "            replay.sample(*soc.rootp, frame + 1, cycle + 1);",
-        "        soc.clk = 1;\n        soc.eval();":
-            "        soc.clk = 1;\n        soc.eval();\n"
-            "        replay.write(*soc.rootp);",
-        "    soc.final();":
-            "    replay.finish();\n    if (!trace.finish())\n        return 1;\n    soc.final();",
+        '#include "verilated_sram.h"\n': '#include "verilated_sram.h"\n#include "capture.hpp"\n#include "replay.h"\n',
+        "    const VerilatedSram sram(soc);": "    const VerilatedSram sram(soc);\n"
+        "    SpanCapture trace(directory.parent_path(), sram, rom);\n"
+        "    SpanReplay replay;",
+        "        const uint32_t pc = soc.retire_pc;": "        const uint32_t pc = soc.retire_pc;\n"
+        "        trace.sample(soc, cycle + 1, retiring, pc, ready_pc);\n"
+        "        if (!soc.reset)\n"
+        "            replay.sample(*soc.rootp, frame + 1, cycle + 1);",
+        "        soc.clk = 1;\n        soc.eval();": "        soc.clk = 1;\n        soc.eval();\n"
+        "        replay.write(*soc.rootp);",
+        "    soc.final();": "    replay.finish();\n    if (!trace.finish())\n        return 1;\n    soc.final();",
     }
     for old, new in patches.items():
         if stock.count(old) != 1:
@@ -144,16 +140,29 @@ def capture(source, output, baseline):
     probe_source = output / "capture.cpp"
     probe_source.write_text(stock)
     commands = subprocess.check_output(
-        ["ninja", "-C", sim, "-t", "commands", "app/doom_index_bench"], text=True)
-    compile_cmd = shlex.split(next(line for line in commands.splitlines()
-                                   if "doom_index_bench.dir/main.cpp.o -c " in line))
-    compile_cmd = compile_cmd[:compile_cmd.index("-MD")]
-    compile_cmd += ["-I", str(HERE), "-I", str(output), "-c", str(probe_source),
-                    "-o", str(output / "capture.o")]
+        ["ninja", "-C", sim, "-t", "commands", "app/doom_index_bench"], text=True
+    )
+    compile_cmd = shlex.split(
+        next(
+            line for line in commands.splitlines() if "doom_index_bench.dir/main.cpp.o -c " in line
+        )
+    )
+    compile_cmd = compile_cmd[: compile_cmd.index("-MD")]
+    compile_cmd += [
+        "-I",
+        str(HERE),
+        "-I",
+        str(output),
+        "-c",
+        str(probe_source),
+        "-o",
+        str(output / "capture.o"),
+    ]
     subprocess.run(compile_cmd, cwd=sim, check=True)
     link_cmd = shlex.split(commands.splitlines()[-1])[2:-2]
     link_cmd[link_cmd.index("app/CMakeFiles/doom_index_bench.dir/main.cpp.o")] = str(
-        output / "capture.o")
+        output / "capture.o"
+    )
     probe = output / "capture"
     link_cmd[link_cmd.index("-o") + 1] = str(probe)
     subprocess.run(link_cmd, cwd=sim, check=True)
@@ -161,8 +170,14 @@ def capture(source, output, baseline):
     frames = output / "frames"
     frames.mkdir(exist_ok=True)
     args = [probe, rom, frames, "40", "2050000000"] + [
-        str(symbols[name]) for name in ("benchmark_frame_ready", "benchmark_complete",
-                                        "benchmark_failed", "doom_framebuffer")]
+        str(symbols[name])
+        for name in (
+            "benchmark_frame_ready",
+            "benchmark_complete",
+            "benchmark_failed",
+            "doom_framebuffer",
+        )
+    ]
     with (output / "markers.csv").open("w") as markers:
         subprocess.run(args, stdout=markers, check=True)
     verify(output, baseline, sim, rom, elf, probe)
@@ -170,8 +185,9 @@ def capture(source, output, baseline):
 
 def verify(output, baseline, sim, rom, elf, probe):
     previous = (baseline / "frames.sha256").read_text()
-    actual = "".join(f"{digest(output / 'frames' / f'frame-{i}.idx')}  frame-{i}.idx\n"
-                     for i in range(1, 41))
+    actual = "".join(
+        f"{digest(output / 'frames' / f'frame-{i}.idx')}  frame-{i}.idx\n" for i in range(1, 41)
+    )
     (output / "frames.sha256").write_text(actual)
     if actual != previous:
         raise ValueError("Frame hashes differ from the recorded benchmark trace")
@@ -181,8 +197,10 @@ def verify(output, baseline, sim, rom, elf, probe):
         reader = csv.reader(handle)
         header = next(reader)
         prior = [list(map(int, row)) for row in reader]
-    intervals = [[frame, *(b - a for a, b in zip(prev, current))]
-                 for frame, (prev, current) in enumerate(zip(markers, markers[1:]), 2)]
+    intervals = [
+        [frame, *(b - a for a, b in zip(prev, current))]
+        for frame, (prev, current) in enumerate(zip(markers, markers[1:]), 2)
+    ]
     if len(markers) != 40 or intervals != prior:
         raise ValueError("Marker intervals differ from the recorded benchmark trace")
     with (output / "intervals.csv").open("w") as handle:
@@ -203,31 +221,44 @@ def verify(output, baseline, sim, rom, elf, probe):
             while previous_cycle < cycle:
                 edge_count = min(1024 * 1024, cycle - previous_cycle)
                 block = demand.read(edge_count)
-                totals = [total + block.translate(table).count(1)
-                          for total, table in zip(totals, tables)]
+                totals = [
+                    total + block.translate(table).count(1) for total, table in zip(totals, tables)
+                ]
                 previous_cycle += edge_count
             if totals != [cpu, tp0, busy] or dma:
                 raise ValueError(f"SRAM trace counters differ at cycle {cycle}")
-    provenance = {name: digest(path) for name, path in {
-        "rom": rom, "elf": elf, "model": sim / "librisc_doom_soc_model.a",
-        "probe": probe, "stock_sim": sim / "app" / "doom_index_bench",
-        "baseline_receipt": baseline / "receipt.json",
-    }.items()}
+    provenance = {
+        name: digest(path)
+        for name, path in {
+            "rom": rom,
+            "elf": elf,
+            "model": sim / "librisc_doom_soc_model.a",
+            "probe": probe,
+            "stock_sim": sim / "app" / "doom_index_bench",
+            "baseline_receipt": baseline / "receipt.json",
+        }.items()
+    }
     if replay := os.environ.get("DOOM_SPAN_REPLAY"):
         provenance["replay_commands"] = digest(Path(replay))
     if replay := os.environ.get("DOOM_WALL_REPLAY"):
         provenance["wall_replay_commands"] = digest(Path(replay))
     (output / "capture-verification.json").write_text(
-        json.dumps({"frames_matched": 40, "intervals_matched": 39,
-                    "sha256": provenance}, indent=2) + "\n")
+        json.dumps({"frames_matched": 40, "intervals_matched": 39, "sha256": provenance}, indent=2)
+        + "\n"
+    )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="Read-only checkout with existing benchmark builds")
+    parser.add_argument(
+        "source", type=Path, help="Read-only checkout with existing benchmark builds"
+    )
     parser.add_argument("--output", type=Path, default=WORKTREE / "build" / "span_gate")
-    parser.add_argument("--baseline", type=Path,
-                        help="Verified directory containing intervals.csv, frames.sha256 and receipt.json")
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        help="Verified directory containing intervals.csv, frames.sha256 and receipt.json",
+    )
     args = parser.parse_args()
     source = args.source.resolve()
     output = args.output.resolve()

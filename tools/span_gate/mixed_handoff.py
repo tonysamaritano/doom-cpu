@@ -21,9 +21,12 @@ class SpritePass:
     """Replay retained CPU work and the observed ordered column services."""
 
     def __init__(self, events, services, demand, start, stop):
-        self.edges = demand[start - 1:stop - 1]
-        self.go = {event.cycle - start: event for event in events
-                   if event.event == "column_go" and start <= event.cycle < stop}
+        self.edges = demand[start - 1 : stop - 1]
+        self.go = {
+            event.cycle - start: event
+            for event in events
+            if event.event == "column_go" and start <= event.cycle < stop
+        }
         self.services = services
         self.offset = 0
         self.queue = deque()
@@ -79,16 +82,24 @@ class SpritePass:
         return self.step(True)
 
     def finish(self):
-        while (self.offset < len(self.edges) or self.queue or
-               self.request is not None or self.staging_wait):
+        while (
+            self.offset < len(self.edges)
+            or self.queue
+            or self.request is not None
+            or self.staging_wait
+        ):
             self.step(False)
         expected = [event.fields[:6] for event in self.go.values()]
         require(self.issued == expected, "sprite column order or fields changed")
-        require(self.counters["cpu_grants"] == sum(bool(edge & CPU) for edge in self.edges),
-                "retained CPU SRAM request count changed")
+        require(
+            self.counters["cpu_grants"] == sum(bool(edge & CPU) for edge in self.edges),
+            "retained CPU SRAM request count changed",
+        )
         expected_grants = sum(sum(self.services[event.cycle]) for event in self.go.values())
-        require(self.counters["column_grants"] == expected_grants,
-                "sprite column SRAM request count changed")
+        require(
+            self.counters["column_grants"] == expected_grants,
+            "sprite column SRAM request count changed",
+        )
         return self.counters
 
 
@@ -104,58 +115,97 @@ def row_history(planes):
 def index_handoffs(events, final):
     # First status read after the last plane. The entry markers below
     # verify that the CPU reached the fence before any other dependency.
-    fence = next(event.cycle for event in events
-                 if event.event == "status_read" and event.cycle > final.release)
-    require(not any(event.event in ("zone_alloc", "zone_free", "sky_begin")
-                    and final.release <= event.cycle < fence for event in events),
-            "unexpected lifetime/ordering barrier before sprite fence")
-    sprite = [event.cycle for event in events
-              if event.event == "column_go" and final.end <= event.cycle < fence]
+    fence = next(
+        event.cycle
+        for event in events
+        if event.event == "status_read" and event.cycle > final.release
+    )
+    require(
+        not any(
+            event.event in ("zone_alloc", "zone_free", "sky_begin")
+            and final.release <= event.cycle < fence
+            for event in events
+        ),
+        "unexpected lifetime/ordering barrier before sprite fence",
+    )
+    sprite = [
+        event.cycle
+        for event in events
+        if event.event == "column_go" and final.end <= event.cycle < fence
+    ]
     scopes = {event.cycle: event.fields[0] for event in events if event.event == "column_scope"}
-    require(sprite and all(scopes[edge] == 4 for edge in sprite),
-            "expected only sprite/weapon GO in retained region")
+    require(
+        sprite and all(scopes[edge] == 4 for edge in sprite),
+        "expected only sprite/weapon GO in retained region",
+    )
     return fence, sprite
 
 
 def verify_captured_fences(events, planes):
-    dependencies = {"lifetime_alloc_entry", "lifetime_free_entry",
-                    "cpu_framebuffer_begin", "texel_fence_begin"}
+    dependencies = {
+        "lifetime_alloc_entry",
+        "lifetime_free_entry",
+        "cpu_framebuffer_begin",
+        "texel_fence_begin",
+    }
     for frame in range(2, 41):
         plane = planes[frame][-1]
         fence, _ = index_handoffs(events[frame], plane)
-        entries = [event.event for event in events[frame]
-                   if plane.release <= event.cycle < fence and event.event in dependencies]
-        require(entries == ["texel_fence_begin"],
-                f"Frame {frame} is missing the final fence entry or has an earlier dependency")
+        entries = [
+            event.event
+            for event in events[frame]
+            if plane.release <= event.cycle < fence and event.event in dependencies
+        ]
+        require(
+            entries == ["texel_fence_begin"],
+            f"Frame {frame} is missing the final fence entry or has an earlier dependency",
+        )
     return 39
 
 
 def verify_retired_fences(events, planes, profile):
-    names = {"R_DrawFuzzColumn", "R_DrawFuzzColumnLow", "R_DrawTranslatedColumn",
-             "R_DrawTranslatedColumnLow", "R_DrawColumnLow", "R_DrawSpanLow",
-             "R_VideoErase", "R_DrawViewBorder", "Z_Malloc", "Z_Free", "tp_fence"}
-    pcs = {int(pc): name
-           for pc, _, _, name in (row.split() for row in
-                                  (profile / "pc-map.tsv").read_text().splitlines())
-           if name in names}
+    names = {
+        "R_DrawFuzzColumn",
+        "R_DrawFuzzColumnLow",
+        "R_DrawTranslatedColumn",
+        "R_DrawTranslatedColumnLow",
+        "R_DrawColumnLow",
+        "R_DrawSpanLow",
+        "R_VideoErase",
+        "R_DrawViewBorder",
+        "Z_Malloc",
+        "Z_Free",
+        "tp_fence",
+    }
+    pcs = {
+        int(pc): name
+        for pc, _, _, name in (
+            row.split() for row in (profile / "pc-map.tsv").read_text().splitlines()
+        )
+        if name in names
+    }
     require(set(pcs.values()) == names, "incomplete dependency PC map")
-    markers = {frame: next(event.cycle for event in entries if event.event == "frame")
-               for frame, entries in events.items()}
+    markers = {
+        frame: next(event.cycle for event in entries if event.event == "frame")
+        for frame, entries in events.items()
+    }
     with (profile / "retire.bin").open("rb") as trace:
         for frame in range(2, 41):
             plane = planes[frame][-1]
             edge = markers[frame - 1]
             fence, _ = index_handoffs(events[frame], plane)
-            count, = struct.unpack("<I", trace.read(4))
+            (count,) = struct.unpack("<I", trace.read(4))
             checks = set()
-            for entry, in struct.iter_unpack("<I", trace.read(count * 4)):
+            for (entry,) in struct.iter_unpack("<I", trace.read(count * 4)):
                 edge += entry >> 17
                 if plane.release <= edge < fence:
                     symbol = pcs.get((entry & 0x1FFFF) * 4)
                     if symbol is not None:
                         checks.add(symbol)
-            require(edge == markers[frame] and checks == {"tp_fence"},
-                    f"Frame {frame} retirement trace misaligned or has an earlier dependency")
+            require(
+                edge == markers[frame] and checks == {"tp_fence"},
+                f"Frame {frame} retirement trace misaligned or has an earlier dependency",
+            )
         require(not trace.read(1), "extra retirement records")
 
 
@@ -163,10 +213,13 @@ def measure_wall_handoff(events, demand, first_plane):
     last_end = max(event.cycle for event in events if event.event == "wall_end")
     last_go = max(event.cycle for event in events if event.event == "wall_go")
     require(last_go <= last_end < first_plane.ready, "wall window does not precede planes")
-    wall_done = next(edge for edge in range(last_go + 1, first_plane.ready + 1)
-                     if not demand[edge - 1] & BUSY)
-    require(not any(edge & BUSY for edge in demand[wall_done - 1:first_plane.ready]),
-            "earlier wall idle edge is followed by another command before first plane")
+    wall_done = next(
+        edge for edge in range(last_go + 1, first_plane.ready + 1) if not demand[edge - 1] & BUSY
+    )
+    require(
+        not any(edge & BUSY for edge in demand[wall_done - 1 : first_plane.ready]),
+        "earlier wall idle edge is followed by another command before first plane",
+    )
     return {
         "wall_end_to_plane_ready": first_plane.ready - last_end,
         "wall_go_to_idle": wall_done - last_go,
@@ -188,19 +241,26 @@ def compare(events, planes, services, demand, rate):
     # Keep the flat PU_STATIC through the handoff. Move the existing release
     # after the fence and charge the pin/unpin bookkeeping separately.
     ordered_cpu = SpritePass(events, services, demand, final.end, fence)
-    ordered_plane = simulate_plane(final, rate, history.copy(), 0,
-                                   cpu_request=ordered_cpu.advance_during_plane)
+    ordered_plane = simulate_plane(
+        final, rate, history.copy(), 0, cpu_request=ordered_cpu.advance_during_plane
+    )
     ordered = ordered_cpu.finish()
     ordered_total = ordered["wall_clocks"] + final.end - final.release + PIN_CLOCKS + UNPIN_CLOCKS
-    require(serial_plane["issued_commands"] == ordered_plane["issued_commands"],
-            "plane command count differed across schedules")
-    require(serial_plane["pixel_grants"] == ordered_plane["pixel_grants"]
-            and serial_plane["refill_grants"] == ordered_plane["refill_grants"],
-            "plane SRAM request count differed across schedules")
-    release_cpu_grants = sum(bool(edge & CPU) for edge in demand[final.release-1:final.end-1])
-    require(serial["cpu_grants"] == ordered["cpu_grants"] + release_cpu_grants,
-            "deferring release changed retained CPU demand")
-    stock_sprite_busy = sum(bool(edge & BUSY) for edge in demand[sprites[0]-1:fence-1])
+    require(
+        serial_plane["issued_commands"] == ordered_plane["issued_commands"],
+        "plane command count differed across schedules",
+    )
+    require(
+        serial_plane["pixel_grants"] == ordered_plane["pixel_grants"]
+        and serial_plane["refill_grants"] == ordered_plane["refill_grants"],
+        "plane SRAM request count differed across schedules",
+    )
+    release_cpu_grants = sum(bool(edge & CPU) for edge in demand[final.release - 1 : final.end - 1])
+    require(
+        serial["cpu_grants"] == ordered["cpu_grants"] + release_cpu_grants,
+        "deferring release changed retained CPU demand",
+    )
+    stock_sprite_busy = sum(bool(edge & BUSY) for edge in demand[sprites[0] - 1 : fence - 1])
     return {
         **measure_wall_handoff(events, demand, planes[0]),
         "serial_handoff_clocks": serial_total,
@@ -234,8 +294,9 @@ def compare(events, planes, services, demand, rate):
 
 def integrate(rows, timing):
     with timing.open(newline="") as file:
-        resident = {int(row["frame"]): row for row in csv.DictReader(file)
-                    if row["scenario"] == "resident"}
+        resident = {
+            int(row["frame"]): row for row in csv.DictReader(file) if row["scenario"] == "resident"
+        }
     combined = []
     for row in rows:
         if row["rate"] != "reference":
@@ -247,23 +308,34 @@ def integrate(rows, timing):
         # Column work starts after the final plane, giving disjoint intervals.
         clocks = int(wall["mixed_clocks"])
         original_sprite = row["stock_sprite_busy"]
-        forced_pixel = int(wall["mixed_pixel_busy"]) - original_sprite + row["serial_sprite_pixel_busy"]
-        forced_total = int(wall["mixed_total_busy"]) - original_sprite + row["serial_sprite_pixel_busy"]
+        forced_pixel = (
+            int(wall["mixed_pixel_busy"]) - original_sprite + row["serial_sprite_pixel_busy"]
+        )
+        forced_total = (
+            int(wall["mixed_total_busy"]) - original_sprite + row["serial_sprite_pixel_busy"]
+        )
         column_delta = row["ordered_sprite_pixel_busy"] - row["serial_sprite_pixel_busy"]
-        ordered_pixel = (forced_pixel + column_delta + row["ordered_plane_pixel_busy"]
-                         - row["serial_plane_pixel_busy"])
-        ordered_total = (forced_total + column_delta + row["ordered_plane_clocks"]
-                         - row["serial_plane_clocks"])
-        combined.append({
-            "frame": row["frame"],
-            "baseline_clocks": int(wall["baseline_clocks"]),
-            "forced_clocks": clocks,
-            "forced_pixel_busy": forced_pixel,
-            "forced_tp_total_busy": forced_total,
-            "ordered_clocks": clocks - row["handoff_saving"],
-            "ordered_pixel_busy": ordered_pixel,
-            "ordered_tp_total_busy": ordered_total,
-        })
+        ordered_pixel = (
+            forced_pixel
+            + column_delta
+            + row["ordered_plane_pixel_busy"]
+            - row["serial_plane_pixel_busy"]
+        )
+        ordered_total = (
+            forced_total + column_delta + row["ordered_plane_clocks"] - row["serial_plane_clocks"]
+        )
+        combined.append(
+            {
+                "frame": row["frame"],
+                "baseline_clocks": int(wall["baseline_clocks"]),
+                "forced_clocks": clocks,
+                "forced_pixel_busy": forced_pixel,
+                "forced_tp_total_busy": forced_total,
+                "ordered_clocks": clocks - row["handoff_saving"],
+                "ordered_pixel_busy": ordered_pixel,
+                "ordered_tp_total_busy": ordered_total,
+            }
+        )
     return combined
 
 
@@ -271,8 +343,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--retire-profile", type=Path,
-                        help="Optionally cross-check the archived retirement trace")
+    parser.add_argument(
+        "--retire-profile", type=Path, help="Optionally cross-check the archived retirement trace"
+    )
     parser.add_argument("--wall-timing", type=Path)
     args = parser.parse_args()
     events = read_events(args.capture / "events.csv")
@@ -285,18 +358,21 @@ def main():
     rows = []
     means = {}
     for rate in RATES:
-        data = [compare(events[frame], planes[frame], services, demand, rate)
-                for frame in range(2, 41)]
+        data = [
+            compare(events[frame], planes[frame], services, demand, rate) for frame in range(2, 41)
+        ]
         means[rate.name] = {key: mean(row[key] for row in data) for key in data[0]}
-        rows.extend({"rate": rate.name, "frame": frame, **row}
-                    for frame, row in enumerate(data, 2))
+        rows.extend({"rate": rate.name, "frame": frame, **row} for frame, row in enumerate(data, 2))
     args.output.mkdir(parents=True, exist_ok=True)
     with (args.output / "mixed_handoff.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    summary = {"rates": means, "dependency_frames_verified": audited,
-               "archived_retirement_crosscheck": args.retire_profile is not None}
+    summary = {
+        "rates": means,
+        "dependency_frames_verified": audited,
+        "archived_retirement_crosscheck": args.retire_profile is not None,
+    }
     if args.wall_timing:
         combined = integrate(rows, args.wall_timing)
         with (args.output / "mixed_handoff_integrated.csv").open("w", newline="") as file:

@@ -36,12 +36,12 @@ function(doom_cpu_add_platform name manifest)
 
     if(NOT TARGET "${name}_platform")
         # Re-verify cached bytes whenever a dependent target is requested.
-        add_custom_target("${name}_platform"
-            COMMAND "${CMAKE_COMMAND}"
-                "-DASSET_MANIFEST=${manifest}"
-                "-DASSET_CACHE_DIR=${cache_dir}"
-                "-DASSET_SOURCE_DIR=${source_dir}"
-                -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/AcquireAssets.cmake"
+        add_custom_target(
+            "${name}_platform"
+            COMMAND
+                "${CMAKE_COMMAND}" "-DASSET_MANIFEST=${manifest}" "-DASSET_CACHE_DIR=${cache_dir}"
+                "-DASSET_SOURCE_DIR=${source_dir}" -P
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/AcquireAssets.cmake"
             BYPRODUCTS ${assets}
             COMMENT "Preparing ${name} platform data"
             VERBATIM
@@ -56,9 +56,16 @@ function(doom_cpu_bind_memory_macro platform module)
     get_property(macros GLOBAL PROPERTY DOOM_CPU_MEMORY_MACROS)
     set(key "DOOM_CPU_PLATFORM.${platform}.MEMORY_MACRO.${module}")
     get_property(bound GLOBAL PROPERTY "${key}.MAP" SET)
-    if(DEFINED BIND_UNPARSED_ARGUMENTS OR DEFINED BIND_KEYWORDS_MISSING_VALUES
-        OR NOT BIND_MAP OR NOT BIND_LIBERTY OR NOT BIND_LEF OR NOT EXISTS "${BIND_MAP}"
-        OR NOT module IN_LIST macros OR bound)
+    if(
+        DEFINED BIND_UNPARSED_ARGUMENTS
+        OR DEFINED BIND_KEYWORDS_MISSING_VALUES
+        OR NOT BIND_MAP
+        OR NOT BIND_LIBERTY
+        OR NOT BIND_LEF
+        OR NOT EXISTS "${BIND_MAP}"
+        OR NOT module IN_LIST macros
+        OR bound
+    )
         message(FATAL_ERROR "Invalid ${platform} binding for memory macro '${module}'")
     endif()
     foreach(field IN ITEMS MAP LIBERTY LEF)
@@ -73,9 +80,16 @@ function(doom_cpu_bind_pad_cells platform block)
     get_property(blocks GLOBAL PROPERTY DOOM_CPU_PAD_CELL_BLOCKS)
     set(key "DOOM_CPU_PLATFORM.${platform}.PAD_CELLS.${block}")
     get_property(bound GLOBAL PROPERTY "${key}.MAP" SET)
-    if(DEFINED BIND_UNPARSED_ARGUMENTS OR DEFINED BIND_KEYWORDS_MISSING_VALUES
-        OR NOT BIND_MAP OR NOT BIND_LIBERTY OR NOT BIND_LEF OR NOT EXISTS "${BIND_MAP}"
-        OR NOT block IN_LIST blocks OR bound)
+    if(
+        DEFINED BIND_UNPARSED_ARGUMENTS
+        OR DEFINED BIND_KEYWORDS_MISSING_VALUES
+        OR NOT BIND_MAP
+        OR NOT BIND_LIBERTY
+        OR NOT BIND_LEF
+        OR NOT EXISTS "${BIND_MAP}"
+        OR NOT block IN_LIST blocks
+        OR bound
+    )
         message(FATAL_ERROR "Invalid ${platform} binding for pad cells '${block}'")
     endif()
     foreach(field IN ITEMS MAP LIBERTY LEF)

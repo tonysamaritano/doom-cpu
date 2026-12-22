@@ -5,44 +5,51 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from check_doom_index import (CURRENT, RECEIPT, RESULTS, file_digest, frame_intervals,
-                              publish_results, verify_receipt)
+from check_doom_index import (
+    CURRENT,
+    RECEIPT,
+    RESULTS,
+    file_digest,
+    frame_intervals,
+    publish_results,
+    verify_receipt,
+)
 
 
 class FrameIntervalTest(unittest.TestCase):
     def test_legacy_intervals_keep_their_columns(self):
-        self.assertEqual(frame_intervals("100,50\n120,64\n", 2, 1),
-                         [(2, 20, 14)])
+        self.assertEqual(frame_intervals("100,50\n120,64\n", 2, 1), [(2, 20, 14)])
 
     def test_texel_intervals_subtract_warmup_and_keep_grant_owners(self):
-        markers = ("100,50,30,15,5,25,10,25\n"
-                   "120,64,40,31,9,28,12,32\n"
-                   "145,70,58,33,20,32,16,48\n")
-        self.assertEqual(frame_intervals(markers, 3, 1, True),
-                         [(2, 20, 14, 10, 16, 4, 3, 2, 7),
-                          (3, 25, 6, 18, 2, 11, 4, 4, 16)])
-        self.assertEqual(frame_intervals(markers, 3, 2, True),
-                         [(3, 25, 6, 18, 2, 11, 4, 4, 16)])
+        markers = "100,50,30,15,5,25,10,25\n120,64,40,31,9,28,12,32\n145,70,58,33,20,32,16,48\n"
+        self.assertEqual(
+            frame_intervals(markers, 3, 1, True),
+            [(2, 20, 14, 10, 16, 4, 3, 2, 7), (3, 25, 6, 18, 2, 11, 4, 4, 16)],
+        )
+        self.assertEqual(frame_intervals(markers, 3, 2, True), [(3, 25, 6, 18, 2, 11, 4, 4, 16)])
 
     def test_tp1_overlapping_setup_and_pixel_work(self):
         first = "100,50,30,15,5,25,10,25,20,22"
         last = "120,64,40,31,9,28,12,32,27,28"
-        self.assertEqual(frame_intervals(f"{first}\n{last}\n", 2, 1, True, True),
-                         [(2, 20, 14, 10, 16, 4, 3, 2, 7, 7, 6)])
+        self.assertEqual(
+            frame_intervals(f"{first}\n{last}\n", 2, 1, True, True),
+            [(2, 20, 14, 10, 16, 4, 3, 2, 7, 7, 6)],
+        )
         with self.assertRaisesRegex(ValueError, "setup/pixel"):
             frame_intervals(f"{first}\n{last[:-2]}23\n", 2, 1, True, True)
 
     def test_texel_rejects_bad_marker_shape_or_invalid_counters(self):
         first = "100,50,30,15,5,25,10,25"
         for last in (
-                "120,64,40,31,9,28,12",        # Missing TP0 grant count.
-                "120,64,55,31,9,28,12,32",     # Too many busy clocks.
-                "120,64,40,36,9,28,12,32",     # Too many fence-wait clocks.
-                "120,64,40,31,16,28,12,32",    # Stalled longer than TP0 was busy.
-                "120,64,40,31,4,28,12,32",     # The stall counter went backwards.
-                "120,64,40,31,9,28,9,32",      # A grant counter went backwards.
-                "120,64,40,31,9,34,17,32",     # More grants than SRAM edges.
-                "120,64,40,31,9,28,12,36"):    # TP0 grants exceed TP0 busy clocks.
+            "120,64,40,31,9,28,12",  # Missing TP0 grant count.
+            "120,64,55,31,9,28,12,32",  # Too many busy clocks.
+            "120,64,40,36,9,28,12,32",  # Too many fence-wait clocks.
+            "120,64,40,31,16,28,12,32",  # Stalled longer than TP0 was busy.
+            "120,64,40,31,4,28,12,32",  # The stall counter went backwards.
+            "120,64,40,31,9,28,9,32",  # A grant counter went backwards.
+            "120,64,40,31,9,34,17,32",  # More grants than SRAM edges.
+            "120,64,40,31,9,28,12,36",
+        ):  # TP0 grants exceed TP0 busy clocks.
             with self.subTest(last=last), self.assertRaisesRegex(ValueError, "[Tt]exel"):
                 frame_intervals(f"{first}\n{last}\n", 2, 1, True)
         with self.assertRaisesRegex(ValueError, "frame 1"):
@@ -50,8 +57,7 @@ class FrameIntervalTest(unittest.TestCase):
 
     def test_texel_rejects_stall_overlapping_fence_beyond_frame(self):
         with self.assertRaisesRegex(ValueError, "[Tt]exel"):
-            frame_intervals("100,50,30,15,5,25,10,25\n120,64,50,31,15,28,12,32\n",
-                            2, 1, True)
+            frame_intervals("100,50,30,15,5,25,10,25\n120,64,50,31,15,28,12,32\n", 2, 1, True)
 
 
 class ReceiptTest(unittest.TestCase):
@@ -89,7 +95,9 @@ class ReceiptTest(unittest.TestCase):
         previous_receipt = verify_receipt(self.output, request, expected)
         incoming = self.stage("incoming")
         with self.assertRaisesRegex(ValueError, r"intervals\.csv SHA-256"):
-            publish_results(incoming, self.output, request, "digest", True, expected_outputs=expected)
+            publish_results(
+                incoming, self.output, request, "digest", True, expected_outputs=expected
+            )
         self.assertEqual(verify_receipt(self.output, request, expected), previous_receipt)
 
     def test_interrupted_pointer_update_preserves_previous_generation(self):
@@ -104,8 +112,10 @@ class ReceiptTest(unittest.TestCase):
                 raise OSError("interrupted")
             return replace(path, destination)
 
-        with patch.object(Path, "replace", interrupt_before_switch), self.assertRaisesRegex(
-                OSError, "interrupted"):
+        with (
+            patch.object(Path, "replace", interrupt_before_switch),
+            self.assertRaisesRegex(OSError, "interrupted"),
+        ):
             publish_results(self.stage("incoming"), self.output, incoming, "digest", True)
         self.assertEqual(verify_receipt(self.output, previous), previous_receipt)
         publish_results(self.stage("incoming"), self.output, incoming, "digest", True)
@@ -121,8 +131,10 @@ class ReceiptTest(unittest.TestCase):
                 raise OSError("interrupted")
             return replace(path, destination)
 
-        with patch.object(Path, "replace", interrupt_second_alias), self.assertRaisesRegex(
-                OSError, "interrupted"):
+        with (
+            patch.object(Path, "replace", interrupt_second_alias),
+            self.assertRaisesRegex(OSError, "interrupted"),
+        ):
             publish_results(self.stage("incoming"), self.output, {}, "digest", True)
         for name in RESULTS:
             self.assertEqual((self.output / name).read_text(), f"legacy {name}")

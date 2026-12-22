@@ -302,11 +302,16 @@ function packageSignals(data, tables) {
     pins.forEach((pin, i) => {
       if (!pin) return;
       const edge = pin.events[eventIndex(pin, tick)];
-      paint(data.signalCount - pins.length + i + 1, edge ? edge[1] : pin.initial, edge ? tick - edge[0] : Infinity);
+      paint(
+        data.signalCount - pins.length + i + 1,
+        edge ? edge[1] : pin.initial,
+        edge ? tick - edge[0] : Infinity,
+      );
     });
     if (!activity) {
       const texels = tables.netGlow.image.data;
-      for (let i = 0; i < data.signalCount - data.readouts.length; i++) if (texels[4 * i + 3]) paint(i + 1, 1, 0);
+      for (let i = 0; i < data.signalCount - data.readouts.length; i++)
+        if (texels[4 * i + 3]) paint(i + 1, 1, 0);
     }
     texture.needsUpdate = true;
   }
@@ -315,7 +320,10 @@ function packageSignals(data, tables) {
 
 function packagePost() {
   const T = THREE;
-  const target = new T.WebGLRenderTarget(1, 1, { generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter });
+  const target = new T.WebGLRenderTarget(1, 1, {
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+  });
   target.texture.generateMipmaps = true;
   target.depthTexture = new T.DepthTexture(1, 1);
   const screen = new T.Scene(),
@@ -393,7 +401,11 @@ function buildPackageScene(model, tables, context) {
     levels: { value: signals.texture },
     signalSize: { value: signals.size },
   };
-  const mat = new THREE.ShaderMaterial({ vertexShader: PACKAGE_VERTEX, fragmentShader: PACKAGE_FRAGMENT, uniforms });
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: PACKAGE_VERTEX,
+    fragmentShader: PACKAGE_FRAGMENT,
+    uniforms,
+  });
   drawPackage(content, mat, data, model.package.margin);
   const post = packagePost();
   post.resize(context.width, context.height);

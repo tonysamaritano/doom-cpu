@@ -22,6 +22,7 @@ def symbol_addresses(objdump, elf):
 
     reserved = addresses["__stack_top"] - addresses["__llvm_libc_heap_limit"]
     if reserved != STACK_BYTES:
-        raise ValueError(f"{elf} reserves {reserved:,} stack bytes above the libc heap, "
-                         f"expected {STACK_BYTES:,}")
+        raise ValueError(
+            f"{elf} reserves {reserved:,} stack bytes above the libc heap, expected {STACK_BYTES:,}"
+        )
     return [str(addresses[name]) for name in SYMBOLS]

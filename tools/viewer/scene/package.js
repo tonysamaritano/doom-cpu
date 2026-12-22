@@ -30,7 +30,8 @@ function packageDetail(model) {
   const extra = (name) => owners.ownedNets.length + data.readouts.push(name);
   const output = new Map();
   for (const [net, cell] of graph.driver) {
-    if (!output.has(cell) && owners.netOwner.has(net)) output.set(cell, slot(owners.netOwner.get(net)));
+    if (!output.has(cell) && owners.netOwner.has(net))
+      output.set(cell, slot(owners.netOwner.get(net)));
   }
   const pads = new Map();
   for (const [name, ends] of layout.terminals) {
@@ -42,9 +43,14 @@ function packageDetail(model) {
     const tp = Number(groups.cells[index] === texel);
     if (master === "RDIO45_BOND") {
       const port = pads.get(name);
-      data.pads.push([...pos, port ? extra(port) : 0, Number(/^(rom_data|rx|clk|reset)/.test(port))]);
+      data.pads.push([
+        ...pos,
+        port ? extra(port) : 0,
+        Number(/^(rom_data|rx|clk|reset)/.test(port)),
+      ]);
     } else if (master === "RD_SILICON_ART") data.plate = pos;
-    else if (/^fakeram/i.test(master)) data.ram.push([...pos, tp, extra("ram_ce:" + unescapeNet(name))]);
+    else if (/^fakeram/i.test(master))
+      data.ram.push([...pos, tp, extra("ram_ce:" + unescapeNet(name))]);
     else if (layout.macroClass.get(master) === "CORE" && !fillerCell(master))
       data.cells.push([...pos, Number(isFlop(master)), tp, output.get(index) ?? 0]);
   });

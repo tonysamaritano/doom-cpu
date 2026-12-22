@@ -18,12 +18,21 @@ function instancedGeometry(base, specs, layout) {
   return geometry;
 }
 // Attribute layouts of the spec rows in specs.js.
-const LINE_ATTRIBUTES = [["box", 4], ["slab", 3], ["tag", 2]];
-const VIA_ATTRIBUTES = [["cut", 4], ["span", 4], ["tag", 2]];
-const boxGeometry = specs => instancedGeometry(new THREE.BoxGeometry(1, 1, 1), specs, LINE_ATTRIBUTES);
+const LINE_ATTRIBUTES = [
+  ["box", 4],
+  ["slab", 3],
+  ["tag", 2],
+];
+const VIA_ATTRIBUTES = [
+  ["cut", 4],
+  ["span", 4],
+  ["tag", 2],
+];
+const boxGeometry = (specs) =>
+  instancedGeometry(new THREE.BoxGeometry(1, 1, 1), specs, LINE_ATTRIBUTES);
 // Vias are slightly tapered round cuts.
-const viaGeometry = specs => instancedGeometry(new THREE.CylinderGeometry(0.5, 0.42, 1, 12, 1, false), specs,
-  VIA_ATTRIBUTES);
+const viaGeometry = (specs) =>
+  instancedGeometry(new THREE.CylinderGeometry(0.5, 0.42, 1, 12, 1, false), specs, VIA_ATTRIBUTES);
 
 function unculled(mesh) {
   mesh.frustumCulled = false;
@@ -38,8 +47,12 @@ function copperLines({ uniforms, common, finish, routeFilter }, geometry, table,
     attribute vec3 slab;  // real centre height, real thickness, owner
     varying vec3 vP, vN, vL, vAux;
     varying float vOwner, vAcross;
-    void main() {${routeFilter ? `
-      if (!visibleRoute()) { gl_Position = vec4(2., 2., 2., 1.); return; }` : ""}
+    void main() {${
+      routeFilter
+        ? `
+      if (!visibleRoute()) { gl_Position = vec4(2., 2., 2., 1.); return; }`
+        : ""
+    }
       vAux = auxOf(slab.z, ${aux});
       float t = slab.y * uGain;
       float inset = uTaper * t;
@@ -54,8 +67,16 @@ function copperLines({ uniforms, common, finish, routeFilter }, geometry, table,
       vOwner = slab.z;
       gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
     }`;
-  return unculled(new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms: { ...uniforms, uRough: { value: 0.35 } },
-    vertexShader: lineVertex, fragmentShader: copperFragment(common, finish, table) })));
+  return unculled(
+    new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        uniforms: { ...uniforms, uRough: { value: 0.35 } },
+        vertexShader: lineVertex,
+        fragmentShader: copperFragment(common, finish, table),
+      }),
+    ),
+  );
 }
 function copperFragment(common, finish, table) {
   return `
@@ -96,8 +117,12 @@ function copperVias({ uniforms, common, finish, routeFilter }, geometry) {
     attribute vec4 cut, span;
     varying vec3 vP, vN, vL, vAux;
     varying float vOwner, vAcross;
-    void main() {${routeFilter ? `
-      if (!visibleRoute()) { gl_Position = vec4(2., 2., 2., 1.); return; }` : ""}
+    void main() {${
+      routeFilter
+        ? `
+      if (!visibleRoute()) { gl_Position = vec4(2., 2., 2., 1.); return; }`
+        : ""
+    }
       vAux = auxOf(cut.w, uNetAux);
       float bottom = liftY(span.x) + 0.5 * span.y * uGain - 0.02;
       float top = liftY(span.z) - 0.5 * span.w * uGain + 0.02;
@@ -108,9 +133,16 @@ function copperVias({ uniforms, common, finish, routeFilter }, geometry) {
       vOwner = cut.w;
       gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
     }`;
-  return unculled(new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    uniforms: { ...uniforms, uRough: { value: 0.6 } }, vertexShader,
-    fragmentShader: copperFragment(common, finish, "uNetGlow") })));
+  return unculled(
+    new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        uniforms: { ...uniforms, uRough: { value: 0.6 } },
+        vertexShader,
+        fragmentShader: copperFragment(common, finish, "uNetGlow"),
+      }),
+    ),
+  );
 }
 
 // ---- Front end -------------------------------------------------------------------
@@ -140,9 +172,14 @@ function frontFragment(common, finish) {
       ${finish}
     }`;
 }
-const frontUniforms = (uniforms, look) => ({ ...uniforms, uTopColor: { value: new THREE.Color(...look.top) },
-  uSideColor: { value: new THREE.Color(...look.side) }, uMetal: { value: look.metal },
-  uGlowK: { value: look.glow }, uGrain: { value: look.grain } });
+const frontUniforms = (uniforms, look) => ({
+  ...uniforms,
+  uTopColor: { value: new THREE.Color(...look.top) },
+  uSideColor: { value: new THREE.Color(...look.side) },
+  uMetal: { value: look.metal },
+  uGlowK: { value: look.glow },
+  uGrain: { value: look.grain },
+});
 
 // Boxes with an optional flare at the base: diffusion and gates with spacers.
 function frontBoxes({ uniforms, common, finish }, specs, look) {
@@ -167,15 +204,32 @@ function frontBoxes({ uniforms, common, finish }, specs, look) {
       vOwner = slab.z;
       gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
     }`;
-  const geometry = instancedGeometry(new THREE.BoxGeometry(1, 1, 1), specs, [["box", 4], ["slab", 4]]);
-  return unculled(new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    uniforms: frontUniforms(uniforms, look), vertexShader: frontVertex, fragmentShader: frontFragment(common, finish) })));
+  const geometry = instancedGeometry(new THREE.BoxGeometry(1, 1, 1), specs, [
+    ["box", 4],
+    ["slab", 4],
+  ]);
+  return unculled(
+    new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        uniforms: frontUniforms(uniforms, look),
+        vertexShader: frontVertex,
+        fragmentShader: frontFragment(common, finish),
+      }),
+    ),
+  );
 }
 
 // Tungsten plugs, slightly wider at the top where the contact etch opens.
 function tungstenPlugs({ uniforms, common, finish }, specs) {
-  const geometry = instancedGeometry(new THREE.CylinderGeometry(0.5, 0.38, 1, 10, 1, false), specs,
-    [["plug", 4], ["span", 2]]);
+  const geometry = instancedGeometry(
+    new THREE.CylinderGeometry(0.5, 0.38, 1, 10, 1, false),
+    specs,
+    [
+      ["plug", 4],
+      ["span", 2],
+    ],
+  );
   const vertexShader = `
     ${common}
     attribute vec4 plug;
@@ -190,16 +244,32 @@ function tungstenPlugs({ uniforms, common, finish }, specs) {
       vOwner = plug.w;
       gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
     }`;
-  return unculled(new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    uniforms: frontUniforms(uniforms, { top: [0.50, 0.51, 0.54], side: [0.44, 0.45, 0.48], metal: 0.9, glow: 0.25,
-      grain: 140 }), vertexShader, fragmentShader: frontFragment(common, finish) })));
+  return unculled(
+    new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        uniforms: frontUniforms(uniforms, {
+          top: [0.5, 0.51, 0.54],
+          side: [0.44, 0.45, 0.48],
+          metal: 0.9,
+          glow: 0.25,
+          grain: 140,
+        }),
+        vertexShader,
+        fragmentShader: frontFragment(common, finish),
+      }),
+    ),
+  );
 }
 
 // Trench oxide over the wells: glassy, dark, and faintly showing the N-well
 // under the PMOS half of each row.
 function trenchOxide({ uniforms, common, finish }, specs) {
   const STI = 0.012;
-  const geometry = instancedGeometry(new THREE.BoxGeometry(1, 1, 1), specs, [["cell", 4], ["meta", 4]]);
+  const geometry = instancedGeometry(new THREE.BoxGeometry(1, 1, 1), specs, [
+    ["cell", 4],
+    ["meta", 4],
+  ]);
   const vertexShader = `
     ${common}
     attribute vec4 cell, meta;
@@ -234,13 +304,16 @@ function trenchOxide({ uniforms, common, finish }, specs) {
       color = withMedium(color * vAux.x, vec3(0.), vP);
       ${finish}
     }`;
-  return unculled(new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader })));
+  return unculled(
+    new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader })),
+  );
 }
 
 // ---- Bulk: substrate, dielectric films, the medium beyond ------------------------
 function plainMaterial({ uniforms, common }, fragment, extra = {}) {
   return new THREE.ShaderMaterial({
-    uniforms, ...extra,
+    uniforms,
+    ...extra,
     vertexShader: `${common}
       varying vec3 vP, vN;
       void main() {
@@ -250,12 +323,16 @@ function plainMaterial({ uniforms, common }, fragment, extra = {}) {
       }`,
     fragmentShader: `${common}
       varying vec3 vP, vN;
-      ${fragment}`
+      ${fragment}`,
   });
 }
 
 function substrate(shading, W, D) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(W + 0.2, 6, D + 0.2), plainMaterial(shading, `
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(W + 0.2, 6, D + 0.2),
+    plainMaterial(
+      shading,
+      `
     void main() {
       vec3 n = normalize(vN), V = normalize(cameraPosition - vP);
       float m = noise(vP.xz * 0.8) * 0.5 + noise(vP.xz * 9.) * 0.5;
@@ -263,7 +340,9 @@ function substrate(shading, W, D) {
       color += 0.25 * uLamp * daylight(vP.y) * pow(max(dot(reflect(-V, n), uLampDir), 0.), 40.);
       color = withMedium(color, vec3(0.), vP);
       ${shading.finish}
-    }`));
+    }`,
+    ),
+  );
   mesh.position.y = -3.001;
   return mesh;
 }
@@ -271,7 +350,9 @@ function substrate(shading, W, D) {
 // Etch-stop interfaces over each routing layer and the outer surface. Thin
 // nitride and carbide films reflect with interference colour.
 function dielectricFilm(shading) {
-  return plainMaterial(shading, `
+  return plainMaterial(
+    shading,
+    `
     uniform float uAlpha;
     void main() {
       vec3 n = normalize(vN), V = normalize(cameraPosition - vP);
@@ -285,18 +366,27 @@ function dielectricFilm(shading) {
       color = withMedium(color, vec3(0.), vP);
       gl_FragColor = vec4(color, uAlpha * (0.25 + fresnel));
       #include <colorspace_fragment>
-    }`, { transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    }`,
+    { transparent: true, depthWrite: false, side: THREE.DoubleSide },
+  );
 }
 
 // The far field: the medium itself, then darkness.
 function mediumSky(shading) {
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), plainMaterial(shading, `
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 32, 16),
+    plainMaterial(
+      shading,
+      `
     void main() {
       vec3 dir = normalize(vP - cameraPosition);
       vec3 far = cameraPosition + dir * 4000.;
       vec3 color = withMedium(vec3(0.004, 0.006, 0.009) + 0.012 * max(dir.y, 0.), vec3(0.), far);
       ${shading.finish}
-    }`, { side: THREE.BackSide, depthWrite: false }));
+    }`,
+      { side: THREE.BackSide, depthWrite: false },
+    ),
+  );
   sky.renderOrder = -1;
   return unculled(sky);
 }

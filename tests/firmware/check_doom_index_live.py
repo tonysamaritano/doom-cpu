@@ -27,8 +27,10 @@ def main():
         hashes, _ = frame_hashes(captures, frame_count)
         unique_frames = len(set(hashes))
         if unique_frames <= 40 or len(set(hashes[40:])) <= 1:
-            raise ValueError(f"Live Doom rendered {unique_frames} distinct indexed frames "
-                             f"in {frame_count} markers or stopped animating after marker 40")
+            raise ValueError(
+                f"Live Doom rendered {unique_frames} distinct indexed frames "
+                f"in {frame_count} markers or stopped animating after marker 40"
+            )
         check_stats(report, frame_count, args.engine)
         print(f"Verified {frame_count} frame markers and {unique_frames} distinct indexed frames")
         print(report, end="")
@@ -41,14 +43,22 @@ def check_stats(report, frame_count, engine):
         raise ValueError(f"Missing live timing table headings:\n{report}")
     previous_frame = 1
     for line in lines[1:]:
-        row = re.fullmatch(r"\s*(\d+)\s+(\d+)\s+(\d+\.\d{3})\s+(\d+\.\d{2})"
-                           r"\s+(\d+\.\d)%\s+(\d+\.\d{2})", line)
+        row = re.fullmatch(
+            r"\s*(\d+)\s+(\d+)\s+(\d+\.\d{3})\s+(\d+\.\d{2})"
+            r"\s+(\d+\.\d)%\s+(\d+\.\d{2})",
+            line,
+        )
         if not row:
             raise ValueError(f"Invalid live timing row: {line}")
         frame, clocks = map(int, row.groups()[:2])
         cpi, mhz, busy, fps = map(float, row.groups()[2:])
-        if not (previous_frame < frame <= frame_count and clocks > 0
-                and cpi >= 1 and 0 <= busy <= 100 and fps > 0):
+        if not (
+            previous_frame < frame <= frame_count
+            and clocks > 0
+            and cpi >= 1
+            and 0 <= busy <= 100
+            and fps > 0
+        ):
             raise ValueError(f"Invalid live timing counters: {line}")
         if abs(mhz - clocks * 35 / 1_000_000) > 0.0051:
             raise ValueError(f"Clock projection does not match clocks per frame: {line}")

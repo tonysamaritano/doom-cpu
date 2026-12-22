@@ -2,7 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 
 set(source "${WORK}/source")
 file(MAKE_DIRECTORY "${source}")
-file(WRITE "${source}/CMakeLists.txt" [=[
+file(
+    WRITE "${source}/CMakeLists.txt"
+    [=[
 cmake_minimum_required(VERSION 3.28)
 project(interpreter_profiles LANGUAGES CXX)
 include("${REPO}/cmake/Design.cmake")
@@ -57,7 +59,16 @@ endif()
 if("tiny-ram" IN_LIST profiles OR "full-rom" IN_LIST profiles)
     message(FATAL_ERROR "Interpreter advertised a profile whose memory windows it cannot represent")
 endif()
-]=])
+]=]
+)
 
-set(configure "${CMAKE_COMMAND}" -G Ninja -S "${source}" "-DREPO=${REPO}" "-DCMAKE_CXX_COMPILER=${CXX}")
+set(configure
+    "${CMAKE_COMMAND}"
+    -G
+    Ninja
+    -S
+    "${source}"
+    "-DREPO=${REPO}"
+    "-DCMAKE_CXX_COMPILER=${CXX}"
+)
 execute_process(COMMAND ${configure} -B "${WORK}/compatible" COMMAND_ERROR_IS_FATAL ANY)

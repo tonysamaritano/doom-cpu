@@ -72,7 +72,7 @@ def summarize(directory):
                 if column != bool(a):
                     raise ValueError(f"Engine mode changed mid-command at cycle {cycle}")
                 if command_scope == "wall" and issued_frame > 1:
-                    block = demand[start - 1:cycle - 1]
+                    block = demand[start - 1 : cycle - 1]
                     grant_count = block.translate(grants).count(1)
                     write_count = block.translate(writes).count(1)
                     denied_count = block.translate(denied).count(1)
@@ -84,9 +84,9 @@ def summarize(directory):
                 engine = None
             elif event == "wall_resource":
                 key = f"lump:{e}" if e else f"composite:{d}"
-                resource = assets.setdefault(key, {"bytes": g, "addresses": [],
-                                                    "address_changes": 0,
-                                                    "first_frame": frame})
+                resource = assets.setdefault(
+                    key, {"bytes": g, "addresses": [], "address_changes": 0, "first_frame": frame}
+                )
                 if g != resource["bytes"]:
                     raise ValueError(f"Resource {key} changed size")
                 if not resource["addresses"] or resource["addresses"][-1] != f:

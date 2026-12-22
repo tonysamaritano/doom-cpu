@@ -11,18 +11,22 @@ proc wire_enters {wire box layers} {
     set layer {}
     while {1} {
         set op [$decoder next]
-        if {$op == $odb::dbWireDecoder_END_DECODE} { break }
-        if {$op in [list $odb::dbWireDecoder_PATH $odb::dbWireDecoder_JUNCTION $odb::dbWireDecoder_SHORT \
-                $odb::dbWireDecoder_VWIRE]} {
+        if {$op == $odb::dbWireDecoder_END_DECODE} {break}
+        if {
+            $op in [list $odb::dbWireDecoder_PATH $odb::dbWireDecoder_JUNCTION $odb::dbWireDecoder_SHORT \
+                $odb::dbWireDecoder_VWIRE]
+        } {
             set layer [[$decoder getLayer] getName]
             set previous {}
         } elseif {$op in [list $odb::dbWireDecoder_POINT $odb::dbWireDecoder_POINT_EXT]} {
             set point [lrange [$decoder getPoint] 0 1]
-            if {$previous eq ""} { set previous $point }
+            if {$previous eq ""} {set previous $point}
             lassign $previous px py
             lassign $point qx qy
-            if {$layer in $layers && [expr {min($px, $qx)}] <= $x1 && [expr {max($px, $qx)}] >= $x0
-                && [expr {min($py, $qy)}] <= $y1 && [expr {max($py, $qy)}] >= $y0} {
+            if {
+                $layer in $layers && [expr {min($px, $qx)}] <= $x1 && [expr {max($px, $qx)}] >= $x0
+                && [expr {min($py, $qy)}] <= $y1 && [expr {max($py, $qy)}] >= $y0
+            } {
                 return 1
             }
             set previous $point

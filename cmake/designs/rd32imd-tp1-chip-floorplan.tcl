@@ -36,9 +36,9 @@ proc chip_pads {} {
 proc chip_memory {master count} {
     set names {}
     foreach inst [[ord::get_db_block] getInsts] {
-        if {[[$inst getMaster] getName] eq $master} { lappend names [$inst getName] }
+        if {[[$inst getMaster] getName] eq $master} {lappend names [$inst getName]}
     }
-    if {[llength $names] != $count} { error "Expected $count $master instances, found [llength $names]" }
+    if {[llength $names] != $count} {error "Expected $count $master instances, found [llength $names]"}
     return [lsort -dictionary $names]
 }
 

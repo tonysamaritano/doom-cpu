@@ -11,5 +11,8 @@ else()
     string(REGEX REPLACE "-chip$" "" plaque "${CONFIG}")
 endif()
 set(silicon_art
-    --logo "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/artwork/${plaque}.svg"
-    --width-px 184)
+    --logo
+    "${PROJECT_SOURCE_DIR}/cmake/platforms/nangate45/artwork/${plaque}.svg"
+    --width-px
+    184
+)
