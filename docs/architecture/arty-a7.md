@@ -67,6 +67,48 @@ The 65 MHz build uses nextpnr seed 4, a placement timing weight of 40, a critica
 
 When testing another clock, change `ARTY_A7_RD32IMD_CLOCK_MHZ` in the board manifest and rebuild both targets. Inspect `build/targets/arty-a7-100t-rd32imd/route.json` after routing. The PLL supports 25 MHz, 52 MHz and 50–75 MHz in 5 MHz steps. Placement, the ROM image and RTL changes can all affect timing. A failed build may leave a prior bitstream on disk. The runner checks the build result before programming.
 
+## SRAM pixel benchmark
+
+This [ROM](../../firmware/examples/arty-pixels/main.S) runs on the same 65 MHz `rd32imd-arty` configuration. One pass writes 64,000 one-byte palette indices in row-major storage, starting at `0x10000000`. Two 256-byte lookup tables immediately follow the frame in the 64 KiB SRAM. The firmware uses registers for all working state and needs no stack. Neither DDR3 nor TP1 participates.
+
+Run the pin and host checks first. The verbose test prints the duration of a single pass between UART start edges with 10 ns resolution. The separate FPGA target checks timing for this exact ROM.
+
+```sh
+cmake --build --preset default --target check-arty-a7-pixels
+ctest --preset default -V -R '^arty_a7[.]pixels$'
+cmake --build --preset default --target arty-a7-100t-pixels
+```
+
+With the board connected, run `python3 tools/arty/bringup.py pixels --trials 3`. This also builds the checks and bitstream, loads volatile FPGA memory and overwrites the on-chip index buffer. The [host](../../tools/arty/pixels.py) times three batches per workload. Each batch runs 512 passes for the scalar and textured loops or 16,384 for the faster packed loop. This keeps each measurement several seconds long. It reports the median, range, useful output MPix/s and fraction of a 35 Hz or 60 Hz frame budget consumed by one pass. One MPix/s equals one decimal MB/s of output here. Texture reads and instruction fetches consume time without adding to the output byte count.
+
+| Command | Inner loop | What it measures |
+|---|---|---|
+| `W` | Eight word stores, pointer update and loop branch | Streaming precomputed groups of four indices |
+| `B` | Byte store, index and pointer increments, loop branch | Scalar output with a branch per pixel |
+| `S` | 200 horizontal spans of 320 adjacent pixels | Texture lookup, conditional color lookup and byte store |
+| `C` | 320 vertical columns of 200 pixels at stride 320 | Same shader and final image with different traversal and loop lengths |
+
+For spans and columns, the texture coordinate is `(x + 3*y + frame) & 255`. The first indexed load reads a texel. A branch writes zero for texels below 32 and a second indexed load supplies the color for all others. Both paths write one pixel. The trial order is W, S, B, C so the two equivalent images cannot pass by reusing the previous frame.
+
+The ROM waits silently for commands. `?` returns `PIX1\n`. A lowercase workload command runs one pass for simulation. Uppercase runs a complete batch. The reply consists of an echo, a period when the loop finishes, the completed pass count (16 bits) and a checksum of the last frame (32 bits), both little-endian. Starting with `0x811c9dc5`, each little-endian SRAM word updates the checksum to `((checksum ^ word) * 0x01000193) & 0xffffffff`. The count independently catches a truncated batch even when the indices repeat after 256 passes.
+
+The host measures elapsed time between receiving the two markers. USB buffering and host scheduling contribute uncertainty. Table setup, checksum computation and frame transfer are outside the interval. Each trial must return the expected count and checksum. After the last trial of each workload the host requests `r` and compares every byte with an independent frame model. Verified data lands in `build/targets/arty-a7-100t-pixels/benchmark/` as `receipt.json` and four raw index files. A new run replaces the previous outputs on success.
+
+The real-time budget for one full pass is `pass_ms * target_hz / 10` percent. Multiple layers or overdraw increase that cost. These loops omit game logic, wall setup, clipping, display transfer and competing memory clients.
+
+### Measured at 65 MHz
+
+On one Arty A7-100T the 624-byte ROM met timing with placement seed 9 and a 66.45 MHz post-route estimate. The table compares one simulated pass with the median across three hardware batches per mode. The final frame of each batch passed its checksum and all four full readbacks matched the reference.
+
+| Loop | RTL cycles/pixel | Board ms/pass | Output MB/s | Share of 60 Hz budget |
+|---|---:|---:|---:|---:|
+| Packed words | 0.345 | 0.339 | 188.87 | 2.0% |
+| Scalar bytes | 5.001 | 4.906 | 13.04 | 29.4% |
+| Textured spans | 12.284 | 12.093 | 5.29 | 72.6% |
+| Textured columns | 12.305 | 12.095 | 5.29 | 72.6% |
+
+One full textured pass leaves about 4.57 ms at 60 Hz or 16.48 ms at 35 Hz. The measured difference between span and column medians falls within the observed variation. Use the packed rate only for data already available four pixels at a time.
+
 ## External memory
 
 Use the [dedicated DDR3L benchmark](arty-a7-ddr3.md) after these checks. It replaces the CPU image and overwrites all 256 MiB of external memory. The `all` command remains limited to lights and CPU.

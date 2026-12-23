@@ -53,6 +53,36 @@ add_custom_target(
     VERBATIM
 )
 
+# Both 65 MHz applications use the same board model. The working directory
+# selects the ROM loaded by $readmemh at startup.
+block()
+    ExternalProject_Get_Property(arty-a7-rd32imd-sim BINARY_DIR)
+    get_target_property(mem arty-a7-pixels-rom DOOM_CPU_MEM)
+    cmake_path(GET mem PARENT_PATH rom_dir)
+    add_test(
+        NAME arty_a7.pixels
+        COMMAND "${BINARY_DIR}/tests/arty_a7_test" pixels
+        WORKING_DIRECTORY "${rom_dir}"
+    )
+    set_tests_properties(arty_a7.pixels PROPERTIES LABELS rtl-firmware)
+    add_dependencies(rtl-firmware-test-inputs arty-a7-pixels-rom arty-a7-rd32imd-sim)
+endblock()
+add_custom_target(
+    check-arty-a7-pixels
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R
+        "^(arty_a7[.](pixels|pixels_host|rom|packaging)$|risc_doom[.]core[.]${arty_core}[.])"
+    DEPENDS
+        arty-a7-rd32imd-sim
+        arty-a7-pixels-rom
+        arty-a7-pixels-synth
+        risc-doom-core-${arty_core}-sim
+        risc-doom-core-${arty_core}-proof
+    USES_TERMINAL
+    VERBATIM
+)
+
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/Ddr3Tests.cmake")
 add_custom_target(
     check-arty-a7-ddr3
@@ -220,7 +250,8 @@ string(
     CONCAT host_tests
     "^("
     "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
-    "arty_a7[.](rom|packaging)$|ddr3_host[.]|texel_pipeline[.]register_map|synthesis[.]memory_macro[.]|"
+    "arty_a7[.](rom|packaging|pixels_host)$|ddr3_host[.]|texel_pipeline[.]register_map|"
+    "synthesis[.]memory_macro[.]|"
     "physical[.]|toolchain[.]configure-recovery|viewer[.])"
 )
 add_custom_target(

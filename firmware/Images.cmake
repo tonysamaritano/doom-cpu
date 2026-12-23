@@ -30,6 +30,14 @@ doom_cpu_add_firmware_image(
     ASM_INCLUDES examples/uart-echo/console.inc
 )
 
+doom_cpu_add_firmware_image(
+    arty-pixels
+    PROFILE rd32imd-arty
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES examples/arty-pixels/main.S
+)
+
 if(BUILD_TESTING)
     set(hello_boot_compat BOOT_COMPAT)
 endif()

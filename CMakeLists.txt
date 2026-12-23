@@ -145,6 +145,13 @@ doom_cpu_add_xc7_synthesis(
     CONFIG rd32imd-arty
     ROM arty-a7-rd32imd-rom
 )
+doom_cpu_add_fpga_rom(arty-a7-pixels-rom arty-pixels rd32imd-arty)
+doom_cpu_add_xc7_synthesis(
+    arty-a7-pixels-synth
+    DESIGN arty_a7
+    CONFIG rd32imd-arty
+    ROM arty-a7-pixels-rom
+)
 set_property(
     TARGET arty-a7-lights-sim arty-a7-sim arty-a7-rd32imd-sim
     PROPERTY EXCLUDE_FROM_ALL TRUE
@@ -164,6 +171,16 @@ block()
         ${board}
         ${ARTY_A7_RD32IMD_CLOCK_MHZ}
         SEED 4
+        TIMING_WEIGHT 40
+        CRITICALITY_EXPONENT 4
+        ALT_ROUTER_WEIGHTS
+    )
+    doom_cpu_add_xc7_bitstream(
+        arty-a7-100t-pixels
+        arty-a7-pixels-synth
+        ${board}
+        ${ARTY_A7_RD32IMD_CLOCK_MHZ}
+        SEED 9
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS

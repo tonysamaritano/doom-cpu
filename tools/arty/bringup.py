@@ -14,6 +14,7 @@ IMAGES = {
     "lights": "arty-a7-100t-lights",
     "cpu": "arty-a7-100t",
     "rd32imd": "arty-a7-100t-rd32imd",
+    "pixels": "arty-a7-100t-pixels",
     "ddr3": "arty-a7-100t-ddr3",
 }
 
@@ -143,6 +144,7 @@ def run(args):
     check = {
         "lights": "check-arty-a7-lights",
         "rd32imd": "check-arty-a7-rd32imd",
+        "pixels": "check-arty-a7-pixels",
         "ddr3": "check-arty-a7-ddr3",
     }.get(args.mode, "check-arty-a7")
     subprocess.run(
@@ -180,6 +182,11 @@ def run(args):
         else:
             raise RuntimeError("Cannot identify UART B. Check the serial driver or specify --port.")
         with Serial(path, 115200, timeout=1, write_timeout=1, exclusive=True) as port:
+            if image == "pixels":
+                import pixels
+
+                pixels.run(port, args.trials)
+                return
             if image == "ddr3":
                 import ddr3
 
@@ -205,10 +212,12 @@ if __name__ == "__main__":
     )
     parser.add_argument("--serial", help="exact USB serial of a confirmed Arty A7-100T")
     parser.add_argument("--port", help="UART B device on the same USB serial")
-    parser.add_argument("--trials", type=int, help="full DDR3 test repetitions (default 3)")
+    parser.add_argument(
+        "--trials", type=int, help="repetitions per pixel mode or DDR3 test (default 3)"
+    )
     args = parser.parse_args()
-    if args.trials is not None and (args.mode != "ddr3" or args.trials < 1):
-        parser.error("--trials requires ddr3 mode and a positive integer")
+    if args.trials is not None and (args.mode not in ("pixels", "ddr3") or args.trials < 1):
+        parser.error("--trials requires pixels or ddr3 mode and a positive integer")
     try:
         run(args)
     except (OSError, ImportError, RuntimeError, subprocess.SubprocessError) as error:
