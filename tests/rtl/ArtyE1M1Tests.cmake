@@ -25,6 +25,16 @@ block()
         )
     endforeach()
     set(rom_dir "${PROJECT_BINARY_DIR}/targets/arty-e1m1-rom")
+    get_target_property(reset_guest arty-reset-guest DOOM_CPU_FIRMWARE_ROM)
+    set(probe "${PROJECT_BINARY_DIR}/targets/arty-reset-sim/app/arty_reset_test")
+    add_test(NAME arty_reset.sequence COMMAND "${probe}" "${reset_guest}")
+    add_test(NAME arty_reset.control COMMAND "${probe}" "${reset_guest}" --broken)
+    set_tests_properties(
+        arty_reset.sequence
+        arty_reset.control
+        PROPERTIES WORKING_DIRECTORY "${rom_dir}" LABELS rtl-firmware TIMEOUT 60
+    )
+    add_dependencies(rtl-firmware-test-inputs arty-reset-sim arty-reset-guest)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
     set(boot "${sim_dir}/arty-e1m1-sim/app/arty_e1m1_sim")
     get_target_property(smoke arty-e1m1-smoke DOOM_CPU_FIRMWARE_ROM)
@@ -82,11 +92,14 @@ block()
         check-arty-ci
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-            --no-tests=error -R "^(arty_e1m1[.](boot|data|lint)|arty_lcd[.](bars|lint))$"
+            --no-tests=error -R
+            "^(arty_e1m1[.](boot|data|lint)|arty_lcd[.](bars|lint)|arty_reset[.](sequence|control))$"
         DEPENDS
             verilator
             yosys
             ${lint_sources}
+            arty-reset-guest
+            arty-reset-sim
             arty-e1m1-sim
             arty-e1m1-smoke
             arty-e1m1-rom

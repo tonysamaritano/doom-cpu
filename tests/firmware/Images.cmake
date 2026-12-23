@@ -1,5 +1,12 @@
 set(stack_profile rd32i-base)
 doom_cpu_add_firmware_image(
+    arty-reset-guest
+    PROFILE rd32imd-demo1-lcd
+    STARTUP CRT0
+    OPTIMIZATION Oz
+    SOURCES arty_reset.c
+)
+doom_cpu_add_firmware_image(
     stack-rom
     PROFILE ${stack_profile}
     IMAGE stack

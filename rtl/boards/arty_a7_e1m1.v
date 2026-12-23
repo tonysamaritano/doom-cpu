@@ -109,22 +109,12 @@ module arty_a7_e1m1
         end
     endgenerate
 
-    (* async_reg = "true" *) reg [1 : 0] run_sync;
-    reg [19 : 0] startup;
-    initial
-    begin
-        run_sync = 0;
-        startup = 0;
-    end
-    wire reset = !startup[19];
-    always @(posedge clk)
-    begin
-        run_sync <= {run_sync[0], locked && cpu_locked && reset_n};
-        if (!run_sync[1])
-            startup <= 0;
-        else if (reset)
-            startup <= startup + 1'b1;
-    end
+    wire reset;
+    arty_startup startup(.clk(clk),
+                         .locked(locked),
+                         .cpu_locked(cpu_locked),
+                         .reset_n(reset_n),
+                         .reset(reset));
 
     wire calibrated, stb, we, ready, ack;
     wire [23 : 0] addr;
@@ -162,29 +152,16 @@ module arty_a7_e1m1
                     .ddr3_dm(ddr3_dm),
                     .ddr3_odt(ddr3_odt));
 
-    // Shared cold reset cancels all queued work. The boot CPU is released
-    // last so its first request cannot precede the slower graphics reset.
-    // Assert graphics reset after two samples of calibration loss, before
-    // a cleared CPU write pointer could be mistaken for a new command.
-    (* async_reg = "true", keep = 1 *) reg [1 : 0] gfx_run;
-    (* async_reg = "true", keep = 1 *) reg [3 : 0] cpu_run;
-    (* async_reg = "true" *) reg [1 : 0] cpu_calibrated;
-    wire running = cpu_calibrated[1] && cpu_run[3];
-    initial
-    begin
-        gfx_run = 0;
-        cpu_run = 0;
-        cpu_calibrated = 0;
-    end
-    always @(posedge gfx_clk)
-        gfx_run <= {gfx_run[0], calibrated};
-    // On loss of calibration, stop the CPU directly. Routing assertion
-    // through gfx_clk would let a cleared completion toggle resemble an ACK.
-    always @(posedge cpu_clk)
-    begin
-        cpu_calibrated <= {cpu_calibrated[0], calibrated};
-        cpu_run <= {cpu_run[2 : 0], gfx_run[1]};
-    end
+    wire mem_run, gfx_ok, running;
+    arty_calibration release_control(.clk(clk),
+                                     .calibrated(calibrated),
+                                     .mem_run(mem_run));
+    arty_run_sync domains(.cpu_clk(cpu_clk),
+                          .gfx_clk(gfx_clk),
+                          .cal_cpu(mem_run),
+                          .cal_gfx(mem_run),
+                          .running(running),
+                          .gfx_ok(gfx_ok));
     wire halted, executing;
 `ifdef VERILATOR
     wire unused_retire, unused_draw, unused_load_wait;
@@ -205,9 +182,9 @@ module arty_a7_e1m1
         system_on_chip(.clk(cpu_clk),
                        .reset(!running),
                        .gfx_clk(gfx_clk),
-                       .gfx_reset(!gfx_run[1]),
+                       .gfx_reset(!gfx_ok),
                        .mem_clk(clk),
-                       .mem_reset(!calibrated),
+                       .mem_reset(!mem_run),
                        .rx(rx),
                        .tx(tx),
                        .lcd_clk(lcd_clk),

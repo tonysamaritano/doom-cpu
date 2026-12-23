@@ -1,11 +1,12 @@
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyE1M1Soc.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/ArtyReset.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Xc7Ddr3.cmake")
 
 doom_cpu_add_rtl_block(
     NAME arty_a7_e1m1
     SOURCES "../../rtl/boards/arty_a7_e1m1.v"
-    DEPENDS arty_e1m1_soc xc7_ddr3
+    DEPENDS arty_e1m1_soc arty_reset xc7_ddr3
 )
 doom_cpu_add_design(NAME arty_a7_e1m1 ROOT arty_a7_e1m1 TOP arty_a7_e1m1 HDL verilog-2005)
 function(_doom_cpu_arty_e1m1_board config cpu_mhz)

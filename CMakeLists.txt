@@ -346,6 +346,14 @@ include(sim/doom-index-bench/Launch.cmake)
 include(tests/firmware/IndexBenchmark.cmake)
 if(BUILD_TESTING)
     include(tests/firmware/Images.cmake)
+    include(cmake/designs/ArtyResetTest.cmake)
+    doom_cpu_add_simulation(
+        arty-reset-sim
+        DESIGN arty_reset_test
+        CONFIG default
+        APP tests/rtl/arty_reset
+        ROM arty-e1m1-rom
+    )
 endif()
 
 get_property(legacy_images GLOBAL PROPERTY DOOM_CPU_BOOT_COMPAT_IMAGES)
