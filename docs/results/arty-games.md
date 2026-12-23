@@ -2,7 +2,7 @@
 
 The [E1M1 test](../architecture/arty-a7-e1m1.md) times startup through the first frame and compares every index on each cold boot. [DEMO1 playback](../architecture/arty-a7-demo1.md) measures sustained throughput after the first frame and checks intermediate output in a separate verification run. The [board results ledger](arty.md) identifies the surviving receipts and records which LCD runs stayed visible.
 
-[First frame](#e1m1-first-frame) · [Texture and stack traffic](#demo1-memory-traffic) · [Firmware timing](#measured-playback) · [Hardware timing](#tp1-hardware-results) · [LCD playback](#lcd-playback)
+[First frame](#e1m1-first-frame) · [Texture and stack traffic](#demo1-memory-traffic) · [Firmware timing](#measured-playback) · [Hardware timing](#tp1-hardware-results) · [LCD playback](#lcd-playback) · [Frame times](#full-demo1-frame-times)
 
 ## E1M1 first frame
 
@@ -193,3 +193,32 @@ With 8.125 MHz commands and 32.5 MHz pixels, the full 240 × 180 demo stayed vis
 | LCD, classic, fast | 130.363 s | 25.94 ms | 38.55 |
 
 Displaying each frame added 3.61 ms on average. The mean was below the 28.57 ms budget for 35 frames/s. The timing run does not measure individual frame deadlines or the panel's internal refresh rate.
+
+## Full DEMO1 frame times
+
+At `eb619e8`, **1,090 of 5,025 simulated LCD intervals exceeded the 35 FPS budget**. The headless system also missed 970 of those deadlines. Frame 4,054 was the slowest in both runs. Its headless interval was 0.661 ms shorter than the LCD interval.
+
+| Verilator observation | FPS | Mean ms | p95 ms | p99 ms | Worst ms | Over 28.57 ms | Longest consecutive stretch over budget |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Headless UART frame markers | 44.67 | 22.385 | 34.477 | 40.076 | 45.445 | 970 (19.3%) | 146 frames, 4,131–4,276 |
+| LCD SPI transfers completed | 38.50 | 25.972 | 35.151 | 40.720 | 46.106 | 1,090 (21.7%) | 189 frames, 4,088–4,276 |
+
+The [physical board](arty.md#tp1-at-114a1ec) averaged 44.77 and 38.54 FPS on the same TP1 binaries. Its receipts give whole-run timing only. The simulation used the [ordered DDR model](../../sim/arty_game/main.cpp) with 11 memory-clock edges of latency, 65 MHz CPU, 83⅓ MHz memory and 25 MHz graphics. The LCD used the 240 × 180 window and 32.5 MHz pixel transfers.
+
+### Measurement boundaries
+
+Host probes extended the timed run from 40 to 5,026 frames. They checked the index buffer against all native digests at the guest's frame markers without pausing execution. Intervals start after frame 1. Percentiles use nearest rank. An interval exceeds the budget when its CPU clock count times 35 exceeds 65,000,000.
+
+| UART markers 1–5,026 | Guest SHA-256 prefix | CPU clocks | Retired | CPI |
+|---|---|---:|---:|---:|
+| Headless | `3efa1d4a696b` | 7,311,446,688 | 2,749,797,522 | 2.659 |
+| LCD | `2c0ab7596dba` | 8,483,133,758 | 2,750,905,245 | 3.084 |
+
+The [guest](../../firmware/examples/doomgeneric/benchmark_platform.c) waits for SPI completion at the first and last markers. Interior markers follow the snapshot. The final UART gap therefore includes the last transfer and reaches 53.224 ms. The [LCD completion counter](../../rtl/soc/arty_lcd.v) measured 30.616 ms between the last two transfers. The LCD completion intervals totaled 8,483,133,759 clocks, one more than the LCD UART intervals. The panel has no refresh feedback.
+
+### Where time went
+
+* **Display.** PRESENT waited for acceptance in 2,753 intervals. All were within budget. On frame 4,054 it waited zero clocks. Copying the snapshot took 41,600 CPU clocks (0.640 ms) every frame.
+* **CPU.** Headless averaged 223,331 clocks per frame with a DDR load at the head of the retirement queue awaiting a reply, including cache hits. The D cache refilled on 3.57% of reads. Decode could advance but lacked an instruction for 212,847 clocks per frame, including redirect recovery. The iterative multiplier occupied MEM without an older queued result for 64,448 clocks per frame. These observations overlap and cannot be added to predict savings.
+* **Plane setup.** In a separate functional replay of the headless guest, [firmware](../../firmware/examples/doomgeneric/arty_tp1.c) copied both 320-byte edge arrays for 49,691 planes. Of 31,802,240 byte stores, 13,048,424 fell inside the inclusive column ranges [TP1 scans](../../rtl/peripherals/texel/texel_setup.v). On frame 4,054 those counts were 15,360 and 4,468.
+* **Sprite and short-wall setup.** Frame 4,029 had the most retired instructions headless. Of 55,326 sample stores on that frame, 48,000 repeated the previous destination in the same call to `arty_sprite_column`. Across the full replay, 6,968,578 of 38,159,819 sample stores repeated. The interpreter establishes the work performed. Frame times come from Verilator.
