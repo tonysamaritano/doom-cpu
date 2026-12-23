@@ -1,0 +1,17 @@
+--- a/r_plane.c
++++ b/r_plane.c
+@@ -420,3 +420,4 @@
+         lumpnum = firstflat + flattranslation[pl->picnum];
+-	ds_source = W_CacheLumpNum(lumpnum, PU_STATIC);
++        if (detailshift)
++            ds_source = W_CacheLumpNum(lumpnum, PU_STATIC);
+ 	
+@@ -437,3 +438,3 @@
+                 .framebuffer = tp1_framebuffer(),
+-                .source = (uintptr_t)ds_source,
++                .source = (uintptr_t)demo1_flat(lumpnum),
+                 .top = (uintptr_t)pl->top,
+@@ -456,3 +457,2 @@
+             e1m1_plane(&plane);
+-            W_ReleaseLumpNum(lumpnum);
+             continue;

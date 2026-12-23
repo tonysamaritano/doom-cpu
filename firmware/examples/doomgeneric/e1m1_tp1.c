@@ -4,6 +4,11 @@
 #include "doomdef.h"
 #include "i_system.h"
 #include "i_video.h"
+#ifdef ARTY_DEMO1
+#include "r_data.h"
+#include "w_wad.h"
+#include "z_zone.h"
+#endif
 #include <string.h>
 
 /* The game and its zone allocator live in DDR3. TP1 only sees graphics SRAM,
@@ -15,6 +20,9 @@ enum
     COLUMN_BYTES = 1 << TEXEL_PIPELINE_V1_COLUMN_WRAP_BITS,
     FLAT_BYTES = 1 << (2 * TEXEL_PIPELINE_V1_SPAN_TILE_BITS),
     COLUMNS = 512,
+    SAMPLES = 128,
+    WAYS = 4,
+    SETS = COLUMNS / WAYS,
     WALLS = 32,
     PLANES = 8
 };
@@ -36,6 +44,9 @@ struct graphics
     byte columns[COLUMNS][COLUMN_BYTES];
     uint32_t wall_lights[WALLS][48];
     struct local_plane planes[PLANES];
+#ifdef ARTY_DEMO1
+    byte samples[SAMPLES][COLUMN_BYTES];
+#endif
 };
 
 _Static_assert(FRAME_REGION >= SCREENWIDTH * SCREENHEIGHT,
@@ -92,6 +103,39 @@ uint32_t e1m1_wall_lights(const void *lights)
     return (uintptr_t)slot;
 }
 
+#ifdef ARTY_DEMO1
+/* Full opaque columns from the fixed IWAD are immutable. Key them using
+ * Doom's translated texture and wrapped column, never a purgeable pointer.
+ * Hits don't update the FIFO or write any graphics memory. */
+extern int *texturewidthmask;
+struct column_set
+{
+    uint32_t keys[WAYS];
+    unsigned next;
+};
+static struct column_set columns[SETS];
+
+const byte *demo1_wall_column(int texture, int column)
+{
+    unsigned x = (unsigned)column & texturewidthmask[texture];
+    unsigned index = ((unsigned)texture ^ x) % SETS;
+    struct column_set *set = &columns[index];
+    /* WAD texture widths are positive signed shorts. Zero means vacant. */
+    uint32_t key = ((uint32_t)texture << 16) | (x + 1);
+    for (unsigned way = 0; way < WAYS; ++way)
+        if (set->keys[way] == key)
+            return local->columns[index * WAYS + way];
+
+    unsigned way = set->next;
+    byte *slot = local->columns[index * WAYS + way];
+    if (set->keys[way])
+        tp_fence();
+    memcpy(slot, R_GetColumn(texture, x), COLUMN_BYTES);
+    set->keys[way] = key;
+    set->next = (way + 1) % WAYS;
+    return slot;
+}
+#else
 const byte *e1m1_wall_column(const byte *source, unsigned height)
 {
     byte *slot = local->columns[reserve(&next_column, COLUMNS)];
@@ -101,13 +145,18 @@ const byte *e1m1_wall_column(const byte *source, unsigned height)
         memset(slot + bytes, 0, COLUMN_BYTES - bytes);
     return slot;
 }
+#endif
 
 const byte *e1m1_sprite_column(const byte *source, unsigned count,
                                uint32_t position, uint32_t step)
 {
     /* Masked sprite posts can be shorter than a full wall column. Copy only
      * the samples that the original loop would read, including its last one. */
+#ifdef ARTY_DEMO1
+    byte *slot = local->samples[reserve(&next_column, SAMPLES)];
+#else
     byte *slot = local->columns[reserve(&next_column, COLUMNS)];
+#endif
     do
     {
         unsigned index = (position >> FRACBITS) & (COLUMN_BYTES - 1);
@@ -117,9 +166,43 @@ const byte *e1m1_sprite_column(const byte *source, unsigned count,
     return slot;
 }
 
+#ifdef ARTY_DEMO1
+/* The flat payload and the descriptor in a plane slot have independent
+ * lifetimes. Reusing a descriptor never invalidates a resident flat. */
+static unsigned flat_keys[PLANES], next_flat;
+
+static byte *replace_flat(unsigned key)
+{
+    unsigned slot = next_flat;
+    next_flat = (slot + 1) % PLANES;
+    if (flat_keys[slot])
+        tp_fence();
+    flat_keys[slot] = key;
+    return local->planes[slot].flat;
+}
+
+const byte *demo1_flat(int lump)
+{
+    unsigned key = (unsigned)lump + 1;
+    for (unsigned i = 0; i < PLANES; ++i)
+        if (flat_keys[i] == key)
+            return local->planes[i].flat;
+
+    byte *slot = replace_flat(key);
+    memcpy(slot, W_CacheLumpNum(lump, PU_STATIC), FLAT_BYTES);
+    W_ReleaseLumpNum(lump);
+    return slot;
+}
+#endif
+
 const byte *e1m1_flat(const byte *source)
 {
+#ifdef ARTY_DEMO1
+    /* Individual spans have no lump identity. Keep their slot busy. */
+    byte *slot = replace_flat(UINT32_MAX);
+#else
     byte *slot = local->planes[reserve(&next_plane, PLANES)].flat;
+#endif
     memcpy(slot, source, FLAT_BYTES);
     return slot;
 }
@@ -143,12 +226,14 @@ void e1m1_plane(const struct tp1_plane *plane)
     memcpy(slot->top, (const void *)(uintptr_t)plane->top, sizeof(slot->top));
     memcpy(slot->bottom, (const void *)(uintptr_t)plane->bottom,
            sizeof(slot->bottom));
-    memcpy(slot->flat, (const void *)(uintptr_t)plane->source,
-           sizeof(slot->flat));
     struct tp1_plane command = *plane;
     command.top = (uintptr_t)slot->top;
     command.bottom = (uintptr_t)slot->bottom;
+#ifndef ARTY_DEMO1
+    memcpy(slot->flat, (const void *)(uintptr_t)plane->source,
+           sizeof(slot->flat));
     command.source = (uintptr_t)slot->flat;
+#endif
     command.yslope = (uintptr_t)local->slopes;
     command.distscale = (uintptr_t)local->scales;
     command.xtoviewangle = (uintptr_t)local->angles;

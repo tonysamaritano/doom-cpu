@@ -1,10 +1,10 @@
 --- a/r_segs.c
 +++ b/r_segs.c
-@@ -224,4 +224,14 @@
+@@ -224,4 +224,15 @@
      {
 -        const byte *src = e1m1_wall_column(R_GetColumn(texture, column),
 -                                            textureheight[texture] >> FRACBITS);
-+        const byte *src = R_GetColumn(texture, column);
++        const byte *src;
 +        unsigned height = textureheight[texture] >> FRACBITS;
 +        if (height < 128)
 +        {
@@ -12,8 +12,9 @@
 +            // texture height. Stage exactly the indices used by Doom.
 +            uint32_t step = 0xffffffffu / (unsigned)rw_scale;
 +            uint32_t start = texturemid + (lo - centery) * step;
-+            src = e1m1_sprite_column(src, hi - lo, start, step);
++            src = e1m1_sprite_column(R_GetColumn(texture, column),
++                                     hi - lo, start, step);
 +        }
 +        else
-+            src = e1m1_wall_column(src, height);
++            src = demo1_wall_column(texture, column);
          tp1_submit_wall(rw_x, lo, hi, tier, 0, rw_scale, src);

@@ -226,10 +226,24 @@ doomgeneric_patch_source(
     "${patches}/demo1-composite.patch"
     "${demo1_dir}/r_data.c"
 )
+# Keep the software guest's IWAD fast path out of the native reference.
+doomgeneric_patch_renderer(
+    demo1_cpu_sources
+    "${demo1_dir}/cpu"
+    "${patches}/demo1-cpu-columns.patch"
+    "${demo1_dir}/r_data.c"
+    "${engine}/r_plane.c"
+    "${demo1_dir}/r_things.c"
+)
 doomgeneric_patch_source(
     "${prepared}/arty-e1m1/r_data.c"
     "${patches}/demo1-composite.patch"
     "${demo1_dir}/tp1/r_data.c"
+)
+doomgeneric_patch_source(
+    "${prepared}/arty-e1m1/r_plane.c"
+    "${patches}/demo1-planes.patch"
+    "${demo1_dir}/tp1/r_plane.c"
 )
 doomgeneric_patch_source(
     "${prepared}/arty-e1m1/r_segs.c"

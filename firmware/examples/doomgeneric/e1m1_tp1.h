@@ -7,6 +7,8 @@
 byte *e1m1_colormaps(unsigned length);
 uint32_t e1m1_wall_lights(const void *lights);
 const byte *e1m1_wall_column(const byte *source, unsigned height);
+const byte *demo1_wall_column(int texture, int column);
+const byte *demo1_flat(int lump);
 const byte *e1m1_sprite_column(const byte *source, unsigned count,
                                uint32_t position, uint32_t step);
 const byte *e1m1_flat(const byte *source);
