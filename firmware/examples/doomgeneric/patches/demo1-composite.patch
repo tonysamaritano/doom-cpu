@@ -1,0 +1,15 @@
+--- a/r_data.c
++++ b/r_data.c
+@@ -241,6 +241,8 @@
+ 
+-    block = Z_Malloc (texturecompositesize[texnum],
+-		      PU_STATIC, 
+-		      &texturecomposite[texnum]);	
+-
++    // The renderer indexes a 128-byte window, even when the last
++    // composite column is shorter. Preserve all in-block bytes and
++    // make the possible 127-byte overhang deterministic.
++    int size = texturecompositesize[texnum];
++    block = Z_Malloc(size + 127, PU_STATIC, &texturecomposite[texnum]);
++    memset(block + size, 0, 127);
+     collump = texturecolumnlump[texnum];

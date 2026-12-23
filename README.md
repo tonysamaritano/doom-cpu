@@ -192,6 +192,8 @@ Build `check-arty-a7-tp1` for the [RD32IMD and TP1 benchmark](docs/architecture/
 
 Run `python3 tools/arty/bringup.py e1m1-smoke` followed by `python3 tools/arty/bringup.py e1m1` to [boot from block RAM, load the game into DDR3L and verify the first E1M1 frame](docs/architecture/arty-a7-e1m1.md). The CPU and TP1 use separate clocks.
 
+Run `python3 tools/arty/bringup.py demo1` to [verify the full 5,026-frame shareware DEMO1 on the Arty](docs/architecture/arty-a7-demo1.md). Add `--timed` for uninterrupted playback or select `demo1-cpu` for the software renderer.
+
 The `history` ladder rebuilds the RD32IMD core one optimization at a time, in the order the project added them. Every rung runs the same Doom ROM, retires the same 845,704.5 instructions per frame over frames 3–10 and matches native Doom's frame hashes. Only the clock count changes.
 
 ```sh

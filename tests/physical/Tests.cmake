@@ -8,6 +8,10 @@ add_test(
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_pixels.py"
 )
 add_test(
+    NAME arty_demo1.host
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_demo1.py"
+)
+add_test(
     NAME arty_e1m1.host
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_e1m1.py"
 )

@@ -1,0 +1,10 @@
+--- a/r_things.c
++++ b/r_things.c
+@@ -369,2 +369,7 @@
+ 	    dc_texturemid = basetexturemid - (column->topdelta<<FRACBITS);
++            // Projection and reciprocal scaling can disagree by a few
++            // fixed-point units. A negative first sample would wrap to
++            // 127, potentially reading beyond a short sprite lump.
++            if (dc_texturemid + (dc_yl - centery) * dc_iscale < 0)
++                dc_texturemid = (centery - dc_yl) * dc_iscale;
+ 	    // dc_source = (byte *)column + 3 - column->topdelta;

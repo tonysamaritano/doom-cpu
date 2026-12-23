@@ -74,8 +74,9 @@ void result(const rd::Profile &p, uint32_t word, uint32_t a, uint32_t b,
 bool unmapped(const rd::Profile &p, uint32_t address)
 {
     return !p.rom.contains(address) && !p.ram.contains(address) &&
-           !p.uart.contains(address) && !p.spi.contains(address) &&
-           !p.dma.contains(address) && !p.texel.contains(address);
+           !p.data.contains(address) && !p.uart.contains(address) &&
+           !p.spi.contains(address) && !p.dma.contains(address) &&
+           !p.texel.contains(address);
 }
 
 void arithmetic(const rd::Profile &p)
@@ -475,6 +476,36 @@ void control(const rd::Profile &p)
     bad_return.step();
     check(bad_return.cpu.halted && bad_return.cpu.csr == saved,
           "misaligned trap return");
+}
+
+void cpu_data_and_uart_input()
+{
+    rd::Profile profile{};
+    profile.ram = {0x100, 8};
+    profile.data = {0x200, 8};
+    profile.uart = {0x300, 8};
+    profile.dma = {0x400, 32};
+    rd::Bus bus(profile, {});
+    check(bus.store(0x204, 4, 0x87654321) && bus.store(0x206, 2, 0xabcd) &&
+              bus.load(0x204, 4) == 0xabcd4321 && bus.load(0x207, 1) == 0xab &&
+              bus.load(0x104, 4) == 0 && !bus.load(0x208, 1) &&
+              !bus.store(0x1ff, 1, 0),
+          "separate CPU RAM, byte lanes and bounds");
+    bus.store(0x400, 4, profile.data.base);
+    bus.store(0x404, 4, profile.uart.base);
+    bus.store(0x408, 4, 1);
+    bus.store(0x40c, 1, 1);
+    check(bus.load(0x40c, 4) == 4, "DMA accepted CPU-only memory");
+
+    constexpr std::array<uint8_t, 2> input{0, 0xff};
+    bus.uart_input = input;
+    check(bus.load(0x304, 1) == 3 && bus.load(0x304, 4) == 3 &&
+              bus.load(0x301, 1) == 0 && bus.uart_input.size() == 2,
+          "UART status and non-data lanes must not consume input");
+    check(bus.load(0x300, 1) == 0 && bus.load(0x304, 1) == 3 &&
+              bus.load(0x300, 4) == 0xff && bus.load(0x304, 1) == 1 &&
+              bus.load(0x300, 1) == 0 && bus.uart_input.empty(),
+          "UART input ordering and empty state");
 }
 
 void devices(const rd::Profile &p)
@@ -881,6 +912,7 @@ int main(int argc, char **argv)
     const std::string_view expected_m = argv[2];
     check(expected_m == "on" || expected_m == "off", "invalid M setting");
     check(p->features.multiply == (expected_m == "on"), "profile M gate");
+    cpu_data_and_uart_input();
     if (p->rom.size >= 8)
     {
         arithmetic(*p);
