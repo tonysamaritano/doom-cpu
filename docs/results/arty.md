@@ -2,7 +2,29 @@
 
 ## DEMO1 on 2026-12-23
 
-**44.77 FPS belongs to the seed 1 headless image.** There is no recorded board run for the seed 3 headless target in this snapshot. The revised LCD image delivered **38.55 FPS** with the picture visible through the last frame. The prototype reached the same rounded rate while its screen went black.
+### TP1 at `114a1ec`
+
+Uninterrupted playback reached **44.77 FPS headless** and **38.54 FPS on the LCD**. The earlier seed 1 runs with the same guest binaries measured 44.77 and 38.55 FPS. The LCD took 0.017 seconds longer over 5,025 intervals. One timing pass per build cannot establish a change in performance or a worst-case frame time.
+
+| Output | FPGA target | Seed | Bitstream | Configuration | Guest |
+|---|---|---:|---|---|---|
+| Headless | `arty-a7-100t-game` | 4 | `8e7ce28b723f` | `260dd3a576e6` | `3efa1d4a696b` |
+| LCD classic, fast | `arty-a7-100t-lcd` | 3 | `4a7b193d35ab` | `e0dc59702060` | `2c0ab7596dba` |
+
+The four [receipts](#read-a-new-run) identify clean tracked sources at packaging and playback. Hashes here are SHA-256 prefixes. Both images reproduce the [selected placements](#placement-with-portable-memory-leaves). The LCD displayed 240 × 180 pixels with 32.5 MHz pixel transfers and 8.125 MHz commands. An observer watched both LCD runs and reported lag during verification and smooth timed playback.
+
+| UTC | Receipt | Output | Mode | Digests checked | Frame numbers read back | Seconds | FPS | Panel |
+|---|---|---|---|---:|---|---:|---:|---|
+| 22:10:59 | `cca57bc905a4` | Headless | Verify | 5,026 | 1, 40, 5026 | 219.249 | 22.92 | — |
+| 22:14:57 | `ddb077d5d307` | Headless | Timed | 0 | 5026 | 112.236 | 44.77 | — |
+| 22:20:57 | `923bb578477a` | LCD | Verify | 5,026 | 1, 40, 5026 | 223.345 | 22.50 | Pass |
+| 22:26:03 | `bfbbedfb5dc8` | LCD | Timed | 0 | 5026 | 130.379 | 38.54 | Pass |
+
+Both verification runs matched the native digest stream `45559a1c5a3e`. All four matched the final 64,000-byte index buffer `0d12be0dfcb4`. Each interval measurement starts at the first complete UART frame marker and ends at the last. Verification rates come from the host logs and include digest checks, two buffer transfers and per-frame acknowledgments. Only the timed receipts measure [uninterrupted playback](../architecture/arty-a7-demo1.md).
+
+### Earlier runs
+
+The original 44.77 FPS result belongs to the seed 1 headless image. There is no recorded board run for the intervening seed 3 headless build. The revised seed 1 LCD image delivered 38.55 FPS with the picture visible through the last frame. The prototype reached the same rounded rate while its screen went black.
 
 Each row identifies one historical `receipt.json` by UTC time and SHA-256 prefix. Verification compared all 5,026 native digests and all 64,000 indices at frames 1, 40 and 5,026. Timing measured 5,025 intervals between UART markers and checked only the final index buffer. Panel observations come from the [LCD test notes](arty-games.md#lcd-playback). UART success alone cannot establish visibility.
 
@@ -133,7 +155,7 @@ At `18f1b63` the headless netlist is `1b1d2960dcf2` and the LCD netlist is `7feb
 | LCD | 3 | 69.57 | 99.75 | 35.10 | Pass |
 | LCD | 4 | 68.31 | 96.54 | 40.04 | Pass |
 
-Both selected images passed the clock, crossing, DDR I/O and 9,448-frame configuration checks. These hashes identify the build products. Board playback remains unmeasured for these images.
+Both selected images passed the clock, crossing, DDR I/O and 9,448-frame configuration checks. The [board runs at `114a1ec`](#tp1-at-114a1ec) used repackaged images with matching configuration hashes. The full file hashes below identify the earlier packages.
 
 | Image | Seed | Bitstream SHA-256 prefix | Configuration SHA-256 prefix |
 |---|---:|---|---|

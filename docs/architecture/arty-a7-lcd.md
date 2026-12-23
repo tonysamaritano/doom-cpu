@@ -77,4 +77,4 @@ cmake --build --preset default --target benchmark-arty-lcd-demo1
 
 The short check includes board lint, the SPI receiver, reset and ordering tests, and the real bars image on the SoC. The DEMO1 check verifies three frame digests and compares every pixel sampled at the SPI pins on the first frame against the native indexed frame and IWAD palette. The raw 240 × 240 RGB565 capture is in `build/targets/arty-lcd-game-sim/frame-1.rgb565`, high byte first. The benchmark measures 40 frames in simulation. These tests cannot establish electrical timing through jumper wires.
 
-The [LCD playback measurements](../results/arty-games.md#lcd-playback) record routing margins and the panel observations behind the separate command and pixel rates.
+The [board ledger](../results/arty.md#demo1-on-2026-12-23) pairs each timed run with its hardware and panel observation. The [LCD playback measurements](../results/arty-games.md#lcd-playback) record routing margins and the panel observations behind the separate command and pixel rates.
