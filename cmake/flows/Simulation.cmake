@@ -2,7 +2,7 @@ include_guard(GLOBAL)
 include(ExternalProject)
 
 function(doom_cpu_add_simulation target)
-    cmake_parse_arguments(PARSE_ARGV 1 SIM "NO_TESTS" "DESIGN;CONFIG;APP" "")
+    cmake_parse_arguments(PARSE_ARGV 1 SIM "NO_TESTS" "DESIGN;CONFIG;APP;ROM" "")
     if(DEFINED SIM_UNPARSED_ARGUMENTS OR DEFINED SIM_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid simulation target declaration for '${target}'")
     endif()
@@ -22,6 +22,15 @@ function(doom_cpu_add_simulation target)
     if(SIM_NO_TESTS)
         set(sim_tests OFF)
     endif()
+    if(sim_tests AND SIM_ROM)
+        get_target_property(rom_profile ${SIM_ROM} DOOM_CPU_CONFIG)
+        if(NOT rom_profile STREQUAL SIM_CONFIG)
+            message(FATAL_ERROR "${SIM_ROM} targets ${rom_profile}, expected ${SIM_CONFIG}")
+        endif()
+        get_target_property(mem ${SIM_ROM} DOOM_CPU_MEM)
+        cmake_path(GET mem PARENT_PATH rom_dir)
+        set(rom_arg "-DDOOM_CPU_SIM_ROM_DIR:PATH=${rom_dir}")
+    endif()
     ExternalProject_Get_Property(verilator INSTALL_DIR)
     # verilate() runs at configure time, after the pinned Verilator is installed.
     ExternalProject_Add(
@@ -34,7 +43,7 @@ function(doom_cpu_add_simulation target)
             "-DDOOM_CPU_SIM_MANIFEST:FILEPATH=${design_MANIFEST}"
             "-DDOOM_CPU_SIM_DESIGN:STRING=${SIM_DESIGN}"
             "-DDOOM_CPU_SIM_CONFIG:STRING=${SIM_CONFIG}" "-DDOOM_CPU_SIM_APP:PATH=${SIM_APP}"
-            "-Dverilator_DIR:PATH=${INSTALL_DIR}"
+            "-Dverilator_DIR:PATH=${INSTALL_DIR}" ${rom_arg}
             "-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}" ${native_viewer_args}
             "-DCMAKE_BUILD_TYPE:STRING=Release" "-DBUILD_TESTING:BOOL=${sim_tests}"
         BUILD_ALWAYS TRUE
@@ -57,6 +66,9 @@ function(doom_cpu_add_simulation target)
     ExternalProject_Add_StepDependencies(${target} configure "${model_inputs}")
 
     if(sim_tests)
+        if(SIM_ROM)
+            add_dependencies(${target} ${SIM_ROM})
+        endif()
         if(design_SIM_TESTS OR (APPLE AND design_SIM_VIEWER))
             set_property(GLOBAL APPEND PROPERTY DOOM_CPU_TEST_SIMULATIONS "${target}")
         endif()

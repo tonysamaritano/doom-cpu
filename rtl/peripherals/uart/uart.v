@@ -16,6 +16,8 @@ module uart
     localparam [COUNT_BITS - 1 : 0] HALF_DELAY = HALF_COUNT[COUNT_BITS - 1 : 0];
     reg pending, tx_full, rx_full, overrun, framing;
     reg [7 : 0] tx_byte, rx_byte;
+    // The byte-wide data and status registers ignore the other bus lanes.
+    wire [26 : 0] unused_upper_lanes = {req_mask[3 : 1], req_data[31 : 8]};
     wire tx_write = req_write && !req_word && req_mask[0];
     assign req_ready = !reset && !(tx_write && tx_full);
     wire accept = req_valid && req_ready;

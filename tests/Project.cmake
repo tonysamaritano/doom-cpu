@@ -5,6 +5,47 @@ include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_colormap_cache/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline_v1/Proof.cmake")
 get_property(simulations GLOBAL PROPERTY DOOM_CPU_TEST_SIMULATIONS)
+add_test(
+    NAME arty_a7.rom
+    COMMAND
+        "${CMAKE_COMMAND}" "-DWORK=${PROJECT_BINARY_DIR}/targets/test-fpga-rom" -P
+        "${CMAKE_CURRENT_LIST_DIR}/cmake/FpgaRom.cmake"
+)
+add_custom_target(
+    check-arty-a7-lights
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R "^arty_a7[.](lights|packaging)$"
+    DEPENDS arty-a7-lights-sim arty-a7-lights-synth
+    USES_TERMINAL
+    VERBATIM
+)
+add_custom_target(
+    check-arty-a7
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R "^(arty_a7[.]|(rtl[.])?firmware[.]uart-echo$)"
+    DEPENDS
+        arty-a7-lights-sim
+        arty-a7-lights-synth
+        arty-a7-sim
+        arty-a7-synth
+        rd32-interpreter
+        rd32i-sim
+    USES_TERMINAL
+    VERBATIM
+)
+
+include("${CMAKE_CURRENT_LIST_DIR}/rtl/Ddr3Tests.cmake")
+add_custom_target(
+    check-arty-a7-ddr3
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R "^(ddr3_|arty_a7[.]packaging)"
+    DEPENDS ddr3-bench-sim ddr3-console-sim ddr3-controller-test-inputs
+    USES_TERMINAL
+    VERBATIM
+)
 add_executable(spi-lcd-test "${CMAKE_CURRENT_LIST_DIR}/software/spi_lcd.cpp")
 target_link_libraries(spi-lcd-test PRIVATE rd32-sim-io)
 set_target_properties(
@@ -69,6 +110,7 @@ get_property(rtl_proofs GLOBAL PROPERTY DOOM_CPU_RTL_PROOFS)
 add_dependencies(
     check-project
     interpreter-test-inputs
+    ddr3-controller-test-inputs
     ${simulations}
     rtl-firmware-test-inputs
     doom-test-inputs
@@ -161,7 +203,7 @@ string(
     CONCAT host_tests
     "^("
     "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
-    "texel_pipeline[.]register_map|synthesis[.]memory_macro[.]|"
+    "arty_a7[.](rom|packaging)$|ddr3_host[.]|texel_pipeline[.]register_map|synthesis[.]memory_macro[.]|"
     "physical[.]|toolchain[.]configure-recovery|viewer[.])"
 )
 add_custom_target(
