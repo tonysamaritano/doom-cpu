@@ -1,6 +1,9 @@
 reg started = 0;
 always @(posedge clk)
 begin
+    // Request cancellation must coincide exactly with architectural flush,
+    // including a fault taking priority over a coincident interrupt.
+    assert (flush == ((live && (fault || repair)) || irq_take));
     started <= 1;
     if (!started)
         assume (reset);

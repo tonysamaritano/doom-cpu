@@ -115,7 +115,7 @@ class Board
     Soc &soc;
     const std::vector<unsigned> edges = clock_schedule();
     size_t index = 0;
-    uint64_t cycles = 0, draws = 0;
+    uint64_t cycles = 0, retired = 0, draws = 0;
     uint32_t last_pc = 0;
     bool allow_halt = false;
     static constexpr unsigned bit = UART_CLKS_PER_BIT;
@@ -149,7 +149,10 @@ class Board
             if (rising & graphics)
                 draws += soc.sim_draw;
             if ((rising & cpu) && soc.retire_valid)
+            {
+                ++retired;
                 last_pc = soc.retire_pc;
+            }
             soc.clk = (rising & cpu) != 0;
             soc.gfx_clk = (rising & graphics) != 0;
             soc.mem_clk = (rising & memory) != 0;
@@ -338,7 +341,11 @@ class Board
     {
         // V waits for an ACK after each digest. T streams only frame markers.
         std::array<uint32_t, 3> expected{};
-        std::array<uint64_t, 40> markers{};
+        struct Marker
+        {
+            uint64_t clocks, instructions;
+        };
+        std::array<Marker, 40> markers{};
         const unsigned limit = reference ? expected.size() : markers.size();
         if (reference)
         {
@@ -366,7 +373,7 @@ class Board
             expect("F", 1'500'000'000);
             unsigned number = receive();
             number |= unsigned(receive()) << 8;
-            markers[frame - 1] = cycles;
+            markers[frame - 1] = {cycles, retired};
             if (number != frame)
                 fail("Unexpected DEMO1 frame number");
             check_execution();
@@ -398,10 +405,17 @@ class Board
         // the fixed serial latency of the frame marker.
         for (unsigned last : {12u, limit})
         {
-            const auto elapsed = markers[last - 1] - markers.front();
+            const auto elapsed =
+                markers[last - 1].clocks - markers.front().clocks;
+            const auto count =
+                markers[last - 1].instructions - markers.front().instructions;
+            if (!count)
+                fail("No retirement between frame markers");
             std::printf("TP1 DEMO1 frames 2-%u, %" PRIu64
-                        " CPU clocks over %u frames, %.3f clocks/frame\n",
-                        last, elapsed, last - 1, double(elapsed) / (last - 1));
+                        " CPU clocks over %u frames, %.3f clocks/frame, "
+                        "%" PRIu64 " retired, %.6f CPI\n",
+                        last, elapsed, last - 1, double(elapsed) / (last - 1),
+                        count, double(elapsed) / count);
         }
     }
 

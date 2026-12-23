@@ -21,15 +21,16 @@ module risc_doom_commit
     reg [31 : 0] trap_vector, trap_pc, trap_cause, trap_value;
     wire system_op = unit_class == `RD_CLASS_SYSTEM;
     wire returning = system_op && operation == `RD_OP_TRET;
-    wire illegal =
-             unit_class == `RD_CLASS_ILLEGAL || (returning && !trap_active);
+    wire invalid_opcode = unit_class == `RD_CLASS_ILLEGAL;
+    wire illegal = invalid_opcode || (returning && !trap_active);
     wire [31 : 0] target = returning ? trap_pc : value;
     wire transfer = taken || returning;
     wire prediction = unit_class == `RD_CLASS_BRANCH && predicted;
     wire repair = returning || (taken != prediction);
     wire [31 : 0] repair_pc = prediction && !taken ? sequential_pc : target;
     wire bad_target = transfer && target[1 : 0] != 0;
-    wire fault = illegal || data_misaligned || data_access_fault || bad_target;
+    wire data_fault = data_misaligned || data_access_fault;
+    wire fault = illegal || data_fault || bad_target;
     wire live = valid && !reset && !halted;
     assign retire_valid = live && !fault;
     assign wb_write = retire_valid && rd != 0;
@@ -44,11 +45,17 @@ module risc_doom_commit
     // request reaches WB before the interrupt may flush any younger work.
     assign irq_waiting =
                !reset && !halted && !trap_active && irq_external && irq_enabled;
-    wire irq_take = irq_waiting && !irq_defer && !(live && fault);
+    wire irq_boundary = irq_waiting && !irq_defer;
+    wire irq_take = irq_boundary && !(live && fault);
     assign sequential_pc = pc + 32'd4;
     wire [31 : 0] resume_pc =
                       retire_valid ? (transfer ? target : sequential_pc) : pc;
-    assign flush = (live && (fault || repair)) || irq_take;
+    // Every TRET flushes, even when it faults. A fault and an eligible
+    // interrupt both flush. Keep handler priority and the trap PC mux off
+    // the path that cancels younger requests on this edge.
+    wire cancel = repair || invalid_opcode || data_fault ||
+                  (taken && value[1 : 0] != 0);
+    assign flush = (live && cancel) || irq_boundary;
     assign redirect_valid = flush && !(live && fault && trap_active);
     assign redirect_pc = (live && fault) || irq_take ? handler_pc : repair_pc;
 

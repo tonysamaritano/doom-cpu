@@ -201,6 +201,36 @@ void protocol(Vrisc_doom_muldiv &dut)
     tick(dut);
     require(!dut.done && dut.req_ready, "Queued request must complete once");
 
+    if (TEST_DFIX)
+    {
+        const Request positive{FixDiv, 0x40000000, 1};
+        const Request negative{FixDiv, 0xc0000000, 1};
+        // Hold a clamp through backpressure, then accept opposite clamps on
+        // consecutive edges. Each result belongs to the preceding acceptance.
+        accept(dut, mul);
+        drive(dut, positive);
+        await_result(dut, mul);
+        accept(dut, positive);
+        drive(dut, negative);
+        await_result(dut, positive);
+        accept(dut, negative);
+        dut.req_valid = 0;
+        drive(dut, positive);
+        await_result(dut, negative);
+        tick(dut);
+        require(!dut.done && dut.req_ready,
+                "An unaccepted clamp must not complete");
+
+        // Reset suppresses both the current completion and the next offer.
+        accept(dut, positive);
+        drive(dut, negative);
+        reset(dut);
+        tick(dut);
+        require(!dut.done && dut.req_ready,
+                "Canceled clamps must not reappear after reset");
+        check(dut, negative);
+    }
+
     for (const Request request : {mul, div})
         for (const unsigned elapsed :
              {0u, latency(request) / 2, latency(request) - 1, latency(request)})
