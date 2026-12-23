@@ -83,6 +83,7 @@ module risc_doom_core
     localparam PIPELINED_FETCH = `RISC_DOOM_UARCH_FETCH;
     localparam REDIRECT_OFFER = `RISC_DOOM_UARCH_REDIRECT_OFFER;
     risc_doom_fetch #(.RESET_PC(RESET_PC),
+                      .DEPTH(`RISC_DOOM_UARCH_FETCH_DEPTH),
                       .PIPELINED(PIPELINED_FETCH),
                       .REDIRECT_OFFER(REDIRECT_OFFER))
         fetch(.clk(clk),

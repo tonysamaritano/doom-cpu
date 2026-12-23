@@ -85,6 +85,37 @@ Moving the stack saved 8.00 ms per frame in software and 5.81 ms with TP1. With 
 
 The verified and timed software guest SHA-256 prefixes were `0377c6e608ca` with the DDR stack and `3a538ebdcd5d` with the scratch stack. TP1 used `41b4dbf8612f` and `3efa1d4a696b`, respectively. Only the initial stack pointer and heap limit changed in the two guest binaries. All four ran on bitstream `86f9b9453221`. The digest stream matched the pinned native reference `45559a1c5a3e`.
 
+## Increasing the fetch window
+
+An instruction cache hit takes four CPU clocks from request to delivery. Fetch can reuse a credit on the following clock. The original two credits thus limited sequential throughput even on hits. The Arty DDR profile uses five, the smallest window that can sustain one request per clock with this return path. Other core profiles still default to two.
+
+The table shows mean CPU clocks per frame in Verilator using the scratch-stack TP1 guest. Each depth matched the native digests for the first 40 frames in a separate check. Depth 2 reproduced the original per-frame clocks. Depth 4 recovered 89.8% of the clock savings at depth 5.
+
+| Fetch credits | Frames 2–12 | Frames 2–40 | Clocks saved over frames 2–40 |
+|---:|---:|---:|---:|
+| 2 | 1,847,038 | 1,708,356 | — |
+| 3 | 1,727,658 | 1,592,891 | 6.76% |
+| 4 | 1,685,439 | 1,552,754 | 9.11% |
+| 5 | 1,667,002 | 1,535,076 | 10.14% |
+
+To repeat a row, select `fetch_depth` on `rd32imd-arty-ddr` in [RiscDoomCore.cmake](../../cmake/designs/RiscDoomCore.cmake) and run `cmake --build --preset default --target benchmark-arty-demo1-tp1`. The simulator preloads DDR, checks TP1 activity and measures the intervals between UART markers in timed mode. This short prefix is faster than the full demo and the DDR model uses a fixed reply latency. Use the full board playback to judge the 35 FPS target.
+
+## TP1 hardware results
+
+The board ran the same scratch-stack TP1 guest (`3efa1d4a696b`) at 65 MHz CPU, 83⅓ MHz DDR and 25 MHz graphics throughout. Each row includes a separate verification pass with all 5,026 native digests and exact index buffers at frames 1, 40 and 5,026. Timed runs cover 5,025 intervals and compare the final buffer. Each result is one run.
+
+| Cumulative hardware change | Time | ms/frame | FPS | Gain over prior row |
+|---|---:|---:|---:|---:|
+| Two fetch credits | 191.864 s | 38.18 | 26.19 | — |
+| Five fetch credits | 172.025 s | 34.23 | 29.21 | 11.5% |
+
+Routed frequency estimates in MHz indicate timing margin at the configured clocks. The build also checks the delays between clock domains. Resource counts are placed LUTs and equivalent 36 Kib blocks out of 135.
+
+| Design | CPU | DDR | Graphics | LUTs | Blocks | Bitstream SHA-256 prefix |
+|---|---:|---:|---:|---:|---:|---|
+| Two fetch credits | 71.02 | 93.88 | 42.83 | 14,863 | 109 | `86f9b9453221` |
+| Five fetch credits | 68.80 | 95.41 | 38.57 | 14,745 | 109 | `28e827a79ba8` |
+
 ## Reproduce without hardware
 
 ```sh

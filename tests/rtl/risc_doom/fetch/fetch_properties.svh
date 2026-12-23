@@ -3,10 +3,15 @@
 reg started = 0;
 (* anyseq *) reg choose;
 localparam NO_WATCH = 0, WAIT_MEMORY = 1, WAIT_DECODE = 2;
-reg [1 : 0] watch, ahead;
+reg [1 : 0] watch;
+reg [COUNT_BITS - 1 : 0] ahead;
 reg [31 : 0] wanted_pc, wanted_word;
-wire [2 : 0] live_words = reserved - {1'b0, stale};
-wire [2 : 0] older_live = {1'b0, buffered} + {1'b0, ahead} - {1'b0, stale};
+wire [COUNT_BITS : 0] live_words = {1'b0, reserved} - {1'b0, stale};
+wire [COUNT_BITS : 0] older_live = {1'b0, buffered} + {1'b0, ahead} -
+                                   {1'b0, stale};
+// The physical FIFO wraps at the pointer width, even for odd credit limits.
+wire [PTR_BITS - 1 : 0] after_buffer = head + buffered[PTR_BITS - 1 : 0];
+wire [PTR_BITS - 1 : 0] watched_slot = head + ahead[PTR_BITS - 1 : 0];
 
 always @(posedge clk)
 begin
@@ -72,27 +77,29 @@ begin
                        (response && (!fresh || redirect_valid)))))
                 assert (!new_offer);
         end
-        assert ((head ^ tail) == buffered[0]);
+        assert (tail == after_buffer);
+        if (stale != 0)
+            assert (buffered == 0 && !out_valid);
         assert (!stale_offer || held_offer);
         assert (!held_offer || reserved < CAPACITY);
         assert (!held_offer || stale_offer || held_pc == next_pc);
         if (held_offer && stale_offer)
             assert (stale == pending && buffered == 0);
-        assert (next_pc == delivery_pc + {27'd0, live_words, 2'b00});
+        assert (next_pc == delivery_pc + (live_words << 2));
         assert (delivery_pc[1 : 0] == 0);
-        assert (!out_valid || (!reset && !redirect_valid &&
-                               (buffered != 0 ||
-                                (PIPELINED != 0 && response && stale == 0))));
+        assert (out_valid == (!reset && !redirect_valid &&
+                              (buffered != 0 ||
+                               (PIPELINED != 0 && response && stale == 0))));
         if (watch == WAIT_MEMORY)
         begin
             assert (ahead < pending && ahead >= stale);
-            assert (wanted_pc == delivery_pc + {27'd0, older_live, 2'b00});
+            assert (wanted_pc == delivery_pc + (older_live << 2));
         end
         if (watch == WAIT_DECODE)
         begin
             assert (ahead < buffered);
-            assert (wanted_pc == delivery_pc + {28'd0, ahead, 2'b00});
-            assert (wanted_word == words[head ^ ahead[0]]);
+            assert (wanted_pc == delivery_pc + (ahead << 2));
+            assert (wanted_word == words[watched_slot]);
         end
         if (!reset && $past(req_valid && !req_ready))
             assert (req_valid && req_addr == $past(req_addr));
@@ -100,7 +107,12 @@ begin
             assert (out_valid && {out_pc, out_instruction} ==
                                      $past({out_pc, out_instruction}));
         if (!$past(reset) && $past(redirect_valid))
+        begin
             assert (delivery_pc == $past(redirect_pc));
+            // Only a new target accepted on the redirect edge may be live.
+            assert (buffered == 0);
+            assert (stale + $past(accepted && !discard_offer) == pending);
+        end
         if (!$past(reset) && $past(consume))
             assert (delivery_pc == $past(delivery_pc) + 4);
     end

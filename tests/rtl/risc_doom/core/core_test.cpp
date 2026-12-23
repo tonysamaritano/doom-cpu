@@ -1620,7 +1620,9 @@ class CoreTest
         {
             reset_address_reads += address == 0;
             const auto it = instructions.find(address);
-            expect(instruction_responses.size() < (TEST_UARCH_FETCH ? 2u : 1u),
+            constexpr unsigned credits =
+                TEST_UARCH_FETCH ? TEST_UARCH_FETCH_DEPTH : 1;
+            expect(instruction_responses.size() < credits,
                    "instruction port exceeded its credits");
             instruction_responses.push_back(
                 {cycle + (fast_fetch ? 1u : 3u),

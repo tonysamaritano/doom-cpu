@@ -102,6 +102,14 @@ block()
             USES_TERMINAL
             VERBATIM
         )
+        add_custom_target(
+            benchmark-arty-demo1-tp1
+            COMMAND "${sim_dir}/arty-e1m1-game-sim/app/arty_e1m1_sim" --demo1-timed "${demo}"
+            WORKING_DIRECTORY "${rom_dir}"
+            DEPENDS arty-e1m1-game-sim arty-demo1-game-tp1 arty-e1m1-rom
+            USES_TERMINAL
+            VERBATIM
+        )
         get_target_property(cpu_game arty-e1m1-game DOOM_CPU_FIRMWARE_ROM)
         get_target_property(game arty-e1m1-game-tp1 DOOM_CPU_FIRMWARE_ROM)
         set(reference "${sim_dir}/arty-e1m1-reference/frame.idx")

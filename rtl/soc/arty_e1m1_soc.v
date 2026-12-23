@@ -76,7 +76,10 @@ module arty_e1m1_soc
 
     reg fetching;
     reg [31 : 0] pc;
-    reg [1 : 0] filling;
+    // Cover the entire fetch window, including stale DDR replies that
+    // must drain before handing the instruction port back to the ROM.
+    localparam integer FILL_BITS = $clog2(`RISC_DOOM_UARCH_FETCH_DEPTH + 1);
+    reg [FILL_BITS - 1 : 0] filling;
     reg write;
     reg [31 : 0] address, data;
     reg [3 : 0] mask;

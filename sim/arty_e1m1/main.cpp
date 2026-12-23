@@ -334,25 +334,30 @@ class Board
         expect("+");
     }
 
-    void check_demo1(const std::filesystem::path &reference)
+    void check_demo1(const char *reference)
     {
-        // Request a short prefix of the same stream used on the board.
-        // Each ACK releases the guest to overwrite the current frame.
-        constexpr uint16_t limit = 3;
-        std::ifstream hashes(reference / "hashes.bin", std::ios::binary);
-        std::array<uint32_t, limit> expected{};
-        for (auto &hash : expected)
+        // V waits for an ACK after each digest. T streams only frame markers.
+        std::array<uint32_t, 3> expected{};
+        std::array<uint64_t, 40> markers{};
+        const unsigned limit = reference ? expected.size() : markers.size();
+        if (reference)
         {
-            std::array<uint8_t, 4> bytes;
-            if (!hashes.read(reinterpret_cast<char *>(bytes.data()),
-                             bytes.size()))
-                fail("Missing or truncated DEMO1 hashes.bin");
-            for (unsigned i = 0; i < bytes.size(); ++i)
-                hash |= uint32_t(bytes[i]) << (8 * i);
+            std::ifstream hashes(std::filesystem::path(reference) /
+                                     "hashes.bin",
+                                 std::ios::binary);
+            for (auto &hash : expected)
+            {
+                std::array<uint8_t, 4> bytes;
+                if (!hashes.read(reinterpret_cast<char *>(bytes.data()),
+                                 bytes.size()))
+                    fail("Missing or truncated DEMO1 hashes.bin");
+                for (unsigned i = 0; i < bytes.size(); ++i)
+                    hash |= uint32_t(bytes[i]) << (8 * i);
+            }
         }
 
         expect("DEMO1\n", 1'500'000'000);
-        send('V');
+        send(reference ? 'V' : 'T');
         send(limit & 0xff);
         send(limit >> 8);
         uint64_t previous_draws = 0;
@@ -361,24 +366,43 @@ class Board
             expect("F", 1'500'000'000);
             unsigned number = receive();
             number |= unsigned(receive()) << 8;
-            const auto digest = receive_word();
-            if (number != frame || digest != expected[frame - 1])
-            {
-                std::fprintf(stderr,
-                             "Expected frame %u (%08x), got %u (%08x)\n", frame,
-                             expected[frame - 1], number, digest);
-                fail("DEMO1 frame mismatch");
-            }
+            markers[frame - 1] = cycles;
+            if (number != frame)
+                fail("Unexpected DEMO1 frame number");
             check_execution();
             if (draws == previous_draws)
                 fail("No TP1 writes for DEMO1 frame");
             previous_draws = draws;
-            send('.');
+            if (reference)
+            {
+                const auto digest = receive_word();
+                if (digest != expected[frame - 1])
+                {
+                    std::fprintf(stderr, "Frame %u expected %08x, got %08x\n",
+                                 frame, expected[frame - 1], digest);
+                    fail("DEMO1 frame mismatch");
+                }
+                send('.');
+            }
         }
         expect("DONE\n");
         progress();
-        std::printf("Verified %u TP1 DEMO1 frame digests over UART\n",
-                    unsigned(limit));
+        if (reference)
+        {
+            std::printf("Verified %u TP1 DEMO1 frame digests over UART\n",
+                        limit);
+            return;
+        }
+
+        // Subtract matching UART stop-bit samples to exclude startup and
+        // the fixed serial latency of the frame marker.
+        for (unsigned last : {12u, limit})
+        {
+            const auto elapsed = markers[last - 1] - markers.front();
+            std::printf("TP1 DEMO1 frames 2-%u, %" PRIu64
+                        " CPU clocks over %u frames, %.3f clocks/frame\n",
+                        last, elapsed, last - 1, double(elapsed) / (last - 1));
+        }
     }
 
     void check(const Frame &expected, bool smoke, bool require_tp1)
@@ -432,13 +456,17 @@ int main(int argc, char **argv)
     const bool game =
         (argc == 4 || require_tp1) && std::string_view(argv[1]) == "--game";
     const bool demo1 = argc == 4 && std::string_view(argv[1]) == "--demo1";
-    if (!(smoke && RESET_PC == 0) && !((game || demo1) && RESET_PC == DDR_BASE))
+    const bool timed =
+        argc == 3 && std::string_view(argv[1]) == "--demo1-timed";
+    if (!(smoke && RESET_PC == 0) &&
+        !((game || demo1 || timed) && RESET_PC == DDR_BASE))
     {
         std::fprintf(stderr, "Usage: %s %s\n", argv[0],
                      RESET_PC == 0
                          ? "--boot-smoke image.bin [--handshake-only]"
                          : "--game image.bin frame.idx [--require-tp1] | "
-                           "--demo1 image.bin reference_dir");
+                           "--demo1 image.bin reference_dir | "
+                           "--demo1-timed image.bin");
         return 1;
     }
     auto image = load_rom(argv[2], IMAGE_SIZE);
@@ -479,8 +507,8 @@ int main(int argc, char **argv)
         board.boot(image, handshake_only);
     else
         board.ddr.preload(image);
-    if (demo1)
-        board.check_demo1(argv[3]);
+    if (demo1 || timed)
+        board.check_demo1(demo1 ? argv[3] : nullptr);
     else if (!handshake_only)
         board.check(expected, smoke, require_tp1);
     soc.final();

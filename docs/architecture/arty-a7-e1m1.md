@@ -50,6 +50,8 @@ The guest checks `gametic == 1`, episode 1, map 1 and active level play with dem
 
 The [linker views](../../cmake/designs/ArtyE1M1Map.cmake) describe two programs on one [SoC](../../rtl/soc/arty_e1m1_soc.v). The ROM treats the application region as writable. The application treats it as immutable. A data store does not invalidate an instruction line, so code must remain unchanged from launch until reset.
 
+The `rd32imd-arty-ddr` core keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. The SoC counts accepted cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to ROM.
+
 The CPU has separate 64 KiB instruction and 32 KiB data caches. A miss transfers a stable request across clocks and issues four consecutive 128-bit DDR reads for a 64-byte cache line. Ordered replies fill the cache via its memory-clock port. A synchronized acknowledgement publishes the line and permits replay. The data cache writes through with byte enables. Cache hits and refills are counted independently of retirement, including speculative instruction requests.
 
 The [graphics bridge](../../rtl/soc/arty_graphics.v) transfers one ordered CPU access at a time. TP1 and graphics SRAM run together at 25 MHz. The CPU scratch RAM and caches stay outside that arbitration path. The [DDR controller](arty-a7-ddr3.md) runs at 83⅓ MHz with a 333⅓ MHz memory clock. The route gate checks every reported clock and requires bounded CPU-to-memory and CPU-to-graphics crossings in both directions. Timing estimates alone cannot establish metastability margins, DDR eye width or board stability across operating conditions.
@@ -64,7 +66,7 @@ Counters start at the first retired DDR instruction and freeze on the first coun
 
 ## Measured behavior
 
-The routed 100T build uses 100 RAMB36E1 and 18 RAMB18E1 primitives, equivalent to 109 of 135 full blocks. CPU, DDR controller and graphics clocks run at 65, 83⅓ and 25 MHz. With seed 4, the routed estimates are 71.02, 93.88 and 42.83 MHz respectively. A second placement at seed 6 also met all three targets. The board checks the first frame at the configured rates. The estimates do not qualify operation at the higher rates.
+The original two-slot 100T build used 100 RAMB36E1 and 18 RAMB18E1 primitives, equivalent to 109 of 135 full blocks. CPU, DDR controller and graphics clocks run at 65, 83⅓ and 25 MHz. With seed 4, the original routed estimates were 71.02, 93.88 and 42.83 MHz respectively. A second placement at seed 6 also met all three targets. The board checks the first frame at the configured rates. The estimates do not qualify operation at the higher rates. See [DEMO1](arty-a7-demo1.md) for the subsequent hardware measurements.
 
 ### Is instruction capacity the bottleneck?
 

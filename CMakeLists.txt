@@ -56,6 +56,13 @@ doom_cpu_add_simulation(
     DESIGN risc_doom_fetch
     CONFIG redirect-next-cycle
 )
+foreach(depth IN LISTS RISC_DOOM_EXTENDED_FETCH_DEPTHS)
+    doom_cpu_add_simulation(
+        risc-doom-fetch-depth-${depth}-sim
+        DESIGN risc_doom_fetch
+        CONFIG depth-${depth}
+    )
+endforeach()
 foreach(config IN ITEMS serial serial-next-cycle)
     doom_cpu_add_simulation(risc-doom-fetch-${config}-sim DESIGN risc_doom_fetch CONFIG ${config})
 endforeach()
