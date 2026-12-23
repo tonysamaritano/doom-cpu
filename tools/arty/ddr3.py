@@ -2,12 +2,13 @@
 
 from datetime import datetime, timezone
 import hashlib
-import json
 from pathlib import Path
 from statistics import mean, median
 from struct import Struct
 import time
 from typing import NamedTuple
+
+import results
 
 
 TARGET = Path(__file__).resolve().parents[2] / "build/targets/arty-a7-100t-ddr3"
@@ -119,47 +120,51 @@ def measurement(state):
     }
 
 
-def run(port, count=None):
-    bit = TARGET / "arty-a7-100t-ddr3.bit"
-    digest = hashlib.sha256(bit.read_bytes()).hexdigest()
-    # Opening UART B can reset the board via JP2.
-    time.sleep(0.15)
-    port.reset_input_buffer()
-    state = wait_for(port)
-    trials = []
-    for _ in range(3 if count is None else count):
-        port.write(b"D")
-        state = wait_for(port, (state.run_id + 1) & 0xFF)
-        trials.append(measurement(state))
-
-    # Publish only after all full-memory checks pass. UART time is excluded.
-    summary = {
-        "median_write_MB_s": median(t["write_MB_s"] for t in trials),
-        "median_read_MB_s": median(t["read_MB_s"] for t in trials),
-        "mean_latency_ns": mean(t["mean_latency_ns"] for t in trials),
-    }
-    report = {
-        "utc": datetime.now(timezone.utc).isoformat(),
-        "bit_sha256": digest,
-        "uart": port.name,
-        "cycle_ns": CYCLE_NS,
-        "bytes_per_direction": BYTES_PER_DIRECTION,
-        "scattered_reads": SCATTERED_READS,
-        "trials": trials,
-        **summary,
-    }
+def run(port, count=None, *, hardware=None):
+    if hardware is None:
+        bit = TARGET / "arty-a7-100t-ddr3.bit"
+        hardware = {
+            "target": bit.stem,
+            "bit_sha256": hashlib.sha256(bit.read_bytes()).hexdigest(),
+            "programming_verified": False,
+        }
     path = TARGET / "hardware-ddr3.json"
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(report, indent=2) + "\n")
-    temp.replace(path)
-    for t in trials:
+    with results.Run(TARGET / "hardware-ddr3", hardware, receipt=path) as run:
+        report = measure(port, 3 if count is None else count)
+        run.publish(report)
+    for t in report["trials"]:
         print(
             f"DDR3 run {t['run_id']} passed, write {t['write_MB_s']:.2f} MB/s, "
             f"read {t['read_MB_s']:.2f} MB/s, mean scattered read {t['mean_latency_ns']:.2f} ns"
         )
     print(
-        f"DDR3 median write {summary['median_write_MB_s']:.2f} MB/s, "
-        f"median read {summary['median_read_MB_s']:.2f} MB/s, "
-        f"mean scattered read {summary['mean_latency_ns']:.2f} ns"
+        f"DDR3 median write {report['median_write_MB_s']:.2f} MB/s, "
+        f"median read {report['median_read_MB_s']:.2f} MB/s, "
+        f"mean scattered read {report['mean_latency_ns']:.2f} ns"
     )
     print(f"Saved {path}")
+
+
+def measure(port, count):
+    # Opening UART B can reset the board via JP2.
+    time.sleep(0.15)
+    port.reset_input_buffer()
+    state = wait_for(port)
+    trials = []
+    for _ in range(count):
+        port.write(b"D")
+        state = wait_for(port, (state.run_id + 1) & 0xFF)
+        trials.append(measurement(state))
+
+    # Publish only after all full-memory checks pass. UART time is excluded.
+    return {
+        "utc": datetime.now(timezone.utc).isoformat(),
+        "uart": port.name,
+        "cycle_ns": CYCLE_NS,
+        "bytes_per_direction": BYTES_PER_DIRECTION,
+        "scattered_reads": SCATTERED_READS,
+        "trials": trials,
+        "median_write_MB_s": median(t["write_MB_s"] for t in trials),
+        "median_read_MB_s": median(t["read_MB_s"] for t in trials),
+        "mean_latency_ns": mean(t["mean_latency_ns"] for t in trials),
+    }

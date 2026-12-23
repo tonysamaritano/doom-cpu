@@ -113,6 +113,7 @@ function(
     ExternalProject_Get_Property(openxc7 SOURCE_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(verify "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/xc7/verify.py")
+    set(package "${PROJECT_SOURCE_DIR}/tools/arty/results.py")
     set(bin "${SOURCE_DIR}/bin")
     set(db "${SOURCE_DIR}/share/nextpnr/external/prjxray-db/artix7")
     set(out "${PROJECT_BINARY_DIR}/targets/${target}")
@@ -132,6 +133,8 @@ function(
     set(placement "")
     if(DEFINED ROUTE_SEED)
         list(APPEND placement --seed "${ROUTE_SEED}")
+    else()
+        set(ROUTE_SEED default)
     endif()
     if(DEFINED ROUTE_TIMING_WEIGHT)
         list(APPEND placement --placer-heap-timingweight "${ROUTE_TIMING_WEIGHT}")
@@ -182,7 +185,7 @@ function(
         VERBATIM
     )
     add_custom_command(
-        OUTPUT "${out}/${target}.bit"
+        OUTPUT "${out}/${target}.bit" "${out}/image.json"
         BYPRODUCTS "${out}/design.frames" "${out}/decoded.frames" ${verify_io}
         COMMAND "${bin}/fasm2frames" --part "${part}" --db-root "${db}" design.fasm design.frames
         COMMAND
@@ -192,6 +195,9 @@ function(
             "${bin}/bitread" --part_file "${db}/${part}/part.yaml" -o decoded.frames
             "${target}.tmp.bit"
         COMMAND "${Python3_EXECUTABLE}" -B "${verify}" ${clock_args}
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${package}" "${target}.tmp.bit" "${target}" "${part}"
+            "${ROUTE_SEED}" "${netlist}"
         COMMAND "${CMAKE_COMMAND}" -E rename "${target}.tmp.bit" "${target}.bit"
         WORKING_DIRECTORY "${out}"
         DEPENDS
@@ -199,9 +205,10 @@ function(
             "${out}/design.fasm"
             "${out}/route.json"
             "${verify}"
+            "${package}"
             ${ROUTE_VERIFY_IO}
             "${SOURCE_DIR}/BUILD-INFO.json"
         VERBATIM
     )
-    add_custom_target(${target} DEPENDS "${out}/${target}.bit")
+    add_custom_target(${target} DEPENDS "${out}/${target}.bit" "${out}/image.json")
 endfunction()

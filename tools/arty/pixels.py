@@ -8,6 +8,8 @@ from statistics import median
 from struct import iter_unpack
 import time
 
+import results
+
 
 TARGETS = Path(__file__).resolve().parents[2] / "build/targets"
 WIDTH, HEIGHT = 320, 200
@@ -119,17 +121,37 @@ def summarize(intervals, passes):
     }
 
 
-def run(port, count=None, *, tp1=False):
+def run(port, count=None, *, tp1=False, hardware=None):
     trials = 3 if count is None else count
     target = TARGETS / ("arty-a7-100t-tp1" if tp1 else "arty-a7-100t-pixels")
-    bit = target / f"{target.name}.bit"
+    if hardware is None:
+        bit = target / f"{target.name}.bit"
+        hardware = {
+            "target": target.name,
+            "bit_sha256": hashlib.sha256(bit.read_bytes()).hexdigest(),
+            "clocks_mhz": json.loads((target / "route.json").read_text())["fmax"],
+            "programming_verified": False,
+        }
+    out = target / "benchmark"
+    with results.Run(out, hardware) as run:
+        constraint = hardware["clocks_mhz"]["clk"]["constraint"]
+        report, frames = measure(port, trials, tp1, constraint)
+        run.publish(report, frames)
+    for result in report["modes"].values():
+        print(
+            f"{result['name']} median {result['median_ms_per_frame']:.3f} ms/pass "
+            f"({result['min_ms_per_frame']:.3f}–{result['max_ms_per_frame']:.3f}), "
+            f"{result['MPix_s']:.2f} MPix/s, {result['passes_s']:.2f} passes/s, "
+            f"{result['percent_35_hz']:.1f}% of 35 Hz or {result['percent_60_hz']:.1f}% of 60 Hz"
+        )
+    print(f"Saved verified frames and {out / 'receipt.json'}")
+
+
+def measure(port, trials, tp1, constraint):
     modes = TP1_MODES if tp1 else MODES
     render = tp1_reference if tp1 else reference
-    constraint = json.loads((target / "route.json").read_text())["fmax"]["clk"]["constraint"]
     report = {
         "utc": datetime.now(timezone.utc).isoformat(),
-        "target": target.name,
-        "bit_sha256": hashlib.sha256(bit.read_bytes()).hexdigest(),
         "uart": port.name,
         "clock_constraint_mhz": constraint,
         "width": WIDTH,
@@ -155,30 +177,15 @@ def run(port, count=None, *, tp1=False):
                 trial(port, mode, passes, checksum, constraint, pixels_per_clock)
                 for _ in range(trials)
             ]
-            frames[mode] = readback(port, mode, expected)
+            frame = readback(port, mode, expected)
+            frames[f"{mode}.bin"] = frame
             report["modes"][mode] = {
                 "name": name,
                 "final_word_digest": f"{checksum:08x}",
-                "frame_sha256": hashlib.sha256(frames[mode]).hexdigest(),
+                "frame_sha256": hashlib.sha256(frame).hexdigest(),
                 **summarize(intervals, passes),
             }
     finally:
         port.timeout = previous
 
-    # Publish only after every digest and full readback passes.
-    out = target / "benchmark"
-    out.mkdir(exist_ok=True)
-    for mode, data in frames.items():
-        (out / f"{mode}.bin").write_bytes(data)
-    path = out / "receipt.json"
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    temp.replace(path)
-    for result in report["modes"].values():
-        print(
-            f"{result['name']} median {result['median_ms_per_frame']:.3f} ms/pass "
-            f"({result['min_ms_per_frame']:.3f}–{result['max_ms_per_frame']:.3f}), "
-            f"{result['MPix_s']:.2f} MPix/s, {result['passes_s']:.2f} passes/s, "
-            f"{result['percent_35_hz']:.1f}% of 35 Hz or {result['percent_60_hz']:.1f}% of 60 Hz"
-        )
-    print(f"Saved verified frames and {path}")
+    return report, frames

@@ -7,6 +7,8 @@ import subprocess
 import sys
 import time
 
+import results
+
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
@@ -192,10 +194,13 @@ def run(args):
         cable = detect(serial)
         target = IMAGES[image]
         bit = ROOT / "build/targets" / target / f"{target}.bit"
-        print(f"Loading {bit.name} into FPGA SRAM", flush=True)
+        out = bit.parent / "hardware"
+        bit, hardware = results.snapshot(bit)
+        print(f"Loading {target} into FPGA SRAM", flush=True)
         status = loader(*cable, "--write-sram", bit)
         if not re.search(r"\binit 1 done 1\s*$", status, re.MULTILINE):
             raise RuntimeError(f"Missing FPGA INIT/DONE confirmation\n{status}")
+        hardware["programming_verified"] = True
         if image == "lights":
             print(
                 "Look for LD4 through LD7 chasing. Hold RESET to light all four.",
@@ -227,27 +232,41 @@ def run(args):
                         frames=args.frames or demo1.TICS,
                         lcd_mode=args.lcd_mode,
                         lcd_speed=args.lcd_speed,
+                        hardware=hardware,
+                        ask_panel=args.ask_panel,
                     )
                 else:
                     import e1m1
 
-                    e1m1.run(port, program, expected, out, bars=image == "lcd-bars")
+                    e1m1.run(
+                        port,
+                        program,
+                        expected,
+                        out,
+                        bars=image == "lcd-bars",
+                        hardware=hardware,
+                        ask_panel=args.ask_panel,
+                    )
                 return
             if image in ("pixels", "tp1"):
                 import pixels
 
-                pixels.run(port, args.trials, tp1=image == "tp1")
+                pixels.run(port, args.trials, tp1=image == "tp1", hardware=hardware)
                 return
             if image == "ddr3":
                 import ddr3
 
-                ddr3.run(port, args.trials)
+                ddr3.run(port, args.trials, hardware=hardware)
                 return
-            check_uart(port, image)
-            if args.mode in ("all", "rd32imd"):
-                port.close()
-                port.open()
-                check_uart(port, image, extended=True)
+            with results.Run(out, hardware) as run:
+                check_uart(port, image)
+                checks = ["uart"]
+                if args.mode in ("all", "rd32imd"):
+                    port.close()
+                    port.open()
+                    check_uart(port, image, extended=True)
+                    checks.append("extended_uart_after_reopen")
+                run.publish({"mode": image, "uart": path, "baud": baud, "checks": checks})
         if image == "lights" and args.mode == "all":
             time.sleep(3)
 
@@ -287,6 +306,11 @@ def parse_args(argv=None):
         choices=demo1.LCD_SPEEDS,
         help="demo1-lcd clocks SPI at 8.125, 16.25, or 32.5 MHz (default)",
     )
+    parser.add_argument(
+        "--ask-panel",
+        action="store_true",
+        help="ask whether the image stayed visible after lcd-bars or demo1-lcd (default unknown)",
+    )
     args = parser.parse_args(argv)
     if (args.timed or args.frames) and args.mode not in DEMO1_MODES:
         parser.error("--timed and --frames require demo1, demo1-cpu or demo1-lcd")
@@ -295,6 +319,8 @@ def parse_args(argv=None):
         args.lcd_speed = args.lcd_speed or "fast"
     elif args.lcd_mode or args.lcd_speed:
         parser.error("--lcd-mode and --lcd-speed require demo1-lcd")
+    if args.ask_panel and args.mode not in LCD_GUESTS:
+        parser.error("--ask-panel requires lcd-bars or demo1-lcd")
     if args.trials is not None and (args.mode not in ("pixels", "tp1", "ddr3") or args.trials < 1):
         parser.error("--trials requires pixels, tp1 or ddr3 mode and a positive integer")
     return args

@@ -2,12 +2,12 @@
 
 from datetime import datetime, timezone
 import hashlib
-import json
 import struct
 import time
 
 import e1m1
 import pixels
+import results
 
 
 TICS = 5026
@@ -101,7 +101,19 @@ def playback(port, out, frames, timed, digests, snapshots, prefix):
     return summary, raw_frames
 
 
-def run(port, image, reference, out, *, timed=False, frames=TICS, lcd_mode=None, lcd_speed=None):
+def run(
+    port,
+    image,
+    reference,
+    out,
+    *,
+    hardware=None,
+    ask_panel=False,
+    timed=False,
+    frames=TICS,
+    lcd_mode=None,
+    lcd_speed=None,
+):
     """Upload the DDR guest and record one verified or timed DEMO1 run."""
     if frames not in (40, TICS):
         raise ValueError(f"DEMO1 supports 40 or {TICS} frames")
@@ -120,45 +132,45 @@ def run(port, image, reference, out, *, timed=False, frames=TICS, lcd_mode=None,
     digest = pixels.digest(payload)
     mode = "timed" if timed else "verify"
     out = out / (mode if frames == TICS else f"{mode}-{frames}")
-    old_timeout = port.timeout
-    try:
-        time.sleep(0.25)
-        port.reset_input_buffer()
-        e1m1.wait_for_boot(port)
-        port.timeout = 5
-        print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
-        start = time.monotonic()
-        e1m1.upload(port, payload, digest)
-        load_seconds = time.monotonic() - start
-        print(f"DDR verified ({digest:08x}). Starting DEMO1 {mode}, {frames:,} frames", flush=True)
-        port.timeout = 30
-        report, raw_frames = playback(port, out, frames, timed, digests, snapshots, prefix)
-    finally:
-        port.timeout = old_timeout
+    with results.Run(out, hardware, ask_panel=ask_panel) as run:
+        run.metadata.update(image=image.name, image_sha256=hashlib.sha256(data).hexdigest())
+        old_timeout = port.timeout
+        try:
+            time.sleep(0.25)
+            port.reset_input_buffer()
+            e1m1.wait_for_boot(port)
+            port.timeout = 5
+            print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
+            start = time.monotonic()
+            e1m1.upload(port, payload, digest)
+            load_seconds = time.monotonic() - start
+            print(
+                f"DDR verified ({digest:08x}). Starting DEMO1 {mode}, {frames:,} frames", flush=True
+            )
+            port.timeout = 30
+            report, raw_frames = playback(port, run.path, frames, timed, digests, snapshots, prefix)
+        finally:
+            port.timeout = old_timeout
 
-    report.update(
-        utc=datetime.now(timezone.utc).isoformat(),
-        uart=port.name,
-        baud=port.baudrate,
-        mode=mode,
-        image=image.name,
-        image_bytes=len(data),
-        image_sha256=hashlib.sha256(data).hexdigest(),
-        padded_word_digest=f"{digest:08x}",
-        load_and_verify_s=load_seconds,
-        width=pixels.WIDTH,
-        height=pixels.HEIGHT,
-    )
-    if prefix:
-        report.update(lcd_mode=lcd_mode, lcd_speed=lcd_speed)
-    out.mkdir(parents=True, exist_ok=True)
-    for number, raw in raw_frames.items():
-        name = "frame.idx" if number == frames else f"frame-{number}.idx"
-        (out / name).write_bytes(raw)
-    receipt = out / "receipt.json"
-    temp = receipt.with_suffix(".tmp")
-    temp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    temp.replace(receipt)
+        report.update(
+            utc=datetime.now(timezone.utc).isoformat(),
+            uart=port.name,
+            baud=port.baudrate,
+            mode=mode,
+            image_bytes=len(data),
+            padded_word_digest=f"{digest:08x}",
+            load_and_verify_s=load_seconds,
+            width=pixels.WIDTH,
+            height=pixels.HEIGHT,
+        )
+        if prefix:
+            report.update(lcd_mode=lcd_mode, lcd_speed=lcd_speed)
+        files = {}
+        for number, raw in raw_frames.items():
+            name = "frame.idx" if number == frames else f"frame-{number}.idx"
+            files[name] = raw
+        run.publish(report, files)
+    receipt = run.path / "result.json"
     if timed:
         print(f"{frames - 1:,} intervals in {report['elapsed_s']:.3f} s, {report['fps']:.3f} fps")
     else:

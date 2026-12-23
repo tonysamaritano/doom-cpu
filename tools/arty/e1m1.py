@@ -3,7 +3,6 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
-import json
 from pathlib import Path
 import struct
 import subprocess
@@ -12,6 +11,7 @@ import time
 
 import bringup
 import pixels
+import results
 
 
 BLOCK_BYTES = 4096
@@ -123,7 +123,7 @@ def collect(port, reference, marker):
     return frame, counters
 
 
-def run(port, image, expected, out, *, bars=False):
+def run(port, image, expected, out, *, hardware=None, ask_panel=False, bars=False):
     """Use an already open UART to verify a native frame or a known pattern."""
     data = image.read_bytes()
     if not 0 < len(data) <= MAX_BYTES:
@@ -139,54 +139,50 @@ def run(port, image, expected, out, *, bars=False):
     if len(reference) != pixels.PIXELS:
         raise ValueError(f"Expected {pixels.PIXELS} raw reference bytes, got {len(reference)}")
 
-    old_timeout = port.timeout
-    try:
-        # Opening channel B can reset the board via JP2.
-        time.sleep(0.25)
-        port.reset_input_buffer()
-        wait_for_boot(port)
-        port.timeout = 5
-        print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
-        start = time.monotonic()
-        upload(port, payload, digest)
-        launch = time.monotonic()
-        print(f"DDR verified ({digest:08x}). Waiting for {marker.strip()!r}", flush=True)
-        port.timeout = 300
-        expect(port, marker, "Guest")
-        ready = time.monotonic()
-        port.timeout = 30
-        frame, counters = collect(port, reference, marker)
-    finally:
-        port.timeout = old_timeout
+    with results.Run(out, hardware, ask_panel=ask_panel) as run:
+        run.metadata.update(image=image.name, image_sha256=hashlib.sha256(data).hexdigest())
+        old_timeout = port.timeout
+        try:
+            # Opening channel B can reset the board via JP2.
+            time.sleep(0.25)
+            port.reset_input_buffer()
+            wait_for_boot(port)
+            port.timeout = 5
+            print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
+            start = time.monotonic()
+            upload(port, payload, digest)
+            launch = time.monotonic()
+            print(f"DDR verified ({digest:08x}). Waiting for {marker.strip()!r}", flush=True)
+            port.timeout = 300
+            expect(port, marker, "Guest")
+            ready = time.monotonic()
+            port.timeout = 30
+            frame, counters = collect(port, reference, marker)
+        finally:
+            port.timeout = old_timeout
 
-    report = {
-        "utc": datetime.now(timezone.utc).isoformat(),
-        "uart": port.name,
-        "baud": port.baudrate,
-        "image": image.name,
-        "image_bytes": len(data),
-        "image_sha256": hashlib.sha256(data).hexdigest(),
-        "padded_word_digest": f"{digest:08x}",
-        "load_and_verify_s": launch - start,
-        "launch_to_marker_s": ready - launch,
-        "counters": counters,
-        "cpi": counters["clocks"] / counters["retired"],
-        "frame_sha256": hashlib.sha256(frame).hexdigest(),
-        "width": pixels.WIDTH,
-        "height": pixels.HEIGHT,
-    }
-    if bars:
-        report.update(lcd_mode="classic", lcd_speed="slow")
-        print(
-            "Check the LCD for white, yellow, cyan, green, magenta, red, blue and black "
-            "bars with a black square and white center at the upper left."
-        )
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "frame.idx").write_bytes(frame)
-    receipt = out / "receipt.json"
-    temp = receipt.with_suffix(".tmp")
-    temp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    temp.replace(receipt)
+        report = {
+            "utc": datetime.now(timezone.utc).isoformat(),
+            "uart": port.name,
+            "baud": port.baudrate,
+            "image_bytes": len(data),
+            "padded_word_digest": f"{digest:08x}",
+            "load_and_verify_s": launch - start,
+            "launch_to_marker_s": ready - launch,
+            "counters": counters,
+            "cpi": counters["clocks"] / counters["retired"],
+            "frame_sha256": hashlib.sha256(frame).hexdigest(),
+            "width": pixels.WIDTH,
+            "height": pixels.HEIGHT,
+        }
+        if bars:
+            report.update(lcd_mode="classic", lcd_speed="slow")
+            print(
+                "Check the LCD for white, yellow, cyan, green, magenta, red, blue and black "
+                "bars with a black square and white center at the upper left."
+            )
+        run.publish(report, {"frame.idx": frame})
+    receipt = run.path / "result.json"
     print(f"Verified {len(frame):,} index bytes. Saved {receipt}", flush=True)
     return report
 
