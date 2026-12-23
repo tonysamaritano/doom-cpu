@@ -45,8 +45,8 @@ jobs:
           sudo apt-get install -y bison clang clang-tools m4 make ninja-build patch python3
       - name: Restore pinned Verilator and Yosys installations
         id: rtl-tools
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with: &rtl-cache
           path: |
             build/toolchain/verilator/install
             build/toolchain/yosys/install
@@ -58,6 +58,13 @@ jobs:
             args+=("-DDOOM_CPU_CACHED_RTL_TOOLS=$PWD/build/toolchain")
           fi
           cmake --preset default "${args[@]}"
+      - name: Build pinned RTL tools
+        if: steps.rtl-tools.outputs.cache-hit != 'true'
+        run: cmake --build --preset default --target verilator yosys
+      - name: Save RTL tools before running the regressions
+        if: steps.rtl-tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with: *rtl-cache
       - run: cmake --build --preset default --target check-rtl-ci
       - name: Identify guest compiler inputs
         id: guest
@@ -66,8 +73,8 @@ jobs:
           echo "host=$(clang++ --version | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Restore the RD32I compiler, assembler and linker
         id: guest-tools
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with: &guest-cache
           path: |
             build/toolchain/llvm/bin/clang
             build/toolchain/llvm/bin/clang-[0-9]*
@@ -76,11 +83,16 @@ jobs:
             build/toolchain/llvm/bin/lld
             build/toolchain/llvm/lib/clang
           key: rd32i-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.guest.outputs.host }}-${{ steps.guest.outputs.llvm }}-${{ hashFiles('cmake/LLVM.cmake', 'CMakePresets.json') }}
-      - name: Run Arty boot, data port, LCD bars and board lint
+      - name: Build the pinned guest tools
+        if: steps.guest-tools.outputs.cache-hit != 'true'
         run: |
-          if [[ "${{ steps.guest-tools.outputs.cache-hit }}" == true ]]; then
-            cmake --preset default -DDOOM_CPU_CACHED_GUEST_TOOLS=ON
-          else
-            git submodule update --init --depth 1 -- toolchain/llvm-project
-          fi
+          git submodule update --init --depth 1 -- toolchain/llvm-project
+          cmake --build --preset default --target llvm-mc clang llvm-objcopy lld
+      - name: Save guest tools before running the board regressions
+        if: steps.guest-tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with: *guest-cache
+      - name: Run the board regressions
+        run: |
+          cmake --preset default -DDOOM_CPU_CACHED_GUEST_TOOLS=ON
           cmake --build --preset default --target check-arty-ci
