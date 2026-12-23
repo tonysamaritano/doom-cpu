@@ -24,7 +24,7 @@ The [standalone TP1 benchmark](arty-a7.md#tp1-wall-and-floor-jobs) uses a single
 
 ## CPU address map
 
-Ranges are inclusive byte addresses. The [physical map](../../cmake/designs/ArtyE1M1Map.cmake) supplies the bases and masks for the [SoC decoder](../../rtl/soc/arty_e1m1_soc.v). [Firmware profiles](../../cmake/designs/ArtyE1M1Soc.cmake) select which regions each program names and where it links sections. The two indented DDR allocations below sit inside the 256 MiB window.
+Ranges are inclusive byte addresses. The [physical map](../../cmake/designs/ArtyE1M1Map.cmake) supplies the bases and masks for the [shared CPU decoder](../../rtl/soc/risc_doom_system.v). [Firmware profiles](../../cmake/designs/ArtyE1M1Soc.cmake) select which regions each program names and where it links sections. The two indented DDR allocations below sit inside the 256 MiB window.
 
 The [hardware resolver](../../cmake/Soc.cmake) checks port capacity, selected blocks and top parameters. A program can name an entire endpoint or a registered slice of it. The loader calls the DDR image `GAME` and the guest calls that same allocation `ROM0`. The CPU-only program omits TP1 from its linker view while keeping the same FPGA image. Selecting LCD in a headless view fails configuration.
 

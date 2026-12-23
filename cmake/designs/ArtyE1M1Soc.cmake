@@ -16,7 +16,7 @@ doom_cpu_add_rtl_block(
     SOURCES "../../rtl/soc/arty_e1m1_soc.v"
     HEADERS "${map_dir}/cached_windows.vh"
     INCLUDE_DIRS "${map_dir}"
-    DEPENDS ${arty_core_blocks} arty_cache arty_graphics sram uart
+    DEPENDS ${arty_core_blocks} risc_doom_system arty_cache arty_graphics sram uart
 )
 doom_cpu_add_rtl_block(NAME arty_perf SOURCES "../../rtl/soc/arty_perf.v")
 doom_cpu_add_rtl_block(NAME arty_cached_system DEPENDS arty_e1m1_soc arty_perf)

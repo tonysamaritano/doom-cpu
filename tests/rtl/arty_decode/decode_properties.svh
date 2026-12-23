@@ -29,7 +29,8 @@ wire f_invalid = !(|f_held) || (f_held[6] && write);
 wire f_display = f_held[2] || f_held[5] || f_held[7];
 always @*
 begin
-    assert ({early_ddr, early_graphics, early_scratch} == f_live[3 : 1]);
+    assert (live == f_live && held == f_held && instruction_map == f_pc);
+    assert ({early_ddr, live[GRAPHICS_SLOT], early_scratch} == f_live[3 : 1]);
     assert (f_can_fault == !(|f_live[3 : 1]));
     assert (direct_load == (!store && (f_live[1] || (f_live[3] && d_ready))));
     assert (early == (ready && request && !store));

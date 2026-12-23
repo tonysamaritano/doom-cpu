@@ -27,9 +27,8 @@ module arty_e1m1_soc
     wire [31 : 0] retire_pc;
 `endif
 `include "cached_windows.vh"
-    wire unused_wb_write;
-    wire [4 : 0] unused_wb_rd;
-    wire [31 : 0] unused_wb_data;
+    wire [WINDOW_COUNT - 1 : 0] live, held, instruction_map;
+    reg [31 : 0] pc, address;
     wire fetch, fetch_ready;
     wire [31 : 0] fetch_address;
     wire request, store;
@@ -45,18 +44,11 @@ module arty_e1m1_soc
     wire ready = !reset && (!busy || answered);
     // A load can start its RAM read from the registered MEM address on the
     // request edge. RAM enables ignore the late request-valid term.
-    wire early_scratch = (data_address & SRAM0_MASK) == SRAM0_BASE;
-    wire early_ddr = (data_address & DDR_MASK) == DDR_BASE;
-    wire early_graphics = (data_address & GRAPHICS_MASK) == GRAPHICS_BASE;
+    wire early_scratch = live[SRAM0_SLOT];
+    wire early_ddr = live[DDR_SLOT];
     wire early = ready && request && !store;
     wire d_ready;
     wire direct_load = !store && (early_scratch || (early_ddr && d_ready));
-    // The LSU checks alignment. Only the three RAM windows guarantee
-    // success for every legal mask and direction. TP1 registers can fault
-    // even though they share the bridge with graphics RAM.
-    wire can_fault = !((early_ddr && DDR_NO_FAULT) ||
-                       (early_scratch && SRAM0_NO_FAULT) ||
-                       (early_graphics && GRAPHICS_NO_FAULT));
 `ifdef VERILATOR
     assign sim_load_wait = early && early_ddr && !d_ready;
 `endif
@@ -64,53 +56,59 @@ module arty_e1m1_soc
     // This ROM has no exception handler. Its first unmapped word reads
     // as an illegal instruction, making a trap halt instead of entering
     // the middle of the loader with the guest's stack and registers.
-    risc_doom_core #(.RESET_PC(RESET_PC),
-                     .RESET_TRAP_VECTOR(ROM0_BASE + ~ROM0_MASK + 1'b1))
-        core(.clk(clk),
-             .reset(reset),
-             .irq_external(1'b0),
-             .imem_req_valid(fetch),
-             .imem_req_ready(fetch_ready),
-             .imem_req_addr(fetch_address),
-             .imem_rsp_valid(instruction_valid),
-             .imem_rsp_data(instruction),
-             .dmem_req_valid(request),
-             .dmem_req_ready(ready),
-             .dmem_req_addr(data_address),
-             .dmem_req_write(store),
-             .dmem_req_mask(store_mask),
-             .dmem_req_data(store_data),
-             .dmem_req_can_fault(can_fault),
-             .dmem_rsp_valid(response),
-             .dmem_rsp_fault(fault),
-             .dmem_rsp_data(load),
-             .retire_valid(retire_valid),
-             .retire_pc(retire_pc),
-             .wb_write(unused_wb_write),
-             .wb_rd(unused_wb_rd),
-             .wb_data(unused_wb_data),
-             .halted(halted));
+    risc_doom_system #(.RESET_PC(RESET_PC),
+                       .RESET_TRAP_VECTOR(ROM0_BASE + ~ROM0_MASK + 1'b1),
+                       .SLOTS(WINDOW_COUNT),
+                       .BASES(WINDOW_BASES),
+                       .MASKS(WINDOW_MASKS),
+                       .ENABLED(WINDOW_ENABLES),
+                       .NO_FAULT(WINDOW_POLICY))
+        processor(.clk(clk),
+                  .reset(reset),
+                  .irq(1'b0),
+                  .pc(pc),
+                  .held_address(address),
+                  .code(instruction_map),
+                  .live(live),
+                  .held(held),
+                  .permitted({WINDOW_COUNT{1'b0}}),
+                  .fetch(fetch),
+                  .fetch_ready(fetch_ready),
+                  .fetch_address(fetch_address),
+                  .instruction_valid(instruction_valid),
+                  .instruction(instruction),
+                  .request(request),
+                  .store(store),
+                  .data_address(data_address),
+                  .store_mask(store_mask),
+                  .store_data(store_data),
+                  .ready(ready),
+                  .response(response),
+                  .fault(fault),
+                  .load(load),
+                  .retire_valid(retire_valid),
+                  .retire_pc(retire_pc),
+                  .halted(halted));
 
     reg fetching;
-    reg [31 : 0] pc;
     // Cover the entire fetch window, including stale DDR replies that
     // must drain before handing the instruction port back to the ROM.
     localparam integer FILL_BITS = $clog2(`RISC_DOOM_UARCH_FETCH_DEPTH + 1);
     reg [FILL_BITS - 1 : 0] filling;
     reg write;
-    reg [31 : 0] address, data;
+    reg [31 : 0] data;
     reg [3 : 0] mask;
-    wire code = (pc & DDR_MASK) == DDR_BASE;
-    wire external_data = (address & DDR_MASK) == DDR_BASE;
-    wire rom = (address & ROM0_MASK) == ROM0_BASE;
-    wire boot_pc = (pc & ROM0_MASK) == ROM0_BASE;
-    wire scratch = (address & SRAM0_MASK) == SRAM0_BASE;
-    wire graphics = (address & GRAPHICS_MASK) == GRAPHICS_BASE;
-    wire control = ENABLE_TP1 != 0 && (address & TP1_MASK) == TP1_BASE;
-    wire lcd = ENABLE_LCD != 0 && (address & LCD_MASK) == LCD_BASE;
+    wire code = instruction_map[DDR_SLOT];
+    wire external_data = held[DDR_SLOT];
+    wire rom = held[ROM0_SLOT];
+    wire boot_pc = instruction_map[ROM0_SLOT];
+    wire scratch = held[SRAM0_SLOT];
+    wire graphics = held[GRAPHICS_SLOT];
+    wire control = held[TP1_SLOT];
+    wire lcd = held[LCD_SLOT];
     wire display = graphics || control || lcd;
-    wire serial = (address & UART0_MASK) == UART0_BASE;
-    wire counters = (address & PERF_MASK) == PERF_BASE && !write;
+    wire serial = held[UART0_SLOT];
+    wire counters = held[PERF_SLOT] && !write;
     wire invalid = !(external_data || rom || scratch || display || serial ||
                      counters);
     wire i_ready, i_response, d_response, i_miss, d_miss;

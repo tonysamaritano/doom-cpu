@@ -105,6 +105,8 @@ Build `rd32-interpreter` for the functional runner and a firmware target such as
 
 ## SoC composition
 
+The [CPU boundary](rtl/soc/risc_doom_system.v) owns the system core binding, address comparisons and early fault classification. Its port list stays fixed. The [local adapter](rtl/soc/risc_doom_soc.v) and [cached adapter](rtl/soc/arty_e1m1_soc.v) own acceptance, response ordering and devices. Keep board clocks, PHY and pins outside this boundary.
+
 The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile with memory and peripheral instances. `rd32i-base` selects the RD32I core, 16 KiB of data SRAM at `0x10000000`, and `uart0` at `0x40000000` (eight bytes). Board pins belong to the board wrapper. Process assets belong to the physical platform.
 
 - The `rd32im` core configuration selects the M decoder and iterative multiply/divide unit together. Build `risc-doom-core-rd32im-sim` to run the base and M program regressions, `risc-doom-muldiv-sim` for arithmetic and handshake tests, and `risc-doom-core-rd32im-proof` for decoder and controller proofs. The `rd32im-base-sim` SoC uses the base memory and peripheral map.

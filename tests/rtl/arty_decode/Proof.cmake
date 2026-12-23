@@ -28,6 +28,7 @@ endmodule
     # Only the endpoint port declarations are needed. Evert them so SAT can
     # drive arbitrary requests and inspect the actual device selects.
     doom_cpu_resolve_design(arty_e1m1_soc game model)
+    get_property(system GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_system.SOURCES)
     set(cells ${model_SOURCES})
     list(
         FILTER cells
@@ -57,11 +58,13 @@ endmodule
 chparam -set ${params} arty_e1m1_soc
 hierarchy -check -top arty_e1m1_soc
 proc
-expose -evert c:core c:cache c:video c:scratchpad c:console c:perf
+flatten
+select -assert-count 1 c:processor.core
+expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf
 cutpoint w:boot_word
 cd arty_e1m1_soc
 connect -nounset -set f_lcd 1'b${lcd}
-connect -nounset -set f_can_fault core.dmem_req_can_fault
+connect -nounset -set f_can_fault processor.core.dmem_req_can_fault
 connect -nounset -set f_fetch cache.i_valid
 connect -nounset -set f_ddr cache.d_valid
 connect -nounset -set f_sram scratchpad.req_valid
@@ -90,7 +93,7 @@ sat -verify -prove-asserts -seq 3 -tempinduct -maxsteps 4 -timeout 30
         OUTPUT "${dir}/run.ys"
         CONTENT
             "read_verilog -sv -lib @flags@ \"@inputs@\"
-read_verilog -formal -sv @flags@ \"@dir@/soc.sv\"
+read_verilog -formal -sv @flags@ \"@system@\" \"@dir@/soc.sv\"
 design -save source
 @checks@"
         @ONLY
@@ -99,7 +102,7 @@ design -save source
         arty-decode-proof
         arty_decode.proof
         "${dir}/run.ys"
-        DEPENDS "${soc}" "${dir}/soc.sv" "${properties}" ${cells} ${model_HEADERS}
+        DEPENDS "${soc}" "${dir}/soc.sv" "${properties}" "${system}" ${cells} ${model_HEADERS}
         COMMENT "Proving Arty fetch, data routing and fault classification"
     )
 endblock()
