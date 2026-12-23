@@ -152,7 +152,9 @@ module arty_a7_e1m1
 
     // Shared cold reset cancels all queued work. The boot CPU is released
     // last so its first request cannot precede the slower graphics reset.
-    (* async_reg = "true", keep = 1 *) reg [3 : 0] gfx_run;
+    // Assert graphics reset after two samples of calibration loss, before
+    // a cleared CPU write pointer could be mistaken for a new command.
+    (* async_reg = "true", keep = 1 *) reg [1 : 0] gfx_run;
     (* async_reg = "true", keep = 1 *) reg [3 : 0] cpu_run;
     (* async_reg = "true" *) reg [1 : 0] cpu_calibrated;
     wire running = cpu_calibrated[1] && cpu_run[3];
@@ -163,13 +165,13 @@ module arty_a7_e1m1
         cpu_calibrated = 0;
     end
     always @(posedge gfx_clk)
-        gfx_run <= {gfx_run[2 : 0], calibrated};
+        gfx_run <= {gfx_run[0], calibrated};
     // On loss of calibration, stop the CPU directly. Routing assertion
-    // through gfx_clk would let clearing a mailbox token resemble an ACK.
+    // through gfx_clk would let a cleared completion toggle resemble an ACK.
     always @(posedge cpu_clk)
     begin
         cpu_calibrated <= {cpu_calibrated[0], calibrated};
-        cpu_run <= {cpu_run[2 : 0], gfx_run[3]};
+        cpu_run <= {cpu_run[2 : 0], gfx_run[1]};
     end
     wire halted, executing;
 `ifdef VERILATOR
@@ -189,7 +191,7 @@ module arty_a7_e1m1
         system_on_chip(.clk(cpu_clk),
                        .reset(!running),
                        .gfx_clk(gfx_clk),
-                       .gfx_reset(!gfx_run[3]),
+                       .gfx_reset(!gfx_run[1]),
                        .mem_clk(clk),
                        .mem_reset(!calibrated),
                        .rx(rx),

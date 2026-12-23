@@ -29,6 +29,7 @@ foreach(
 endforeach()
 
 set(wrapper "${CMAKE_CURRENT_LIST_DIR}/../../../rtl/peripherals/texel/texel_pipeline_v1.v")
+set(access "${CMAKE_CURRENT_LIST_DIR}/../../../rtl/peripherals/texel/texel_pipeline_v1_access.v")
 set(setup "${CMAKE_CURRENT_LIST_DIR}/../../../rtl/peripherals/texel/texel_setup.v")
 set(exclusions "")
 # mmio_responses proves that both status buses reserve bits 5–7 and 9–31.
@@ -88,8 +89,8 @@ add_test(
     NAME texel_pipeline_v1.coverage
     COMMAND
         "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../check_coverage.py" "${coverage}"
-        ${coverage_inputs} --rtl-sources "${wrapper}" "${setup}" --require-kinds line branch expr
-        fsm_state fsm_arc toggle ${exclusions}
+        ${coverage_inputs} --rtl-sources "${wrapper}" "${access}" "${setup}" --require-kinds line
+        branch expr fsm_state fsm_arc toggle ${exclusions}
 )
 set_tests_properties(
     texel_pipeline_v1.coverage

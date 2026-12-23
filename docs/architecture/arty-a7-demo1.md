@@ -110,6 +110,7 @@ The board ran the same scratch-stack TP1 guest (`3efa1d4a696b`) at 65 MHz CPU, 8
 | Five fetch credits | 172.025 s | 34.23 | 29.21 | 11.5% |
 | Posted DDR stores | 153.450 s | 30.54 | 32.75 | 12.1% |
 | Shorter CPU control paths | 153.546 s | 30.56 | 32.73 | −0.06% |
+| Posted graphics writes and direct branch comparison | 129.851 s | 25.84 | 38.70 | 18.25% |
 
 Routed frequency estimates in MHz indicate timing margin at the configured clocks. The build also checks the delays between clock domains. Resource counts are placed LUTs and equivalent 36 Kib blocks out of 135.
 
@@ -119,6 +120,7 @@ Routed frequency estimates in MHz indicate timing margin at the configured clock
 | Five fetch credits | 68.80 | 95.41 | 38.57 | 14,745 | 109 | `28e827a79ba8` |
 | Posted DDR stores | 65.78 | 93.40 | 42.42 | 14,970 | 109 | `e6ced7cc652b` |
 | Shorter CPU control paths | 68.82 | 88.18 | 40.27 | 14,591 | 109 | `94e06327b5bd` |
+| Posted graphics writes and direct branch comparison | 70.08 | 86.48 | 46.23 | 14,954 | 109 | `162fef65ccc2` |
 
 The first two builds used placement seed 4. Only seed 1 of the four tested placements met the clock requirements with posted DDR stores. That change added 225 LUTs and preserved the 16 data-cache byte lanes as dual-port block RAM. Over DEMO1 frames 2–40 in simulation, the CPU spent an average of 3.00 clocks waiting per DDR store, down from 19.37. The total number of stores remained 540,893.
 
@@ -136,6 +138,18 @@ The table compares routed estimates in MHz with identical constraints and placem
 | 4 | 58.69 | 47.04 | 91.13 | 85.27 | 39.01 | 36.93 |
 
 The TP1 simulator measured 51,233,424 clocks and 14,092,075 retired instructions in both versions over frames 2–40, or 3.635620 CPI. The benchmark samples both counts at the stop bit of the final byte of each frame marker. All 40 frame digests matched the native reference in a separate simulation.
+
+### Posted graphics writes and branch comparison
+
+The CPU now queues graphics SRAM and TP1 writes together. The [graphics bridge](arty-a7-e1m1.md) checks access legality before accepting a write. A STATUS read waits behind all older writes. With posting alone, none of the first three placements met 65 MHz. Comparing branch operands directly in EX removed the ALU selection logic from the decision path. The board used seed 1. Frequencies below are routed estimates in MHz.
+
+| Seed | CPU with posting alone | CPU with direct comparison | DDR with direct comparison | Graphics with direct comparison |
+|---:|---:|---:|---:|---:|
+| 1 | 61.51 | 70.08 | 86.48 | 46.23 |
+| 2 | 63.08 | 66.10 | 94.98 | 41.77 |
+| 3 | 64.77 | 66.64 | 103.81 | 41.75 |
+
+The comparator preserved all 40 simulated frame digests and the 45,660,615 clocks for frames 2–40 with posting. The UART benchmark measured 14,169,707 retired instructions and 3.222411 CPI. The board result combines both changes. The instruction and data caches remain 64 KiB and 32 KiB.
 
 ## Reproduce without hardware
 

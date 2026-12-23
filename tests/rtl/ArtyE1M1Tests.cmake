@@ -31,12 +31,14 @@ block()
         check-arty-e1m1
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-            --no-tests=error -R "^(arty_cache[.]|arty_e1m1[.]|arty_a7[.]packaging$)"
+            --no-tests=error -R
+            "^(arty_cache[.]|arty_graphics[.]|arty_e1m1[.]|arty_a7[.]packaging$)"
         DEPENDS
             arty-e1m1-sim
             arty-e1m1-smoke
             arty-e1m1-rom
             arty-cache-sim
+            arty-graphics-sim
             arty-e1m1-synth
             async-fifo-proof
             risc-doom-core-${ARTY_E1M1_CPU}-proof

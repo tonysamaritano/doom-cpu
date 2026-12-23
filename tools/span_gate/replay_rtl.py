@@ -232,6 +232,7 @@ def main():
             rtl / source
             for source in (
                 "texel_pipeline_v1.v",
+                "texel_pipeline_v1_access.v",
                 "texel_setup.v",
                 "texel_pipeline.v",
                 "texel_colormap_cache.v",

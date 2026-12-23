@@ -21,6 +21,7 @@ doom_cpu_add_rtl_block(
     NAME texel_pipeline_v1
     SOURCES
         "../../rtl/peripherals/texel/texel_pipeline_v1.v"
+        "../../rtl/peripherals/texel/texel_pipeline_v1_access.v"
         "../../rtl/peripherals/texel/texel_setup.v"
         ${texel_pipeline_v1_headers}
     DEPENDS texel_pipeline

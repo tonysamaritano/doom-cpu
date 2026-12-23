@@ -1,4 +1,4 @@
-// Synchronous memory and TP1 share a graphics clock. One ordered mailbox
+// Synchronous memory and TP1 share a graphics clock. One ordered FIFO
 // carries both register operations and uncached graphics accesses. No CPU
 // grant, write snoop or SRAM response crosses the clock boundary directly.
 module arty_graphics
@@ -18,77 +18,113 @@ module arty_graphics
 `endif
     );
 
-    // Change the token once per transfer. The sender holds all payload bits
-    // through the return acknowledgement. Both domains reset to token zero.
-    reg offered, pending;
-    reg [69 : 0] command;
+    // TP1 reports unsupported directions, offsets and masks as access
+    // faults. Use its decoder before enqueue so posting cannot hide a
+    // fault. Invalid job contents still set TP1's sticky STATUS error.
+    wire control_fault;
+    texel_pipeline_v1_access access(.addr(req_addr[5 : 0]),
+                                    .write(req_write),
+                                    .mask(req_mask),
+                                    .fault(control_fault));
+    wire reject = req_control && (ENABLE_TP1 == 0 || control_fault);
+
+    // A write completes when queued. A read blocks all subsequent CPU
+    // requests until its own response has crossed back. The single read
+    // owner keeps the reply payload stable through synchronization.
+    reg pending, returning, observed;
     reg completed;
     reg [32 : 0] reply;
-    (* async_reg = "true" *) reg [1 : 0] reply_sync, command_sync;
-    reg returning;
-    assign req_ready = !reset && !pending;
+    (* async_reg = "true" *) reg [1 : 0] reply_sync;
+    wire space;
+    assign req_ready = !reset && !pending && space;
     assign rsp_valid = !reset && returning;
+    wire accepted = req_valid && req_ready;
+    wire answer = pending && reply_sync[1] != observed;
     always @(posedge clk)
     begin
         if (reset)
         begin
-            offered <= 0;
             pending <= 0;
+            observed <= 0;
             reply_sync <= 0;
             returning <= 0;
+            rsp_fault <= 0;
+            rsp_data <= 0;
         end
         else
         begin
             reply_sync <= {reply_sync[0], completed};
-            returning <= pending && reply_sync[1] == offered;
-            if (pending && reply_sync[1] == offered)
+            returning <= answer || (accepted && (req_write || reject));
+            if (accepted)
+            begin
+                pending <= !req_write && !reject;
+                rsp_fault <= reject;
+                rsp_data <= 0;
+            end
+            if (answer)
             begin
                 pending <= 0;
+                observed <= reply_sync[1];
                 {rsp_fault, rsp_data} <= reply;
-            end
-            if (req_valid && req_ready)
-            begin
-                command <=
-                    {req_control, req_write, req_addr, req_mask, req_data};
-                pending <= 1;
-                offered <= !offered;
             end
         end
     end
 
-    reg active, issued, control, write;
+    wire valid, ready;
+    wire [69 : 0] command;
+    async_fifo #(.WIDTH(70),
+                 .ADDR_BITS(4))
+        commands(.wr_clk(clk),
+                 .wr_reset(reset),
+                 .wr_valid(req_valid && !pending && !reject),
+                 .wr_ready(space),
+                 .wr_data(
+                     {req_control, req_write, req_addr, req_mask, req_data}),
+                 .rd_clk(gfx_clk),
+                 .rd_reset(gfx_reset),
+                 .rd_valid(valid),
+                 .rd_ready(ready),
+                 .rd_data(command));
+
+    reg active, reading, control, write;
     reg [31 : 0] address, data;
     reg [3 : 0] mask;
     wire io_ready, io_response, io_fault;
     wire [31 : 0] io_data;
     wire cpu_ready, cpu_response;
     wire [31 : 0] memory_data;
-    wire offer = active && !issued;
+    wire offer = active && !reading;
+    wire take = offer && (control ? io_ready : cpu_ready);
+
+    // Replace a write only on its acceptance edge. This holds a blocked GO
+    // stable and puts staging writes ahead of the GO that consumes them.
+    // Hold a read through its response. The registered read tag excludes
+    // the preceding write's acknowledgement even for adjacent requests.
+    assign ready = !active || (take && write);
     always @(posedge gfx_clk)
     begin
         if (gfx_reset)
         begin
-            command_sync <= 0;
             completed <= 0;
             active <= 0;
-            issued <= 0;
+            reading <= 0;
         end
         else
         begin
-            command_sync <= {command_sync[0], offered};
-            if (!active && command_sync[1] != completed)
+            if (ready)
             begin
-                {control, write, address, mask, data} <= command;
-                active <= 1;
+                active <= valid;
+                if (valid)
+                    {control, write, address, mask, data} <= command;
             end
-            if (offer && (control ? io_ready : cpu_ready))
-                issued <= 1;
-            if (issued && (control ? io_response : cpu_response))
+            if (take && !write)
+                reading <= 1;
+            if (reading && (control ? io_response : cpu_response))
             begin
                 reply <= control ? {io_fault, io_data} : {1'b0, memory_data};
-                completed <= command_sync[1];
+                completed <= !completed;
                 active <= 0;
-                issued <= 0;
+                reading <= 0;
             end
         end
     end

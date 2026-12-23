@@ -163,6 +163,7 @@ doom_cpu_add_xc7_synthesis(
 )
 doom_cpu_add_fpga_rom(arty-e1m1-rom arty-e1m1-boot rd32imd-arty-boot)
 doom_cpu_add_simulation(arty-cache-sim DESIGN arty_cache CONFIG default)
+doom_cpu_add_simulation(arty-graphics-sim DESIGN arty_graphics CONFIG default)
 doom_cpu_add_simulation(
     arty-e1m1-sim
     DESIGN arty_e1m1_soc

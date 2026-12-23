@@ -667,7 +667,10 @@ void mmio(Test &test)
         if ((addr & 3) != 0 || addr == 0x3c)
             test.send({addr, 0, true, 15, true});
         for (unsigned mask = 0; mask < 15; ++mask)
+        {
+            test.send({addr, 0, false, mask, true});
             test.send({addr, UINT32_MAX, true, mask, true});
+        }
     }
     check(test.read_status() == 0 && test.reads == 0 && test.stores == 0,
           "faulting MMIO mutated TP1");

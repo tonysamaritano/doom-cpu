@@ -31,7 +31,7 @@ cmake --build --preset default --target check-arty-e1m1-small-cache
 cmake --build --preset default --target arty-a7-100t-e1m1
 ```
 
-The short check covers the cache with unrelated clocks and stalls, ROM handshake, host protocol, board lint, synthesis and the CPU, FIFO and TP1 proofs. The [FIFO proof](../../tests/rtl/async_fifo/Proof.cmake) checks ordering, capacity and shared reset with independent clocks. Build `async-fifo-proof` to run it separately. The long check sends a corrupted image, checks rejection, loads the smoke program and reads its frame over the simulated UART. The game test runs both the CPU and TP1 guests. It preloads the DDR model and starts at the guest entry point to skip the multi-megabyte serial upload. Both must match the native frame. The TP1 run also requires accelerator writes to SRAM. The small-cache test repeats that game with an 8 KiB instruction cache. The final target routes and verifies the bitstream.
+The short check covers both bridges with unrelated clocks, stalls and resets, ROM handshake, host protocol, board lint, synthesis and the CPU, FIFO and TP1 proofs. The [FIFO proof](../../tests/rtl/async_fifo/Proof.cmake) checks ordering, capacity and shared reset with independent clocks. Build `async-fifo-proof` to run it separately. The long check sends a corrupted image, checks rejection, loads the smoke program and reads its frame over the simulated UART. The game test runs both the CPU and TP1 guests. It preloads the DDR model and starts at the guest entry point to skip the multi-megabyte serial upload. Both must match the native frame. The TP1 run also requires accelerator writes to SRAM. The small-cache test repeats that game with an 8 KiB instruction cache. The final target routes and verifies the bitstream.
 
 The guest checks `gametic == 1`, episode 1, map 1 and active level play with demo playback disabled. The native run uses the software renderer with the same `-warp 1 1 -skill 3` settings. Its frame SHA-256 is pinned in [CheckE1M1.cmake](../../firmware/examples/doomgeneric/CheckE1M1.cmake). The [board renderer adapter](../../firmware/examples/doomgeneric/e1m1_tp1.c) stages source texels, full 64×64 flats, light tables and descriptors in local graphics RAM. Each pool waits for completion before reusing live slots. Software retains access for drawing and readback. The guest fences outstanding work before reporting completion.
 
@@ -56,7 +56,17 @@ The CPU has separate 64 KiB instruction and 32 KiB data caches. A store complete
 
 The [DDR request logic](../../rtl/memory/arty_cache_ddr.v) holds one command in an output register and tracks up to 16 outstanding beat replies in order. A line read issues four consecutive 128-bit requests. Only read replies write the selected bank. One refill owns that bank until the last beat is written and the completion toggle crosses back to the CPU. The CPU can continue posting stores during an instruction refill. Shared cold reset cancels queued work, clears both caches and restarts DDR calibration. The loader must reload the image.
 
-The [graphics bridge](../../rtl/soc/arty_graphics.v) transfers one ordered CPU access at a time. TP1 and graphics SRAM run together at 25 MHz. The CPU scratch RAM and caches stay outside that arbitration path. The [DDR controller](arty-a7-ddr3.md) runs at 83⅓ MHz with a 333⅓ MHz memory clock. The route gate requires crossings in both directions between the CPU and each peripheral clock. It bounds every reported crossing to the shorter clock period so successive Gray pointer changes cannot overlap in transit. Timing estimates alone cannot establish metastability margins, DDR eye width or board stability across operating conditions.
+### Graphics ordering
+
+TP1 and graphics SRAM run together at 25 MHz. The [graphics bridge](../../rtl/soc/arty_graphics.v) sends CPU accesses to both through a single 16-entry FIFO. An output register holds a request while TP1 is stalled. A successful store response means the FIFO accepted the write. Earlier staging writes reach SRAM before the following GO can start.
+
+Reads enter the same queue and block younger CPU accesses until their reply returns. A framebuffer read sees earlier CPU writes. A STATUS read can still report busy while TP1 draws. Poll until busy clears before reusing staging memory or reading completed pixels. The STATUS queue count describes TP1's internal work and excludes the bridge FIFO.
+
+The CPU and TP1 use the [same permission decoder](../../rtl/peripherals/texel/texel_pipeline_v1_access.v). Partial register accesses, undefined offsets and reads of write-only fields fault locally and never enter the FIFO. Invalid job contents remain [TP1 STATUS errors](texel-pipeline.md). Shared reset discards queued commands and replies. SRAM retains writes that already took effect.
+
+### Clock crossings
+
+The CPU scratch RAM and caches stay outside graphics arbitration. The [DDR controller](arty-a7-ddr3.md) runs at 83⅓ MHz with a 333⅓ MHz memory clock. The route gate requires crossings in both directions between the CPU and each peripheral clock. It bounds every reported crossing to the shorter clock period so successive Gray pointer changes cannot overlap in transit. Timing estimates alone cannot establish metastability margins, DDR eye width or board stability across operating conditions.
 
 ## Serial protocol and benchmark scope
 
