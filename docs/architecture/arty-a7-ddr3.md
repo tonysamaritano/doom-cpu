@@ -26,7 +26,7 @@ Writing the whole chip before reading it back catches address aliasing. If two d
 
 ## Reuse the controller
 
-Declare a dependency on the `xc7_ddr3` block in [Xc7Ddr3.cmake](../../cmake/designs/Xc7Ddr3.cmake). The [benchmark wrapper](../../rtl/boards/arty_a7_ddr3.v) and [game wrapper](../../rtl/boards/arty_a7_e1m1.v) each supply the pins, 83⅓ MHz user clock, 333⅓ MHz memory clock and its 90° phase, and the 200 MHz delay reference. The memory block configures [UberDDR3](https://github.com/AngeloJacobo/UberDDR3/tree/8421f916c76f165d271704ad088f4a0ca7e4e3ca) for one 2 Gbit x16 device with 14 row bits, eight banks and 10 column bits. The external IP owns training, command scheduling, refresh and the physical interface. ECC and the built-in traffic generator are disabled.
+Declare a dependency on the `xc7_ddr3` block in [Xc7Ddr3.cmake](../../cmake/designs/Xc7Ddr3.cmake). The [benchmark wrapper](../../rtl/boards/arty_a7_ddr3.v) and [game wrapper](../../rtl/boards/arty_a7_game.v) each supply the pins, 83⅓ MHz user clock, 333⅓ MHz memory clock and its 90° phase, and the 200 MHz delay reference. The memory block configures [UberDDR3](https://github.com/AngeloJacobo/UberDDR3/tree/8421f916c76f165d271704ad088f4a0ca7e4e3ca) for one 2 Gbit x16 device with 14 row bits, eight banks and 10 column bits. The external IP owns training, command scheduling, refresh and the physical interface. ECC and the built-in traffic generator are disabled.
 
 | Signal | Contract on the rising edge of `clk` |
 |---|---|

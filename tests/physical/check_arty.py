@@ -26,7 +26,7 @@ class ArtyTests(unittest.TestCase):
             self.assertEqual(bringup.IMAGES[mode], "arty-a7-100t-lcd")
         self.assertEqual(bringup.DDR_GUESTS["lcd-bars"], "arty-lcd-bars")
         self.assertEqual(bringup.DDR_GUESTS["demo1-lcd"], "arty-demo1-game-lcd")
-        self.assertEqual(bringup.IMAGES["demo1"], "arty-a7-100t-e1m1")
+        self.assertEqual(bringup.IMAGES["demo1"], "arty-a7-100t-game")
         args = bringup.parse_args(["demo1-lcd"])
         self.assertEqual((args.lcd_mode, args.lcd_speed), ("classic", "fast"))
         args = bringup.parse_args(

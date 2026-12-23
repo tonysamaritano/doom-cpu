@@ -10,7 +10,7 @@ Only a matching slot can certify that the live request cannot fault. It can make
 
 The [local memory adapter](../../rtl/soc/risc_doom_soc.v) presents the live PC and data address. Its ROM, SRAM, UART, SPI and DMA slots guarantee success. TP0 and TP1 use their permission decoder. Data loads have priority on the shared ROM port. A configuration with no ROM window retains the external instruction port for all fetch addresses.
 
-The [cached memory adapter](../../rtl/soc/arty_e1m1_soc.v) presents a registered fetch PC and a held data address. A scratch or DDR load can also start directly from the live address at acceptance. If DDR stalls, the adapter retries from the held address. Only scratch, graphics SRAM and DDR qualify for the early no-fault promise. MMIO and stores always wait for the held offer. A previous response can release the slot on the same edge as its replacement.
+The [cached memory adapter](../../rtl/soc/arty_game_soc.v) presents a registered fetch PC and a held data address. A scratch or DDR load can also start directly from the live address at acceptance. If DDR stalls, the adapter retries from the held address. Only scratch, graphics SRAM and DDR qualify for the early no-fault promise. MMIO and stores always wait for the held offer. A previous response can release the slot on the same edge as its replacement.
 
 ## Instruction reads
 

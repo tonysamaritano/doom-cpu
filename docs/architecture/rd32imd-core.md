@@ -4,7 +4,7 @@ The [Arty SoC](arty-a7-soc.md) runs a single-issue, in-order [RISC-DOOM core](..
 
 ## Which core is in the bitstream?
 
-[ArtyE1M1Map.cmake](../../cmake/designs/ArtyE1M1Map.cmake) selects `rd32imd-arty-ddr` for the loader and guests. The [SoC manifest](../../cmake/designs/ArtyE1M1Soc.cmake) uses the same profile for hardware and simulation. The LCD and headless DDR builds share this core.
+[ArtyGameMap.cmake](../../cmake/designs/ArtyGameMap.cmake) selects `rd32imd-arty-ddr` for the loader and guests. The [SoC manifest](../../cmake/designs/ArtyGameSoc.cmake) uses the same profile for hardware and simulation. The LCD and headless DDR builds share this core.
 
 | Selection in [RiscDoomCore.cmake](../../cmake/designs/RiscDoomCore.cmake) | Effect |
 |---|---|
@@ -58,7 +58,7 @@ The default deferred profile can offer that store at N + 2 by feeding the reply 
 
 * Decode registers the absolute branch target and predicts an aligned backward branch taken. EX sends that prediction once, even while stalled. WB keeps a correct prediction, repairs a loop exit to PC + 4, or redirects to an unpredicted taken target. WB steering wins over a younger prediction. Fetch discards buffered words and drains older replies, including the response to any offer already held on the bus.
 * Queued taken or predicted transfers, illegal instructions and system instructions other than CSR reads block younger data issue. A WB flush suppresses new issue and clears younger packets. The LSU rejects misalignment locally. A possibly faulting access blocks subsequent data issue through its completion. This relies on the SoC honoring [`dmem_req_can_fault`](memory.md#data-reads-and-writes) for every accepted access.
-* A synchronous fault suppresses retirement and writeback, records the faulting PC, and takes priority over an interrupt. Trap entry and `tret` flush at WB and steer fetch on the next cycle. In cores using [external interrupts](../isa/risc-doom.md#external-interrupt), the handler waits for held offers and accepted work to drain. The [Arty integration](../../rtl/soc/arty_e1m1_soc.v) ties the interrupt input low.
+* A synchronous fault suppresses retirement and writeback, records the faulting PC, and takes priority over an interrupt. Trap entry and `tret` flush at WB and steer fetch on the next cycle. In cores using [external interrupts](../isa/risc-doom.md#external-interrupt), the handler waits for held offers and accepted work to drain. The [Arty integration](../../rtl/soc/arty_game_soc.v) ties the interrupt input low.
 * Hardware starts at PC zero. The reset trap vector is `0x00004000`, just beyond the boot ROM. Unless software changes the vector, a fault fetches an illegal zero word there. A second fault while handling the first latches `halted` until reset. The [board loader](arty-a7-e1m1.md) requires a fresh upload after reset.
 
 ## How to check the boundary

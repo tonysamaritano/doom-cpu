@@ -1,5 +1,5 @@
 include_guard(GLOBAL)
-include("${CMAKE_CURRENT_LIST_DIR}/ArtyE1M1Soc.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/ArtyGameSoc.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyReset.cmake")
 
 doom_cpu_add_rtl_block(
@@ -13,5 +13,5 @@ doom_cpu_add_design_config(
     NAME default
     ROM_PROFILE rd32imd-arty-boot
     DEFINES ${arty_core_defines}
-    PARAMETERS RESET_PC=${ARTY_E1M1_DDR_BASE}
+    PARAMETERS RESET_PC=${ARTY_GAME_DDR_BASE}
 )

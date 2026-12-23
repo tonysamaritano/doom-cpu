@@ -54,7 +54,7 @@ The [LCD guest](../../firmware/examples/doomgeneric/benchmark_platform.c) accept
 
 ### Register contract
 
-The [LCD registers](../../firmware/examples/arty-e1m1-boot/lcd.h) start at `0x400000a0`. All accesses require an aligned full word. Unsupported directions, masks, speeds or set reserved bits fault before any side effect.
+The [LCD registers](../../firmware/examples/arty-game-boot/lcd.h) start at `0x400000a0`. All accesses require an aligned full word. Unsupported directions, masks, speeds or set reserved bits fault before any side effect.
 
 | Offset | Read | Write |
 |---|---|---|

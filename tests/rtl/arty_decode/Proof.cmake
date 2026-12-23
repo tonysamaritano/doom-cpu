@@ -3,13 +3,13 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/flows/Proof.cmake")
 block()
     set(dir "${PROJECT_BINARY_DIR}/targets/arty-decode-proof")
     set(properties "${CMAKE_CURRENT_LIST_DIR}/decode_properties.svh")
-    get_property(soc GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_e1m1_soc.SOURCES)
-    list(FILTER soc INCLUDE REGEX "/arty_e1m1_soc[.]v$")
+    get_property(soc GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_game_soc.SOURCES)
+    list(FILTER soc INCLUDE REGEX "/arty_game_soc[.]v$")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${soc}")
     file(READ "${soc}" rtl)
     string(REGEX REPLACE "\nendmodule[ \t\r\n]*$" "" body "${rtl}")
     if(body STREQUAL rtl OR body MATCHES "endmodule")
-        message(FATAL_ERROR "Expected a single arty_e1m1_soc module ending in endmodule")
+        message(FATAL_ERROR "Expected a single arty_game_soc module ending in endmodule")
     endif()
     file(
         CONFIGURE
@@ -25,7 +25,7 @@ endmodule
     # Resolve the normal include paths and defines, including cached_windows.vh.
     # Check the real scratch arrays before replacing the endpoint with
     # arbitrary replies. Other endpoints only need their port declarations.
-    doom_cpu_resolve_design(arty_e1m1_soc game model)
+    doom_cpu_resolve_design(arty_game_soc game model)
     get_property(system GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_system.SOURCES)
     get_property(sram GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.sram.SOURCES)
     set(cells ${model_SOURCES})
@@ -46,7 +46,7 @@ endmodule
         get_property(
             parameters
             GLOBAL
-            PROPERTY "DOOM_CPU_DESIGN.arty_e1m1_soc.CONFIG.${config}.PARAMETERS"
+            PROPERTY "DOOM_CPU_DESIGN.arty_game_soc.CONFIG.${config}.PARAMETERS"
         )
         list(TRANSFORM parameters REPLACE "=" " ")
         list(JOIN parameters " -set " params)
@@ -57,8 +57,8 @@ endmodule
         string(
             APPEND checks
             "design -load source
-chparam -set ${params} arty_e1m1_soc
-hierarchy -check -top arty_e1m1_soc
+chparam -set ${params} arty_game_soc
+hierarchy -check -top arty_game_soc
 proc
 memory_collect *sram*
 select -assert-count 4 *sram*/r:SIZE=${words} *sram*/r:WIDTH=8 %i
@@ -66,7 +66,7 @@ blackbox *sram*
 flatten
 select -assert-count 1 c:processor.core
 expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf c:boot_rom
-cd arty_e1m1_soc
+cd arty_game_soc
 connect -nounset -set f_lcd 1'b${lcd}
 connect -nounset -set f_can_fault processor.core.dmem_req_can_fault
 connect -nounset -set f_fetch cache.i_valid

@@ -97,7 +97,7 @@ doom_cpu_add_firmware_image(
 doom_cpu_add_firmware_image(arty-map PROFILE rd32imd-arty-boot STARTUP OWN SOURCES arty_map.S)
 
 doom_cpu_add_firmware_image(
-    arty-e1m1-data
+    arty-game-data
     PROFILE rd32imd-arty-boot
     STARTUP OWN
     CONSOLE UART_TX
@@ -106,15 +106,15 @@ doom_cpu_add_firmware_image(
 )
 
 doom_cpu_add_firmware_image(
-    arty-e1m1-memory-rom
+    arty-game-memory-rom
     PROFILE rd32imd-base
     STARTUP CRT0
     CONSOLE UART_STDIO
-    SOURCES arty_e1m1_memory.c "${PROJECT_SOURCE_DIR}/firmware/examples/doomgeneric/e1m1_memory.c"
+    SOURCES arty_game_memory.c "${PROJECT_SOURCE_DIR}/firmware/examples/doomgeneric/arty_memory.c"
     LIBRARIES libc builtins
     C_HEADERS stdio.h string.h
     C_OPTIONS -fno-builtin-memcpy -fno-builtin-memset
-    TEST_CASE firmware.arty-e1m1-memory
+    TEST_CASE firmware.arty-game-memory
     EXPECTED_LINE "Memory OK"
 )
 

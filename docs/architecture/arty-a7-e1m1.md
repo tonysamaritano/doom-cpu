@@ -20,33 +20,33 @@ Each command rebuilds the necessary targets, checks the selected FPGA, programs 
 * **Smoke** loads a small DDR executable, exercises the data path and writes a coordinate pattern into graphics RAM.
 * **E1M1** loads the TP1 guest and embedded Doom v1.9 shareware IWAD. At 500,000 baud, the payload alone takes about 93 seconds on the wire. The host waits for the ROM's readback digest before starting the guest.
 * **CPU baseline** uses `python3 tools/arty/bringup.py e1m1-cpu`. It loads the software renderer on the same FPGA design and checks the same native frame.
-* **Results** are under `build/targets/<guest>/hardware/`. The guest target is `arty-e1m1-smoke`, `arty-e1m1-game` or `arty-e1m1-game-tp1`. The `frame.idx` and `receipt.json` links follow the latest successful comparison. Use the [run directory](../results/arty.md#read-a-new-run) to identify the exact image and retain earlier attempts.
+* **Results** are under `build/targets/<guest>/hardware/`. The guest target is `arty-game-smoke`, `arty-e1m1-game` or `arty-e1m1-game-tp1`. The `frame.idx` and `receipt.json` links follow the latest successful comparison. Use the [run directory](../results/arty.md#read-a-new-run) to identify the exact image and retain earlier attempts.
 
 LD4 indicates DDR calibration. LD5 indicates release of the CPU reset. LD6 latches execution in DDR. LD7 indicates a halted CPU. The default trap vector points at an unmapped instruction so an unhandled exception halts the core before it can continue in the loader. RESET requests another cold boot and invalidates both caches. Upload the guest again after reset. PROG clears the configuration.
 
 ## Reproduce without a board
 
 ```sh
-cmake --build --preset default --target check-arty-e1m1
+cmake --build --preset default --target check-arty-game
 cmake --build --preset default --target check-arty-e1m1-game
 cmake --build --preset default --target check-arty-e1m1-small-cache
-cmake --build --preset default --target arty-a7-100t-e1m1
+cmake --build --preset default --target arty-a7-100t-game
 ```
 
 | Target | What it checks |
 |---|---|
-| `check-arty-e1m1` | Bridge stalls and resets, ROM handshake, invalid sizes, bad digest, rejected launch, trap recovery, smoke image readback, host protocol, board lint, synthesis and CPU, FIFO and TP1 proofs. The handshake test stops before launching the smoke image. |
+| `check-arty-game` | Bridge stalls and resets, ROM handshake, invalid sizes, bad digest, rejected launch, trap recovery, smoke image readback, host protocol, board lint, synthesis and CPU, FIFO and TP1 proofs. The handshake test stops before launching the smoke image. |
 | `check-arty-e1m1-game` | Adds a bad digest across two packets, launches the smoke program and reads its frame over the simulated UART. Then it preloads the DDR model and starts each game guest directly at the entry point. Both renderers must match the native frame. The TP1 guest must also issue accelerator writes. |
 | `check-arty-e1m1-small-cache` | Repeats the TP1 game check with an 8 KiB instruction cache. |
-| `arty-a7-100t-e1m1` | Routes the headless image and verifies the clocks, DDR pins and packed bitstream. |
+| `arty-a7-100t-game` | Routes the headless image and verifies the clocks, DDR pins and packed bitstream. |
 
-The guest checks `gametic == 1`, episode 1, map 1 and active level play with demo playback disabled. The native run uses the software renderer with the same `-warp 1 1 -skill 3` settings. Its frame SHA-256 is pinned in [CheckE1M1.cmake](../../firmware/examples/doomgeneric/CheckE1M1.cmake). The [board renderer adapter](../../firmware/examples/doomgeneric/e1m1_tp1.c) stages source texels, full 64×64 flats, light tables and descriptors in local graphics RAM. Each pool waits for completion before reusing live slots. Software retains access for drawing and readback. The guest fences outstanding work before reporting completion.
+The guest checks `gametic == 1`, episode 1, map 1 and active level play with demo playback disabled. The native run uses the software renderer with the same `-warp 1 1 -skill 3` settings. Its frame SHA-256 is pinned in [CheckE1M1.cmake](../../firmware/examples/doomgeneric/CheckE1M1.cmake). The [board renderer adapter](../../firmware/examples/doomgeneric/arty_tp1.c) stages source texels, full 64×64 flats, light tables and descriptors in local graphics RAM. Each pool waits for completion before reusing live slots. Software retains access for drawing and readback. The guest fences outstanding work before reporting completion.
 
-The [board guests](../../firmware/examples/doomgeneric/CMakeLists.txt) for E1M1 and DEMO1 use [aligned word copies and fills](../../firmware/examples/doomgeneric/e1m1_memory.c) to reduce DDR transfers. After building the interpreter and RTL firmware suites, run `ctest --preset default -R 'firmware[.]arty-e1m1-memory'` for the guard and tail checks.
+The [board guests](../../firmware/examples/doomgeneric/CMakeLists.txt) for E1M1 and DEMO1 use [aligned word copies and fills](../../firmware/examples/doomgeneric/arty_memory.c) to reduce DDR transfers. After building the interpreter and RTL firmware suites, run `ctest --preset default -R 'firmware[.]arty-game-memory'` for the guard and tail checks.
 
 ## Memory and clock ownership
 
-The [firmware profiles](../../cmake/designs/ArtyE1M1Soc.cmake) give each program its own [linker view](../../firmware/runtime/rom.ld) of the same physical memory. The loader hands off once. The guest establishes its own stack and never returns.
+The [firmware profiles](../../cmake/designs/ArtyGameSoc.cmake) give each program its own [linker view](../../firmware/runtime/rom.ld) of the same physical memory. The loader hands off once. The guest establishes its own stack and never returns.
 
 | Storage | Loader | E1M1 guest | DEMO1 guests, including LCD |
 |---|---|---|---|
@@ -60,7 +60,7 @@ The two DDR regions are linker allocations inside a single 256 MiB hardware wind
 
 ### Instruction fetch
 
-The [`rd32imd-arty-ddr` profile](../../cmake/designs/RiscDoomCore.cmake) keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. The [SoC](../../rtl/soc/arty_e1m1_soc.v) counts accepted instruction-cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to the boot port. See the [fetch window sweep](../results/arty-games.md#increasing-the-fetch-window) for the effect of varying that credit count. A data access to boot ROM wins over a simultaneous fetch. Instruction fetches outside ROM and DDR return zero, an illegal instruction.
+The [`rd32imd-arty-ddr` profile](../../cmake/designs/RiscDoomCore.cmake) keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. The [SoC](../../rtl/soc/arty_game_soc.v) counts accepted instruction-cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to the boot port. See the [fetch window sweep](../results/arty-games.md#increasing-the-fetch-window) for the effect of varying that credit count. A data access to boot ROM wins over a simultaneous fetch. Instruction fetches outside ROM and DDR return zero, an illegal instruction.
 
 ### CPU data accesses
 
@@ -68,7 +68,7 @@ Scratch and DDR loads can start on the edge that accepts the CPU request. The sc
 
 The SoC can replace the slot when a registered peripheral reply moves into the CPU response register. The CPU sees that reply one clock later. The LSU checks alignment before issue. The [data interface](memory.md#data-reads-and-writes) marks only scratch, graphics SRAM and the full 256 MiB DDR window as guaranteed to return without an access fault. This classification says nothing about the time to completion. All other data accesses serialize until the core checks their replies. Boot ROM writes complete without changing storage. Writes to performance counters and accesses to unmapped data addresses fault.
 
-The [data-port test ROM](../../tests/firmware/arty_data.S) runs on the boot model in `check-arty-e1m1`. It checks paired loads, masked stores followed by reads, a busy data cache and reset during a refill. It also checks the fault address, cause and PC and verifies that a younger store cannot change scratch. To rerun just this test after building the model and test ROM, use `ctest --preset default -R '^arty_e1m1[.]data$'`.
+The [data-port test ROM](../../tests/firmware/arty_data.S) runs on the boot model in `check-arty-game`. It checks paired loads, masked stores followed by reads, a busy data cache and reset during a refill. It also checks the fault address, cause and PC and verifies that a younger store cannot change scratch. To rerun just this test after building the model and test ROM, use `ctest --preset default -R '^arty_game[.]data$'`.
 
 ### DDR ordering
 
@@ -91,7 +91,7 @@ The CPU and TP1 use the [same permission decoder](../../rtl/peripherals/texel/te
 
 ### Clock crossings
 
-The [board wrapper](../../rtl/boards/arty_a7_e1m1.v) waits for both PLLs to lock and RESET to be released, then holds the controller in reset for 2¹⁹ controller clocks (about 6.29 ms). The [reset sequencer](../../rtl/boards/arty_reset.v) samples calibration at 83⅓ MHz. Any low sample clears the shared run signal. Release requires 20 consecutive high samples, so even a one-cycle dropout holds the adapter in reset for at least 240 ns, six graphics periods. The 25 MHz graphics domain takes two samples of this registered signal. The 65 MHz CPU waits for both a two-stage synchronizer on the same signal and four samples of graphics release. The direct path stops the CPU before a cleared completion toggle can be mistaken for a new acknowledgement.
+The [board wrapper](../../rtl/boards/arty_a7_game.v) waits for both PLLs to lock and RESET to be released, then holds the controller in reset for 2¹⁹ controller clocks (about 6.29 ms). The [reset sequencer](../../rtl/boards/arty_reset.v) samples calibration at 83⅓ MHz. Any low sample clears the shared run signal. Release requires 20 consecutive high samples, so even a one-cycle dropout holds the adapter in reset for at least 240 ns, six graphics periods. The 25 MHz graphics domain takes two samples of this registered signal. The 65 MHz CPU waits for both a two-stage synchronizer on the same signal and four samples of graphics release. The direct path stops the CPU before a cleared completion toggle can be mistaken for a new acknowledgement.
 
 Run `check-arty-ci` for the [reset regression](../../tests/rtl/arty_reset/arty_reset_test.v). The harness independently delays the two routes to the synchronizers by up to one controller period. It interrupts cache refills and a [guest](../../tests/firmware/arty_reset.c) driving DDR, scratch, TP1 and LCD transfers. It checks command and completion counts and requires the guest to finish a fresh self-check. At least 200 interruptions must hit active graphics work, with separate minimums for capture, SPI, stalled GO, pending reads, high reply toggles and FIFO saturation. Two negative controls delay CPU reset until a stale DDR completion and a stale graphics reply are observable. Writes from work already queued can still reach SRAM between CPU reset and the graphics domain sampling its own reset. The memory model cancels outstanding responses on reset. A controller that retains responses across loss of calibration would need its own drain or reset protocol.
 
@@ -103,11 +103,11 @@ The [route check](../../cmake/flows/xc7/verify.py) requires paths in both direct
 
 ## Serial protocol and benchmark scope
 
-The [ROM loader](../../firmware/examples/arty-e1m1-boot/main.c) answers `?` with `BOOT` and a newline. `L` takes two little-endian words for padded byte length and [word digest](../../tools/arty/pixels.py). A zero, unaligned or oversized length returns `!`. The ROM accepts with `<` and acknowledges each 4 KiB block, including the final partial block, with `.`. Wait for each acknowledgement so the one-byte UART receive register cannot overrun while the ROM copies the block from scratch to DDR.
+The [ROM loader](../../firmware/examples/arty-game-boot/main.c) answers `?` with `BOOT` and a newline. `L` takes two little-endian words for padded byte length and [word digest](../../tools/arty/pixels.py). A zero, unaligned or oversized length returns `!`. The ROM accepts with `<` and acknowledges each 4 KiB block, including the final partial block, with `.`. Wait for each acknowledgement so the one-byte UART receive register cannot overrun while the ROM copies the block from scratch to DDR.
 
 The ROM reads the entire image through the CPU data path and sends `V` and the computed digest. A match enables `G`, which returns `+` and jumps to `0x20000000`. Otherwise `G` returns `!`. This checks for accidental transfer errors in CPU-visible data. Reads can hit the data cache. Use the [standalone DDR test](arty-a7-ddr3.md) for direct memory checks and load only trusted executables.
 
-The guest sends `SMOK` or `E1M1` followed by a newline. Send `m` to read eight little-endian 32-bit counters, `r` for the raw row-major indices and `?` to repeat the marker. The [host tool](../../tools/arty/e1m1.py) checks lengths, digest, execution counters, all indices and the trailing marker.
+The guest sends `SMOK` or `E1M1` followed by a newline. Send `m` to read eight little-endian 32-bit counters, `r` for the raw row-major indices and `?` to repeat the marker. The [host tool](../../tools/arty/game.py) checks lengths, digest, execution counters, all indices and the trailing marker.
 
 The [counters](../../rtl/soc/arty_perf.v) start at the first retired DDR instruction and freeze on the first counter read. They record clocks, instructions retired, instruction-cache requests, instruction line refills, instruction wait cycles, data-cache requests, data line refills and data wait cycles. The request counts include hits. Wait cycles include normal access latency and can overlap with each other and with execution. The interval includes C startup, WAD processing, level setup, rendering and the final fence. It excludes upload and serial readback. At 65 MHz the 32-bit cycle counter wraps after about 66 seconds. [DEMO1 timing](arty-a7-demo1.md) uses UART frame markers for sustained playback.
 

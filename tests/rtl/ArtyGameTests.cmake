@@ -8,11 +8,11 @@ block()
         if(config STREQUAL "lcd")
             set(name arty_lcd)
         else()
-            set(name arty_e1m1)
+            set(name arty_game)
         endif()
         set(lint "${PROJECT_BINARY_DIR}/targets/${name}-lint")
         file(MAKE_DIRECTORY "${lint}")
-        doom_cpu_resolve_design(arty_a7_e1m1 ${config} board)
+        doom_cpu_resolve_design(arty_a7_game ${config} board)
         list(APPEND lint_sources ${board_SOURCES})
         doom_cpu_verilator_options(board options)
         add_test(
@@ -24,7 +24,7 @@ block()
             WORKING_DIRECTORY "${lint}"
         )
     endforeach()
-    set(rom_dir "${PROJECT_BINARY_DIR}/targets/arty-e1m1-rom")
+    set(rom_dir "${PROJECT_BINARY_DIR}/targets/arty-game-rom")
     get_target_property(reset_guest arty-reset-guest DOOM_CPU_FIRMWARE_ROM)
     set(probe "${PROJECT_BINARY_DIR}/targets/arty-reset-sim/app/arty_reset_test")
     add_test(NAME arty_reset.sequence COMMAND "${probe}" "${reset_guest}")
@@ -36,55 +36,55 @@ block()
     )
     add_dependencies(rtl-firmware-test-inputs arty-reset-sim arty-reset-guest)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
-    set(boot "${sim_dir}/arty-e1m1-sim/app/arty_e1m1_sim")
-    set(lcd_sim "${sim_dir}/arty-lcd-game-sim/app/arty_e1m1_sim")
+    set(boot "${sim_dir}/arty-game-boot-sim/app/arty_game_sim")
+    set(lcd_sim "${sim_dir}/arty-lcd-game-sim/app/arty_game_sim")
     doom_cpu_add_fpga_rom(arty-map-rom arty-map rd32imd-arty-boot)
     get_target_property(map_image arty-map DOOM_CPU_FIRMWARE_ROM)
-    add_test(NAME arty_e1m1.map COMMAND "${boot}" --map "${map_image}")
+    add_test(NAME arty_game.map COMMAND "${boot}" --map "${map_image}")
     add_test(NAME arty_lcd.map COMMAND "${lcd_sim}" --map "${map_image}")
     set_tests_properties(
-        arty_e1m1.map
+        arty_game.map
         arty_lcd.map
         PROPERTIES WORKING_DIRECTORY "${sim_dir}/arty-map-rom" LABELS rtl-firmware TIMEOUT 30
     )
-    get_target_property(smoke arty-e1m1-smoke DOOM_CPU_FIRMWARE_ROM)
+    get_target_property(smoke arty-game-smoke DOOM_CPU_FIRMWARE_ROM)
     add_test(
-        NAME arty_e1m1.boot
+        NAME arty_game.boot
         COMMAND "${boot}" --boot-smoke "${smoke}" --handshake-only
         WORKING_DIRECTORY "${rom_dir}"
     )
-    doom_cpu_add_fpga_rom(arty-e1m1-data-rom arty-e1m1-data rd32imd-arty-boot)
+    doom_cpu_add_fpga_rom(arty-game-data-rom arty-game-data rd32imd-arty-boot)
     add_test(
-        NAME arty_e1m1.data
+        NAME arty_game.data
         COMMAND "${boot}" --data-port
-        WORKING_DIRECTORY "${sim_dir}/arty-e1m1-data-rom"
+        WORKING_DIRECTORY "${sim_dir}/arty-game-data-rom"
     )
-    set_tests_properties(arty_e1m1.boot arty_e1m1.data PROPERTIES LABELS rtl-firmware)
+    set_tests_properties(arty_game.boot arty_game.data PROPERTIES LABELS rtl-firmware)
     add_dependencies(
         rtl-firmware-test-inputs
-        arty-e1m1-sim
-        arty-e1m1-smoke
-        arty-e1m1-rom
-        arty-e1m1-data-rom
+        arty-game-boot-sim
+        arty-game-smoke
+        arty-game-rom
+        arty-game-data-rom
         arty-map-rom
     )
     add_custom_target(
-        check-arty-e1m1
+        check-arty-game
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
             --no-tests=error -R
-            "^(arty_cache[.]|arty_graphics[.]regression$|arty_e1m1[.]|arty_a7[.]packaging$)"
+            "^(arty_cache[.]|arty_graphics[.]regression$|arty_game[.]|arty_a7[.]packaging$)"
         DEPENDS
-            arty-e1m1-sim
-            arty-e1m1-smoke
-            arty-e1m1-rom
-            arty-e1m1-data-rom
+            arty-game-boot-sim
+            arty-game-smoke
+            arty-game-rom
+            arty-game-data-rom
             arty-map-rom
             arty-cache-sim
             arty-graphics-sim
-            arty-e1m1-synth
+            arty-game-synth
             async-fifo-proof
-            risc-doom-core-${ARTY_E1M1_CPU}-proof
+            risc-doom-core-${ARTY_GAME_CPU}-proof
             texel-pipeline-v1-proof
         USES_TERMINAL
         VERBATIM
@@ -104,7 +104,7 @@ block()
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
             --no-tests=error -R
-            "^(arty_e1m1[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control)|synthesis[.]cached[.](boot|lcd-boot))$"
+            "^(arty_game[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control)|synthesis[.]cached[.](boot|lcd-boot))$"
         DEPENDS
             verilator
             yosys
@@ -113,10 +113,10 @@ block()
             arty-lcd-boot-logic-estimate
             arty-reset-guest
             arty-reset-sim
-            arty-e1m1-sim
-            arty-e1m1-smoke
-            arty-e1m1-rom
-            arty-e1m1-data-rom
+            arty-game-boot-sim
+            arty-game-smoke
+            arty-game-rom
+            arty-game-data-rom
             arty-map-rom
             arty-lcd-bars
             arty-lcd-game-sim
@@ -128,17 +128,17 @@ block()
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
             --no-tests=error -R
-            "^(arty_lcd[.]|arty_graphics[.]lcd$|arty_cache[.]|arty_a7[.]packaging$|arty_demo1[.]host$|arty_e1m1[.]host$)"
+            "^(arty_lcd[.]|arty_graphics[.]lcd$|arty_cache[.]|arty_a7[.]packaging$|arty_demo1[.]host$|arty_game[.]host$)"
         DEPENDS
             arty-lcd-bars
             arty-lcd-game-sim
-            arty-e1m1-rom
+            arty-game-rom
             arty-map-rom
             arty-graphics-lcd-sim
             arty-cache-sim
             arty-lcd-synth
             async-fifo-proof
-            risc-doom-core-${ARTY_E1M1_CPU}-proof
+            risc-doom-core-${ARTY_GAME_CPU}-proof
             texel-pipeline-v1-proof
         USES_TERMINAL
         VERBATIM
@@ -195,18 +195,17 @@ block()
                 "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
                 --no-tests=error -R "^arty_demo1[.]host$"
             COMMAND
-                "${sim_dir}/arty-e1m1-game-sim/app/arty_e1m1_sim" --demo1 "${demo}"
-                "${demo_reference}"
+                "${sim_dir}/arty-game-sim/app/arty_game_sim" --demo1 "${demo}" "${demo_reference}"
             WORKING_DIRECTORY "${rom_dir}"
-            DEPENDS check-arty-e1m1 arty-e1m1-game-sim check-arty-demo1-firmware
+            DEPENDS check-arty-game arty-game-sim check-arty-demo1-firmware
             USES_TERMINAL
             VERBATIM
         )
         add_custom_target(
             benchmark-arty-demo1-tp1
-            COMMAND "${sim_dir}/arty-e1m1-game-sim/app/arty_e1m1_sim" --demo1-timed "${demo}"
+            COMMAND "${sim_dir}/arty-game-sim/app/arty_game_sim" --demo1-timed "${demo}"
             WORKING_DIRECTORY "${rom_dir}"
-            DEPENDS arty-e1m1-game-sim arty-demo1-game-tp1 arty-e1m1-rom
+            DEPENDS arty-game-sim arty-demo1-game-tp1 arty-game-rom
             USES_TERMINAL
             VERBATIM
         )
@@ -227,7 +226,7 @@ block()
             benchmark-arty-lcd-demo1
             COMMAND "${lcd_sim}" --demo1-timed "${lcd_guest}"
             WORKING_DIRECTORY "${rom_dir}"
-            DEPENDS arty-lcd-game-sim arty-demo1-game-lcd arty-e1m1-rom
+            DEPENDS arty-lcd-game-sim arty-demo1-game-lcd arty-game-rom
             USES_TERMINAL
             VERBATIM
         )
@@ -237,16 +236,14 @@ block()
         add_custom_target(
             check-arty-e1m1-game
             COMMAND "${boot}" --boot-smoke "${smoke}"
+            COMMAND "${sim_dir}/arty-game-sim/app/arty_game_sim" --game "${cpu_game}" "${reference}"
             COMMAND
-                "${sim_dir}/arty-e1m1-game-sim/app/arty_e1m1_sim" --game "${cpu_game}"
-                "${reference}"
-            COMMAND
-                "${sim_dir}/arty-e1m1-game-sim/app/arty_e1m1_sim" --game "${game}" "${reference}"
+                "${sim_dir}/arty-game-sim/app/arty_game_sim" --game "${game}" "${reference}"
                 --require-tp1
             WORKING_DIRECTORY "${rom_dir}"
             DEPENDS
-                check-arty-e1m1
-                arty-e1m1-game-sim
+                check-arty-game
+                arty-game-sim
                 arty-e1m1-game
                 arty-e1m1-game-tp1
                 arty-e1m1-reference
@@ -256,10 +253,10 @@ block()
         add_custom_target(
             check-arty-e1m1-small-cache
             COMMAND
-                "${sim_dir}/arty-e1m1-small-sim/app/arty_e1m1_sim" --game "${game}" "${reference}"
+                "${sim_dir}/arty-game-small-sim/app/arty_game_sim" --game "${game}" "${reference}"
                 --require-tp1
             WORKING_DIRECTORY "${rom_dir}"
-            DEPENDS arty-e1m1-small-sim arty-e1m1-game-tp1 arty-e1m1-reference arty-e1m1-rom
+            DEPENDS arty-game-small-sim arty-e1m1-game-tp1 arty-e1m1-reference arty-game-rom
             USES_TERMINAL
             VERBATIM
         )

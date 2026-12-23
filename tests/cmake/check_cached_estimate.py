@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 
-TOP = "arty_e1m1_soc"
+TOP = "arty_game_soc"
 
 # Instance path prefix, macro, instances, arrays per instance, depth, width.
 # Check instruction/data and scratch/graphics separately, even if a swap

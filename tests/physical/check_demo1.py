@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from check_e1m1 import Port
+from check_game import Port
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/arty"))
 import demo1

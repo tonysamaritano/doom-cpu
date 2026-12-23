@@ -13,7 +13,7 @@ import results
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
 DDR_GUESTS = {
-    "e1m1-smoke": "arty-e1m1-smoke",
+    "e1m1-smoke": "arty-game-smoke",
     "e1m1-cpu": "arty-e1m1-game",
     "e1m1": "arty-e1m1-game-tp1",
     "demo1": "arty-demo1-game-tp1",
@@ -30,7 +30,7 @@ IMAGES = {
     "pixels": "arty-a7-100t-pixels",
     "tp1": "arty-a7-100t-tp1",
     "ddr3": "arty-a7-100t-ddr3",
-    **dict.fromkeys(DDR_GUESTS, "arty-a7-100t-e1m1"),
+    **dict.fromkeys(DDR_GUESTS, "arty-a7-100t-game"),
     **dict.fromkeys(LCD_GUESTS, "arty-a7-100t-lcd"),
 }
 
@@ -168,7 +168,7 @@ def run(args):
     extra = []
     expected = None
     if guest:
-        check = "check-arty-lcd" if args.mode in LCD_GUESTS else "check-arty-e1m1"
+        check = "check-arty-lcd" if args.mode in LCD_GUESTS else "check-arty-game"
         extra.append(guest)
         if args.mode in DEMO1_MODES:
             extra.append("arty-demo1-reference")
@@ -236,9 +236,9 @@ def run(args):
                         ask_panel=args.ask_panel,
                     )
                 else:
-                    import e1m1
+                    import game
 
-                    e1m1.run(
+                    game.run(
                         port,
                         program,
                         expected,

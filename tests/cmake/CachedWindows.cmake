@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Design.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/designs/ArtyE1M1Soc.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/designs/ArtyGameSoc.cmake")
 
 # Exercise the real Arty map resolver. Check the reason, so a missing
 # prerequisite cannot masquerade as rejection of a bad hardware profile.
@@ -54,9 +54,9 @@ endif()
 get_property(windows GLOBAL PROPERTY DOOM_CPU_MAP.arty.WINDOWS)
 list(REMOVE_ITEM windows tp1)
 if(CASE STREQUAL "parameter")
-    _doom_cpu_e1m1_model(bad 0 UNKNOWN_OVERRIDE=1)
+    _doom_cpu_game_model(bad 0 UNKNOWN_OVERRIDE=1)
 elseif(CASE STREQUAL "enable")
-    _doom_cpu_e1m1_model(bad 0 ENABLE_LCD=2)
+    _doom_cpu_game_model(bad 0 ENABLE_LCD=2)
 elseif(CASE STREQUAL "partial")
     doom_cpu_add_soc_view(arty-game HARDWARE arty-game MEMORIES arty_sram)
 elseif(CASE STREQUAL "duplicate")
@@ -64,13 +64,13 @@ elseif(CASE STREQUAL "duplicate")
 elseif(CASE STREQUAL "alternate")
     doom_cpu_add_soc_hardware(
         bad
-        DESIGN arty_e1m1_soc
+        DESIGN arty_game_soc
         CONFIG bad
         CORE rd32imd-arty-ddr
         WINDOWS rom0
     )
 elseif(CASE STREQUAL "repeated")
-    _doom_cpu_e1m1_model(bad 0 RESET_PC=16)
+    _doom_cpu_game_model(bad 0 RESET_PC=16)
 elseif(CASE STREQUAL "alias")
     doom_cpu_add_soc_view(bad HARDWARE arty-game MEMORIES sram0)
 elseif(CASE STREQUAL "panel")
@@ -80,9 +80,9 @@ elseif(CASE STREQUAL "link")
 elseif(CASE STREQUAL "binding")
     set_property(
         GLOBAL
-        PROPERTY DOOM_CPU_SOC_RTL_INSTANCE.arty_e1m1_soc.perf.IMPLEMENTATION missing
+        PROPERTY DOOM_CPU_SOC_RTL_INSTANCE.arty_game_soc.perf.IMPLEMENTATION missing
     )
-    _doom_cpu_e1m1_model(bad 0)
+    _doom_cpu_game_model(bad 0)
 elseif(CASE STREQUAL "overlap")
     doom_cpu_add_mmio_instance(test texel_pipeline_v1 0x40000000 64 RTL_INSTANCE tp1)
 elseif(CASE STREQUAL "unaligned")

@@ -1,4 +1,4 @@
-#include "Varty_e1m1_soc.h"
+#include "Varty_game_soc.h"
 #include "pico_lcd.h"
 #include "rom_image.h"
 #include <algorithm>
@@ -19,7 +19,7 @@ constexpr bool simulate_lcd = SIMULATE_LCD;
 constexpr unsigned width = 320, height = 200;
 using Frame = std::array<uint8_t, width * height>;
 using Image = std::vector<uint32_t>;
-using Soc = Varty_e1m1_soc;
+using Soc = Varty_game_soc;
 
 // A calibrated controller port with an 11-edge latency and occasional
 // backpressure. Both reads and masked writes retire in acceptance order.

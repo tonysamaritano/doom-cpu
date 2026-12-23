@@ -4,7 +4,7 @@
  
  #include "r_data.h"
 -#include "doom_tp1.h"
-+#include "e1m1_tp1.h"
++#include "arty_tp1.h"
  
  //
 @@ -803,6 +803,5 @@
@@ -12,7 +12,7 @@
      // Load into SRAM on a 256-byte boundary for the texel pipeline.
 -    byte *storage = Z_Malloc(W_LumpLength(lump) + 255, PU_STATIC, NULL);
 -    colormaps = (lighttable_t *)(((uintptr_t)storage + 255u) & ~(uintptr_t)255u);
-+    colormaps = e1m1_colormaps(W_LumpLength(lump));
++    colormaps = arty_colormaps(W_LumpLength(lump));
      W_ReadLump(lump, colormaps);
  }
 --- a/r_draw.c
@@ -21,20 +21,20 @@
  // State.
  #include "doomstat.h"
 -#include "doom_tp1.h"
-+#include "e1m1_tp1.h"
++#include "arty_tp1.h"
  
  _Static_assert(SCREENWIDTH == TEXEL_PIPELINE_V1_STRIDE && FRACBITS == 16 &&
 @@ -138,4 +138,5 @@
      const lighttable_t *colormap = dc_colormap;
  
-+    source = e1m1_sprite_column(source, count, frac, fracstep);
++    source = arty_sprite_column(source, count, frac, fracstep);
      tp_column(dest, count, frac, fracstep, source, colormap);
  } 
 @@ -626,5 +627,5 @@
      count = ds_x2 - ds_x1;
  
 -    tp_span(dest, count, position, step, source, colormap);
-+    tp_span(dest, count, position, step, e1m1_flat(source), colormap);
++    tp_span(dest, count, position, step, arty_flat(source), colormap);
  }
  
 --- a/r_plane.c
@@ -43,7 +43,7 @@
  #include "r_local.h"
  #include "r_sky.h"
 -#include "doom_tp1.h"
-+#include "e1m1_tp1.h"
++#include "arty_tp1.h"
  
  
 @@ -419,6 +419,4 @@
@@ -70,7 +70,7 @@
                      : (uintptr_t)planezlight,
              };
 -            tp1_publish_plane(plane);
-+            e1m1_plane(&plane);
++            arty_plane(&plane);
 +            W_ReleaseLumpNum(lumpnum);
              continue;
          }
@@ -80,7 +80,7 @@
  #include "r_local.h"
  #include "r_sky.h"
 -#include "doom_tp1.h"
-+#include "e1m1_tp1.h"
++#include "arty_tp1.h"
  
  
 @@ -203,10 +203,11 @@
@@ -95,7 +95,7 @@
      tp1_wall_context_word(rw_distance);
      tp1_wall_context_word(rw_centerangle);
 -    tp1_wall_context_word((uintptr_t)walllights);
-+    tp1_wall_context_word(e1m1_wall_lights(walllights));
++    tp1_wall_context_word(arty_wall_lights(walllights));
      tp1_wall_context_word(rw_midtexturemid);
      tp1_wall_context_word(rw_toptexturemid);
 @@ -215,6 +216,5 @@
@@ -114,7 +114,7 @@
 -            tp1_submit_wall(rw_x, lo, hi, tier, directory->geometry, rw_scale, directory->columns);
 -        else
 -            tp1_submit_wall(rw_x, lo, hi, tier, 0, rw_scale, R_GetColumn(texture, column));
-+        const byte *src = e1m1_wall_column(R_GetColumn(texture, column),
++        const byte *src = arty_wall_column(R_GetColumn(texture, column),
 +                                            textureheight[texture] >> FRACBITS);
 +        tp1_submit_wall(rw_x, lo, hi, tier, 0, rw_scale, src);
          return;

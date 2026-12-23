@@ -157,18 +157,18 @@ function(add_doomgeneric_image profile image)
     set(platform_sources "${benchmark_platform}" benchmark_markers.S)
     set(link_options --gc-sections --defsym=__stack_reserve=65536)
     if(GAME_E1M1 OR GAME_DEMO1)
-        set(platform_sources e1m1_platform.c e1m1_memory.c)
+        set(platform_sources e1m1_platform.c arty_memory.c)
         get_property(graphics GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.WINDOW.GRAPHICS.BASE")
         list(APPEND link_options "--defsym=doom_framebuffer=${graphics}")
         if("tp1" IN_LIST instances)
             set(library doomgeneric-e1m1-tp1)
-            set(sources ${doomgeneric_e1m1_sources})
-            list(APPEND source_headers "${CMAKE_CURRENT_SOURCE_DIR}/e1m1_tp1.h")
+            set(sources ${doomgeneric_arty_game_sources})
+            list(APPEND source_headers "${CMAKE_CURRENT_SOURCE_DIR}/arty_tp1.h")
             list(APPEND image_options "-I${tp1_platform}" "-I${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}")
         endif()
     endif()
     if(GAME_DEMO1)
-        set(platform_sources "${benchmark_platform}" e1m1_memory.c)
+        set(platform_sources "${benchmark_platform}" arty_memory.c)
         list(APPEND image_options -DARTY_DEMO1=1)
         list(REMOVE_ITEM sources "${engine}/r_things.c")
         if("tp1" IN_LIST instances)
@@ -180,9 +180,9 @@ function(add_doomgeneric_image profile image)
             list(APPEND options -DARTY_DEMO1=1)
             list(
                 REMOVE_ITEM sources
-                "${prepared}/arty-e1m1/r_data.c"
-                "${prepared}/arty-e1m1/r_plane.c"
-                "${prepared}/arty-e1m1/r_segs.c"
+                "${e1m1_prepared}/r_data.c"
+                "${e1m1_prepared}/r_plane.c"
+                "${e1m1_prepared}/r_segs.c"
             )
             list(
                 APPEND sources

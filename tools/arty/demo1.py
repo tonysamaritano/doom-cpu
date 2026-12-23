@@ -5,7 +5,7 @@ import hashlib
 import struct
 import time
 
-import e1m1
+import game
 import pixels
 import results
 
@@ -33,8 +33,8 @@ def references(directory, frames):
 
 
 def read_frame(port, out, number, expected, failure=None):
-    e1m1.send(port, b"r")
-    frame = e1m1.receive(port, pixels.PIXELS, f"Frame {number} readback")
+    game.send(port, b"r")
+    frame = game.receive(port, pixels.PIXELS, f"Frame {number} readback")
     if expected is not None and frame != expected:
         offset = next(i for i, (a, b) in enumerate(zip(frame, expected)) if a != b)
         y, x = divmod(offset, pixels.WIDTH)
@@ -48,12 +48,12 @@ def read_frame(port, out, number, expected, failure=None):
 
 
 def playback(port, out, frames, timed, digests, snapshots, prefix):
-    e1m1.expect(port, b"DEMO1\n", "Guest")
-    e1m1.send(port, prefix + struct.pack("<cH", b"T" if timed else b"V", frames))
+    game.expect(port, b"DEMO1\n", "Guest")
+    game.send(port, prefix + struct.pack("<cH", b"T" if timed else b"V", frames))
     checked = bytearray()
     raw_frames = {}
     for number in range(1, frames + 1):
-        e1m1.expect(port, struct.pack("<cH", b"F", number), f"Frame {number}")
+        game.expect(port, struct.pack("<cH", b"F", number), f"Frame {number}")
         if timed:
             # Measure complete marker to complete marker. Only the guest
             # transmits during these intervals. There is no host pacing.
@@ -64,7 +64,7 @@ def playback(port, out, frames, timed, digests, snapshots, prefix):
                 if elapsed <= 0:
                     raise RuntimeError("Nonpositive DEMO1 playback interval")
         else:
-            raw = e1m1.receive(port, 4, f"Frame {number} digest")
+            raw = game.receive(port, 4, f"Frame {number} digest")
             actual = int.from_bytes(raw, "little")
             expected = digests[number - 1]
             if actual != expected:
@@ -79,14 +79,14 @@ def playback(port, out, frames, timed, digests, snapshots, prefix):
             checked.extend(raw)
             if number in CHECKPOINTS:
                 raw_frames[number] = read_frame(port, out, number, snapshots[number])
-            e1m1.send(port, b".")
+            game.send(port, b".")
         if number % 250 == 0:
             print(f"DEMO1 frame {number:,} of {frames:,}", flush=True)
 
-    e1m1.expect(port, DONE, "Playback completion")
+    game.expect(port, DONE, "Playback completion")
     raw_frames[frames] = read_frame(port, out, frames, snapshots[frames])
-    e1m1.send(port, b"?")
-    e1m1.expect(port, DONE, "End of framebuffer")
+    game.send(port, b"?")
+    game.expect(port, DONE, "End of framebuffer")
 
     summary = {
         "frames": frames,
@@ -126,8 +126,8 @@ def run(
         print(f"LCD window {lcd_mode}, SPI speed {lcd_speed}", flush=True)
     digests, snapshots = references(reference, frames)
     data = image.read_bytes()
-    if not 0 < len(data) <= e1m1.MAX_BYTES:
-        raise ValueError(f"Image size must be 1 to {e1m1.MAX_BYTES} bytes")
+    if not 0 < len(data) <= game.MAX_BYTES:
+        raise ValueError(f"Image size must be 1 to {game.MAX_BYTES} bytes")
     payload = data + bytes(-len(data) % 4)
     digest = pixels.digest(payload)
     mode = "timed" if timed else "verify"
@@ -138,11 +138,11 @@ def run(
         try:
             time.sleep(0.25)
             port.reset_input_buffer()
-            e1m1.wait_for_boot(port)
+            game.wait_for_boot(port)
             port.timeout = 5
             print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
             start = time.monotonic()
-            e1m1.upload(port, payload, digest)
+            game.upload(port, payload, digest)
             load_seconds = time.monotonic() - start
             print(
                 f"DDR verified ({digest:08x}). Starting DEMO1 {mode}, {frames:,} frames", flush=True

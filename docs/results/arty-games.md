@@ -19,7 +19,7 @@ The two Verilator profiles ran the same TP1 guest at the same three clock rates 
 
 More instruction capacity cut refills by 94.6% and saved 1.1% of total clocks. That comparison isolates capacity and conflict misses. It says little about the cost of a hit, a redirect or a later gameplay frame.
 
-The larger improvement came from reducing the number of transfers. With 64 KiB of instruction cache, the original byte-oriented copy and fill loops produced 3,039,728 DDR writes and took 144,303,201 clocks. [Aligned word copies and fills](../../firmware/examples/doomgeneric/e1m1_memory.c) reduced that to 1,382,846 writes and 83,471,192 clocks, a 42.2% reduction in elapsed cycles. The [E1M1 checks](../architecture/arty-a7-e1m1.md#reproduce-without-a-board) cover alignment, tail bytes and guard regions.
+The larger improvement came from reducing the number of transfers. With 64 KiB of instruction cache, the original byte-oriented copy and fill loops produced 3,039,728 DDR writes and took 144,303,201 clocks. [Aligned word copies and fills](../../firmware/examples/doomgeneric/arty_memory.c) reduced that to 1,382,846 writes and 83,471,192 clocks, a 42.2% reduction in elapsed cycles. The [E1M1 checks](../architecture/arty-a7-e1m1.md#reproduce-without-a-board) cover alignment, tail bytes and guard regions.
 
 ### Arty readback
 

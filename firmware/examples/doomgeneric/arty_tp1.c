@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "e1m1_tp1.h"
+#include "arty_tp1.h"
 
 #include "doomdef.h"
 #include "i_system.h"
@@ -72,7 +72,7 @@ void tp1_fence_planes(void)
     /* No queued job holds references into the DDR zone. */
 }
 
-byte *e1m1_colormaps(unsigned length)
+byte *arty_colormaps(unsigned length)
 {
     if (length != sizeof(local->colormaps))
         I_Error("Unexpected COLORMAP size");
@@ -96,7 +96,7 @@ static unsigned reserve(unsigned *next, unsigned count)
     return (*next)++;
 }
 
-uint32_t e1m1_wall_lights(const void *lights)
+uint32_t arty_wall_lights(const void *lights)
 {
     uint32_t *slot = local->wall_lights[reserve(&next_wall, WALLS)];
     memcpy(slot, lights, sizeof(local->wall_lights[0]));
@@ -136,7 +136,7 @@ const byte *demo1_wall_column(int texture, int column)
     return slot;
 }
 #else
-const byte *e1m1_wall_column(const byte *source, unsigned height)
+const byte *arty_wall_column(const byte *source, unsigned height)
 {
     byte *slot = local->columns[reserve(&next_column, COLUMNS)];
     unsigned bytes = height < COLUMN_BYTES ? height : COLUMN_BYTES;
@@ -147,7 +147,7 @@ const byte *e1m1_wall_column(const byte *source, unsigned height)
 }
 #endif
 
-const byte *e1m1_sprite_column(const byte *source, unsigned count,
+const byte *arty_sprite_column(const byte *source, unsigned count,
                                uint32_t position, uint32_t step)
 {
     /* Masked sprite posts can be shorter than a full wall column. Copy only
@@ -195,7 +195,7 @@ const byte *demo1_flat(int lump)
 }
 #endif
 
-const byte *e1m1_flat(const byte *source)
+const byte *arty_flat(const byte *source)
 {
 #ifdef ARTY_DEMO1
     /* Individual spans have no lump identity. Keep their slot busy. */
@@ -207,7 +207,7 @@ const byte *e1m1_flat(const byte *source)
     return slot;
 }
 
-void e1m1_plane(const struct tp1_plane *plane)
+void arty_plane(const struct tp1_plane *plane)
 {
     /* View geometry stays fixed for this one frame. The engine initializes
      * these tables after R_InitPlanes, before submitting the first plane. */

@@ -1,5 +1,5 @@
-#ifndef DOOM_CPU_ARTY_E1M1_BOOT_CONSOLE_H
-#define DOOM_CPU_ARTY_E1M1_BOOT_CONSOLE_H
+#ifndef DOOM_CPU_ARTY_GAME_BOOT_CONSOLE_H
+#define DOOM_CPU_ARTY_GAME_BOOT_CONSOLE_H
 
 #include "soc.h"
 #include <stdint.h>

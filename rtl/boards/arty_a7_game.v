@@ -1,6 +1,6 @@
 // Arty A7-100T. Keep the calibrated DDR3 PHY on its own four clocks.
 // The application starts in the boot ROM only after memory is available.
-module arty_a7_e1m1
+module arty_a7_game
     #(parameter integer ENABLE_TP1 = 1, CPU_MHZ = 65, GFX_DIVIDE = 40,
       parameter integer BAUD = 500000, I_INDEX_BITS = 10, D_INDEX_BITS = 9)
     (input wire clk100, reset_n, rx,
@@ -163,7 +163,7 @@ module arty_a7_e1m1
     wire unused_retire, unused_draw, unused_load_wait;
     wire [31 : 0] unused_pc;
 `endif
-    arty_e1m1_soc #(.ENABLE_TP1(ENABLE_TP1),
+    arty_game_soc #(.ENABLE_TP1(ENABLE_TP1),
                     .ENABLE_LCD(ENABLE_LCD),
                     .CLOCK_HZ(CPU_MHZ * 1000000),
                     .UART_CLKS_PER_BIT(UART_DIVIDE),

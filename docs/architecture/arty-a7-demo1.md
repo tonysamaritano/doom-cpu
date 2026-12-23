@@ -2,7 +2,7 @@
 
 The Doom v1.9 shareware IWAD records DEMO1 on **E1M5**. Its 13-byte header is followed by 5,026 four-byte player commands and a single end marker. DoomGeneric runs one game tic per frame and stops after the final command, before the engine reports timedemo completion through its error path. The final 320 × 200 index buffer stays in on-chip graphics SRAM for inspection. These benchmarks run without video, sound or input. Use the [Pico-LCD-1.3 build](arty-a7-lcd.md) for video playback.
 
-Both headless guests use the [E1M1 bitstream, loader and memory map](arty-a7-e1m1.md). RD32IMD runs at 65 MHz and TP1 at 25 MHz. The software baseline runs the same demo with no TP1 submissions. Both use the on-board USB cable and the same DDR3L and SRAM paths. See the [current system](arty-a7-soc.md) for the display variant and the [hardware results](../results/arty-games.md#tp1-hardware-results) for the measured headless revisions.
+Both headless guests use the [game bitstream, loader and memory map](arty-a7-e1m1.md). RD32IMD runs at 65 MHz and TP1 at 25 MHz. The software baseline runs the same demo with no TP1 submissions. Both use the on-board USB cable and the same DDR3L and SRAM paths. See the [current system](arty-a7-soc.md) for the display variant and the [hardware results](../results/arty-games.md#tp1-hardware-results) for the measured headless revisions.
 
 ## Run on the board
 
@@ -27,20 +27,20 @@ TP1 results live under `build/targets/arty-demo1-game-tp1/hardware/{verify,timed
 
 After the [loader](arty-a7-e1m1.md) transfers control, the [guest](../../firmware/examples/doomgeneric/benchmark_platform.c) sends `DEMO1\n`. The [host](../../tools/arty/demo1.py) sends ASCII `V` for verification or `T` for timing, followed by a little-endian 16-bit frame count. Only the LCD guest accepts an optional [configuration byte](arty-a7-lcd.md#display-controls) before the letter. The CLI supports 40 or 5,026 frames.
 
-The guest sends ASCII `F` and a little-endian 16-bit frame number starting at 1. In verification mode it appends the little-endian 32-bit digest and holds the frame until the host sends `.`. While waiting, `r` requests the raw buffer. In timing mode the next frame can start immediately. After the last frame the guest [serves](../../firmware/examples/arty-e1m1-boot/readback.h) `DONE\n`, answers `r` with the final buffer and repeats the marker on `?`. A guest benchmark failure reports `FAIL\n` and waits for a restart.
+The guest sends ASCII `F` and a little-endian 16-bit frame number starting at 1. In verification mode it appends the little-endian 32-bit digest and holds the frame until the host sends `.`. While waiting, `r` requests the raw buffer. In timing mode the next frame can start immediately. After the last frame the guest [serves](../../firmware/examples/arty-game-boot/readback.h) `DONE\n`, answers `r` with the final buffer and repeats the marker on `?`. A guest benchmark failure reports `FAIL\n` and waits for a restart.
 
 ## Texture reuse
 
 Both renderers keep Doom's draw order. A wall segment often uses one texture for many columns, but successive columns can sample different parts of that texture. The guests reuse the source data across segments and frames.
 
-* **TP1** uses [graphics SRAM](../../firmware/examples/doomgeneric/e1m1_tp1.c) for 512 opaque wall columns of 128 bytes each and eight 4 KiB floor or ceiling textures. The CPU resolves each column on first use and gives TP1 its local address before submitting the job. A four-way table uses the translated texture number and wrapped column. Flats use the translated lump number. This keeps animated textures distinct and avoids stale pointers when Doom reclaims a lump. A hit leaves the queue running. Before overwriting a populated slot, the CPU waits for queued work to finish. Replacement is first in, first out within each set or the flat pool.
+* **TP1** uses [graphics SRAM](../../firmware/examples/doomgeneric/arty_tp1.c) for 512 opaque wall columns of 128 bytes each and eight 4 KiB floor or ceiling textures. The CPU resolves each column on first use and gives TP1 its local address before submitting the job. A four-way table uses the translated texture number and wrapped column. Flats use the translated lump number. This keeps animated textures distinct and avoids stale pointers when Doom reclaims a lump. A hit leaves the queue running. Before overwriting a populated slot, the CPU waits for queued work to finish. Replacement is first in, first out within each set or the flat pool.
 * **CPU only** builds a [column pointer table](../../firmware/examples/doomgeneric/patches/demo1-cpu-columns.patch) on first use of each wall texture. Composite columns stay allocated for the demo. Read-only patches, sprites and flats come directly from the [embedded IWAD](../../firmware/examples/doomgeneric/demo1_cpu.h). This works because the guest uses one immutable, aligned WAD. The CPU's data cache serves repeated reads without copying texels through the graphics bridge.
 
 The Arty guest uses TP1's **direct column** mode even on a hit. The CPU looks up the column and passes its SRAM address. The [wall patch](../../firmware/examples/doomgeneric/patches/demo1-short-walls.patch) leaves the hardware directory field zero. The [plane patch](../../firmware/examples/doomgeneric/patches/demo1-planes.patch) resolves flats before publishing each descriptor.
 
 ### Graphics SRAM layout
 
-The headless TP1 and LCD guests share this layout. The [staging code](../../firmware/examples/doomgeneric/e1m1_tp1.c) reserves the first 64 KiB and places `struct graphics` immediately after it. Offsets below are relative to `0x10040000`. They describe the current 32-bit firmware layout. Only the framebuffer location and dimensions are fixed by the [snapshot reader](../../rtl/soc/arty_lcd.v).
+The headless TP1 and LCD guests share this layout. The [staging code](../../firmware/examples/doomgeneric/arty_tp1.c) reserves the first 64 KiB and places `struct graphics` immediately after it. Offsets below are relative to `0x10040000`. They describe the current 32-bit firmware layout. Only the framebuffer location and dimensions are fixed by the [snapshot reader](../../rtl/soc/arty_lcd.v).
 
 | Start | Bytes | Contents and lifetime |
 |---|---:|---|
@@ -61,7 +61,7 @@ The [staging and texture measurements](../results/arty-games.md#demo1-memory-tra
 
 ## Stack placement
 
-After verifying the uploaded image, the bootloader jumps to the guest and never returns. The [DEMO1 profiles](../../cmake/designs/ArtyE1M1Map.cmake) give the guest the full 64 KiB CPU scratch SRAM at `0x10000000`. Startup sets the stack pointer to `0x10010000` before the first call. Reset starts the bootloader again. Neither program assumes the scratch contents survived intact.
+After verifying the uploaded image, the bootloader jumps to the guest and never returns. The [DEMO1 profiles](../../cmake/designs/ArtyGameSoc.cmake) give the guest the full 64 KiB CPU scratch SRAM at `0x10000000`. Startup sets the stack pointer to `0x10010000` before the first call. Reset starts the bootloader again. Neither program assumes the scratch contents survived intact.
 
 The [linker](../../firmware/runtime/rom.ld) uses `STACK_REGION` for the descending stack and `DATA_REGION` for initialized data, BSS and the heap. The latter defaults to the stack region on profiles that share memory. Both DEMO1 guests retain their 8 MiB data window at `0x22000000` and regain the old 64 KiB stack reservation for the heap. The executable and WAD remain at `0x20000000`. The E1M1 single-frame guests keep their DDR3L stack.
 

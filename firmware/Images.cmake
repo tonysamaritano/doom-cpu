@@ -39,25 +39,25 @@ doom_cpu_add_firmware_image(
 )
 
 doom_cpu_add_firmware_image(
-    arty-e1m1-boot
+    arty-game-boot
     PROFILE rd32imd-arty-boot
     STARTUP CRT0
     OPTIMIZATION Oz
-    SOURCES examples/arty-e1m1-boot/main.c
+    SOURCES examples/arty-game-boot/main.c
 )
 doom_cpu_add_firmware_image(
-    arty-e1m1-smoke
+    arty-game-smoke
     PROFILE rd32imd-e1m1
     STARTUP CRT0
     OPTIMIZATION Oz
-    SOURCES examples/arty-e1m1-boot/smoke.c
+    SOURCES examples/arty-game-boot/smoke.c
 )
 doom_cpu_add_firmware_image(
     arty-lcd-bars
     PROFILE rd32imd-demo1-lcd
     STARTUP CRT0
     OPTIMIZATION Oz
-    SOURCES examples/arty-e1m1-boot/lcd_bars.c
+    SOURCES examples/arty-game-boot/lcd_bars.c
 )
 
 doom_cpu_add_firmware_image(

@@ -14,17 +14,17 @@ The [host runner](../../tools/arty/bringup.py) pairs a bitstream with a DDR exec
 |---|---|---|---|
 | `demo1-lcd` | `arty-a7-100t-lcd` | `arty-demo1-game-lcd` | TP1 and physical display |
 | `lcd-bars` | `arty-a7-100t-lcd` | `arty-lcd-bars` | Color and orientation check |
-| `demo1` | `arty-a7-100t-e1m1` | `arty-demo1-game-tp1` | TP1 with UART readback |
-| `demo1-cpu` | `arty-a7-100t-e1m1` | `arty-demo1-game` | Software drawing on the same hardware |
-| `e1m1-smoke` | `arty-a7-100t-e1m1` | `arty-e1m1-smoke` | DDR execution and a synthetic frame |
-| `e1m1` | `arty-a7-100t-e1m1` | `arty-e1m1-game-tp1` | First frame of E1M1 |
-| `e1m1-cpu` | `arty-a7-100t-e1m1` | `arty-e1m1-game` | Software rendering of the same first frame |
+| `demo1` | `arty-a7-100t-game` | `arty-demo1-game-tp1` | TP1 with UART readback |
+| `demo1-cpu` | `arty-a7-100t-game` | `arty-demo1-game` | Software drawing on the same hardware |
+| `e1m1-smoke` | `arty-a7-100t-game` | `arty-game-smoke` | DDR execution and a synthetic frame |
+| `e1m1` | `arty-a7-100t-game` | `arty-e1m1-game-tp1` | First frame of E1M1 |
+| `e1m1-cpu` | `arty-a7-100t-game` | `arty-e1m1-game` | Software rendering of the same first frame |
 
 The [standalone TP1 benchmark](arty-a7.md#tp1-wall-and-floor-jobs) uses a single-clock SoC with a 25 MHz CPU and 128 KiB SRAM. The [generic SPI and DMA](spi-dma.md) belong to a separate configuration. The LCD build uses a dedicated [transmitter](../../rtl/peripherals/spi/pico_lcd.v) with the shared [SPI byte shifter](../../rtl/peripherals/spi/spi_byte.v).
 
 ## CPU address map
 
-Ranges are inclusive byte addresses. The [physical map](../../cmake/designs/ArtyE1M1Map.cmake) supplies the bases and masks for the [shared CPU decoder](../../rtl/soc/risc_doom_system.v). [Firmware profiles](../../cmake/designs/ArtyE1M1Soc.cmake) select which regions each program names and where it links sections. The two indented DDR allocations below sit inside the 256 MiB window.
+Ranges are inclusive byte addresses. The [physical map](../../cmake/designs/ArtyGameMap.cmake) supplies the bases and masks for the [shared CPU decoder](../../rtl/soc/risc_doom_system.v). [Firmware profiles](../../cmake/designs/ArtyGameSoc.cmake) select which regions each program names and where it links sections. The two indented DDR allocations below sit inside the 256 MiB window.
 
 The [hardware resolver](../../cmake/Soc.cmake) checks port capacity, selected blocks and top parameters. A program can name an entire endpoint or a registered slice of it. The loader calls the DDR image `GAME` and the guest calls that same allocation `ROM0`. The CPU-only program omits TP1 from its linker view while keeping the same FPGA image. Selecting LCD in a headless view fails configuration.
 
@@ -47,9 +47,9 @@ Only ROM and DDR supply instructions. Other fetches return an illegal zero word.
 
 ## From power-on to the first pixel
 
-1. **Configure.** The [board wrapper](../../rtl/boards/arty_a7_e1m1.v) derives the clocks from 100 MHz. After PLL lock and the startup delay, the DDR controller calibrates. The graphics domain leaves reset before the CPU starts at zero. [LD4 through LD7](arty-a7-e1m1.md#run-on-hardware) show calibration, CPU release, DDR execution and halt.
-2. **Upload.** The [ROM loader](../../firmware/examples/arty-e1m1-boot/main.c) receives blocks over the 500,000 baud UART, writes DDR, checks a digest by reading through the CPU data path and waits for the host to request execution. It jumps to `0x20000000`. Stores and instruction refills take the same queue. Keep the code immutable after entry because data writes do not invalidate the I-cache.
-3. **Draw.** The [game adapter](../../firmware/examples/doomgeneric/e1m1_tp1.c) stages columns, flats and lighting data on chip. A typical wall job references a local column. TP1 samples the texture, applies a colormap and writes an **8-bit palette index**. The CPU also writes pixels, including status-bar updates. Both preserve pixels the next frame leaves unchanged.
+1. **Configure.** The [board wrapper](../../rtl/boards/arty_a7_game.v) derives the clocks from 100 MHz. After PLL lock and the startup delay, the DDR controller calibrates. The graphics domain leaves reset before the CPU starts at zero. [LD4 through LD7](arty-a7-e1m1.md#run-on-hardware) show calibration, CPU release, DDR execution and halt.
+2. **Upload.** The [ROM loader](../../firmware/examples/arty-game-boot/main.c) receives blocks over the 500,000 baud UART, writes DDR, checks a digest by reading through the CPU data path and waits for the host to request execution. It jumps to `0x20000000`. Stores and instruction refills take the same queue. Keep the code immutable after entry because data writes do not invalidate the I-cache.
+3. **Draw.** The [game adapter](../../firmware/examples/doomgeneric/arty_tp1.c) stages columns, flats and lighting data on chip. A typical wall job references a local column. TP1 samples the texture, applies a colormap and writes an **8-bit palette index**. The CPU also writes pixels, including status-bar updates. Both preserve pixels the next frame leaves unchanged.
 4. **Capture.** [Firmware](../../firmware/examples/doomgeneric/benchmark_platform.c) fences TP1, then reads PRESENT. The [graphics bridge](../../rtl/soc/arty_graphics.v) waits for the previous transmission and orders capture behind older graphics writes. The [snapshot engine](../../rtl/soc/arty_lcd.v) reads 16,000 words through the priority CPU port, about 0.64 ms at 25 MHz. In parallel it copies 256 palette entries. The live frame and staging palette become reusable when PRESENT returns.
 5. **Transmit.** The 65 MHz display logic reads the private snapshot. Classic mode samples the whole 320 × 200 source into a centered 240 × 180 window. Palette lookup converts indices to RGB565. SPI sends commands at 8.125 MHz and pixels at up to 32.5 MHz. There is one snapshot, so a faster producer waits at the next PRESENT.
 
@@ -94,7 +94,7 @@ Use the smallest test that exercises the boundary you changed.
 | Question | Check from an initialized [checkout](../../README.md#quick-start) |
 |---|---|
 | Can a younger store take effect after a redirect or fault? | [Core and fetch simulations and proofs](rd32imd-core.md#how-to-check-the-boundary) |
-| Can a queue lose or reorder a word? | `async-fifo-proof` for [shared reset](../../tests/rtl/async_fifo/async_fifo_properties.svh), then `check-arty-e1m1` for integrated data accesses, boot and bridge tests |
+| Can a queue lose or reorder a word? | `async-fifo-proof` for [shared reset](../../tests/rtl/async_fifo/async_fifo_properties.svh), then `check-arty-game` for integrated data accesses, boot and bridge tests |
 | Can TP1 observe recycled memory? | [TP1 regressions](texel-pipeline.md#verification) and the [DEMO1 reference](arty-a7-demo1.md#reproduce-without-hardware) |
 | Do addresses, colors and timing survive scanout? | `check-arty-lcd-demo1` decodes SPI at the simulated pins. [Bars and playback](arty-a7-lcd.md#connect-and-check-the-panel) exercise the physical panel. |
 | Will the image clock and start? | Build the selected FPGA target, inspect `route.json` and verify [boot on hardware](arty-a7-e1m1.md#run-on-hardware). The SoC simulator models memory and bypasses the physical PLLs and calibration. |

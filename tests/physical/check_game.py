@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/arty"))
-import e1m1
+import game
 
 
 class Port:
@@ -54,8 +54,8 @@ class LoaderTests(unittest.TestCase):
 
     def run_host(self, replies, smoke=False, bars=False):
         self.port = Port(replies)
-        with patch.object(e1m1.time, "sleep"), redirect_stdout(StringIO()):
-            return e1m1.run(
+        with patch.object(game.time, "sleep"), redirect_stdout(StringIO()):
+            return game.run(
                 self.port, self.image, None if smoke or bars else self.expected, self.out, bars=bars
             )
 
@@ -95,7 +95,7 @@ class LoaderTests(unittest.TestCase):
     def test_calibration_delay(self):
         port = Port(b"")
         with patch.object(port, "read", side_effect=[b"", b"", b"BOOT\n"]):
-            e1m1.wait_for_boot(port)
+            game.wait_for_boot(port)
         self.assertEqual(port.sent, [b"?"] * 3)
         with self.assertRaisesRegex(RuntimeError, "Boot ROM"):
             self.run_host(b"")
@@ -108,7 +108,7 @@ class LoaderTests(unittest.TestCase):
         block = bytes(range(256)) * 16
         self.image.write_bytes(block + b"xyz")
         replies = b"BOOT\n<..V" + bytes.fromhex("87750b41") + b"+SMOK\n"
-        report = self.run_host(replies + self.metrics + e1m1.smoke_frame() + b"SMOK\n", smoke=True)
+        report = self.run_host(replies + self.metrics + game.smoke_frame() + b"SMOK\n", smoke=True)
         self.assertEqual(
             self.port.sent[1:4], [b"L" + bytes.fromhex("0410000087750b41"), block, b"xyz\0"]
         )

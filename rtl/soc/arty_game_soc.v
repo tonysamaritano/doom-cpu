@@ -1,6 +1,6 @@
 // Board-independent clock domains for the bootable Arty system. A single
 // ordered data slot prevents MMIO from passing a pending cache refill.
-module arty_e1m1_soc
+module arty_game_soc
     #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, UART_CLKS_PER_BIT = 130,
       parameter integer CLOCK_HZ = 65000000, I_INDEX_BITS = 10,
                         D_INDEX_BITS = 9,
