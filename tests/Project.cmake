@@ -83,6 +83,25 @@ add_custom_target(
     VERBATIM
 )
 
+add_custom_target(
+    check-arty-a7-tp1
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R
+        "^(arty_a7[.](rd32imd-arty-tp1(-25)?[.]boot|pixels_host|rom|packaging)$|risc_doom[.]core[.]${arty_core}[.]|texel_pipeline_v1[.]|soc[.]profiles$)"
+    DEPENDS
+        arty-a7-tp1-sim
+        arty-a7-tp1-synth
+        arty-a7-tp1-25-sim
+        arty-a7-tp1-25-synth
+        risc-doom-core-${arty_core}-sim
+        risc-doom-core-${arty_core}-proof
+        texel-pipeline-v1-sim
+        texel-pipeline-v1-proof
+    USES_TERMINAL
+    VERBATIM
+)
+
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/Ddr3Tests.cmake")
 add_custom_target(
     check-arty-a7-ddr3

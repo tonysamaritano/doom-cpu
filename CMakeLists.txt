@@ -152,8 +152,28 @@ doom_cpu_add_xc7_synthesis(
     CONFIG rd32imd-arty
     ROM arty-a7-pixels-rom
 )
+doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
+doom_cpu_add_simulation(arty-a7-tp1-sim DESIGN arty_a7 CONFIG rd32imd-arty-tp1 ROM arty-a7-tp1-rom)
+doom_cpu_add_xc7_synthesis(
+    arty-a7-tp1-synth
+    DESIGN arty_a7
+    CONFIG rd32imd-arty-tp1
+    ROM arty-a7-tp1-rom
+)
+doom_cpu_add_simulation(
+    arty-a7-tp1-25-sim
+    DESIGN arty_a7
+    CONFIG rd32imd-arty-tp1-25
+    ROM arty-a7-tp1-rom
+)
+doom_cpu_add_xc7_synthesis(
+    arty-a7-tp1-25-synth
+    DESIGN arty_a7
+    CONFIG rd32imd-arty-tp1-25
+    ROM arty-a7-tp1-rom
+)
 set_property(
-    TARGET arty-a7-lights-sim arty-a7-sim arty-a7-rd32imd-sim
+    TARGET arty-a7-lights-sim arty-a7-sim arty-a7-rd32imd-sim arty-a7-tp1-sim arty-a7-tp1-25-sim
     PROPERTY EXCLUDE_FROM_ALL TRUE
 )
 doom_cpu_add_simulation(ddr3-bench-sim DESIGN ddr3_bench CONFIG small)
@@ -170,7 +190,7 @@ block()
         arty-a7-rd32imd-synth
         ${board}
         ${ARTY_A7_RD32IMD_CLOCK_MHZ}
-        SEED 4
+        SEED 8
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS
@@ -181,6 +201,26 @@ block()
         ${board}
         ${ARTY_A7_RD32IMD_CLOCK_MHZ}
         SEED 9
+        TIMING_WEIGHT 40
+        CRITICALITY_EXPONENT 4
+        ALT_ROUTER_WEIGHTS
+    )
+    doom_cpu_add_xc7_bitstream(
+        arty-a7-100t-tp1
+        arty-a7-tp1-25-synth
+        ${board}
+        ${ARTY_A7_CLOCK_MHZ}
+        SEED 9
+        TIMING_WEIGHT 40
+        CRITICALITY_EXPONENT 4
+        ALT_ROUTER_WEIGHTS
+    )
+    doom_cpu_add_xc7_bitstream(
+        arty-a7-100t-tp1-65
+        arty-a7-tp1-synth
+        ${board}
+        ${ARTY_A7_RD32IMD_CLOCK_MHZ}
+        SEED 4
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS

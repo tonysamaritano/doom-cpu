@@ -9,7 +9,7 @@ from struct import iter_unpack
 import time
 
 
-TARGET = Path(__file__).resolve().parents[2] / "build/targets/arty-a7-100t-pixels"
+TARGETS = Path(__file__).resolve().parents[2] / "build/targets"
 WIDTH, HEIGHT = 320, 200
 PIXELS = WIDTH * HEIGHT
 # Separate the two identical textured results with a different SRAM pattern.
@@ -20,6 +20,7 @@ MODES = {
     "B": ("bytes", 512),
     "C": ("textured columns", 512),
 }
+TP1_MODES = {"P": ("TP1 planes", 2048), "W": ("TP1 walls", 2048)}
 
 
 def reference(mode, frame):
@@ -37,6 +38,24 @@ def reference(mode, frame):
     return bytes(image)
 
 
+def tp1_reference(mode, frame):
+    """Sample the flat or wall directly in screen coordinates."""
+    if mode not in TP1_MODES:
+        raise ValueError(f"Unknown TP1 mode {mode}")
+    image = bytearray(PIXELS)
+    for y in range(HEIGHT):
+        for x in range(WIDTH):
+            if mode == "P":
+                u = (frame + x * (y + 1)) & 63
+                v = (y + 1) & 63
+                texel = 13 * u + 17 * v + 29
+            else:
+                u, v = (frame + x) & 127, y & 127
+                texel = 11 * u + 23 * v + 31
+            image[y * WIDTH + x] = (7 * texel + 23) & 255
+    return bytes(image)
+
+
 def digest(image):
     # The ROM mixes complete little-endian words, not individual bytes.
     h = 2166136261
@@ -51,17 +70,16 @@ def expect(port, expected):
         raise RuntimeError(f"Expected {expected!r} on {port.name}, got {received!r}")
 
 
-def trial(port, mode, passes, checksum, clock_mhz):
+def trial(port, mode, passes, checksum, clock_mhz, pixels_per_clock):
     command = mode.encode("ascii")
     port.write(command)
     expect(port, command)
     start = time.perf_counter_ns()
     expect(port, b".")
     elapsed = time.perf_counter_ns() - start
-    # USB buffering can deliver both markers together. Reject shorter times
-    # than a single store on every CPU clock could possibly achieve.
-    bytes_per_store = 4 if mode == "W" else 1
-    if elapsed * clock_mhz * bytes_per_store < passes * PIXELS * 1000:
+    # USB buffering can deliver both markers together. Even with store
+    # combining TP1 must read one texel per pixel through the SRAM port.
+    if elapsed * clock_mhz * pixels_per_clock < passes * PIXELS * 1000:
         raise RuntimeError(f"Implausible {mode} marker interval of {elapsed} ns")
     expect(port, passes.to_bytes(2, "little"))
     expect(port, checksum.to_bytes(4, "little"))
@@ -101,12 +119,16 @@ def summarize(intervals, passes):
     }
 
 
-def run(port, count=None):
+def run(port, count=None, *, tp1=False):
     trials = 3 if count is None else count
-    bit = TARGET / "arty-a7-100t-pixels.bit"
-    constraint = json.loads((TARGET / "route.json").read_text())["fmax"]["clk"]["constraint"]
+    target = TARGETS / ("arty-a7-100t-tp1" if tp1 else "arty-a7-100t-pixels")
+    bit = target / f"{target.name}.bit"
+    modes = TP1_MODES if tp1 else MODES
+    render = tp1_reference if tp1 else reference
+    constraint = json.loads((target / "route.json").read_text())["fmax"]["clk"]["constraint"]
     report = {
         "utc": datetime.now(timezone.utc).isoformat(),
+        "target": target.name,
         "bit_sha256": hashlib.sha256(bit.read_bytes()).hexdigest(),
         "uart": port.name,
         "clock_constraint_mhz": constraint,
@@ -119,16 +141,20 @@ def run(port, count=None):
     time.sleep(0.15)
     port.reset_input_buffer()
     port.write(b"?")
-    expect(port, b"PIX1\n")
+    expect(port, b"TP1\n" if tp1 else b"PIX1\n")
     previous = port.timeout
     frames = {}
     try:
         port.timeout = 20
-        for mode, (name, passes) in MODES.items():
+        for mode, (name, passes) in modes.items():
             print(f"Timing {name} over {trials} batches of {passes} frames", flush=True)
-            expected = reference(mode, passes - 1)
+            expected = render(mode, passes - 1)
             checksum = digest(expected)
-            intervals = [trial(port, mode, passes, checksum, constraint) for _ in range(trials)]
+            pixels_per_clock = 4 if not tp1 and mode == "W" else 1
+            intervals = [
+                trial(port, mode, passes, checksum, constraint, pixels_per_clock)
+                for _ in range(trials)
+            ]
             frames[mode] = readback(port, mode, expected)
             report["modes"][mode] = {
                 "name": name,
@@ -140,7 +166,7 @@ def run(port, count=None):
         port.timeout = previous
 
     # Publish only after every digest and full readback passes.
-    out = TARGET / "benchmark"
+    out = target / "benchmark"
     out.mkdir(exist_ok=True)
     for mode, data in frames.items():
         (out / f"{mode}.bin").write_bytes(data)

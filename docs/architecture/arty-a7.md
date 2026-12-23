@@ -63,7 +63,9 @@ The three Verilator runners use the same indexed DEMO1 ROM. The comparison check
 
 The interlocked core projects to 49.30 frames/s at 60 MHz and 53.41 at 65 MHz. Stock at 52 MHz projects to 46.65 frames/s. The 25% higher clock offsets the 9.18% increase in cycles per frame, for a projected 14.49% throughput gain. These projections assume the benchmark's one-cycle 8 MiB ROM and 8 MiB SRAM and exclude scanout. The on-board firmware exercises the core and on-chip SRAM. It does not run Doom.
 
-The 65 MHz build uses nextpnr seed 4, a placement timing weight of 40, a criticality exponent of 4 and alternate router weights. With that configuration and the RD32IMD self-test ROM, two of eight placements (default seed and seeds 1–7) met 65 MHz. Seed 4 reported 67.24 MHz after routing. Twelve trials at 70 MHz using different seeds and weights fell short. The selected image passed the UART self-tests on an Arty A7-100T. This is a bench result for one device.
+The 65 MHz self-test build uses nextpnr seed 8, placement timing weight 40, criticality exponent 4 and alternate router weights. It reported 67.37 MHz after routing with the TP1-capable wrapper and TP1 disabled. The pixel build reported 67.10 MHz with seed 9.
+
+In the original self-test run, two of eight placements (default seed and seeds 1–7) met 65 MHz. Seed 4 reported 67.24 MHz and passed the UART self-tests on one Arty A7-100T. Twelve trials at 70 MHz using different seeds and weights fell short.
 
 When testing another clock, change `ARTY_A7_RD32IMD_CLOCK_MHZ` in the board manifest and rebuild both targets. Inspect `build/targets/arty-a7-100t-rd32imd/route.json` after routing. The PLL supports 25 MHz, 52 MHz and 50–75 MHz in 5 MHz steps. Placement, the ROM image and RTL changes can all affect timing. A failed build may leave a prior bitstream on disk. The runner checks the build result before programming.
 
@@ -98,7 +100,7 @@ The real-time budget for one full pass is `pass_ms * target_hz / 10` percent. Mu
 
 ### Measured at 65 MHz
 
-On one Arty A7-100T the 624-byte ROM met timing with placement seed 9 and a 66.45 MHz post-route estimate. The table compares one simulated pass with the median across three hardware batches per mode. The final frame of each batch passed its checksum and all four full readbacks matched the reference.
+The original CPU-only pixel build used the 624-byte ROM and placement seed 9. Its post-route estimate was 66.45 MHz. The table compares one simulated pass with the median across three hardware batches per mode on one Arty A7-100T. The final frame of each batch passed its checksum and all four full readbacks matched the reference.
 
 | Loop | RTL cycles/pixel | Board ms/pass | Output MB/s | Share of 60 Hz budget |
 |---|---:|---:|---:|---:|
@@ -108,6 +110,59 @@ On one Arty A7-100T the 624-byte ROM met timing with placement seed 9 and a 66.4
 | Textured columns | 12.305 | 12.095 | 5.29 | 72.6% |
 
 One full textured pass leaves about 4.57 ms at 60 Hz or 16.48 ms at 35 Hz. The measured difference between span and column medians falls within the observed variation. Use the packed rate only for data already available four pixels at a time.
+
+## TP1 wall and floor jobs
+
+The `rd32imd-arty-tp1` profile combines the interlocked RD32IMD core, UART, 16 KiB ROM, TP1 at `0x40000040` and 128 KiB of synchronous SRAM at `0x10000000`. CPU and TP1 share the port with CPU priority. The [benchmark ROM](../../firmware/examples/arty-tp1/main.c) generates textures using Doom's indexed byte layouts. It needs no WAD file or external memory.
+
+| SRAM use | Bytes |
+|---|---:|
+| 320×200 index buffer | 64,000 |
+| 64×64 floor flat, row-major | 4,096 |
+| 128×128 wall texture, column-major | 16,384 |
+| Colormap | 256 |
+| Fine sine table | 40,960 |
+| Plane descriptor, bounds, slope, shared x table and wall lights | 2,976 |
+| Remaining stack space | 2,400 |
+
+Both textures and the entire output buffer reside in SRAM at once. The stack figure is the gap between the linked end of static data and the top of SRAM. It is a static budget. The same 320-entry x table supplies unity distance scale and an angle increment below one fine-angle step in this scene.
+
+* **Plane** clears the row-cache keys and submits one `PLANE_GO` descriptor covering all 320 columns. TP1 derives and draws the spans. The reference samples the flat at `u = (frame + x * (y + 1)) & 63`, `v = (y + 1) & 63`.
+* **Wall** opens a context, writes its eleven words and submits 320 `WALL_GO` commands with direct column addresses. TP1 computes the starting position, reciprocal step, lighting and strided destination. The reference samples the wall at `u = (frame + x) & 127`, `v = y & 127`.
+
+The CPU waits for [TP1 completion](texel-pipeline.md#tp1-wall-and-visplane-setup) and checks sticky error on every pass. The timed interval includes submission, queue stalls, setup, drawing and the final fence. Both workloads exclude initial table generation, readback, game logic, clipping and scanout.
+
+```sh
+cmake --build --preset default --target check-arty-a7-tp1
+ctest --preset default -V -R '^arty_a7[.]rd32imd-arty-tp1(-25)?[.]boot$'
+cmake --build --preset default --target arty-a7-100t-tp1
+```
+
+Run `python3 tools/arty/bringup.py tp1 --trials 3` to build the checks and load the **25 MHz** image into volatile FPGA memory. Both RD32IMD and TP1 run at that frequency. The two board configurations share a 1,492-byte ROM. The pin test checks the UART signature, completion count and full-frame checksum against an independent calculation at each clock. Both simulations gave the same single-pass cycle counts.
+
+| Job | Simulated cycles | Cycles/pixel | Arty median at 25 MHz | Arty MPix/s | Share of a 60 Hz frame |
+|---|---:|---:|---:|---:|---:|
+| One full plane | 84,260 | 1.317 | 3.367 ms | 19.01 | 20.2% |
+| 320 full-height wall columns | 129,084 | 2.017 | 5.156 ms | 12.41 | 30.9% |
+
+The hardware times are medians of three batches of 2,048 passes per workload on one A7-100T. The host times UART markers, so the numbers include USB scheduling variation. Each number describes one full-screen drawing operation. A game frame also needs CPU work, visibility, shading choices, sprites and display output.
+
+The pixel-only CPU benchmark uses a different texture function and branch pattern. Compare bytes per pass and frame budgets with that difference in mind.
+
+The [host](../../tools/arty/pixels.py) expects `TP1\n` after `?`. Each uppercase command (`P`, `W`) runs 2,048 passes. The reply uses the pixel benchmark framing and word checksum. A sticky TP1 error returns `!` in place of the completion marker. The host checks the last checksum of every batch and reads back all 64,000 final bytes per workload with `r`. A successful hardware test writes the raw frames and receipt below the bitstream target's `benchmark/` directory.
+
+### Clock and SRAM timing
+
+`check-arty-a7-tp1` synthesizes both variants and exercises their simulated pins. It does not route or program the FPGA. The 65 MHz netlist used 32 RAMB36E1 blocks for 128 KiB of SRAM, eight DSP48E1s, 8,224 LUT2–LUT6 cells and 4,499 flip-flops. The resource counts exclude distributed memory from the LUT total.
+
+| Build target | Shared clock | Seed | Post-route estimate | Result |
+|---|---:|---:|---:|---|
+| `arty-a7-100t-tp1` | 25 MHz | 9 | 38.35 MHz | Passed timing and hardware checks |
+| `arty-a7-100t-tp1-65` | 65 MHz | 4 | 34.43 MHz | Failed timing, never loaded |
+
+Use the second target to reproduce the timing failure. A 65 MHz cycle lasts 15.38 ns. The critical path took 29.04 ns, including 25.49 ns of routing. It began at CPU writeback control (`w_class[3]`), crossed the CPU and TP1 grants in the [SRAM arbiter](../../rtl/memory/sram_arbiter.v) and ended at the clock enable for TP1’s colormap refill address. This measures a path through the integrated design. The two placement estimates give no independent frequency limit for TP1.
+
+The [SoC](../../rtl/soc/risc_doom_soc.v) already has a memory-mapped register bus for job submission and status. TP1 also issues SRAM requests and observes accepted writes to invalidate cached colormaps. All of those signals use the same clock. The [pixel engine](texel-pipeline.md) expects a read result one cycle after a grant. Moving only the command registers to a slower clock would leave the SRAM path coupled.
 
 ## External memory
 

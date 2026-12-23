@@ -4,6 +4,8 @@ module arty_a7
     #(parameter integer ENABLE_UART0 = 0, ENABLE_SRAM0 = 0, ENABLE_ROM0 = 0,
       parameter [31 : 0] ROM0_BASE = 0, ROM0_MASK = 0, UART0_BASE = 0,
                          UART0_MASK = 0, SRAM0_BASE = 0, SRAM0_MASK = 0,
+      parameter integer ENABLE_TP1 = 0,
+      parameter [31 : 0] TP1_BASE = 0, TP1_MASK = 0,
       parameter integer CLOCK_MHZ = 25)
     (input wire clk100, reset_n, rx,
      output wire tx,
@@ -74,6 +76,9 @@ module arty_a7
     wire halted, serial_tx;
     risc_doom_soc #(.ENABLE_UART0(ENABLE_UART0),
                     .ENABLE_SRAM0(ENABLE_SRAM0),
+                    .ENABLE_TP1(ENABLE_TP1),
+                    .TP1_BASE(TP1_BASE),
+                    .TP1_MASK(TP1_MASK),
                     .ENABLE_ROM0(ENABLE_ROM0),
                     .ROM0_BASE(ROM0_BASE),
                     .ROM0_MASK(ROM0_MASK),

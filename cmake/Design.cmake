@@ -69,7 +69,13 @@ function(doom_cpu_add_design)
 endfunction()
 
 function(doom_cpu_add_design_config)
-    cmake_parse_arguments(PARSE_ARGV 0 CONFIG "" "DESIGN;NAME" "DEFINES;PARAMETERS;DEPENDS")
+    cmake_parse_arguments(
+        PARSE_ARGV 0
+        CONFIG
+        ""
+        "DESIGN;NAME;ROM_PROFILE"
+        "DEFINES;PARAMETERS;DEPENDS"
+    )
     if(DEFINED CONFIG_UNPARSED_ARGUMENTS OR DEFINED CONFIG_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid configuration declaration for '${CONFIG_DESIGN}'")
     endif()
@@ -97,6 +103,10 @@ function(doom_cpu_add_design_config)
             message(FATAL_ERROR "Expected NAME=VALUE for parameter '${parameter}'")
         endif()
     endforeach()
+    if(NOT DEFINED CONFIG_ROM_PROFILE)
+        set(CONFIG_ROM_PROFILE "${CONFIG_NAME}")
+    endif()
+    set_property(GLOBAL PROPERTY "${key}.ROM_PROFILE" "${CONFIG_ROM_PROFILE}")
     set_property(GLOBAL PROPERTY "${key}.DEPENDS" "${CONFIG_DEPENDS}")
     set_property(GLOBAL PROPERTY "${key}.DEFINES" "${CONFIG_DEFINES}")
     set_property(GLOBAL PROPERTY "${key}.PARAMETERS" "${CONFIG_PARAMETERS}")
@@ -159,7 +169,7 @@ function(doom_cpu_resolve_design design config output)
         get_property(value GLOBAL PROPERTY "${design_key}.${field}")
         set(${output}_${field} "${value}" PARENT_SCOPE)
     endforeach()
-    foreach(field IN ITEMS DEFINES PARAMETERS)
+    foreach(field IN ITEMS DEFINES PARAMETERS ROM_PROFILE)
         get_property(value GLOBAL PROPERTY "${config_key}.${field}")
         set(${output}_${field} "${value}" PARENT_SCOPE)
     endforeach()

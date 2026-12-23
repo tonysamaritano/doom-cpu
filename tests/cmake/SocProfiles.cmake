@@ -502,6 +502,35 @@ if(
     message(FATAL_ERROR "Invalid TP1 profile or unexpected TP1 RTL in the TP0 design")
 endif()
 
+doom_cpu_resolve_design(arty_a7 rd32imd-arty-tp1 arty_tp1)
+get_property(arty_tp1_bytes GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-arty-tp1.STACK_SIZE)
+if(
+    NOT arty_tp1_DEFINES STREQUAL arty_DEFINES
+    OR NOT "CLOCK_MHZ=${ARTY_A7_RD32IMD_CLOCK_MHZ}" IN_LIST arty_tp1_PARAMETERS
+    OR NOT "SRAM0_MASK=4294836224" IN_LIST arty_tp1_PARAMETERS
+    OR NOT arty_tp1_bytes EQUAL 131072
+    OR NOT "ENABLE_TP1=1" IN_LIST arty_tp1_PARAMETERS
+    OR NOT "TP1_BASE=1073741888" IN_LIST arty_tp1_PARAMETERS
+    OR NOT "TP1_MASK=4294967232" IN_LIST arty_tp1_PARAMETERS
+    OR NOT tp1_top IN_LIST arty_tp1_SOURCES
+    OR tp1_top IN_LIST arty_SOURCES
+)
+    message(FATAL_ERROR "Unexpected Arty TP1 core, clock, memory map or RTL")
+endif()
+
+doom_cpu_resolve_design(arty_a7 rd32imd-arty-tp1-25 arty_tp1_25)
+list(REMOVE_ITEM arty_tp1_PARAMETERS "CLOCK_MHZ=${ARTY_A7_RD32IMD_CLOCK_MHZ}")
+list(APPEND arty_tp1_PARAMETERS "CLOCK_MHZ=25")
+if(
+    NOT arty_tp1_25_PARAMETERS STREQUAL arty_tp1_PARAMETERS
+    OR NOT arty_tp1_25_DEFINES STREQUAL arty_tp1_DEFINES
+    OR NOT arty_tp1_25_SOURCES STREQUAL arty_tp1_SOURCES
+    OR NOT arty_tp1_25_ROM_PROFILE STREQUAL "rd32imd-arty-tp1"
+    OR NOT arty_tp1_ROM_PROFILE STREQUAL arty_tp1_25_ROM_PROFILE
+)
+    message(FATAL_ERROR "Arty TP1 board variants must differ only in clock frequency")
+endif()
+
 # The footage compares arithmetic timing on a single board and ISA.
 doom_cpu_resolve_design(risc_doom_soc rd32imd-tp-index-bench video_reference)
 list(FILTER video_reference_DEFINES EXCLUDE REGEX "^RISC_DOOM_UARCH_(MULTIPLIER|DIVIDER)=")

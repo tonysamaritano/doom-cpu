@@ -56,6 +56,16 @@ doom_cpu_add_mmio_instance(spi0 spi 0x40000010 16 PARAMETERS HALF_PERIOD=2)
 doom_cpu_add_mmio_instance(dma0 dma_controller 0x40000020 32)
 doom_cpu_add_mmio_instance(tp0 texel_pipeline 0x40000040 32)
 doom_cpu_add_mmio_instance(tp1 texel_pipeline_v1 0x40000040 64)
+doom_cpu_add_mmio_instance(arty_tp1_sram sram 0x10000000 131072 RTL_INSTANCE sram0)
+doom_cpu_add_soc_config(
+    rd32imd-arty-tp1
+    CORE rd32imd-load-use-interlocked
+    BSP rd32i-base
+    ROM_REGION rom0
+    MEMORIES rom0 arty_tp1_sram
+    STACK_REGION arty_tp1_sram
+    PERIPHERALS ${base_peripherals} tp1
+)
 if(BUILD_TESTING)
     doom_cpu_add_soc_config(
         test-tp0
