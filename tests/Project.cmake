@@ -227,6 +227,7 @@ string(
     CONCAT rtl_ci_tests
     "^("
     "soc[.]lint[.]|arty_cache[.]regression$|arty_graphics[.](regression|lcd)$|"
+    "arty_cache[.]((bank|ddr)[.])?proof$|arty_graphics[.]proof$|"
     "risc_doom[.]core[.](rd32imd[.])?(programs|random)$|"
     "risc_doom[.]core[.]rd32imd-arty-ddr[.](programs|random|coverage|proof)$|"
     "async_fifo[.]proof$|risc_doom[.]fetch[.]depth-5[.]proof$)"
@@ -245,6 +246,10 @@ add_custom_target(
         risc-doom-core-rd32imd-sim
         risc-doom-core-rd32imd-arty-ddr-sim
         async-fifo-proof
+        arty-cache-bank-proof
+        arty-cache-ddr-proof
+        arty-cache-proof
+        arty-graphics-proof
         risc-doom-fetch-depth-5-proof
         risc-doom-core-rd32imd-arty-ddr-proof
     USES_TERMINAL
