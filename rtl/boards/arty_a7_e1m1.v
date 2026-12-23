@@ -5,9 +5,13 @@ module arty_a7_e1m1
       parameter integer BAUD = 500000, I_INDEX_BITS = 10, D_INDEX_BITS = 9,
       parameter [31 : 0] DDR_BASE = 32'h20000000, SCRATCH_BASE = 32'h10000000,
                          GRAPHICS_BASE = 32'h10040000, TP1_BASE = 32'h40000040,
-                         UART_BASE = 32'h40000000, PERF_BASE = 32'h40000080)
+                         LCD_BASE = 32'h400000a0, UART_BASE = 32'h40000000,
+                         PERF_BASE = 32'h40000080)
     (input wire clk100, reset_n, rx,
      output wire tx,
+`ifdef ARTY_LCD_PINS
+     output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
+`endif
      output wire [3 : 0] led,
      output wire ddr3_ck_p, ddr3_ck_n, ddr3_reset_n, ddr3_cke, ddr3_cs_n,
                  ddr3_ras_n, ddr3_cas_n, ddr3_we_n, ddr3_odt,
@@ -16,6 +20,14 @@ module arty_a7_e1m1
      output wire [1 : 0] ddr3_dm,
      inout wire [15 : 0] ddr3_dq,
      inout wire [1 : 0] ddr3_dqs_p, ddr3_dqs_n);
+`ifdef ARTY_LCD_PINS
+    localparam ENABLE_LCD = 1;
+`else
+    localparam ENABLE_LCD = 0;
+    wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl;
+    wire unused_lcd =
+             |{lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl};
+`endif
     wire feedback, locked, clk, ddr, ref200, ddr90;
     wire [5 : 0] clocks;
     wire cpu_clk, gfx_clk, cpu_locked;
@@ -179,6 +191,8 @@ module arty_a7_e1m1
     wire [31 : 0] unused_pc;
 `endif
     arty_e1m1_soc #(.ENABLE_TP1(ENABLE_TP1),
+                    .ENABLE_LCD(ENABLE_LCD),
+                    .LCD_BASE(LCD_BASE),
                     .UART_CLKS_PER_BIT(UART_DIVIDE),
                     .I_INDEX_BITS(I_INDEX_BITS),
                     .D_INDEX_BITS(D_INDEX_BITS),
@@ -196,6 +210,12 @@ module arty_a7_e1m1
                        .mem_reset(!calibrated),
                        .rx(rx),
                        .tx(tx),
+                       .lcd_clk(lcd_clk),
+                       .lcd_din(lcd_din),
+                       .lcd_cs_n(lcd_cs_n),
+                       .lcd_dc(lcd_dc),
+                       .lcd_reset_n(lcd_reset_n),
+                       .lcd_bl(lcd_bl),
                        .halted(halted),
                        .executing(executing),
                        .req_valid(stb),

@@ -1,4 +1,5 @@
 #include "Varty_e1m1_soc.h"
+#include "pico_lcd.h"
 #include "rom_image.h"
 #include <algorithm>
 #include <array>
@@ -14,6 +15,7 @@
 
 namespace
 {
+constexpr bool simulate_lcd = SIMULATE_LCD;
 constexpr unsigned width = 320, height = 200;
 using Frame = std::array<uint8_t, width * height>;
 using Image = std::vector<uint32_t>;
@@ -115,6 +117,7 @@ std::vector<unsigned> clock_schedule()
 class Board
 {
     Soc &soc;
+    PicoLcd panel;
     const std::vector<unsigned> edges = clock_schedule();
     size_t index = 0;
     uint64_t cycles = 0, retired = 0, draws = 0;
@@ -159,6 +162,11 @@ class Board
             soc.gfx_clk = (rising & graphics) != 0;
             soc.mem_clk = (rising & memory) != 0;
             soc.eval();
+            if (simulate_lcd && (rising & cpu))
+                if (const char *error =
+                        panel.sample(soc.lcd_cs_n, soc.lcd_clk, soc.lcd_dc,
+                                     soc.lcd_din, soc.lcd_reset_n, soc.lcd_bl))
+                    fail(error);
         } while (!(rising & cpu));
         if (soc.halted && !soc.reset && !allow_halt)
             fail("CPU halted");
@@ -383,7 +391,32 @@ class Board
         expect("+");
     }
 
-    void check_demo1(const char *reference)
+    void check_bars()
+    {
+        expect("BARS\n", 80'000'000);
+        // This ROM uses the scratch stack and writes only graphics SRAM.
+        if (!soc.executing || !ddr.reads)
+            fail("Missing DDR instruction fetches");
+        if (panel.frame_count() != 1 || panel.clear_count() != 1 ||
+            panel.half_period() != 4 || !soc.lcd_bl)
+            fail("Incomplete LCD smoke test");
+        // The 320x200 source has eight 40-pixel bars and a 16x16
+        // corner mark. Check the scaled output directly at the pins.
+        constexpr uint16_t bars[] = {0xffff, 0xffe0, 0x07ff, 0x07e0,
+                                     0xf81f, 0xf800, 0x001f, 0};
+        for (unsigned y = 0; y < 240; ++y)
+            for (unsigned x = 0; x < 240; ++x)
+            {
+                uint16_t color = y < 30 || y >= 210 ? 0 : bars[x / 30];
+                if (x < 12 && y >= 30 && y < 45)
+                    color = x >= 3 && x < 9 && y >= 34 && y < 41 ? 0xffff : 0;
+                if (panel.pixel(x, y) != color)
+                    fail("LCD color bar or border mismatch");
+            }
+        std::puts("Verified 240x240 color bars over SPI at 8.125 MHz");
+    }
+
+    void check_demo1(const char *reference, const char *capture)
     {
         // V waits for an ACK after each digest. T streams only frame markers.
         std::array<uint32_t, 3> expected{};
@@ -423,6 +456,26 @@ class Board
             if (number != frame)
                 fail("Unexpected DEMO1 frame number");
             check_execution();
+            if (simulate_lcd && (frame == 1 || frame == limit))
+            {
+                if (panel.frame_count() != frame || panel.clear_count() != 1 ||
+                    panel.half_period() != 1 || !soc.lcd_bl)
+                    fail("Incomplete DEMO1 LCD transfer");
+                if (frame == 1 && capture)
+                {
+                    std::ofstream out(capture, std::ios::binary);
+                    for (unsigned y = 0; y < 240; ++y)
+                        for (unsigned x = 0; x < 240; ++x)
+                        {
+                            auto rgb = panel.pixel(x, y);
+                            out.put(rgb >> 8);
+                            out.put(rgb & 255);
+                        }
+                    out.close();
+                    if (!out)
+                        fail("Cannot save LCD capture");
+                }
+            }
             if (draws == previous_draws)
                 fail("No TP1 writes for DEMO1 frame");
             previous_draws = draws;
@@ -517,11 +570,14 @@ int main(int argc, char **argv)
         argc == 5 && std::string_view(argv[4]) == "--require-tp1";
     const bool game =
         (argc == 4 || require_tp1) && std::string_view(argv[1]) == "--game";
-    const bool demo1 = argc == 4 && std::string_view(argv[1]) == "--demo1";
+    const bool bars =
+        simulate_lcd && argc == 3 && std::string_view(argv[1]) == "--lcd-bars";
+    const bool demo1 = (argc == 4 || (simulate_lcd && argc == 5)) &&
+                       std::string_view(argv[1]) == "--demo1";
     const bool timed =
         argc == 3 && std::string_view(argv[1]) == "--demo1-timed";
     if (!((smoke || data_port) && RESET_PC == 0) &&
-        !((game || demo1 || timed) && RESET_PC == DDR_BASE))
+        !((game || demo1 || timed || bars) && RESET_PC == DDR_BASE))
     {
         std::fprintf(
             stderr, "Usage: %s %s\n", argv[0],
@@ -530,6 +586,9 @@ int main(int argc, char **argv)
                 : "--game image.bin frame.idx [--require-tp1] | "
                   "--demo1 image.bin reference_dir | "
                   "--demo1-timed image.bin");
+        if (simulate_lcd)
+            std::fprintf(stderr, "LCD options: --lcd-bars image.bin | --demo1 "
+                                 "image.bin reference_dir frame1.rgb565\n");
         return 1;
     }
     auto image = data_port ? Image{} : load_rom(argv[2], IMAGE_SIZE);
@@ -570,8 +629,11 @@ int main(int argc, char **argv)
         board.boot(image, handshake_only);
     else
         board.ddr.preload(image);
-    if (demo1 || timed)
-        board.check_demo1(demo1 ? argv[3] : nullptr);
+    if (bars)
+        board.check_bars();
+    else if (demo1 || timed)
+        board.check_demo1(demo1 ? argv[3] : nullptr,
+                          argc == 5 ? argv[4] : nullptr);
     else if (!handshake_only && !data_port)
         board.check(expected, smoke, require_tp1);
     soc.final();

@@ -52,6 +52,13 @@ doom_cpu_add_firmware_image(
     OPTIMIZATION Oz
     SOURCES examples/arty-e1m1-boot/smoke.c
 )
+doom_cpu_add_firmware_image(
+    arty-lcd-bars
+    PROFILE rd32imd-demo1-lcd
+    STARTUP CRT0
+    OPTIMIZATION Oz
+    SOURCES examples/arty-e1m1-boot/lcd_bars.c
+)
 
 doom_cpu_add_firmware_image(
     arty-tp1

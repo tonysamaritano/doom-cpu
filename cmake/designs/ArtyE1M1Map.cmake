@@ -16,6 +16,7 @@ doom_cpu_add_mmio_instance(
 )
 doom_cpu_add_mmio_instance(e1m1_data arty_cache 0x22000000 8388608 RTL_INSTANCE sram0)
 doom_cpu_add_mmio_instance(perf arty_perf 0x40000080 32)
+doom_cpu_add_mmio_instance(lcd pico_lcd 0x400000a0 16)
 doom_cpu_add_mmio_instance(graphics sram 0x10040000 262144)
 doom_cpu_add_soc_config(
     rd32imd-arty-boot
@@ -54,3 +55,4 @@ _doom_cpu_e1m1_application(rd32imd-e1m1 e1m1_data)
 _doom_cpu_e1m1_application(rd32imd-e1m1-tp1 e1m1_data tp1)
 _doom_cpu_e1m1_application(rd32imd-demo1 scratch)
 _doom_cpu_e1m1_application(rd32imd-demo1-tp1 scratch tp1)
+_doom_cpu_e1m1_application(rd32imd-demo1-lcd scratch tp1 lcd)

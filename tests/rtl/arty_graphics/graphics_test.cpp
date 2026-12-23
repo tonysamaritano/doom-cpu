@@ -114,6 +114,7 @@ class Graphics
         dut.req_addr = address;
         dut.req_write = write;
         dut.req_control = (address >> 6) == (tp >> 6);
+        dut.req_lcd = 0;
         dut.req_data = data;
         dut.req_mask = mask;
         dut.req_valid = 1;

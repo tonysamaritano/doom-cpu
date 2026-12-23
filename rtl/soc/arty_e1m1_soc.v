@@ -1,14 +1,16 @@
 // Board-independent clock domains for the bootable Arty system. A single
 // ordered data slot prevents MMIO from passing a pending cache refill.
 module arty_e1m1_soc
-    #(parameter integer ENABLE_TP1 = 1, UART_CLKS_PER_BIT = 130,
+    #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, UART_CLKS_PER_BIT = 130,
       parameter integer I_INDEX_BITS = 10, D_INDEX_BITS = 9,
       parameter [31 : 0] RESET_PC = 0, DDR_BASE = 32'h20000000,
                          SCRATCH_BASE = 32'h10000000,
                          GRAPHICS_BASE = 32'h10040000, TP1_BASE = 32'h40000040,
-                         UART_BASE = 32'h40000000, PERF_BASE = 32'h40000080)
+                         LCD_BASE = 32'h400000a0, UART_BASE = 32'h40000000,
+                         PERF_BASE = 32'h40000080)
     (input wire clk, reset, gfx_clk, gfx_reset, mem_clk, mem_reset, rx,
      output wire tx, halted, executing,
+     output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
      output wire req_valid, req_write,
      input wire req_ready,
      output wire [23 : 0] req_addr,
@@ -104,7 +106,8 @@ module arty_e1m1_soc
     wire scratch = address[31 : 16] == SCRATCH_BASE[31 : 16];
     wire graphics = address[31 : 18] == GRAPHICS_BASE[31 : 18];
     wire control = ENABLE_TP1 != 0 && address[31 : 6] == TP1_BASE[31 : 6];
-    wire display = graphics || control;
+    wire lcd = ENABLE_LCD != 0 && address[31 : 4] == LCD_BASE[31 : 4];
+    wire display = graphics || control || lcd;
     wire serial = address[31 : 3] == UART_BASE[31 : 3];
     wire counters = address[31 : 5] == PERF_BASE[31 : 5] && !write;
     wire invalid = !(external_data || rom || scratch || display || serial ||
@@ -217,6 +220,7 @@ module arty_e1m1_soc
                 .rsp_valid(uart_response),
                 .rsp_data(uart_data));
     arty_graphics #(.ENABLE_TP1(ENABLE_TP1),
+                    .ENABLE_LCD(ENABLE_LCD),
                     .GRAPHICS_BASE(GRAPHICS_BASE))
         video(.clk(clk),
               .reset(reset),
@@ -224,6 +228,13 @@ module arty_e1m1_soc
               .gfx_reset(gfx_reset),
               .req_valid(offered && display),
               .req_control(control),
+              .req_lcd(lcd),
+              .lcd_clk(lcd_clk),
+              .lcd_din(lcd_din),
+              .lcd_cs_n(lcd_cs_n),
+              .lcd_dc(lcd_dc),
+              .lcd_reset_n(lcd_reset_n),
+              .lcd_bl(lcd_bl),
               .req_ready(gfx_ready),
               .req_write(write),
               .req_addr(address),

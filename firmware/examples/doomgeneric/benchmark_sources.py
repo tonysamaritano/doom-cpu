@@ -77,6 +77,8 @@ def prepare_benchmark_source(name, text):
             text,
             "void I_SetPalette (byte* palette)",
             "// Given an RGB value, find the closest matching palette index.",
-            "void I_SetPalette (byte* palette)\n{\n    (void)palette;\n}\n\n",
+            "#ifndef ARTY_LCD\n"
+            "void I_SetPalette (byte* palette)\n{\n    (void)palette;\n}\n"
+            "#endif\n\n",
         )
     return text

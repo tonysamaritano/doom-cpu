@@ -31,6 +31,8 @@ foreach(
     get_property(base GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.WINDOW.${id}.BASE")
     list(APPEND arty_map "${name}_BASE=${base}")
 endforeach()
+get_property(lcd_base GLOBAL PROPERTY "DOOM_CPU_SOC.rd32imd-demo1-lcd.WINDOW.LCD.BASE")
+list(APPEND arty_map "LCD_BASE=${lcd_base}")
 math(EXPR uart_divider "${ARTY_E1M1_MHZ} * 1000000 / ${ARTY_E1M1_BAUD}")
 function(_doom_cpu_e1m1_model config reset_pc)
     doom_cpu_add_design_config(
@@ -45,3 +47,4 @@ _doom_cpu_e1m1_model(boot 0)
 _doom_cpu_e1m1_model(game ${ARTY_E1M1_DDR_BASE})
 
 _doom_cpu_e1m1_model(small ${ARTY_E1M1_DDR_BASE} I_INDEX_BITS=7)
+_doom_cpu_e1m1_model(lcd ${ARTY_E1M1_DDR_BASE} ENABLE_LCD=1)

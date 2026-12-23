@@ -123,8 +123,8 @@ function(
         PARSE_ARGV 5
         ROUTE
         "ALT_ROUTER_WEIGHTS"
-        "EXTRA_XDC;VERIFY_IO;SEED;TIMING_WEIGHT;CRITICALITY_EXPONENT"
-        "CLOCKS"
+        "VERIFY_IO;SEED;TIMING_WEIGHT;CRITICALITY_EXPONENT"
+        "CLOCKS;EXTRA_XDC"
     )
     if(ROUTE_UNPARSED_ARGUMENTS OR ROUTE_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid XC7 route declaration for '${target}'")
@@ -157,14 +157,18 @@ function(
         )
     endif()
     if(ROUTE_EXTRA_XDC)
-        cmake_path(ABSOLUTE_PATH ROUTE_EXTRA_XDC)
-        set_property(
-            DIRECTORY
-            APPEND
-            PROPERTY CMAKE_CONFIGURE_DEPENDS "${xdc}" "${ROUTE_EXTRA_XDC}"
-        )
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${xdc}")
         file(READ "${xdc}" base)
-        file(READ "${ROUTE_EXTRA_XDC}" extra)
+        set(extra "")
+        foreach(path IN LISTS ROUTE_EXTRA_XDC)
+            cmake_path(ABSOLUTE_PATH path)
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+            file(READ "${path}" constraints)
+            if(extra)
+                string(APPEND extra "\n")
+            endif()
+            string(APPEND extra "${constraints}")
+        endforeach()
         set(xdc "${out}/combined.xdc")
         file(CONFIGURE OUTPUT "${xdc}" CONTENT "@base@\n@extra@" @ONLY)
     endif()

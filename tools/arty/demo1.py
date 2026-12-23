@@ -13,6 +13,9 @@ import pixels
 TICS = 5026
 CHECKPOINTS = (1, 40)
 DONE = b"DONE\n"
+# The two low config bits select the window. The next two select SCLK.
+LCD_MODES = {"classic": 0, "native": 1, "small": 2, "crop": 3}
+LCD_SPEEDS = {"slow": 0, "medium": 1, "fast": 2}
 
 
 def references(directory, frames):
@@ -44,9 +47,9 @@ def read_frame(port, out, number, expected, failure=None):
     return frame
 
 
-def playback(port, out, frames, timed, digests, snapshots):
+def playback(port, out, frames, timed, digests, snapshots, prefix):
     e1m1.expect(port, b"DEMO1\n", "Guest")
-    e1m1.send(port, struct.pack("<cH", b"T" if timed else b"V", frames))
+    e1m1.send(port, prefix + struct.pack("<cH", b"T" if timed else b"V", frames))
     checked = bytearray()
     raw_frames = {}
     for number in range(1, frames + 1):
@@ -98,10 +101,17 @@ def playback(port, out, frames, timed, digests, snapshots):
     return summary, raw_frames
 
 
-def run(port, image, reference, out, *, timed=False, frames=TICS):
+def run(port, image, reference, out, *, timed=False, frames=TICS, lcd_mode=None, lcd_speed=None):
     """Upload the DDR guest and record one verified or timed DEMO1 run."""
     if frames not in (40, TICS):
         raise ValueError(f"DEMO1 supports 40 or {TICS} frames")
+    prefix = b""
+    if lcd_mode is not None or lcd_speed is not None:
+        if lcd_mode not in LCD_MODES or lcd_speed not in LCD_SPEEDS:
+            raise ValueError("Expected a supported LCD mode and speed")
+        prefix = bytes([LCD_MODES[lcd_mode] | (LCD_SPEEDS[lcd_speed] << 2)])
+        out = out / f"{lcd_mode}-{lcd_speed}"
+        print(f"LCD window {lcd_mode}, SPI speed {lcd_speed}", flush=True)
     digests, snapshots = references(reference, frames)
     data = image.read_bytes()
     if not 0 < len(data) <= e1m1.MAX_BYTES:
@@ -122,7 +132,7 @@ def run(port, image, reference, out, *, timed=False, frames=TICS):
         load_seconds = time.monotonic() - start
         print(f"DDR verified ({digest:08x}). Starting DEMO1 {mode}, {frames:,} frames", flush=True)
         port.timeout = 30
-        report, raw_frames = playback(port, out, frames, timed, digests, snapshots)
+        report, raw_frames = playback(port, out, frames, timed, digests, snapshots, prefix)
     finally:
         port.timeout = old_timeout
 
@@ -139,6 +149,8 @@ def run(port, image, reference, out, *, timed=False, frames=TICS):
         width=pixels.WIDTH,
         height=pixels.HEIGHT,
     )
+    if prefix:
+        report.update(lcd_mode=lcd_mode, lcd_speed=lcd_speed)
     out.mkdir(parents=True, exist_ok=True)
     for number, raw in raw_frames.items():
         name = "frame.idx" if number == frames else f"frame-{number}.idx"

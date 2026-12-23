@@ -44,7 +44,7 @@ class DemoTests(unittest.TestCase):
                     data.extend(self.frames[i])
         return bytes(data) + b"DONE\n" + self.frames[frames] + b"DONE\n"
 
-    def run_host(self, data, *, frames=40, timed=False):
+    def run_host(self, data, *, frames=40, timed=False, **lcd):
         self.port = Port(data)
         with (
             patch.object(demo1.time, "sleep"),
@@ -53,10 +53,34 @@ class DemoTests(unittest.TestCase):
         ):
             try:
                 return demo1.run(
-                    self.port, self.image, self.reference, self.out, timed=timed, frames=frames
+                    self.port,
+                    self.image,
+                    self.reference,
+                    self.out,
+                    timed=timed,
+                    frames=frames,
+                    **lcd,
                 )
             finally:
                 self.assertEqual(self.port.timeout, 1)
+
+    def test_lcd_playback(self):
+        for rate, speed in enumerate(("slow", "medium", "fast")):
+            for window, mode in enumerate(("classic", "native", "small", "crop")):
+                with self.subTest(mode=mode, speed=speed):
+                    timed = window % 2 == 1
+                    report = self.run_host(
+                        self.stream(40, timed), timed=timed, lcd_mode=mode, lcd_speed=speed
+                    )
+                    request = struct.pack("<BcH", 4 * rate + window, b"T" if timed else b"V", 40)
+                    self.assertEqual(self.port.sent[4], request)
+                    self.assertEqual((report["lcd_mode"], report["lcd_speed"]), (mode, speed))
+                    path = self.out / f"{mode}-{speed}" / ("timed-40" if timed else "verify-40")
+                    self.assertEqual(report, json.loads((path / "receipt.json").read_text()))
+        self.assertEqual(len(list(self.out.rglob("receipt.json"))), 12)
+        with self.assertRaisesRegex(ValueError, "LCD mode and speed"):
+            self.run_host(b"", lcd_mode="invalid", lcd_speed="fast")
+        self.assertFalse(self.port.sent)
 
     def test_verified_and_timed(self):
         for count in (40, 5026):
@@ -67,6 +91,8 @@ class DemoTests(unittest.TestCase):
                     path = self.out / (mode if count == 5026 else f"{mode}-40")
                     self.assertEqual(report, json.loads((path / "receipt.json").read_text()))
                     self.assertEqual(report["frames"], count)
+                    self.assertNotIn("lcd_mode", report)
+                    self.assertNotIn("lcd_speed", report)
                     self.assertEqual(report["load_and_verify_s"], 100)
                     self.assertEqual(report["verified_digests"], 0 if timed else count)
                     self.assertEqual((path / "frame.idx").read_bytes(), self.frames[count])

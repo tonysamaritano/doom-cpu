@@ -1,6 +1,6 @@
 """Exercise the board contract and packaging failures without FPGA tools."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
@@ -21,6 +21,34 @@ import verify_ddr3
 
 
 class ArtyTests(unittest.TestCase):
+    def test_lcd_selection(self):
+        for mode in ("lcd-bars", "demo1-lcd"):
+            self.assertEqual(bringup.IMAGES[mode], "arty-a7-100t-lcd")
+        self.assertEqual(bringup.DDR_GUESTS["lcd-bars"], "arty-lcd-bars")
+        self.assertEqual(bringup.DDR_GUESTS["demo1-lcd"], "arty-demo1-game-lcd")
+        self.assertEqual(bringup.IMAGES["demo1"], "arty-a7-100t-e1m1")
+        args = bringup.parse_args(["demo1-lcd"])
+        self.assertEqual((args.lcd_mode, args.lcd_speed), ("classic", "fast"))
+        args = bringup.parse_args(
+            ["demo1-lcd", "--timed", "--frames", "40", "--lcd-mode", "crop", "--lcd-speed", "slow"]
+        )
+        self.assertEqual(
+            (args.timed, args.frames, args.lcd_mode, args.lcd_speed), (True, 40, "crop", "slow")
+        )
+        for args in [
+            ["demo1", "--lcd-speed", "fast"],
+            ["demo1-cpu", "--lcd-mode", "small"],
+            ["lcd-bars", "--lcd-mode", "classic"],
+            ["lcd-bars", "--timed"],
+            ["demo1-lcd", "--lcd-speed", "turbo"],
+        ]:
+            with (
+                self.subTest(args=args),
+                redirect_stderr(StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                bringup.parse_args(args)
+
     def test_usb_selection(self):
         scan = "001 005    0x0403:0x6010 FTDI2232   Digilent     210319TEST Digilent USB Device\n"
         self.assertEqual(bringup.select_board(scan, None), "210319TEST")

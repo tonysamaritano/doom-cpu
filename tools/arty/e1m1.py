@@ -34,6 +34,18 @@ def smoke_frame():
     )
 
 
+def bars_frame():
+    # Eight 40-pixel bars and an outlined square at the upper left.
+    row = b"".join(bytes([index]) * 40 for index in range(8))
+    frame = bytearray(row * pixels.HEIGHT)
+    for y in range(16):
+        start = y * pixels.WIDTH
+        frame[start : start + 16] = b"\x07" * 16
+        if 4 <= y < 12:
+            frame[start + 4 : start + 12] = bytes(8)
+    return bytes(frame)
+
+
 def send(port, data):
     if port.write(data) != len(data):
         raise RuntimeError(f"Short UART write on {port.name}. Reset before retrying.")
@@ -111,17 +123,21 @@ def collect(port, reference, marker):
     return frame, counters
 
 
-def run(port, image, expected, out):
-    """Use an already open UART. A missing reference selects the smoke image."""
+def run(port, image, expected, out, *, bars=False):
+    """Use an already open UART to verify a native frame or a known pattern."""
     data = image.read_bytes()
     if not 0 < len(data) <= MAX_BYTES:
         raise ValueError(f"Image size must be 1 to {MAX_BYTES} bytes")
     payload = data + bytes(-len(data) % 4)
     digest = pixels.digest(payload)
-    reference = expected.read_bytes() if expected is not None else smoke_frame()
+    if bars:
+        marker, reference = b"BARS\n", bars_frame()
+    elif expected is None:
+        marker, reference = b"SMOK\n", smoke_frame()
+    else:
+        marker, reference = b"E1M1\n", expected.read_bytes()
     if len(reference) != pixels.PIXELS:
         raise ValueError(f"Expected {pixels.PIXELS} raw reference bytes, got {len(reference)}")
-    marker = b"E1M1\n" if expected is not None else b"SMOK\n"
 
     old_timeout = port.timeout
     try:
@@ -159,6 +175,12 @@ def run(port, image, expected, out):
         "width": pixels.WIDTH,
         "height": pixels.HEIGHT,
     }
+    if bars:
+        report.update(lcd_mode="classic", lcd_speed="slow")
+        print(
+            "Check the LCD for white, yellow, cyan, green, magenta, red, blue and black "
+            "bars with a black square and white center at the upper left."
+        )
     out.mkdir(parents=True, exist_ok=True)
     (out / "frame.idx").write_bytes(frame)
     receipt = out / "receipt.json"

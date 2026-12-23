@@ -20,6 +20,9 @@ static FILE *hashes;
 extern const uint8_t __doom_wad_start[], __doom_wad_end[];
 #ifdef ARTY_DEMO1
 #include "../arty-e1m1-boot/readback.h"
+#ifdef LCD_BASE
+#include "../arty-e1m1-boot/lcd.h"
+#endif
 #ifdef TP1_BASE
 #include "doom_tp1.h"
 #endif
@@ -138,6 +141,20 @@ static uint8_t *load_wad(const char *path)
     return data;
 }
 #elif defined(ARTY_DEMO1)
+#ifdef LCD_BASE
+/* Doom selects a PLAYPAL bank at level start and again on damage,
+ * pickups and power-ups. Only PRESENT makes the new colors visible. */
+void I_SetPalette(byte *palette)
+{
+    for (unsigned i = 0; i < 256; ++i, palette += 3)
+    {
+        uint16_t rgb565 = ((palette[0] & 0xf8) << 8) |
+                          ((palette[1] & 0xfc) << 3) | (palette[2] >> 3);
+        lcd_set_color(i, rgb565);
+    }
+}
+#endif
+
 _Noreturn void benchmark_failed(void)
 {
     send_line("FAIL");
@@ -150,6 +167,14 @@ static void benchmark_frame_ready(void)
 {
 #ifdef TP1_BASE
     tp_fence();
+#endif
+#ifdef LCD_BASE
+    lcd_present();
+    /* Time first displayed frame to last displayed frame. Interior
+     * markers follow the copy so scanout can overlap the next tic. */
+    if ((captured_frames == 1 || captured_frames == frame_count) &&
+        lcd_wait() != captured_frames)
+        benchmark_failed();
 #endif
     send_byte('F');
     send_byte(captured_frames);
@@ -275,6 +300,17 @@ void main(void)
     memset(doom_framebuffer, 0, sizeof(doom_framebuffer));
     send_line("DEMO1");
     uint8_t mode = receive_byte();
+#ifdef LCD_BASE
+    /* Optional prefix packs the SPI speed above two scaling mode bits.
+     * An unprefixed V/T request selects classic 4:3 at 32.5 MHz. */
+    unsigned config = LCD_FAST;
+    if (mode < 12)
+    {
+        config = mode;
+        mode = receive_byte();
+    }
+    lcd[LCD_CONFIG] = config;
+#endif
     if (mode != 'V' && mode != 'T')
         benchmark_failed();
     verify = mode == 'V';
