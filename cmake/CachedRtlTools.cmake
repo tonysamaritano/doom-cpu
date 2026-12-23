@@ -22,4 +22,10 @@ function(doom_cpu_cached_rtl_tool tool)
 endfunction()
 
 doom_cpu_cached_rtl_tool(verilator bin/verilator bin/verilator_bin verilator-config.cmake)
-doom_cpu_cached_rtl_tool(yosys bin/yosys bin/yosys-abc share/yosys/xilinx/cells_sim.v)
+doom_cpu_cached_rtl_tool(
+    yosys
+    bin/yosys
+    bin/yosys-abc
+    share/yosys/xilinx/cells_sim.v
+    share/yosys/xilinx/cells_xtra.v
+)

@@ -13,6 +13,7 @@ block()
         set(lint "${PROJECT_BINARY_DIR}/targets/${name}-lint")
         file(MAKE_DIRECTORY "${lint}")
         doom_cpu_resolve_design(arty_a7_e1m1 ${config} board)
+        list(APPEND lint_sources ${board_SOURCES})
         doom_cpu_verilator_options(board options)
         add_test(
             NAME ${name}.lint
@@ -75,6 +76,26 @@ block()
     )
     set_tests_properties(arty_lcd.bars PROPERTIES LABELS rtl-firmware TIMEOUT 180)
     add_dependencies(rtl-firmware-test-inputs arty-lcd-bars arty-lcd-game-sim)
+    # Board lint reads the prepared DDR controller and the Yosys Xilinx models.
+    # Build those files directly, without synthesizing or routing either image.
+    add_custom_target(
+        check-arty-ci
+        COMMAND
+            "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+            --no-tests=error -R "^(arty_e1m1[.](boot|data|lint)|arty_lcd[.](bars|lint))$"
+        DEPENDS
+            verilator
+            yosys
+            ${lint_sources}
+            arty-e1m1-sim
+            arty-e1m1-smoke
+            arty-e1m1-rom
+            arty-e1m1-data-rom
+            arty-lcd-bars
+            arty-lcd-game-sim
+        USES_TERMINAL
+        VERBATIM
+    )
     add_custom_target(
         check-arty-lcd
         COMMAND
