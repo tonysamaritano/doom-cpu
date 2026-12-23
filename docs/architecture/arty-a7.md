@@ -1,5 +1,7 @@
 # First boot on the Arty A7-100T
 
+This page covers standalone bring-up images and the original CPU and shared-clock SRAM experiments. For the working game system, start with the [three clock domains and CPU address map](arty-a7-soc.md). The [LCD build](arty-a7-lcd.md) has its own wiring and tests.
+
 Use a bare **Digilent Arty A7-100T, revision D or E**. Check the label before loading either image. The [100T FPGA](https://digilent.com/shop/arty-a7-100t-artix-7-fpga-development-board/) is `xc7a100tcsg324-1`. The 35T, S7 and Z7 need different builds.
 
 Connect one micro-USB **data** cable to J10. The board's onboard bridge provides JTAG and UART. Leave external probes, shields and Pmods disconnected. Close other programmers and serial terminals. The [reference manual](https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/781/Arty_A7_RM_Web.pdf) covers USB power, jumpers, the red RESET button and the separate PROG button.

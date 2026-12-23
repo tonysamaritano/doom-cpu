@@ -2,7 +2,7 @@
 
 The Doom v1.9 shareware IWAD records DEMO1 on **E1M5**. Its 13-byte header is followed by 5,026 four-byte player commands and a single end marker. DoomGeneric runs one game tic per frame and stops after the final command, before the engine reports timedemo completion through its error path. The final 320 × 200 index buffer stays in on-chip graphics SRAM for inspection. These benchmarks run without video, sound or input. Use the [Pico-LCD-1.3 build](arty-a7-lcd.md) for video playback.
 
-Both guests use the [E1M1 bitstream, loader and memory map](arty-a7-e1m1.md). RD32IMD runs at 65 MHz and TP1 at 25 MHz. The software baseline runs the same demo with no TP1 submissions. Both use the on-board USB cable and the same DDR3L and SRAM paths.
+Both headless guests use the [E1M1 bitstream, loader and memory map](arty-a7-e1m1.md). RD32IMD runs at 65 MHz and TP1 at 25 MHz. The software baseline runs the same demo with no TP1 submissions. Both use the on-board USB cable and the same DDR3L and SRAM paths. See the [current system](arty-a7-soc.md) for the display variant and the [hardware results](#tp1-hardware-results) for the measured headless revisions.
 
 ## Run on the board
 
@@ -21,7 +21,13 @@ At 500,000 baud the loader needs about two minutes to upload and verify each ima
 * **Verification** checks a 32-bit digest for each completed frame. The guest waits for acknowledgement before reusing SRAM. The host also reads and compares all 64,000 indices at frames 1, 40 and the end. A digest mismatch triggers an immediate readback to `mismatch-N.idx`. The host leaves that frame in place and fails the run.
 * **Timing** runs without per-frame hashing or host acknowledgements. The host measures elapsed monotonic time between the first and last complete three-byte frame markers. The full run covers 5,025 intervals. It includes the guest's marker writes and USB timing uncertainty. It excludes upload, game initialization, the first render and final readback. The host verifies every marker and the final 64,000 indices. Use verification mode for intermediate pixel checks.
 
-Successful runs save `receipt.json` and `frame.idx` under `build/targets/arty-demo1-game-tp1/hardware/{verify,timed}/`. Software runs use `arty-demo1-game`. The short runs append `-40` to the mode directory. Check the UTC timestamp and guest hash when reusing a results directory.
+Successful runs save `receipt.json` and `frame.idx` under `build/targets/arty-demo1-game-tp1/hardware/{verify,timed}/`. Software runs use `arty-demo1-game`. The short runs append `-40` to the mode directory. Repeating a run replaces the receipt at that path. The receipt includes the guest hash. Record the bitstream hash separately when comparing hardware revisions.
+
+### UART playback protocol
+
+After the [loader](arty-a7-e1m1.md) transfers control, the [guest](../../firmware/examples/doomgeneric/benchmark_platform.c) sends `DEMO1\n`. The [host](../../tools/arty/demo1.py) sends ASCII `V` for verification or `T` for timing, followed by a little-endian 16-bit frame count. Only the LCD guest accepts an optional [configuration byte](arty-a7-lcd.md#display-controls) before the letter. The CLI supports 40 or 5,026 frames.
+
+The guest sends ASCII `F` and a little-endian 16-bit frame number starting at 1. In verification mode it appends the little-endian 32-bit digest and holds the frame until the host sends `.`. While waiting, `r` requests the raw buffer. In timing mode the next frame can start immediately. After the last frame the guest [serves](../../firmware/examples/arty-e1m1-boot/readback.h) `DONE\n`, answers `r` with the final buffer and repeats the marker on `?`. A guest benchmark failure reports `FAIL\n` and waits for a restart.
 
 ## Texture reuse
 
@@ -30,7 +36,28 @@ Both renderers keep Doom's draw order. A wall segment often uses one texture for
 * **TP1** uses [graphics SRAM](../../firmware/examples/doomgeneric/e1m1_tp1.c) for 512 opaque wall columns of 128 bytes each and eight 4 KiB floor or ceiling textures. The CPU resolves each column on first use and gives TP1 its local address before submitting the job. A four-way table uses the translated texture number and wrapped column. Flats use the translated lump number. This keeps animated textures distinct and avoids stale pointers when Doom reclaims a lump. A hit leaves the queue running. Before overwriting a populated slot, the CPU waits for queued work to finish. Replacement is first in, first out within each set or the flat pool.
 * **CPU only** builds a [column pointer table](../../firmware/examples/doomgeneric/patches/demo1-cpu-columns.patch) on first use of each wall texture. Composite columns stay allocated for the demo. Read-only patches, sprites and flats come directly from the [embedded IWAD](../../firmware/examples/doomgeneric/demo1_cpu.h). This works because the guest uses one immutable, aligned WAD. The CPU's data cache serves repeated reads without copying texels through the graphics bridge.
 
-The accelerated guest reserves 64 KiB for the index buffer, 64 KiB for wall columns, 32 KiB for flats and 16 KiB for short walls and sprite samples. The latter use a separate ring because a job may populate only a few of the 128 possible indices. View, lighting, clipping and descriptor data plus alignment take 67.5 KiB, leaving 12.5 KiB of the 256 KiB graphics SRAM. Plane descriptors can turn over independently of the flats they reference.
+The Arty guest uses TP1's **direct column** mode even on a hit. The CPU looks up the column and passes its SRAM address. The [wall patch](../../firmware/examples/doomgeneric/patches/demo1-short-walls.patch) leaves the hardware directory field zero. The [plane patch](../../firmware/examples/doomgeneric/patches/demo1-planes.patch) resolves flats before publishing each descriptor.
+
+### Graphics SRAM layout
+
+The headless TP1 and LCD guests share this layout. The [staging code](../../firmware/examples/doomgeneric/e1m1_tp1.c) reserves the first 64 KiB and places `struct graphics` immediately after it. Offsets below are relative to `0x10040000`. They describe the current 32-bit firmware layout. Only the framebuffer location and dimensions are fixed by the [snapshot reader](../../rtl/soc/arty_lcd.v).
+
+| Start | Bytes | Contents and lifetime |
+|---|---:|---|
+| `0x00000` | 65,536 | 64,000 live indices in row order and 1,536 unused bytes. Preserve unchanged pixels across frames. |
+| `0x10000` | 8,704 | 34 aligned colormaps. Each translates a texture index into a framebuffer index. |
+| `0x12200` | 40,960 | Fine sine table copied at initialization. |
+| `0x1c200` | 3,360 | Slopes, distance scales and view angles copied on the first plane. The demo keeps the view geometry fixed. |
+| `0x1cf20` | 65,536 | 128 sets of four opaque wall columns. Fence before replacing a populated way. |
+| `0x2cf20` | 6,144 | 32 wall lighting tables. Fence on wrap. |
+| `0x2e720` | 42,496 | Eight plane slots. Each holds a 64-byte descriptor, 640 bytes of vertical bounds, a 4,096-byte flat and 512 bytes of lighting pointers. Descriptor and flat reuse have independent cursors. |
+| `0x38d20` | 16,384 | Ring of 128 short wall and sprite columns. Populate only the sampled indices and fence on wrap. |
+| `0x3cd20` | 224 | Tail padding for 256-byte alignment. |
+| `0x3ce00` | 12,800 | Unallocated by these guests. |
+
+The CPU and TP1 both write the live framebuffer. [Renderer fences](../../firmware/examples/doomgeneric/patches/texel-pipeline.patch) preserve painter order for CPU effects and the status bar. The [TP1 ownership rules](texel-pipeline.md#arty-submission-and-ownership) also apply before display capture. The LCD snapshot lives in separate block RAM. Its RGB565 palette converts the final indices to colors after TP1 lighting.
+
+### Staging traffic
 
 The functional interpreter measured the following averages for frames 2–5,026, comparing the original firmware at `7d5e6e5` with the resident version on the same recording. These are CPU uploads into graphics SRAM. They exclude framebuffer stores and do not measure DDR3L bus traffic.
 
@@ -102,7 +129,9 @@ To repeat a row, use the fetch-only revision `38a78bc`, select `fetch_depth` on 
 
 ## TP1 hardware results
 
-The board ran the same scratch-stack TP1 guest (`3efa1d4a696b`) at 65 MHz CPU, 83⅓ MHz DDR and 25 MHz graphics throughout. Each row includes a separate verification pass with all 5,026 native digests and exact index buffers at frames 1, 40 and 5,026. Timed runs cover 5,025 intervals and compare the final buffer. Each result is one run.
+The board ran the same scratch-stack TP1 guest (`3efa1d4a696b`) at 65 MHz CPU, 83⅓ MHz DDR controller and 25 MHz graphics throughout. Each row includes a separate verification pass with all 5,026 native digests and exact index buffers at frames 1, 40 and 5,026. Timed runs cover 5,025 intervals and compare the final buffer. Each result is one run.
+
+These measurements predate the LCD integration. The [current headless target](../../CMakeLists.txt) uses placement seed 3. The 44.77 FPS figure belongs to the earlier seed 1 image identified below.
 
 | Cumulative hardware change | Time | ms/frame | FPS | Gain over prior row |
 |---|---:|---:|---:|---:|

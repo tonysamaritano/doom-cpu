@@ -1,6 +1,8 @@
 # Texel pipeline
 
-The texel pipeline is an MMIO peripheral that draws texture-mapped pixels into SRAM. Each command carries its destination, texture and colormap addresses, a sample position and step, and a pixel count. The SoC gives the CPU first priority on SRAM, followed by TX DMA and the texel pipeline.
+The texel pipeline draws texture-mapped pixels into SRAM. TP0 accepts spans and columns through MMIO. [TP1](#tp1-wall-and-visplane-setup) adds hardware setup for walls and planes and feeds the same pixel engine. Each pixel command carries its destination, texture and colormap addresses, a sample position and step, and a pixel count.
+
+The [generic SoC](../../rtl/soc/risc_doom_soc.v) gives SRAM priority to the CPU, then TX DMA, then the texel pipeline. The [Arty game SoC](arty-a7-soc.md) has a separate graphics SRAM and a [posted command bridge](#arty-submission-and-ownership). Its CPU and TP1 run on different clocks.
 
 ## Commands
 
@@ -58,8 +60,8 @@ Shared synchronous reset suppresses handshakes, clears the shadow registers, que
 
 ## TP1 wall and visplane setup
 
-The `rd32imd-tp1-index-bench` profile installs TP1 at `0x40000040` with a
-64-byte window. The first eight registers accept the TP0 interface. The CPU
+The `rd32imd-tp1-index-bench` profile and the Arty game hardware install TP1 at `0x40000040` with a
+64-byte window. The first eight registers accept the TP0 interface. The [firmware header](../../firmware/platforms/tp1/texel_pipeline_v1.h) defines the descriptor layout and submission helpers. The CPU
 retains BSP traversal, wall clipping, visplane construction and painter order.
 It can submit the next wall, plane or legacy sprite command as soon as its
 inputs are ready. Each submission joins the same ordered stream. The setup
@@ -95,14 +97,20 @@ a directory of absolute source addresses. Staged mode takes the supplied
 source directly. Both compute the reciprocal step, initial texture position,
 lighting and destination in hardware.
 
-STATUS busy covers setup, waiting commands and pixel drain. The queue count
-saturates at 15. Firmware keeps SRAM descriptors, tables, texture bytes and
-colormaps valid until idle. It fences before recycling those objects or
-accessing framebuffer bytes with an ordering dependency. Queue backpressure
-can hold a GO store. Both wall context banks being referenced can hold a
-context BEGIN. Unsupported MMIO accesses fault. A malformed command sets the
-sticky status error. Valid pixel commands already emitted by that plane drain
-in order. The interpreter executes the same commands synchronously.
+[TP1](../../rtl/peripherals/texel/texel_pipeline_v1.v) has eight setup queue entries and eight pixel queue entries. A legacy span or column can go straight to the pixel queue when setup is idle and its queue is empty. STATUS counts waiting entries across both queues, saturating at 15. The busy bit also covers active setup and pixel work. A zero queue count alone cannot establish completion.
+
+Queue backpressure can stall a GO at the peripheral. A wall GO retains its selected context bank until setup finishes. BEGIN waits if both banks are in use. Textures and other SRAM objects can remain in use after a bank becomes available. Firmware preserves them until idle. The interpreter executes the same commands synchronously.
+
+### Arty submission and ownership
+
+1. The CPU stages every referenced object in [graphics SRAM](arty-a7-demo1.md#graphics-sram-layout). TP1 cannot dereference DDR or CPU scratch pointers. A plane GO transfers a descriptor **address**. Setup fetches the descriptor later.
+2. The [bridge](../../rtl/soc/arty_graphics.v) accepts SRAM writes and TP1 register stores into one 16-entry asynchronous FIFO. A successful store reply means the bridge queued the write. The graphics side holds a stalled GO until TP1 accepts it. Staging writes stay ahead of the GO that uses them. The bridge FIFO is separate from both queues counted by STATUS.
+3. Setup reads and pixel reads or writes share TP1's SRAM port. Pixels win a free port. A stalled setup offer keeps its place. The external [arbiter](../../rtl/memory/sram_arbiter.v) grants the CPU port first, including during LCD capture. Accepted reads return one graphics clock later.
+4. A STATUS read follows older writes through the bridge. The [guest fence](../../firmware/examples/doomgeneric/e1m1_tp1.c) polls until busy clears and checks the sticky error. Fence before recycling a referenced slot, touching dependent pixels from the CPU, or issuing [LCD PRESENT](arty-a7-lcd.md#data-path). PRESENT orders CPU writes but does not wait for TP1 to finish drawing.
+
+The CPU and TP1 share the [access decoder](../../rtl/peripherals/texel/texel_pipeline_v1_access.v). Illegal offsets, directions and masks fault before posting. A legal store with malformed command data sets the sticky error when TP1 detects it. Earlier valid pixel commands, including those emitted by a partially processed plane, still drain in order. On shared reset, queued writes and draws can be lost. Reinitialize graphics state before restarting.
+
+### Verification
 
 Build `texel-pipeline-v1-sim` and `texel-pipeline-v1-proof` for block-level
 verification. `check-doom-index-rd32imd-tp1` runs the gameplay check.

@@ -1,5 +1,7 @@
 # SPI and transmit DMA
 
+For the Arty A7 hardware display, see the [snapshot and LCD transmitter](arty-a7-lcd.md#data-path). That design shares the [byte shifter](../../rtl/peripherals/spi/spi_byte.v) with SPI0 and uses its own framebuffer reader.
+
 The `rd32im-doom` profile enables one SPI master, one DMA channel, and UART0. Firmware gets `SPI0_BASE`, `DMA0_BASE`, `UART0_BASE`, and `SRAM0_BASE` from the SoC manifest through `soc.inc`. The base profiles omit SPI and DMA.
 
 ## SPI0

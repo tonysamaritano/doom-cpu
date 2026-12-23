@@ -1,6 +1,6 @@
 # DEMO1 on the Pico-LCD-1.3
 
-The `arty-a7-100t-lcd` image adds a write-only [Waveshare Pico-LCD-1.3](https://www.waveshare.com/wiki/Pico-LCD-1.3) to the [Arty A7-100T system](arty-a7-e1m1.md). It runs the [DEMO1](arty-a7-demo1.md) guest at 65 MHz with TP1 at 25 MHz. The original `demo1` mode keeps the display pins unused and measures the renderer alone.
+The `arty-a7-100t-lcd` image adds a write-only [Waveshare Pico-LCD-1.3](https://www.waveshare.com/wiki/Pico-LCD-1.3) to the [Arty A7-100T system](arty-a7-soc.md). It runs the [DEMO1](arty-a7-demo1.md) guest at 65 MHz with TP1 at 25 MHz. The original `demo1` mode leaves the display pins unused and measures game logic and rendering without display transfers.
 
 ## Connect and check the panel
 
@@ -31,7 +31,7 @@ The loader checks and programs volatile FPGA SRAM, then uploads a guest to DDR. 
 
 ## Display controls
 
-`demo1-lcd` defaults to `--lcd-mode classic --lcd-speed fast`. Pixel speeds are `slow` (8.125 MHz), `medium` (16.25 MHz) and `fast` (32.5 MHz). Initialization, window commands and their parameters always use 8.125 MHz. The shifter latches its divider at the start of each byte, including the final RAMWR command before the pixel stream. If fast clocking is unreliable on jumpers, try `--lcd-mode small --lcd-speed medium`.
+`demo1-lcd` defaults to `--lcd-mode classic --lcd-speed fast`. Pixel speeds are `slow` (8.125 MHz), `medium` (16.25 MHz) and `fast` (32.5 MHz). Initialization, window commands and their parameters always use 8.125 MHz. The [shifter](../../rtl/peripherals/spi/spi_byte.v) latches its divider at the start of each byte, including the final RAMWR command before the pixel stream. If fast clocking is unreliable on jumpers, first try `--lcd-speed medium` at the same resolution. The `small` window reduces the number of transmitted pixels.
 
 | Mode | Window | Top left | Source sampling |
 |---|---|---|---|
@@ -42,16 +42,19 @@ The loader checks and programs volatile FPGA SRAM, then uploads a guest to DDR. 
 
 Without `--timed`, the host checks every source frame digest and reads the full buffer at frames 1, 40 and the end. Expect short pauses during readback. With `--timed`, the guest runs without host pacing and the host checks the final buffer. The last frame stays on screen when the recording ends.
 
-The LCD guest accepts a configuration byte before the usual verification or timing request. It waits for the first and last transfers to finish before sending those UART markers. This excludes panel initialization from the mean and includes the final transmission. Intermediate markers indicate a completed snapshot. Each run saves receipts under `build/targets/arty-demo1-game-lcd/hardware/<mode>-<speed>/`.
+The [LCD guest](../../firmware/examples/doomgeneric/benchmark_platform.c) accepts an optional byte matching the configuration register before the [UART playback request](arty-a7-demo1.md#uart-playback-protocol). Omitting the byte selects classic at fast speed. It waits for the first and last transfers to finish before sending those UART markers. This excludes panel initialization from the mean and includes the final transmission. Intermediate markers indicate a completed snapshot. Each run saves receipts under `build/targets/arty-demo1-game-lcd/hardware/<mode>-<speed>/`.
 
 ## Data path
 
-1. Doom draws into the persistent 320 × 200 indexed buffer at `0x10040000`. Firmware waits for TP1 with `tp_fence()` before reading PRESENT. This fence matters because accepting GO only queues the job.
-2. [The graphics bridge](../../rtl/soc/arty_graphics.v) waits for the previous transfer to finish and sends PRESENT through the same FIFO as graphics writes. The [snapshot engine](../../rtl/soc/arty_lcd.v) owns the CPU port of graphics SRAM for 16,000 consecutive word reads. The ideal copy time is 0.64 ms. The existing synchronized read reply transfers ownership after the final write to dual-clock RAM. In parallel, the display logic copies 256 palette entries in the CPU clock domain.
-3. After PRESENT returns, Doom can draw and change the staging palette while SPI reads the snapshot. The live buffer retains unchanged HUD pixels. The scaler selects the source index by integer nearest-neighbor steps, then looks up RGB565. The LCD guest restores `I_SetPalette` so PLAYPAL changes, including damage flashes, take effect at the next snapshot.
-4. [The controller](../../rtl/peripherals/spi/pico_lcd.v) initializes the ST7789VW on the first frame and clears unused pixels on startup and window changes. The shared SPI shifter sends the high byte first in mode 0. The backlight turns on after the first complete image. Snapshot isolation prevents mixing source frames. The header provides no tearing-effect signal to synchronize writes to panel refresh.
+1. Doom draws into the persistent [320 × 200 index buffer](arty-a7-demo1.md#graphics-sram-layout) at `0x10040000`. Firmware waits for [TP1 idle](texel-pipeline.md#arty-submission-and-ownership) with `tp_fence()` before reading PRESENT. The hardware does not check TP1 busy on PRESENT.
+2. [The graphics bridge](../../rtl/soc/arty_graphics.v) waits for the previous transfer to finish and sends PRESENT through the same FIFO as graphics writes. At acceptance the CPU side latches the mode and speed and begins copying the 256-entry staging palette. Neither the configuration nor the palette write needs to cross into the graphics domain.
+3. At the FIFO head the [snapshot engine](../../rtl/soc/arty_lcd.v) uses the CPU port of graphics SRAM for 16,000 consecutive word reads. It depends on unconditional grants for requester zero and one-cycle read returns. The copy takes 0.64 ms at 25 MHz, excluding queue and handshake delays. The synchronized reply after the last write hands the 64 KiB dual-clock snapshot to the CPU domain. PRESENT returns once the snapshot and palette are ready.
+4. Doom can now change the live framebuffer, mode and staging palette while SPI reads the snapshot. Only one snapshot exists. The next PRESENT blocks if SPI is still busy. The live buffer retains unchanged HUD pixels. The LCD guest converts PLAYPAL entries to RGB565 in `I_SetPalette` so damage flashes take effect on the next snapshot.
+5. The scaler samples output coordinates relative to the window origin. For scaled windows it uses `floor(x × 320 / width)` and `floor(y × 200 / height)`, then looks up the selected index in the captured palette. Crop mode uses `(x + 40, y)`. The [controller](../../rtl/peripherals/spi/pico_lcd.v) initializes the ST7789VW on the first frame, clears the full panel on startup or a window change and sends each RGB565 pixel high byte first in SPI mode 0. The backlight turns on after the first complete image.
 
-The LCD window starts at `0x400000a0`. All accesses require an aligned full word. Unsupported directions, masks, speeds or set reserved bits fault before any side effect.
+### Register contract
+
+The [LCD registers](../../firmware/examples/arty-e1m1-boot/lcd.h) start at `0x400000a0`. All accesses require an aligned full word. Unsupported directions, masks, speeds or set reserved bits fault before any side effect.
 
 | Offset | Read | Write |
 |---|---|---|
@@ -60,7 +63,9 @@ The LCD window starts at `0x400000a0`. All accesses require an aligned full word
 | 8 | PRESENT blocks through snapshot and returns zero | Fault |
 | 12 | Completed transfers since reset, modulo 2³² | Fault |
 
-Shared reset cancels the copy and transmission, releases chip select, turns off the backlight and resets the panel. Initialize the palette entries in use before the first PRESENT. The demo loads all 256.
+Idle and the transfer counter describe the local transmitter. A completed transfer means chip select has returned high after all bytes left the FPGA. The panel provides no acknowledgment or tearing-effect signal. The snapshot keeps the transmitted frame consistent, but the panel can refresh during a write.
+
+Shared reset cancels the copy and transmission, releases chip select, turns off the backlight and resets the panel. The configuration returns to zero (classic, slow) and the transfer count clears. Reinitialize all palette entries in use before the first PRESENT. The demo loads all 256.
 
 ## Simulate without hardware
 

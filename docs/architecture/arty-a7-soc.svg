@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="784" viewBox="0 0 1120 784" role="img" aria-labelledby="title desc">
+  <title id="title">Arty A7-100T — DEMO1 with TP1 and the Pico LCD</title>
+  <desc id="desc">The 65 MHz CPU uses the boot ROM, scratch RAM, UART and two caches. A 16-entry command FIFO connects the caches to the DDR controller. A separate FIFO connects the CPU to the graphics bridge. The CPU and TP1 share 25 MHz graphics SRAM. After a fence and PRESENT, hardware copies the framebuffer into a dual-clock snapshot for scaling, palette lookup and SPI transmission in the CPU domain.</desc>
+  <defs>
+    <style>
+      text { font-family: Helvetica, Arial, sans-serif; fill: #182d40; }
+      .heading { font-size: 23px; font-weight: 700; }
+      .tag { font-size: 16px; letter-spacing: 1px; font-weight: 700; }
+      .name { font-size: 20px; font-weight: 700; }
+      .detail { font-size: 17px; fill: #344b5f; }
+      .wire { fill: none; stroke: #324e63; stroke-width: 2.5; stroke-linejoin: round; marker-end: url(#end); }
+      .both { marker-start: url(#start); }
+      .node { fill: #fff; stroke-width: 1.5; }
+      .cpu { stroke: #5986b2; }
+      .ddr { stroke: #aa712d; }
+      .gfx { stroke: #288477; }
+      .blue { fill: #1d5282; }
+      .green { fill: #0a695f; }
+      .brown { fill: #895318; }
+    </style>
+    <marker id="end" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" orient="auto" refX="9" refY="5" markerUnits="userSpaceOnUse">
+      <path d="M0 0L10 5 0 10Z" fill="#324e63"/>
+    </marker>
+    <marker id="start" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" orient="auto" refX="1" refY="5" markerUnits="userSpaceOnUse">
+      <path d="M10 0L0 5 10 10Z" fill="#324e63"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="784" rx="16" fill="#fff"/>
+  <text class="heading" x="24" y="42">Arty A7-100T</text>
+  <text class="detail" x="1096" y="41" text-anchor="end">DEMO1  /  TP1  /  Pico-LCD-1.3</text>
+
+  <rect fill="#eaf3fc" x="24" y="66" width="712" height="248" rx="14"/>
+  <rect fill="#fff2de" x="844" y="66" width="252" height="248" rx="14"/>
+  <rect fill="#e2f5ee" x="24" y="422" width="712" height="232" rx="14"/>
+  <rect fill="#eaf3fc" x="844" y="422" width="252" height="232" rx="14"/>
+  <text class="tag blue" x="46" y="100">PROCESSOR  ·  65 MHz</text>
+  <text class="tag brown" x="864" y="100">MEMORY  ·  83⅓ MHz</text>
+  <text class="tag green" x="46" y="454">GRAPHICS  ·  25 MHz</text>
+  <text class="tag blue" x="864" y="454">SCANOUT  ·  65 MHz</text>
+
+  <g text-anchor="middle">
+    <rect class="node cpu" x="46" y="125" width="197" height="72" rx="8"/>
+    <text class="name" x="144" y="154">Boot ROM · 16 KiB</text>
+    <text class="detail" x="144" y="180">Scratch · 64 KiB</text>
+    <rect class="node cpu" x="46" y="219" width="197" height="72" rx="8"/>
+    <text class="name" x="144" y="247">UART + counters</text>
+    <text class="detail" x="144" y="273">USB · 500 kbaud</text>
+    <rect fill="#1c4b75" x="300" y="151" width="196" height="114" rx="10"/>
+    <text class="heading" x="398" y="187" style="fill:white">RD32IMD</text>
+    <text class="detail" x="398" y="216" style="fill:white">5 stages</text>
+    <text class="detail" x="398" y="241" style="fill:white">Fetch + data ports</text>
+    <rect class="node cpu" x="560" y="131" width="156" height="154" rx="8"/>
+    <text class="name" x="638" y="170">I · 64 KiB</text>
+    <text class="name" x="638" y="200">D · 32 KiB</text>
+    <text class="detail" x="638" y="233">DDR caches</text>
+    <text class="detail" x="638" y="258">64 B lines</text>
+    <rect class="node ddr" x="864" y="125" width="212" height="72" rx="8"/>
+    <text class="name" x="970" y="154">DDR controller</text>
+    <text class="detail" x="970" y="180">128-bit transfers</text>
+    <rect class="node ddr" x="864" y="225" width="212" height="66" rx="8"/>
+    <text class="name" x="970" y="252">DDR3L · 256 MiB</text>
+    <text class="detail" x="970" y="276">16-bit bus · 333⅓ MHz</text>
+
+    <path class="wire both" d="M245 161H272V182H298"/>
+    <path class="wire both" d="M245 255H272V234H298"/>
+    <path class="wire both" d="M498 183H558"/>
+    <path class="wire" d="M718 163H862"/>
+    <text class="detail" x="790" y="130">16 × 64</text>
+    <text class="detail" x="790" y="151">FIFO</text>
+    <path class="wire" d="M862 186H718"/>
+    <text class="detail" x="790" y="211">Refills</text>
+    <path class="wire both" d="M970 199V223"/>
+
+    <rect class="node gfx" x="46" y="476" width="197" height="64" rx="8"/>
+    <text class="name" x="144" y="503">TP1</text>
+    <text class="detail" x="144" y="527">Setup + texels</text>
+    <rect class="node gfx" x="300" y="476" width="196" height="64" rx="8"/>
+    <text class="name" x="398" y="503">Graphics bridge</text>
+    <text class="detail" x="398" y="527">CPU port + capture</text>
+    <rect class="node gfx" x="46" y="571" width="450" height="64" rx="8"/>
+    <text class="name" x="271" y="598">Shared graphics SRAM · 256 KiB</text>
+    <text class="detail" x="271" y="622">Live indices + TP1 staging</text>
+    <rect fill="#fff" stroke="#547e93" stroke-width="1.5" x="550" y="498" width="166" height="137" rx="8"/>
+    <text class="name" x="633" y="533">Snapshot</text>
+    <text class="detail" x="633" y="559">64 KiB</text>
+    <text class="detail" x="633" y="589">Write · 25 MHz</text>
+    <text class="detail" x="633" y="614">Read · 65 MHz</text>
+    <path class="wire both" d="M398 267V474"/>
+    <text class="detail" x="378" y="363" text-anchor="end">16 × 71 FIFO + read reply</text>
+    <text class="detail" x="378" y="388" text-anchor="end">SRAM, TP1 registers, PRESENT</text>
+    <path class="wire both" d="M245 508H298"/>
+    <path class="wire both" d="M144 542V569"/>
+    <path class="wire both" d="M398 542V569"/>
+    <path class="wire" d="M498 604H548"/>
+
+    <rect class="node cpu" x="864" y="476" width="212" height="89" rx="8"/>
+    <text class="name" x="970" y="505">Scale or crop</text>
+    <text class="detail" x="970" y="530">Palette lookup</text>
+    <text class="detail" x="970" y="552">RGB565</text>
+    <rect class="node cpu" x="864" y="592" width="212" height="43" rx="8"/>
+    <text class="name" x="970" y="620">SPI transmitter</text>
+    <path class="wire" d="M498 234H528V368H1050V474"/>
+    <text class="detail" x="742" y="355">Mode, speed and palette writes</text>
+    <path class="wire" d="M718 535H862"/>
+    <text class="detail" x="790" y="520">Indices</text>
+    <path class="wire" d="M970 567V590"/>
+    <path class="wire" d="M970 637V696"/>
+    <rect fill="#1c4b75" x="844" y="698" width="252" height="61" rx="9"/>
+    <text class="name" x="970" y="736" style="fill:white">ST7789VW · 240 × 240</text>
+  </g>
+  <text class="name" x="46" y="703">One snapshot in flight</text>
+  <text class="detail" x="46" y="730">Finish TP1 jobs, copy the frame and palette, then render the next frame</text>
+  <text class="detail" x="46" y="753">while SPI reads the snapshot. The panel has no readback path.</text>
+</svg>

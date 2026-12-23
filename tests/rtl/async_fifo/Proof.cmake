@@ -26,7 +26,9 @@ endmodule
     )
 
     set(prove "")
-    foreach(config IN ITEMS "3;64" "4;64" "4;70")
+    # Exercise a smaller FIFO and both Arty command paths, including the
+    # PRESENT bit in the graphics command.
+    foreach(config IN ITEMS "3;64" "4;64" "4;71")
         list(GET config 0 addr_bits)
         list(GET config 1 width)
         string(

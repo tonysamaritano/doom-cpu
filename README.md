@@ -4,7 +4,9 @@
 
 RISC-DOOM is a custom 32-bit CPU designed to run Doom. Its [five-stage Verilog core](rtl/cores/risc_doom/risc_doom_core.v) supports optional multiply, divide and fixed-point instructions. A [hardware texel pipeline](docs/architecture/texel-pipeline.md) can take over texture drawing. The [benchmarks](#measure-each-pipeline-optimization) show how many cycles it takes to render the same frames with different hardware.
 
-The [instruction set](docs/isa/risc-doom.md) is a design draft. The project runs firmware in a functional interpreter and measures cycles in Verilator. Doom benchmarks use simulated memory. The [routed chip layouts](#explore-the-hardware) use evaluation libraries and would need further work for fabrication.
+The [Arty A7-100T SoC](docs/architecture/arty-a7-soc.md) plays the shareware DEMO1 recording on a Pico-LCD-1.3 at **38.55 FPS** with a 65 MHz CPU and a 25 MHz TP1. The [architecture guide](docs/architecture/README.md) maps the implementation, tests and measured results.
+
+The [instruction set](docs/isa/risc-doom.md) is a design draft. The functional interpreter checks firmware behavior. Verilator measures cycles with modeled memory. The [routed chip layouts](#explore-the-hardware) use evaluation libraries and would need further work for fabrication.
 
 ## Quick start
 
@@ -27,7 +29,7 @@ cmake --build --preset default --target risc-doom-core-sim
 ctest --preset default -R '^risc_doom\.core\.(programs|random|coverage)$'
 ```
 
-For hardware, start with the [Arty A7-100T lights and UART checks](docs/architecture/arty-a7.md), then run the [standalone DDR3L benchmark](docs/architecture/arty-a7-ddr3.md). You can test the [DDR3 controller](rtl/memory/xc7_ddr3.v) without a board using `cmake --build --preset default --target check-arty-a7-ddr3`.
+For hardware, start with the [Arty A7-100T lights and UART checks](docs/architecture/arty-a7.md), then see [Run Doom on the Arty](#run-doom-on-the-arty). You can test the [DDR3 controller](rtl/memory/xc7_ddr3.v) without a board using `cmake --build --preset default --target check-arty-a7-ddr3`.
 
 For firmware, continue with [Hello World](#run-c-hello-world). To run Doom, follow the [benchmark setup](#benchmark-doom-drawing-directly-to-sram) or [watch the demo on macOS](#watch-the-rd32imd-tp1-simulation). The [project verification guide](#verify-the-project) covers the full test suite.
 
@@ -182,7 +184,21 @@ cmake --build --preset default --target benchmark-doom-index-rd32imd
 
 The historical LSU throughput baseline at `221faae` used LLVM `c11305f23` and the RD32IMD renderer patch. With one-cycle ROM and SRAM responses, Verilator rendered 40 indexed DEMO1 frames matching native Doom. Over intervals 2–40 it averaged **1,465,537.3 clocks per frame**. Frame 18 was the slowest at **1,614,647 clocks** and **892,598 retired instructions**. These intervals cover game logic and rendering to the indexed framebuffer. Display scanout is outside the measurement.
 
-## Measure each pipeline optimization
+## Run Doom on the Arty
+
+Read the [system diagram and memory map](docs/architecture/arty-a7-soc.md) for the bootable design. Follow the [checkout and board setup](docs/architecture/arty-a7-e1m1.md#run-on-hardware) first. Each test loads a volatile image. Connect the display only as described in the [wiring guide](docs/architecture/arty-a7-lcd.md#connect-and-check-the-panel).
+
+| Goal | Run with `python3 tools/arty/bringup.py` |
+|---|---|
+| Check [external memory](docs/architecture/arty-a7-ddr3.md) independently. This overwrites all DDR3L. | `ddr3` |
+| Check the [ROM loader and first E1M1 frame](docs/architecture/arty-a7-e1m1.md) | `e1m1-smoke`, then `e1m1` |
+| Verify [5,026 DEMO1 frames](docs/architecture/arty-a7-demo1.md) headlessly with TP1 or software drawing | `demo1` or `demo1-cpu` |
+| Check the [panel and orientation](docs/architecture/arty-a7-lcd.md) | `lcd-bars` |
+| Play DEMO1 with hardware scaling and measure throughput | `demo1-lcd --timed` |
+
+Omit `--timed` for per-frame verification. To exercise the display pipeline without a board, build `check-arty-lcd-demo1`.
+
+### Standalone CPU and SRAM experiments
 
 Build `rd32imd-clock-compare` to compare three load paths using one Doom ROM. The [Arty timing experiment](docs/architecture/arty-a7.md#rd32imd-clock-and-cpi) explains how to read the break-even clock, reproduce the FPGA build and run the 64 KiB SRAM smoke test.
 
@@ -190,11 +206,7 @@ Run `python3 tools/arty/bringup.py pixels` for the [65 MHz SRAM pixel benchmark]
 
 Build `check-arty-a7-tp1` for the [RD32IMD and TP1 benchmark](docs/architecture/arty-a7.md#tp1-wall-and-floor-jobs). It checks CPU-issued wall and floor jobs with 128 KiB of SRAM at the simulated board pins. Run `python3 tools/arty/bringup.py tp1` for the verified 25 MHz board image. The shared-clock 65 MHz route missed timing.
 
-Run `python3 tools/arty/bringup.py e1m1-smoke` followed by `python3 tools/arty/bringup.py e1m1` to [boot from block RAM, load the game into DDR3L and verify the first E1M1 frame](docs/architecture/arty-a7-e1m1.md). The CPU and TP1 use separate clocks.
-
-Run `python3 tools/arty/bringup.py demo1` to [verify the full 5,026-frame shareware DEMO1 on the Arty](docs/architecture/arty-a7-demo1.md). Add `--timed` for uninterrupted playback or select `demo1-cpu` for the software renderer.
-
-For the [Pico-LCD-1.3 display](docs/architecture/arty-a7-lcd.md), connect the Arduino headers and run `python3 tools/arty/bringup.py lcd-bars` to check the wiring. Use `python3 tools/arty/bringup.py demo1-lcd --timed` for uninterrupted playback with TP1 and hardware scaling.
+## Measure each pipeline optimization
 
 The `history` ladder rebuilds the RD32IMD core one optimization at a time, in the order the project added them. Every rung runs the same Doom ROM, retires the same 845,704.5 instructions per frame over frames 3–10 and matches native Doom's frame hashes. Only the clock count changes.
 
