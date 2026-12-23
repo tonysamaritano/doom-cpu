@@ -1,0 +1,91 @@
+// Proof.cmake connects these to the actual instance ports after elaboration.
+// The game and LCD configurations have independent expected LCD enables.
+wire f_lcd, f_can_fault, f_fetch, f_ddr, f_sram, f_uart, f_perf;
+wire f_video, f_control, f_panel, f_video_write;
+wire [31 : 0] f_video_address, f_video_data;
+wire [3 : 0] f_video_mask;
+
+// Check the published byte ranges independently of the generated masks.
+// No alignment, mask, direction or request-valid assumptions.
+function [7 : 0] f_windows;
+    input [31 : 0] a;
+    begin
+        f_windows[0] = a < 32'h00004000;
+        f_windows[1] = a >= 32'h10000000 && a < 32'h10010000;
+        f_windows[2] = a >= 32'h10040000 && a < 32'h10080000;
+        f_windows[3] = a >= 32'h20000000 && a < 32'h30000000;
+        f_windows[4] = a >= 32'h40000000 && a < 32'h40000008;
+        f_windows[5] = a >= 32'h40000040 && a < 32'h40000080;
+        f_windows[6] = a >= 32'h40000080 && a < 32'h400000a0;
+        f_windows[7] = f_lcd && a >= 32'h400000a0 && a < 32'h400000b0;
+    end
+endfunction
+
+wire [7 : 0] f_live = f_windows(data_address);
+wire [7 : 0] f_held = f_windows(address);
+wire [7 : 0] f_pc = f_windows(pc);
+wire [7 : 0] f_retire = f_windows(retire_pc);
+wire f_invalid = !(|f_held) || (f_held[6] && write);
+wire f_display = f_held[2] || f_held[5] || f_held[7];
+always @*
+begin
+    assert ({early_ddr, early_graphics, early_scratch} == f_live[3 : 1]);
+    assert (f_can_fault == !(|f_live[3 : 1]));
+    assert (direct_load == (!store && (f_live[1] || (f_live[3] && d_ready))));
+    assert (early == (ready && request && !store));
+    assert ({control, serial, external_data, graphics, scratch, rom} ==
+            f_held[5 : 0]);
+    assert (lcd == f_held[7]);
+    assert (counters == (f_held[6] && !write));
+    assert (invalid == f_invalid);
+    assert (display == f_display);
+    assert (f_video == (offered && f_display));
+    assert (f_control == f_held[5] && f_panel == f_held[7]);
+    // TP1 and LCD register permissions are checked in the bridge.
+    if (f_video)
+        assert ({f_video_address, f_video_write, f_video_mask, f_video_data} ==
+                {address, write, mask, data});
+    assert (f_uart == (offered && f_held[4]));
+    assert (f_perf == (offered && f_held[6] && !write));
+    assert (f_sram == (!offered || f_held[1]));
+    assert (f_ddr == (offered ? f_held[3] : early && f_live[3]));
+    assert (literal == (offered && f_held[0]));
+    if (offered && f_invalid)
+        assert (accepted &&
+                !(f_uart || f_ddr || f_video || f_perf || f_sram || literal));
+    if (immediate)
+        assert (answered);
+
+    assert (code == f_pc[3] && boot_pc == f_pc[0]);
+    assert (in_ddr == f_retire[3]);
+    assert (f_fetch == (fetching && f_pc[3]));
+    assert (take_boot == (fetching && !f_pc[3] && !literal && filling == 0));
+end
+
+// Check the live-to-held handoff and registered replies. Arbitrary endpoint
+// inputs can include an unrelated DDR reply, which takes priority over ROM.
+reg f_past = 0;
+always @(posedge clk)
+begin
+    f_past <= 1;
+    if (f_past && !$past(reset))
+    begin
+        if ($past(ready && request))
+        begin
+            assert (busy && offered == !$past(direct_load));
+            assert ({address, write, mask, data} ==
+                    $past({data_address, store, store_mask, store_data}));
+        end
+        assert (immediate ==
+                $past(offered && (f_held[0] || f_held[6] || f_invalid)));
+        assert (response == $past(answered));
+        if (response)
+            assert (fault == $past(f_invalid || (gfx_response && gfx_fault)));
+        if ($past(fetch_ready && fetch))
+            assert (fetching && pc == $past(fetch_address));
+        if ($past(take_boot && !f_pc[0]))
+            assert (boot_response && !boot_mapped);
+        if ($past(boot_response && !boot_mapped && !i_response))
+            assert (instruction_valid && instruction == 0);
+    end
+end
