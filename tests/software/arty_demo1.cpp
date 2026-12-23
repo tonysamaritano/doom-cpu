@@ -16,7 +16,9 @@ namespace
 {
 constexpr unsigned frame_count = 5026, pixels = 320 * 200;
 constexpr unsigned frame_region = 64 * 1024;
+constexpr uint32_t stack_pattern = 0xa5a5a5a5;
 static_assert(pixels <= frame_region && frame_region < GRAPHICS_SIZE);
+static_assert(STACK_TOP == SCRATCH_BASE + SCRATCH_SIZE && STACK_TOP % 16 == 0);
 
 std::vector<uint8_t> reference(const std::filesystem::path &path, size_t size)
 {
@@ -49,7 +51,7 @@ int main(int argc, char **argv)
     if (image.empty())
         return 1;
 
-    // The CPU sees both writable regions. TP1 can only address graphics SRAM.
+    // The CPU sees DDR, scratch and graphics. TP1 only sees graphics SRAM.
     const auto *base = rd::find_profile("rd32imd-base");
     if (!base)
     {
@@ -60,11 +62,20 @@ int main(int argc, char **argv)
     profile.rom = {ROM0_BASE, ROM0_SIZE};
     profile.ram = {GRAPHICS_BASE, GRAPHICS_SIZE};
     profile.data = {SRAM0_BASE, SRAM0_SIZE};
+    profile.scratch = {SCRATCH_BASE, SCRATCH_SIZE};
     profile.uart = {UART0_BASE, UART0_SIZE};
     if (tp1)
         profile.texel = {TP1_BASE, TP1_SIZE};
     rd::Bus bus(profile, std::move(image));
     rd::Cpu cpu(ROM0_BASE);
+
+    // Paint the descending stack once to observe use without tracing stores.
+    for (uint32_t p = SCRATCH_BASE; p < STACK_TOP; p += 4)
+        if (!bus.store(p, 4, stack_pattern))
+        {
+            std::fputs("Cannot initialize DEMO1 scratch SRAM\n", stderr);
+            return 1;
+        }
 
     std::vector<uint8_t> reply;
     uint64_t stage_stores = 0, stage_bytes = 0;
@@ -113,6 +124,15 @@ int main(int argc, char **argv)
                          frame, cpu.pc, reply.size(), length, int(submitted));
             std::exit(EXIT_FAILURE);
         }
+        const uint32_t sp = cpu.regs[2];
+        if (!profile.scratch.contains(sp) || sp == SCRATCH_BASE ||
+            bus.load(SCRATCH_BASE, 4) != stack_pattern)
+        {
+            std::fprintf(stderr,
+                         "DEMO1 frame %u scratch stack error, sp %08x\n", frame,
+                         sp);
+            std::exit(EXIT_FAILURE);
+        }
     };
 
     receive(6, 0);
@@ -158,6 +178,16 @@ int main(int argc, char **argv)
         if (frame < frame_count)
             bus.uart_input = ack;
     }
+    uint32_t lowest = SCRATCH_BASE;
+    while (lowest < STACK_TOP && bus.load(lowest, 4) == stack_pattern)
+        lowest += 4;
+    if (lowest == STACK_TOP)
+    {
+        std::fputs("DEMO1 did not write the scratch stack\n", stderr);
+        return 1;
+    }
+    std::printf("Deepest changed scratch word is %u bytes below stack top\n",
+                STACK_TOP - lowest);
     if (tp1)
     {
         constexpr double intervals = frame_count - 1;

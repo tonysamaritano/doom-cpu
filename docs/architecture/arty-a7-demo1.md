@@ -25,7 +25,7 @@ Successful runs save `receipt.json` and `frame.idx` under `build/targets/arty-de
 
 ## Texture reuse
 
-Both renderers keep Doom's draw order. A wall segment often uses one texture for many columns, but successive columns can sample different parts of that texture. The guests reuse the source data across segments and frames. The stack stays in DDR3L.
+Both renderers keep Doom's draw order. A wall segment often uses one texture for many columns, but successive columns can sample different parts of that texture. The guests reuse the source data across segments and frames.
 
 * **TP1** uses [graphics SRAM](../../firmware/examples/doomgeneric/e1m1_tp1.c) for 512 opaque wall columns of 128 bytes each and eight 4 KiB floor or ceiling textures. The CPU resolves each column on first use and gives TP1 its local address before submitting the job. A four-way table uses the translated texture number and wrapped column. Flats use the translated lump number. This keeps animated textures distinct and avoids stale pointers when Doom reclaims a lump. A hit leaves the queue running. Before overwriting a populated slot, the CPU waits for queued work to finish. Replacement is first in, first out within each set or the flat pool.
 * **CPU only** builds a [column pointer table](../../firmware/examples/doomgeneric/patches/demo1-cpu-columns.patch) on first use of each wall texture. Composite columns stay allocated for the demo. Read-only patches, sprites and flats come directly from the [embedded IWAD](../../firmware/examples/doomgeneric/demo1_cpu.h). This works because the guest uses one immutable, aligned WAD. The CPU's data cache serves repeated reads without copying texels through the graphics bridge.
@@ -53,20 +53,37 @@ A separate CPU-only Verilator experiment placed the first two distinct 4 KiB fla
 
 Both SRAM placements reduced DDR reads. The graphics bridge took about 16 CPU cycles per sample compared with two in private SRAM. TP1 reads graphics SRAM locally. The small CPU gain from reserving 8 KiB of scratch was specific to this opening scene, so the full CPU guest keeps the direct IWAD path.
 
+## Stack placement
+
+After verifying the uploaded image, the bootloader jumps to the guest and never returns. The [DEMO1 profiles](../../cmake/designs/ArtyE1M1Map.cmake) give the guest the full 64 KiB CPU scratch SRAM at `0x10000000`. Startup sets the stack pointer to `0x10010000` before the first call. Reset starts the bootloader again. Neither program assumes the scratch contents survived intact.
+
+The [linker](../../firmware/runtime/rom.ld) uses `STACK_REGION` for the descending stack and `DATA_REGION` for initialized data, BSS and the heap. The latter defaults to the stack region on profiles that share memory. Both DEMO1 guests retain their 8 MiB data window at `0x22000000` and regain the old 64 KiB stack reservation for the heap. The executable and WAD remain at `0x20000000`. The E1M1 single-frame guests keep their DDR3L stack.
+
+The functional interpreter counted the following mean CPU accesses per frame over frames 2–5,026. Counts are taken before the data cache and exclude instruction fetch. All displaced accesses went to scratch SRAM. Retired instruction counts were unchanged.
+
+| Renderer | DDR loads with DDR stack | DDR loads with SRAM stack | DDR stores with DDR stack | DDR stores with SRAM stack |
+|---|---:|---:|---:|---:|
+| CPU only | 245,189 | 205,758 | 59,085 | 24,652 |
+| CPU with TP1 | 122,853 | 87,596 | 43,627 | 18,930 |
+
+In a trace from startup through the end of DEMO1, the lowest stack pointer was `0x1000F610` in both guests, 2,544 bytes below the top. The deepest changed word was 2,540 bytes below the top. Other workloads can have deeper calls.
+
 ## Measured playback
 
-The same Arty A7-100T and FPGA bitstream ran the original firmware at `7d5e6e5` and the updated guests. Each renderer uses the pinned DoomGeneric revision `e257a095` and Doom v1.9 shareware IWAD. Both updated guests matched all 5,026 native frame digests in verification mode and all 64,000 indices at frames 1, 40 and 5,026. Each timing below is one cold boot with a separate final-frame comparison.
+The same Arty A7-100T and FPGA bitstream ran the original firmware at `7d5e6e5`, texture reuse at `699bcd9` and texture reuse with the scratch stack. Each renderer uses the pinned DoomGeneric revision `e257a095` and Doom v1.9 shareware IWAD. Both scratch-stack guests matched all 5,026 native frame digests in verification mode and all 64,000 indices at frames 1, 40 and 5,026. Each timing below is one cold boot with a separate final-frame comparison. Gains compare each step with the preceding version of the same renderer.
 
 | Renderer | Firmware | 5,025 intervals | Mean frame time | Frames/s | Throughput gain |
 |---|---|---:|---:|---:|---:|
 | RD32IMD software | Original | 396.048 s | 78.82 ms | 12.69 | — |
 | RD32IMD software | Direct IWAD and column tables | 379.304 s | 75.48 ms | 13.25 | 4.4% |
+| RD32IMD software | Also use scratch stack | 339.107 s | 67.48 ms | 14.82 | 11.9% |
 | RD32IMD with TP1 | Original | 330.243 s | 65.72 ms | 15.22 | — |
 | RD32IMD with TP1 | Resident columns and flats | 221.076 s | 44.00 ms | 22.73 | 49.4% |
+| RD32IMD with TP1 | Also use scratch stack | 191.864 s | 38.18 ms | 26.19 | 15.2% |
 
-With texture reuse, TP1 delivered 1.72× the throughput of the updated software renderer and saved 31.49 ms per frame on average. The recording needs one rendered frame per tic to play at its original speed in this test. At 35 frames/s the budget is 28.57 ms, so the TP1 guest still needs to save 15.42 ms per frame on average. These results cover one recording and include the cost of staging data for TP1.
+Moving the stack saved 8.00 ms per frame in software and 5.81 ms with TP1. With both changes, TP1 delivered 1.77× the throughput of the software guest. The recording needs one rendered frame per tic to play at its original speed in this test. At 35 frames/s the budget is 28.57 ms, so the TP1 guest still needs to save 9.61 ms per frame on average. These results cover one recording and include the cost of staging data for TP1.
 
-The SHA-256 prefixes for the verified and timed runs were `0377c6e608ca` for the updated software guest and `41b4dbf8612f` for the updated TP1 guest. Both ran on bitstream `86f9b9453221`. The digest stream matched the pinned native reference `45559a1c5a3e`.
+The verified and timed software guest SHA-256 prefixes were `0377c6e608ca` with the DDR stack and `3a538ebdcd5d` with the scratch stack. TP1 used `41b4dbf8612f` and `3efa1d4a696b`, respectively. Only the initial stack pointer and heap limit changed in the two guest binaries. All four ran on bitstream `86f9b9453221`. The digest stream matched the pinned native reference `45559a1c5a3e`.
 
 ## Reproduce without hardware
 
@@ -75,6 +92,8 @@ cmake --build --preset default --target check-arty-demo1
 ```
 
 The target builds the native reference and both guest images. The two `doom.arty_demo1` tests run the full recording in the functional interpreter and compare every digest and all three raw checkpoints. The TP1 test also checks for register writes on every frame. Both tests stop before the last acknowledgement, which would read the board-only performance counters. Run `check-arty-demo1-firmware` to repeat just these comparisons. They also run in `check-project`.
+
+The [guest regression](../../tests/software/arty_demo1.cpp) fills scratch SRAM with a known pattern, checks the stack pointer and bottom guard at the greeting and each frame, then reports the deepest changed word. The [linker regression](../../tests/firmware/check_stack.cmake) checks shared and separate memory bounds, including a stack reservation that exceeds the dedicated region.
 
 Run `ctest --preset default -V -R '^doom[.]arty_demo1[.]tp1$'` to see the mean CPU staging stores and bytes for frames 2–5,026. The test counts store widths above the first 64 KiB of graphics SRAM. Its 40 KiB per frame limit allows changes to transient staging while catching a return to copying every wall column or every flat.
 

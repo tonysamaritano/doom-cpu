@@ -163,7 +163,7 @@ function(doom_cpu_add_firmware_image target)
         set(IMAGE_OPTIMIZATION O2)
     endif()
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
-    file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "MEMORY {\n@regions@}\n" @ONLY)
+    file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
     file(CONFIGURE OUTPUT "${output}/soc.inc" CONTENT "@asm_symbols@" @ONLY)
     file(CONFIGURE OUTPUT "${output}/soc.h" CONTENT "@c_symbols@" @ONLY)
 

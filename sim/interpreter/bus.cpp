@@ -13,7 +13,7 @@ static constexpr uint32_t dma_offset_mask = 31, dma_wait_offset = 16;
 
 Bus::Bus(Profile config, std::vector<uint32_t> image, SpiLcd *panel)
     : profile(config), rom(std::move(image)), ram(config.ram.size),
-      data_ram(config.data.size), lcd(panel)
+      data_ram(config.data.size), scratch_ram(config.scratch.size), lcd(panel)
 {
     if (rom.size() > config.rom.size / 4)
         rom.resize(config.rom.size / 4);
