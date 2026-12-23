@@ -33,14 +33,20 @@ foreach(
 endforeach()
 get_property(lcd_base GLOBAL PROPERTY "DOOM_CPU_SOC.rd32imd-demo1-lcd.WINDOW.LCD.BASE")
 list(APPEND arty_map "LCD_BASE=${lcd_base}")
-math(EXPR uart_divider "${ARTY_E1M1_MHZ} * 1000000 / ${ARTY_E1M1_BAUD}")
+math(EXPR cpu_hz "${ARTY_E1M1_MHZ} * 1000000")
+math(EXPR uart_divider "${cpu_hz} / ${ARTY_E1M1_BAUD}")
 function(_doom_cpu_e1m1_model config reset_pc)
     doom_cpu_add_design_config(
         DESIGN arty_e1m1_soc
         NAME ${config}
         ROM_PROFILE rd32imd-arty-boot
         DEFINES ${arty_core_defines}
-        PARAMETERS ${arty_map} UART_CLKS_PER_BIT=${uart_divider} RESET_PC=${reset_pc} ${ARGN}
+        PARAMETERS
+            ${arty_map}
+            CLOCK_HZ=${cpu_hz}
+            UART_CLKS_PER_BIT=${uart_divider}
+            RESET_PC=${reset_pc}
+            ${ARGN}
     )
 endfunction()
 _doom_cpu_e1m1_model(boot 0)

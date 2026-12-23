@@ -2,7 +2,8 @@
 // ordered data slot prevents MMIO from passing a pending cache refill.
 module arty_e1m1_soc
     #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, UART_CLKS_PER_BIT = 130,
-      parameter integer I_INDEX_BITS = 10, D_INDEX_BITS = 9,
+      parameter integer CLOCK_HZ = 65000000, I_INDEX_BITS = 10,
+                        D_INDEX_BITS = 9,
       parameter [31 : 0] RESET_PC = 0, DDR_BASE = 32'h20000000,
                          SCRATCH_BASE = 32'h10000000,
                          GRAPHICS_BASE = 32'h10040000, TP1_BASE = 32'h40000040,
@@ -221,6 +222,7 @@ module arty_e1m1_soc
                 .rsp_data(uart_data));
     arty_graphics #(.ENABLE_TP1(ENABLE_TP1),
                     .ENABLE_LCD(ENABLE_LCD),
+                    .CLOCK_HZ(CLOCK_HZ),
                     .GRAPHICS_BASE(GRAPHICS_BASE))
         video(.clk(clk),
               .reset(reset),

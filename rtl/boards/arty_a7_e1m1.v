@@ -169,6 +169,7 @@ module arty_a7_e1m1
 `endif
     arty_e1m1_soc #(.ENABLE_TP1(ENABLE_TP1),
                     .ENABLE_LCD(ENABLE_LCD),
+                    .CLOCK_HZ(CPU_MHZ * 1000000),
                     .LCD_BASE(LCD_BASE),
                     .UART_CLKS_PER_BIT(UART_DIVIDE),
                     .I_INDEX_BITS(I_INDEX_BITS),
