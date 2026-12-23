@@ -47,6 +47,11 @@ class Ddr
         return std::equal(image.begin(), image.end(), memory.begin());
     }
 
+    bool map_endpoints(uint32_t first) const
+    {
+        return memory.front() == first && memory.back() == 0x2ffffffc;
+    }
+
     // Sample the registered request and present due replies before mem_clk.
     void prepare(Soc &soc)
     {
@@ -319,6 +324,18 @@ class Board
         reset();
     }
 
+    void check_map(const Image &image)
+    {
+        // The LCD model resets in DDR. Its first instruction jumps into
+        // boot ROM, where the two models share the same map probes.
+        if (simulate_lcd)
+            ddr.preload(image);
+        expect(simulate_lcd ? "L" : "H", 20000);
+        // Check physical delivery as well as the guest's cached readback.
+        if (ddr.writes != 8 || !ddr.map_endpoints(image.front()))
+            fail("Unexpected DDR writes during the address map test");
+    }
+
     void check_data_port()
     {
         // Interrupt the first line fill before its 11-edge DDR reply.
@@ -560,6 +577,8 @@ int main(int argc, char **argv)
 {
     const bool data_port =
         argc == 2 && std::string_view(argv[1]) == "--data-port";
+    const bool map = (RESET_PC == 0 || simulate_lcd) && argc == 3 &&
+                     std::string_view(argv[1]) == "--map";
     const bool handshake_only = argc == 4 &&
                                 std::string_view(argv[1]) == "--boot-smoke" &&
                                 std::string_view(argv[3]) == "--handshake-only";
@@ -576,18 +595,20 @@ int main(int argc, char **argv)
                        std::string_view(argv[1]) == "--demo1";
     const bool timed =
         argc == 3 && std::string_view(argv[1]) == "--demo1-timed";
-    if (!((smoke || data_port) && RESET_PC == 0) &&
+    if (!map && !((smoke || data_port) && RESET_PC == 0) &&
         !((game || demo1 || timed || bars) && RESET_PC == DDR_BASE))
     {
         std::fprintf(
             stderr, "Usage: %s %s\n", argv[0],
             RESET_PC == 0
-                ? "--boot-smoke image.bin [--handshake-only] | --data-port"
+                ? "--boot-smoke image.bin [--handshake-only] | --data-port | "
+                  "--map image.bin"
                 : "--game image.bin frame.idx [--require-tp1] | "
                   "--demo1 image.bin reference_dir | "
                   "--demo1-timed image.bin");
         if (simulate_lcd)
-            std::fprintf(stderr, "LCD options: --lcd-bars image.bin | --demo1 "
+            std::fprintf(stderr, "LCD options: --map image.bin | "
+                                 "--lcd-bars image.bin | --demo1 "
                                  "image.bin reference_dir frame1.rgb565\n");
         return 1;
     }
@@ -623,7 +644,9 @@ int main(int argc, char **argv)
     context.threads(1);
     Soc soc(&context);
     Board board(soc);
-    if (data_port)
+    if (map)
+        board.check_map(image);
+    else if (data_port)
         board.check_data_port();
     else if (smoke)
         board.boot(image, handshake_only);
@@ -634,7 +657,7 @@ int main(int argc, char **argv)
     else if (demo1 || timed)
         board.check_demo1(demo1 ? argv[3] : nullptr,
                           argc == 5 ? argv[4] : nullptr);
-    else if (!handshake_only && !data_port)
+    else if (game || (smoke && !handshake_only))
         board.check(expected, smoke, require_tp1);
     soc.final();
 }

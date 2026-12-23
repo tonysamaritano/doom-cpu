@@ -37,6 +37,16 @@ block()
     add_dependencies(rtl-firmware-test-inputs arty-reset-sim arty-reset-guest)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
     set(boot "${sim_dir}/arty-e1m1-sim/app/arty_e1m1_sim")
+    set(lcd_sim "${sim_dir}/arty-lcd-game-sim/app/arty_e1m1_sim")
+    doom_cpu_add_fpga_rom(arty-map-rom arty-map rd32imd-arty-boot)
+    get_target_property(map_image arty-map DOOM_CPU_FIRMWARE_ROM)
+    add_test(NAME arty_e1m1.map COMMAND "${boot}" --map "${map_image}")
+    add_test(NAME arty_lcd.map COMMAND "${lcd_sim}" --map "${map_image}")
+    set_tests_properties(
+        arty_e1m1.map
+        arty_lcd.map
+        PROPERTIES WORKING_DIRECTORY "${sim_dir}/arty-map-rom" LABELS rtl-firmware TIMEOUT 30
+    )
     get_target_property(smoke arty-e1m1-smoke DOOM_CPU_FIRMWARE_ROM)
     add_test(
         NAME arty_e1m1.boot
@@ -56,6 +66,7 @@ block()
         arty-e1m1-smoke
         arty-e1m1-rom
         arty-e1m1-data-rom
+        arty-map-rom
     )
     add_custom_target(
         check-arty-e1m1
@@ -68,6 +79,7 @@ block()
             arty-e1m1-smoke
             arty-e1m1-rom
             arty-e1m1-data-rom
+            arty-map-rom
             arty-cache-sim
             arty-graphics-sim
             arty-e1m1-synth
@@ -78,7 +90,6 @@ block()
         VERBATIM
     )
     get_target_property(bars arty-lcd-bars DOOM_CPU_FIRMWARE_ROM)
-    set(lcd_sim "${sim_dir}/arty-lcd-game-sim/app/arty_e1m1_sim")
     add_test(
         NAME arty_lcd.bars
         COMMAND "${lcd_sim}" --lcd-bars "${bars}"
@@ -93,7 +104,7 @@ block()
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
             --no-tests=error -R
-            "^(arty_e1m1[.](boot|data|lint)|arty_lcd[.](bars|lint)|arty_reset[.](sequence|control))$"
+            "^(arty_e1m1[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control))$"
         DEPENDS
             verilator
             yosys
@@ -104,6 +115,7 @@ block()
             arty-e1m1-smoke
             arty-e1m1-rom
             arty-e1m1-data-rom
+            arty-map-rom
             arty-lcd-bars
             arty-lcd-game-sim
         USES_TERMINAL
@@ -119,6 +131,7 @@ block()
             arty-lcd-bars
             arty-lcd-game-sim
             arty-e1m1-rom
+            arty-map-rom
             arty-graphics-lcd-sim
             arty-cache-sim
             arty-lcd-synth

@@ -23,3 +23,8 @@ add_test(
         "-DWORK=${soc_lint_dir}/reject-bad-profile" -P "${CMAKE_CURRENT_LIST_DIR}/SocProfiles.cmake"
 )
 set_tests_properties(soc.lint.reject-bad-profile PROPERTIES LABELS soc-lint)
+add_test(
+    NAME soc.lint.cached-windows
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_LIST_DIR}/CachedWindows.cmake"
+)
+set_tests_properties(soc.lint.cached-windows PROPERTIES LABELS soc-lint)

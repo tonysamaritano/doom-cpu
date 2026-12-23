@@ -2,11 +2,7 @@
 // The application starts in the boot ROM only after memory is available.
 module arty_a7_e1m1
     #(parameter integer ENABLE_TP1 = 1, CPU_MHZ = 65, GFX_DIVIDE = 40,
-      parameter integer BAUD = 500000, I_INDEX_BITS = 10, D_INDEX_BITS = 9,
-      parameter [31 : 0] DDR_BASE = 32'h20000000, SCRATCH_BASE = 32'h10000000,
-                         GRAPHICS_BASE = 32'h10040000, TP1_BASE = 32'h40000040,
-                         LCD_BASE = 32'h400000a0, UART_BASE = 32'h40000000,
-                         PERF_BASE = 32'h40000080)
+      parameter integer BAUD = 500000, I_INDEX_BITS = 10, D_INDEX_BITS = 9)
     (input wire clk100, reset_n, rx,
      output wire tx,
 `ifdef ARTY_LCD_PINS
@@ -170,16 +166,9 @@ module arty_a7_e1m1
     arty_e1m1_soc #(.ENABLE_TP1(ENABLE_TP1),
                     .ENABLE_LCD(ENABLE_LCD),
                     .CLOCK_HZ(CPU_MHZ * 1000000),
-                    .LCD_BASE(LCD_BASE),
                     .UART_CLKS_PER_BIT(UART_DIVIDE),
                     .I_INDEX_BITS(I_INDEX_BITS),
-                    .D_INDEX_BITS(D_INDEX_BITS),
-                    .DDR_BASE(DDR_BASE),
-                    .SCRATCH_BASE(SCRATCH_BASE),
-                    .GRAPHICS_BASE(GRAPHICS_BASE),
-                    .TP1_BASE(TP1_BASE),
-                    .UART_BASE(UART_BASE),
-                    .PERF_BASE(PERF_BASE))
+                    .D_INDEX_BITS(D_INDEX_BITS))
         system_on_chip(.clk(cpu_clk),
                        .reset(!running),
                        .gfx_clk(gfx_clk),

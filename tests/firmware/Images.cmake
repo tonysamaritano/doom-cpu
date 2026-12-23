@@ -94,6 +94,8 @@ doom_cpu_add_firmware_image(
     EXPECTED_LINE "Allocator OK"
 )
 
+doom_cpu_add_firmware_image(arty-map PROFILE rd32imd-arty-boot STARTUP OWN SOURCES arty_map.S)
+
 doom_cpu_add_firmware_image(
     arty-e1m1-data
     PROFILE rd32imd-arty-boot

@@ -19,7 +19,6 @@ function(_doom_cpu_arty_e1m1_board config cpu_mhz)
         ROM_PROFILE rd32imd-arty-boot
         DEFINES ${arty_core_defines}
         PARAMETERS
-            ${arty_map}
             CPU_MHZ=${cpu_mhz}
             GFX_DIVIDE=${ARTY_E1M1_GFX_DIVIDE}
             BAUD=${ARTY_E1M1_BAUD}

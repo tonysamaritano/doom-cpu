@@ -1,6 +1,7 @@
 // The harness delays mem_run independently on the two routes to the
 // synchronizers. The on-board domains and queues supply all other timing.
 module arty_reset_test
+    #(parameter [31 : 0] RESET_PC = 0)
     (input wire cpu_clk, gfx_clk, clk, reset_n, calibrated, cal_gfx, cal_cpu,
      input wire [1 : 0] broken,
      output wire controller_reset, mem_run, running, gfx_ok, halted,
@@ -49,8 +50,7 @@ module arty_reset_test
     wire [31 : 0] unused_pc;
     wire unused_lcd_clk, unused_lcd_din, unused_lcd_cs_n, unused_lcd_dc,
          unused_lcd_reset_n, unused_lcd_bl;
-    arty_e1m1_soc #(.DDR_BASE(32'h20000000),
-                    .RESET_PC(32'h20000000),
+    arty_e1m1_soc #(.RESET_PC(RESET_PC),
                     .ENABLE_LCD(1))
         s(.clk(cpu_clk),
           .reset(!running),

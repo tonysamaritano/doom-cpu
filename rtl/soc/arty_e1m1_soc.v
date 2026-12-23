@@ -4,11 +4,7 @@ module arty_e1m1_soc
     #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, UART_CLKS_PER_BIT = 130,
       parameter integer CLOCK_HZ = 65000000, I_INDEX_BITS = 10,
                         D_INDEX_BITS = 9,
-      parameter [31 : 0] RESET_PC = 0, DDR_BASE = 32'h20000000,
-                         SCRATCH_BASE = 32'h10000000,
-                         GRAPHICS_BASE = 32'h10040000, TP1_BASE = 32'h40000040,
-                         LCD_BASE = 32'h400000a0, UART_BASE = 32'h40000000,
-                         PERF_BASE = 32'h40000080)
+      parameter [31 : 0] RESET_PC = 0)
     (input wire clk, reset, gfx_clk, gfx_reset, mem_clk, mem_reset, rx,
      output wire tx, halted, executing,
      output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
@@ -30,6 +26,7 @@ module arty_e1m1_soc
     wire retire_valid;
     wire [31 : 0] retire_pc;
 `endif
+`include "cached_windows.vh"
     wire unused_wb_write;
     wire [4 : 0] unused_wb_rd;
     wire [31 : 0] unused_wb_data;
@@ -48,16 +45,18 @@ module arty_e1m1_soc
     wire ready = !reset && (!busy || answered);
     // A load can start its RAM read from the registered MEM address on the
     // request edge. RAM enables ignore the late request-valid term.
-    wire early_scratch = data_address[31 : 16] == SCRATCH_BASE[31 : 16];
-    wire early_ddr = data_address[31 : 28] == DDR_BASE[31 : 28];
-    wire early_graphics = data_address[31 : 18] == GRAPHICS_BASE[31 : 18];
+    wire early_scratch = (data_address & SRAM0_MASK) == SRAM0_BASE;
+    wire early_ddr = (data_address & DDR_MASK) == DDR_BASE;
+    wire early_graphics = (data_address & GRAPHICS_MASK) == GRAPHICS_BASE;
     wire early = ready && request && !store;
     wire d_ready;
     wire direct_load = !store && (early_scratch || (early_ddr && d_ready));
     // The LSU checks alignment. Only the three RAM windows guarantee
     // success for every legal mask and direction. TP1 registers can fault
     // even though they share the bridge with graphics RAM.
-    wire can_fault = !(early_ddr || early_scratch || early_graphics);
+    wire can_fault = !((early_ddr && DDR_NO_FAULT) ||
+                       (early_scratch && SRAM0_NO_FAULT) ||
+                       (early_graphics && GRAPHICS_NO_FAULT));
 `ifdef VERILATOR
     assign sim_load_wait = early && early_ddr && !d_ready;
 `endif
@@ -66,7 +65,7 @@ module arty_e1m1_soc
     // as an illegal instruction, making a trap halt instead of entering
     // the middle of the loader with the guest's stack and registers.
     risc_doom_core #(.RESET_PC(RESET_PC),
-                     .RESET_TRAP_VECTOR(32'h00004000))
+                     .RESET_TRAP_VECTOR(ROM0_BASE + ~ROM0_MASK + 1'b1))
         core(.clk(clk),
              .reset(reset),
              .irq_external(1'b0),
@@ -101,16 +100,17 @@ module arty_e1m1_soc
     reg write;
     reg [31 : 0] address, data;
     reg [3 : 0] mask;
-    wire code = pc[31 : 28] == DDR_BASE[31 : 28];
-    wire external_data = address[31 : 28] == DDR_BASE[31 : 28];
-    wire rom = address[31 : 14] == 0;
-    wire scratch = address[31 : 16] == SCRATCH_BASE[31 : 16];
-    wire graphics = address[31 : 18] == GRAPHICS_BASE[31 : 18];
-    wire control = ENABLE_TP1 != 0 && address[31 : 6] == TP1_BASE[31 : 6];
-    wire lcd = ENABLE_LCD != 0 && address[31 : 4] == LCD_BASE[31 : 4];
+    wire code = (pc & DDR_MASK) == DDR_BASE;
+    wire external_data = (address & DDR_MASK) == DDR_BASE;
+    wire rom = (address & ROM0_MASK) == ROM0_BASE;
+    wire boot_pc = (pc & ROM0_MASK) == ROM0_BASE;
+    wire scratch = (address & SRAM0_MASK) == SRAM0_BASE;
+    wire graphics = (address & GRAPHICS_MASK) == GRAPHICS_BASE;
+    wire control = ENABLE_TP1 != 0 && (address & TP1_MASK) == TP1_BASE;
+    wire lcd = ENABLE_LCD != 0 && (address & LCD_MASK) == LCD_BASE;
     wire display = graphics || control || lcd;
-    wire serial = address[31 : 3] == UART_BASE[31 : 3];
-    wire counters = address[31 : 5] == PERF_BASE[31 : 5] && !write;
+    wire serial = (address & UART0_MASK) == UART0_BASE;
+    wire counters = (address & PERF_MASK) == PERF_BASE && !write;
     wire invalid = !(external_data || rom || scratch || display || serial ||
                      counters);
     wire i_ready, i_response, d_response, i_miss, d_miss;
@@ -177,7 +177,7 @@ module arty_e1m1_soc
             end
             filling <= filling + i_accepted - i_response;
             boot_response <= take_boot;
-            boot_mapped <= pc[31 : 14] == 0;
+            boot_mapped <= boot_pc;
             instruction_valid <= boot_response || i_response;
             instruction <= i_response ? i_data : boot_mapped ? boot_word : 0;
         end
@@ -250,7 +250,7 @@ module arty_e1m1_soc
               .rsp_data(gfx_data));
 
     reg d_wait, started;
-    wire in_ddr = retire_pc[31 : 28] == DDR_BASE[31 : 28];
+    wire in_ddr = (retire_pc & DDR_MASK) == DDR_BASE;
     assign executing = started;
     always @(posedge clk)
     begin

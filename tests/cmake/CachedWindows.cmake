@@ -1,0 +1,51 @@
+cmake_minimum_required(VERSION 3.28)
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Design.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/designs/ArtyE1M1Map.cmake")
+
+# Exercise the real Arty map resolver. Check the reason, so a missing
+# prerequisite cannot masquerade as rejection of a bad hardware profile.
+function(expect_rejection case pattern)
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" "-DCASE=${case}" -P "${CMAKE_CURRENT_LIST_FILE}"
+        RESULT_VARIABLE status
+        ERROR_VARIABLE error
+    )
+    if(status EQUAL 0 OR NOT error MATCHES "${pattern}")
+        message(FATAL_ERROR "Expected '${pattern}' for ${case}, got ${status}: ${error}")
+    endif()
+endfunction()
+
+if(NOT CASE)
+    expect_rejection(unknown "Unknown MMIO instance")
+    expect_rejection(overlap "Overlapping MMIO windows")
+    expect_rejection(unaligned "Invalid 32-bit MMIO window")
+    expect_rejection(missized "requires 64 bytes, got 32")
+    expect_rejection(block "requires 'texel_pipeline_v1'")
+    expect_rejection(foreign "Unsupported cached port")
+    expect_rejection(missing "Missing cached ports")
+    expect_rejection(outside "outside 'ddr'")
+    expect_rejection(sibling "Overlapping MMIO windows")
+    return()
+endif()
+
+get_property(windows GLOBAL PROPERTY DOOM_CPU_MAP.arty.WINDOWS)
+list(REMOVE_ITEM windows tp1)
+if(CASE STREQUAL "overlap")
+    doom_cpu_add_mmio_instance(test texel_pipeline_v1 0x40000000 64 RTL_INSTANCE tp1)
+elseif(CASE STREQUAL "unaligned")
+    doom_cpu_add_mmio_instance(test texel_pipeline_v1 0x40000044 64 RTL_INSTANCE tp1)
+elseif(CASE STREQUAL "missized")
+    doom_cpu_add_mmio_instance(test texel_pipeline_v1 0x40000040 32 RTL_INSTANCE tp1)
+elseif(CASE STREQUAL "block")
+    doom_cpu_add_mmio_instance(test uart 0x40000040 64 RTL_INSTANCE tp1)
+elseif(CASE STREQUAL "foreign")
+    doom_cpu_add_mmio_instance(test texel_pipeline_v1 0x40000040 64)
+elseif(CASE STREQUAL "outside")
+    doom_cpu_add_soc_slice(test ddr 0x10000000 4096)
+elseif(CASE STREQUAL "sibling")
+    doom_cpu_add_soc_slice(test ddr 0x02000000 4096)
+endif()
+if(NOT CASE STREQUAL "missing")
+    list(APPEND windows test)
+endif()
+doom_cpu_cached_windows(bad-arty ${windows})

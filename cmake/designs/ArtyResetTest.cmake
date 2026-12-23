@@ -13,4 +13,5 @@ doom_cpu_add_design_config(
     NAME default
     ROM_PROFILE rd32imd-arty-boot
     DEFINES ${arty_core_defines}
+    PARAMETERS RESET_PC=${ARTY_E1M1_DDR_BASE}
 )
