@@ -2,7 +2,7 @@
 // synchronizers. The on-board domains and queues supply all other timing.
 module arty_reset_test
     (input wire cpu_clk, gfx_clk, clk, reset_n, calibrated, cal_gfx, cal_cpu,
-                broken,
+     input wire [1 : 0] broken,
      output wire controller_reset, mem_run, running, gfx_ok, halted,
      output wire req_valid, req_write,
      input wire req_ready,
@@ -13,7 +13,8 @@ module arty_reset_test
      input wire [127 : 0] rsp_data,
      output reg [31 : 0] ghost_answer, ghost_done, extra_gpop, extra_mpop,
                          stray_sram,
-     output wire capturing, spibusy, stalled_go, pendread, filling_, fifo_full);
+     output wire capturing, spibusy, stalled_go, pendread, filling_, fifo_full,
+                 pending_high);
 
     wire normal_run;
     arty_startup startup(.clk(clk),
@@ -32,9 +33,16 @@ module arty_reset_test
                           .running(normal_run),
                           .gfx_ok(gfx_ok));
 
-    // Negative control keeps the CPU alive until graphics reset propagates
-    // back to it. Only the test wrapper can bypass the direct CPU reset.
-    assign running = broken ? domains.cpu_run[3] : normal_run;
+    // Both negative controls bypass the direct CPU reset. The first waits
+    // for graphics reset to propagate back. Three extra CPU stages in the
+    // second let the graphics clock clear the completion toggle and let
+    // both reply synchronizer stages sample it before the CPU stops.
+    reg [2 : 0] delayed_run = 0;
+    always @(posedge cpu_clk)
+        delayed_run <= {delayed_run[1 : 0], domains.cpu_run[3]};
+    assign running = broken[1]   ? delayed_run[2]
+                     : broken[0] ? domains.cpu_run[3]
+                                 : normal_run;
 
     wire unused_tx, unused_executing, unused_retire, unused_draw,
          unused_load_wait;
@@ -77,6 +85,8 @@ module arty_reset_test
     assign spibusy = !s.video.idle;
     assign stalled_go = s.video.offer && s.video.control && !s.video.io_ready;
     assign pendread = s.video.pending;
+    // Reset can mimic a new reply only after a high toggle was observed.
+    assign pending_high = pendread && s.video.observed;
     assign filling_ = s.cache.pending;
     assign fifo_full = !s.video.commands.wr_ready;
 
@@ -145,6 +155,8 @@ module arty_reset_test
                 if (gfx_taken >= gfx_sent)
                     extra_gpop <= extra_gpop + 1'b1;
             end
+            // Diagnostic only. Already queued work can still write until
+            // the graphics domain samples its own synchronous reset.
             if (!running && s.video.ram_valid && s.video.ram_write)
                 stray_sram <= stray_sram + 1'b1;
         end

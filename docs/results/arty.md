@@ -38,3 +38,25 @@ The [bring-up tool](../../tools/arty/bringup.py) checks the packaged `image.json
 Each mode keeps `runs/<UTC>-<id>/result.json` and its frame files in the existing output directory. A successful run advances `latest`. The original `receipt.json` and frame paths follow it. The standalone DDR test keeps its `hardware-ddr3.json` alias. A failed hardware check records `failure.json` and leaves the previous result selected.
 
 For an observed LCD run, add `--ask-panel` and enter `pass`, `fail` or `unknown` after playback. A failure keeps the previous successful receipt. Without an observation the panel field stays unknown, even when every pixel matches.
+
+## Placement after reset qualification
+
+The reset sequencer at `d3dced6` qualifies calibration before it crosses clock domains. These nextpnr results include every placement tried on that change. Frequencies are routed estimates in MHz. A pass requires CPU ≥ 65, DDR controller ≥ 83⅓ and graphics ≥ 25, plus the interdomain delay checks. No board measurement is implied.
+
+| Image | Seed | CPU | DDR | Graphics | Result |
+|---|---:|---:|---:|---:|---|
+| Headless | 1 | 57.53 | 96.33 | 41.49 | CPU miss |
+| Headless | 2 | 68.06 | 94.36 | 42.25 | Pass |
+| Headless | 3 | 60.44 | 81.13 | 38.68 | CPU and DDR miss |
+| Headless | 4 | 61.92 | 89.99 | 42.40 | CPU miss |
+| LCD | 1 | 62.30 | 86.84 | 37.12 | CPU miss |
+| LCD | 2 | 60.82 | 92.21 | 35.62 | CPU miss |
+| LCD | 3 | 64.94 | 85.53 | 39.17 | CPU miss |
+| LCD | 4 | 66.23 | 80.46 | 37.15 | DDR miss |
+| LCD | 5 | 67.07 | 93.83 | 38.99 | Pass |
+| LCD | 6 | 65.57 | 88.77 | 40.15 | Pass |
+| LCD | 7 | 64.03 | 88.22 | 39.14 | CPU miss |
+
+For the common seeds 1–4, headless passed 1/4 with median CPU 61.18 MHz. LCD passed 0/4 with median CPU 63.62 MHz. The extra LCD attempts passed 2/3. These results show sensitivity to placement. They do not isolate the reset change from other differences in the netlist.
+
+The headless and LCD netlist SHA-256 prefixes were `9c3b4c7ce0d8` and `91a97a0b1542`. At `89336d9` the explicit LCD clock parameter left all mapped cells and connections unchanged. The normal targets reproduced the selected routes and configuration payload hashes, headless seed 2 `8487d08ea950` and LCD seed 5 `55cfeec298e1`.

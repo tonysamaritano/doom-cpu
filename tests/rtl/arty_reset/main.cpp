@@ -16,6 +16,7 @@ using Time = uint64_t;
 // Units of 1/13 ps give exact periods for 65, 25 and 83 1/3 MHz.
 constexpr Time cpu = 200000, gfx = 520000, mem = 156000;
 constexpr unsigned seed = 0x41525459, cold_trials = 5000;
+constexpr unsigned mixed_rounds = 42, bridge_controls = 16;
 constexpr unsigned status = (0x23000000 - 0x20000000) / 4;
 
 // The controller accepts one 16-byte beat per edge apart from periodic
@@ -91,6 +92,7 @@ class Probe
     Time gfx_arrival = 0, cpu_arrival = 0;
     unsigned high = 0, cycles = 0;
     unsigned capture = 0, spi = 0, stalled = 0, reads = 0, fills = 0, full = 0;
+    unsigned mixed = 0, high_reads = 0;
 
     // Treat coincident edges as one event. Each delayed copy of mem_run
     // needs just one queue slot: the maximum delay is one controller period.
@@ -161,10 +163,16 @@ class Probe
         // Sample outstanding work just before the first low controller edge.
         while (std::min(next_cpu, next_gfx) < next_mem)
             step();
+        check(dut.running && dut.gfx_ok, "Interrupted an inactive domain");
+        if (trial >= cold_trials &&
+            (dut.capturing || dut.spibusy || dut.stalled_go || dut.pendread ||
+             dut.fifo_full))
+            ++mixed;
         capture += dut.capturing;
         spi += dut.spibusy;
         stalled += dut.stalled_go;
         reads += dut.pendread;
+        high_reads += dut.pending_high;
         fills += dut.filling_;
         full += dut.fifo_full;
         dut.calibrated = 0;
@@ -212,20 +220,37 @@ class Probe
             advance(30 + random() % 371);
             interrupt(trial);
         }
-        check(fills, "No cold refill interrupted");
-        if (!dut.broken)
+        check(fills >= cold_trials / 10, "Too few cold refills interrupted");
+        // Interrupt at varying offsets within the activity. The clocks and
+        // routing skew are randomized again at every restart.
+        auto during = [&](const CData &signal, unsigned window)
         {
-            // Seek the short windows as well as sampling at fixed times.
-            for (auto *signal : {&dut.stalled_go, &dut.fifo_full, &dut.pendread,
-                                 &dut.capturing, &dut.spibusy})
+            wait_for(dut.running, 64);
+            wait_for(signal, 500000);
+            advance(random() % window);
+            interrupt(trial++);
+        };
+        if (dut.broken)
+        {
+            check(dut.ghost_done, "Late CPU reset missed phantom DDR reply");
+            check(!dut.ghost_answer, "Graphics reply during cold control");
+            // Select the longer reset path while both consumers are held.
+            // No commands, responses or monitor inputs are forced.
+            dut.broken = 2;
+            for (unsigned i = 0; i < bridge_controls; ++i)
+                during(dut.pending_high, 3);
+        }
+        else
+        {
+            for (unsigned i = 0; i < mixed_rounds; ++i)
             {
-                wait_for(dut.running, 64);
-                wait_for(*signal, 500000);
-                interrupt(trial++);
-            }
-            for (unsigned clocks : {60000, 120000, 180000, 300000, 500000})
-            {
-                advance(clocks);
+                during(dut.stalled_go, 600);
+                during(dut.fifo_full, 128);
+                during(dut.pending_high, 8);
+                // A 16,000-word copy at 25 MHz takes 41,600 CPU clocks.
+                during(dut.capturing, 40000);
+                during(dut.spibusy, 100000);
+                advance(60000 + random() % 440001);
                 interrupt(trial++);
             }
             memory.loops() = 0;
@@ -233,22 +258,25 @@ class Probe
             while (!memory.loops() && cycles < stop)
                 step();
         }
-        std::printf(
-            "seed %x, %u resets, %u CPU clocks, guest loops %u\n"
-            "capture %u SPI %u stalled GO %u read %u refill %u full %u\n"
-            "ghost_answer %u ghost_done %u extra_gpop %u extra_mpop %u "
-            "stray_sram %u\n",
-            seed, trial, cycles, memory.loops(), capture, spi, stalled, reads,
-            fills, full, dut.ghost_answer, dut.ghost_done, dut.extra_gpop,
-            dut.extra_mpop, dut.stray_sram);
+        std::printf("seed %x, %u resets, %u CPU clocks, guest loops %u\n"
+                    "mixed %u capture %u SPI %u stalled GO %u read %u high %u "
+                    "refill %u full %u\n"
+                    "ghost_answer %u ghost_done %u extra_gpop %u extra_mpop %u "
+                    "stray_sram %u\n",
+                    seed, trial, cycles, memory.loops(), mixed, capture, spi,
+                    stalled, reads, high_reads, fills, full, dut.ghost_answer,
+                    dut.ghost_done, dut.extra_gpop, dut.extra_mpop,
+                    dut.stray_sram);
         check(!dut.extra_gpop && !dut.extra_mpop, "Unmatched FIFO pop");
-        const bool phantom = dut.ghost_answer || dut.ghost_done;
         if (dut.broken)
-            check(phantom, "Broken reset did not produce a phantom completion");
+            check(high_reads >= bridge_controls / 2 && dut.ghost_answer,
+                  "Late CPU reset missed phantom graphics reply");
         else
         {
-            check(!phantom, "Unmatched completion during reset");
-            check(capture && spi && stalled && reads && full,
+            check(!dut.ghost_answer && !dut.ghost_done,
+                  "Unmatched completion during reset");
+            check(mixed >= 200 && capture >= 24 && spi >= 24 && stalled >= 24 &&
+                      reads >= 24 && high_reads >= 24 && full >= 24,
                   "Missing mixed-traffic reset coverage");
             check(memory.loops(), "Post-reset guest did not complete");
         }
