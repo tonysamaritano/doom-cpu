@@ -85,3 +85,12 @@ The board uses seed 1. All three placements of netlist `f047d7f55968` passed the
 Seed 1 uses 15,383 LUTs, 8 DSPs, 116 RAMB36 and 20 RAMB18. That leaves nine of 135 equivalent 36 Kb blocks. The snapshot and palette add 17 equivalents over the [headless build](arty-a7-demo1.md#early-scratch-and-ddr-loads).
 
 On the first prototype, clocking both commands and pixels at 32.5 MHz produced a black screen with the backlight still on while UART frame markers continued. The same board and wiring displayed the entire demo at 16.25 MHz. All 5,026 digests and all 64,000 bytes at frames 1, 40 and 5,026 matched the reference on that run. This is why the driver now separates command and pixel rates.
+
+With 8.125 MHz commands and 32.5 MHz pixels, the full 240 × 180 demo stayed visible through the last frame. The timed run used bitstream `c0bb8a2e9e85` and guest `2c0ab7596dba`. All 64,000 final indices matched the native reference. The headless row uses the [previous TP1 measurement](arty-a7-demo1.md#cpu-only-comparison) on the same board.
+
+| TP1 output | 5,025 intervals | Mean frame time | Frames/s |
+|---|---:|---:|---:|
+| Headless | 112.242 s | 22.34 ms | 44.77 |
+| LCD, classic, fast | 130.363 s | 25.94 ms | 38.55 |
+
+Displaying each frame added 3.61 ms on average. The mean is below the 28.57 ms budget for 35 frames/s. The timing run does not measure individual frame deadlines or the panel's internal refresh rate.
