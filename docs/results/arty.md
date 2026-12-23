@@ -112,3 +112,39 @@ Both selected images passed the clock, crossing, DDR I/O and 9,448-frame configu
 | LCD | 1 | `011c228657bc` | `c4ea9e9bfcd3` |
 
 The selected seeds still meet the original constraints. Placement became less reliable in this sweep. Only one LCD placement cleared 65 MHz and its CPU margin is 0.39 MHz. The shared binding preserved the TP1 reference interval of 39,427,143 clocks and 14,178,844 retired instructions over frames 2–40.
+
+## Placement with portable memory leaves
+
+At `18f1b63` the headless netlist is `1b1d2960dcf2` and the LCD netlist is `7feb1e5e1b14`. The comparison with the preceding change includes all four placements per image, including failed routes. Frequencies are nextpnr estimates in MHz.
+
+| Image | Passes before | Passes after | Median CPU before | Median CPU after |
+|---|---:|---:|---:|---:|
+| Headless | 2/4 | 1/4 | 65.37 | 63.50 |
+| LCD | 1/4 | 3/4 | 62.75 | 67.05 |
+
+| Image | Seed | CPU MHz | DDR MHz | Graphics MHz | Result |
+|---|---:|---:|---:|---:|---|
+| Headless | 1 | 62.75 | 81.37 | 38.23 | CPU, DDR miss |
+| Headless | 2 | 63.20 | 96.40 | 38.21 | CPU miss |
+| Headless | 3 | 63.80 | 90.82 | 41.85 | CPU miss |
+| Headless | 4 | 66.15 | 92.43 | 43.05 | Pass |
+| LCD | 1 | 62.15 | 95.95 | 41.41 | CPU miss |
+| LCD | 2 | 65.79 | 97.19 | 39.12 | Pass |
+| LCD | 3 | 69.57 | 99.75 | 35.10 | Pass |
+| LCD | 4 | 68.31 | 96.54 | 40.04 | Pass |
+
+Both selected images passed the clock, crossing, DDR I/O and 9,448-frame configuration checks. These hashes identify the build products. Board playback remains unmeasured for these images.
+
+| Image | Seed | Bitstream SHA-256 prefix | Configuration SHA-256 prefix |
+|---|---:|---|---|
+| Headless | 4 | `1066f771897b` | `260dd3a576e6` |
+| LCD | 3 | `b400b65cc872` | `e0dc59702060` |
+
+Each image now uses the passing seed with the most CPU margin among seeds 1–4. Headless has 1.15 MHz of margin and stays sensitive to placement. LCD has 4.57 MHz. The FPGA RAM counts were unchanged. The TP1 reference interval still measured 39,427,143 clocks and 14,178,844 retired. The SPI simulation matched three digests and 57,600 pixels.
+
+| Image | RAMB36 | RAMB18 | Generic logic cells | Memory macros | Bits in macros |
+|---|---:|---:|---:|---:|---:|
+| Headless | 100 | 18 | 61,412 | 51 | 3,588,096 |
+| LCD | 116 | 20 | 63,189 | 53 | 4,120,576 |
+
+The RAM columns count routed FPGA primitives in the full design. The last three columns come from a separate [portable estimate](../architecture/arty-a7-soc.md#portable-memory-boundary) of the cached SoC with boot PC zero, excluding the board wrapper. Generic cells count Yosys gates and registers after flattening, with the memory instances and scope metadata excluded.
