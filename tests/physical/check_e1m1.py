@@ -1,0 +1,151 @@
+"""Exercise the loader and guest UART protocol without touching a board."""
+
+from contextlib import redirect_stdout
+import hashlib
+from io import BytesIO, StringIO
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/arty"))
+import e1m1
+
+
+class Port:
+    name = "test"
+    baudrate = 500000
+    timeout = 1
+
+    def __init__(self, replies):
+        self.stream = BytesIO(replies)
+        self.sent = []
+
+    def reset_input_buffer(self):
+        self.stream.seek(0)
+
+    def read(self, count):
+        return self.stream.read(count)
+
+    def write(self, command):
+        self.sent.append(bytes(command))
+        return len(command)
+
+
+class LoaderTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(dir=".")
+        self.addCleanup(directory.cleanup)
+        self.out = Path(directory.name) / "capture"
+        self.image = self.out.with_name("image.bin")
+        self.image.write_bytes(b"abc")
+        self.expected = self.out.with_name("native.idx")
+        self.frame = bytes(range(256)) * 250
+        self.expected.write_bytes(self.frame)
+        self.metrics = struct.pack("<8I", 2000, 1000, 1100, 65, 240, 900, 50, 175)
+        self.start = b"BOOT\n<.V" + bytes.fromhex("2c6f7f80") + b"+"
+        self.ready = self.start + b"E1M1\n"
+        self.full = self.ready + self.metrics + self.frame + b"E1M1\n"
+
+    def run_host(self, replies, smoke=False):
+        self.port = Port(replies)
+        with patch.object(e1m1.time, "sleep"), redirect_stdout(StringIO()):
+            return e1m1.run(self.port, self.image, None if smoke else self.expected, self.out)
+
+    def test_game(self):
+        report = self.run_host(self.full)
+        self.assertEqual(self.port.timeout, 1)
+        self.assertEqual(
+            self.port.sent,
+            [b"?", b"L" + bytes.fromhex("040000002c6f7f80"), b"abc\0", b"G", b"m", b"r", b"?"],
+        )
+        self.assertEqual(report, json.loads((self.out / "receipt.json").read_text()))
+        self.assertEqual(report["image_bytes"], 3)
+        self.assertEqual(report["image_sha256"], hashlib.sha256(b"abc").hexdigest())
+        self.assertEqual(report["cpi"], 2)
+        self.assertEqual(report["counters"]["i_wait_cycles"], 240)
+        self.assertEqual(report["counters"]["d_refills"], 50)
+        self.assertEqual(report["frame_sha256"], hashlib.sha256(self.frame).hexdigest())
+        self.assertEqual((self.out / "frame.idx").read_bytes(), self.frame)
+
+    def test_calibration_delay(self):
+        port = Port(b"")
+        with patch.object(port, "read", side_effect=[b"", b"", b"BOOT\n"]):
+            e1m1.wait_for_boot(port)
+        self.assertEqual(port.sent, [b"?"] * 3)
+        with self.assertRaisesRegex(RuntimeError, "Boot ROM"):
+            self.run_host(b"")
+        self.assertEqual(self.port.sent, [b"?"] * 10)
+        with self.assertRaisesRegex(RuntimeError, "Boot ROM"):
+            self.run_host(b"BO")
+        self.assertEqual(self.port.sent, [b"?"])
+
+    def test_packet_and_partial_tail(self):
+        block = bytes(range(256)) * 16
+        self.image.write_bytes(block + b"xyz")
+        replies = b"BOOT\n<..V" + bytes.fromhex("87750b41") + b"+SMOK\n"
+        report = self.run_host(replies + self.metrics + e1m1.smoke_frame() + b"SMOK\n", smoke=True)
+        self.assertEqual(
+            self.port.sent[1:4], [b"L" + bytes.fromhex("0410000087750b41"), block, b"xyz\0"]
+        )
+        self.assertEqual(
+            report["frame_sha256"],
+            "e3d6d2c82856418f5afabfd923621de0f72120e2be75a93dd895bc2377ff65cc",
+        )
+        with self.assertRaisesRegex(RuntimeError, "block at byte 0"):
+            self.run_host(b"BOOT\n<!")
+        self.assertEqual(self.port.sent[-1], block)
+
+    def test_invalid_files(self):
+        for size in [0, 8 * 1024 * 1024 + 1]:
+            with self.image.open("wb") as image:
+                image.truncate(size)
+            with self.assertRaisesRegex(ValueError, "Image size"):
+                self.run_host(b"")
+            self.assertEqual(self.port.sent, [])
+        self.image.write_bytes(b"abc")
+        self.expected.write_bytes(self.frame[:-1])
+        with self.assertRaisesRegex(ValueError, "raw reference"):
+            self.run_host(b"")
+        self.assertEqual(self.port.sent, [])
+
+    def test_unverified_load_never_executes(self):
+        for replies, error in [
+            (b"SMOK\n", "Boot ROM"),
+            (b"BOOT\n!", "header"),
+            (b"BOOT\n<!", "block"),
+            (b"BOOT\n<.!", "DDR readback"),
+            (b"BOOT\n<.V\0", "DDR digest"),
+            (b"BOOT\n<.Vbad!", "digest mismatch"),
+        ]:
+            with self.subTest(error=error):
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.run_host(replies)
+                self.assertNotIn(b"G", self.port.sent)
+                self.assertFalse(self.out.exists())
+                self.assertEqual(self.port.timeout, 1)
+
+    def test_faults_do_not_publish(self):
+        for replies, error in [
+            (self.start[:-1] + b"!", "Execute"),
+            (self.start + b"FAIL\n", "Guest"),
+            (self.ready + self.metrics[:-1], "Performance counters"),
+            (self.ready + bytes(32) + self.frame + b"E1M1\n", "Missing DDR execution"),
+            (self.ready + self.metrics + self.frame[:-1], "Framebuffer"),
+            (self.ready + self.metrics + self.frame + b"!E1M1\n", "End of framebuffer"),
+            (self.ready + self.metrics + self.frame[:-1] + b"!E1M1\n", "319, 199"),
+        ]:
+            with self.subTest(error=error):
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.run_host(replies)
+                self.assertFalse(self.out.exists())
+                self.assertEqual(self.port.timeout, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

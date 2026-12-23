@@ -102,6 +102,7 @@ add_custom_target(
     VERBATIM
 )
 
+include("${CMAKE_CURRENT_LIST_DIR}/rtl/ArtyE1M1Tests.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/Ddr3Tests.cmake")
 add_custom_target(
     check-arty-a7-ddr3
@@ -269,7 +270,7 @@ string(
     CONCAT host_tests
     "^("
     "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
-    "arty_a7[.](rom|packaging|pixels_host)$|ddr3_host[.]|texel_pipeline[.]register_map|"
+    "arty_a7[.](rom|packaging|pixels_host)$|arty_e1m1[.]host$|ddr3_host[.]|texel_pipeline[.]register_map|"
     "synthesis[.]memory_macro[.]|"
     "physical[.]|toolchain[.]configure-recovery|viewer[.])"
 )

@@ -1,0 +1,49 @@
+include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/ArtyE1M1Map.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/ArtyCache.cmake")
+
+get_property(arty_core_blocks GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_E1M1_CPU}.BLOCKS")
+get_property(arty_core_defines GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_E1M1_CPU}.DEFINES")
+doom_cpu_add_rtl_block(
+    NAME arty_e1m1_soc
+    SOURCES
+        "../../rtl/soc/arty_e1m1_soc.v"
+        "../../rtl/soc/arty_perf.v"
+        "../../rtl/soc/arty_graphics.v"
+    DEPENDS ${arty_core_blocks} arty_cache sram uart texel_pipeline_v1
+)
+doom_cpu_add_design(NAME arty_e1m1_soc ROOT arty_e1m1_soc TOP arty_e1m1_soc HDL verilog-2005)
+set(ARTY_E1M1_BAUD 500000)
+set(ARTY_E1M1_MHZ 65)
+set(ARTY_E1M1_GFX_DIVIDE 40)
+set(arty_map "DDR_BASE=${ARTY_E1M1_DDR_BASE}")
+foreach(
+    pair
+    IN
+    ITEMS SCRATCH:SRAM0 GRAPHICS:GRAPHICS UART:UART0 PERF:PERF TP1:TP1
+)
+    string(REPLACE ":" ";" fields "${pair}")
+    list(GET fields 0 name)
+    list(GET fields 1 id)
+    if(name STREQUAL "SCRATCH")
+        set(profile rd32imd-arty-boot)
+    else()
+        set(profile rd32imd-e1m1-tp1)
+    endif()
+    get_property(base GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.WINDOW.${id}.BASE")
+    list(APPEND arty_map "${name}_BASE=${base}")
+endforeach()
+math(EXPR uart_divider "${ARTY_E1M1_MHZ} * 1000000 / ${ARTY_E1M1_BAUD}")
+function(_doom_cpu_e1m1_model config reset_pc)
+    doom_cpu_add_design_config(
+        DESIGN arty_e1m1_soc
+        NAME ${config}
+        ROM_PROFILE rd32imd-arty-boot
+        DEFINES ${arty_core_defines}
+        PARAMETERS ${arty_map} UART_CLKS_PER_BIT=${uart_divider} RESET_PC=${reset_pc} ${ARGN}
+    )
+endfunction()
+_doom_cpu_e1m1_model(boot 0)
+_doom_cpu_e1m1_model(game ${ARTY_E1M1_DDR_BASE})
+
+_doom_cpu_e1m1_model(small ${ARTY_E1M1_DDR_BASE} I_INDEX_BITS=7)

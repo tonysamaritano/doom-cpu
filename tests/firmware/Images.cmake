@@ -88,6 +88,19 @@ doom_cpu_add_firmware_image(
 )
 
 doom_cpu_add_firmware_image(
+    arty-e1m1-memory-rom
+    PROFILE rd32imd-base
+    STARTUP CRT0
+    CONSOLE UART_STDIO
+    SOURCES arty_e1m1_memory.c "${PROJECT_SOURCE_DIR}/firmware/examples/doomgeneric/e1m1_memory.c"
+    LIBRARIES libc builtins
+    C_HEADERS stdio.h string.h
+    C_OPTIONS -fno-builtin-memcpy -fno-builtin-memset
+    TEST_CASE firmware.arty-e1m1-memory
+    EXPECTED_LINE "Memory OK"
+)
+
+doom_cpu_add_firmware_image(
     llvm-add-rom
     PROFILE rd32i-base
     IMAGE llvm_add

@@ -10,6 +10,11 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
+DDR_GUESTS = {
+    "e1m1-smoke": "arty-e1m1-smoke",
+    "e1m1-cpu": "arty-e1m1-game",
+    "e1m1": "arty-e1m1-game-tp1",
+}
 IMAGES = {
     "lights": "arty-a7-100t-lights",
     "cpu": "arty-a7-100t",
@@ -17,6 +22,7 @@ IMAGES = {
     "pixels": "arty-a7-100t-pixels",
     "tp1": "arty-a7-100t-tp1",
     "ddr3": "arty-a7-100t-ddr3",
+    **dict.fromkeys(DDR_GUESTS, "arty-a7-100t-e1m1"),
 }
 
 
@@ -149,6 +155,15 @@ def run(args):
         "tp1": "check-arty-a7-tp1",
         "ddr3": "check-arty-a7-ddr3",
     }.get(args.mode, "check-arty-a7")
+    guest = DDR_GUESTS.get(args.mode)
+    extra = []
+    expected = None
+    if guest:
+        check = "check-arty-e1m1"
+        extra.append(guest)
+        if args.mode != "e1m1-smoke":
+            extra.append("arty-e1m1-reference")
+            expected = ROOT / "build/targets/arty-e1m1-reference/frame.idx"
     subprocess.run(
         [
             "cmake",
@@ -158,6 +173,7 @@ def run(args):
             "--target",
             check,
             *(IMAGES[i] for i in images),
+            *extra,
         ],
         cwd=ROOT,
         check=True,
@@ -183,7 +199,19 @@ def run(args):
             time.sleep(0.25)
         else:
             raise RuntimeError("Cannot identify UART B. Check the serial driver or specify --port.")
-        with Serial(path, 115200, timeout=1, write_timeout=1, exclusive=True) as port:
+        baud = 500000 if guest else 115200
+        with Serial(path, baud, timeout=1, write_timeout=1, exclusive=True) as port:
+            if guest:
+                import e1m1
+
+                directory = ROOT / "build/targets" / guest
+                e1m1.run(
+                    port,
+                    directory / f"{guest}.bin",
+                    expected,
+                    directory / "hardware",
+                )
+                return
             if image in ("pixels", "tp1"):
                 import pixels
 
@@ -211,7 +239,8 @@ if __name__ == "__main__":
         default="detect",
         nargs="?",
         help="all runs lights and CPU. tp1 runs the 25 MHz RD32IMD and TP1 benchmark. "
-        "ddr3 separately overwrites volatile DDR3L",
+        "ddr3 and e1m1 modes overwrite volatile DDR3L. e1m1 (TP1) and e1m1-cpu check the first "
+        "320x200 index buffer against DoomGeneric on the host.",
     )
     parser.add_argument("--serial", help="exact USB serial of a confirmed Arty A7-100T")
     parser.add_argument("--port", help="UART B device on the same USB serial")

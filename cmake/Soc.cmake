@@ -75,7 +75,7 @@ function(doom_cpu_add_soc_config name)
     cmake_parse_arguments(
         PARSE_ARGV 1
         SOC
-        ""
+        "FIRMWARE_ONLY"
         "CORE;STACK_REGION;ROM_REGION;BSP"
         "MEMORIES;PERIPHERALS"
     )
@@ -88,7 +88,11 @@ function(doom_cpu_add_soc_config name)
     endif()
     get_property(defines GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${SOC_CORE}.DEFINES")
     set(profile "DOOM_CPU_SOC.${name}")
-    set_property(GLOBAL APPEND PROPERTY DOOM_CPU_SOC_PROFILES "${name}")
+    # Standalone linker views (bootloader and DDR application) can share
+    # one multi-clock design. Only the regular SoC has a generic interpreter.
+    if(NOT SOC_FIRMWARE_ONLY)
+        set_property(GLOBAL APPEND PROPERTY DOOM_CPU_SOC_PROFILES "${name}")
+    endif()
     set_property(GLOBAL PROPERTY "${profile}.CORE" "${SOC_CORE}")
     set_property(GLOBAL PROPERTY "${profile}.BSP" "${SOC_BSP}")
     get_property(core_parameters GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${SOC_CORE}.PARAMETERS")
@@ -123,13 +127,13 @@ function(doom_cpu_add_soc_config name)
         endforeach()
         get_property(rtl_instance GLOBAL PROPERTY "${key}.RTL_INSTANCE")
         get_property(rtl_block GLOBAL PROPERTY "DOOM_CPU_SOC_RTL_INSTANCE.${rtl_instance}.BLOCK")
-        if(NOT rtl_block)
+        if(NOT SOC_FIRMWARE_ONLY AND NOT rtl_block)
             message(
                 FATAL_ERROR
                 "Unsupported RTL instance '${rtl_instance}' selected by '${instance}' in SoC profile '${name}'"
             )
         endif()
-        if(NOT block STREQUAL rtl_block)
+        if(NOT SOC_FIRMWARE_ONLY AND NOT block STREQUAL rtl_block)
             message(
                 FATAL_ERROR
                 "RTL instance '${rtl_instance}' belongs to block '${rtl_block}', but '${instance}' selects '${block}' in SoC profile '${name}'"
@@ -194,6 +198,9 @@ function(doom_cpu_add_soc_config name)
     set_property(GLOBAL PROPERTY "${profile}.ASM" "${asm_symbols}")
     set_property(GLOBAL PROPERTY "${profile}.C_HEADER" "${c_symbols}")
     set_property(GLOBAL PROPERTY "${profile}.REGIONS" "${regions}")
+    if(SOC_FIRMWARE_ONLY)
+        return()
+    endif()
     get_property(top_parameters GLOBAL PROPERTY DOOM_CPU_SOC_TOP_PARAMETERS)
     foreach(parameter IN LISTS parameters)
         string(REGEX REPLACE "=.*$" "" parameter_name "${parameter}")

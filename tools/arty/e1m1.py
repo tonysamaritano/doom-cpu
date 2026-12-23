@@ -1,0 +1,199 @@
+"""Load a linked RD32IMD image into DDR3 and verify the on-chip pixel buffer."""
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import time
+
+import bringup
+import pixels
+
+
+BLOCK_BYTES = 4096
+MAX_BYTES = 8 * 1024 * 1024
+COUNTERS = (
+    "clocks",
+    "retired",
+    "i_ddr_requests",
+    "i_refills",
+    "i_wait_cycles",
+    "d_ddr_requests",
+    "d_refills",
+    "d_wait_cycles",
+)
+
+
+def smoke_frame():
+    return bytes(
+        (x + 17 * y + (x >> 8)) & 255 for y in range(pixels.HEIGHT) for x in range(pixels.WIDTH)
+    )
+
+
+def send(port, data):
+    if port.write(data) != len(data):
+        raise RuntimeError(f"Short UART write on {port.name}. Reset before retrying.")
+
+
+def receive(port, size, stage):
+    data = port.read(size)
+    if len(data) != size:
+        raise RuntimeError(
+            f"{stage} received {len(data)} of {size} bytes on {port.name}. "
+            "Check calibration, baud and CPU status, then reset before retrying."
+        )
+    return data
+
+
+def expect(port, expected, stage):
+    reply = receive(port, len(expected), stage)
+    if reply != expected:
+        raise RuntimeError(f"{stage} expected {expected!r}, got {reply!r}. Reset before retrying.")
+
+
+def wait_for_boot(port):
+    # JP2 may have reset the board on open. A probe sent before calibration
+    # completes disappears. Only retry silence, never a partial response or
+    # a packet that could already have changed the bootloader state.
+    port.timeout = 0.5
+    for _ in range(10):
+        send(port, b"?")
+        reply = port.read(5)
+        if reply == b"BOOT\n":
+            return
+        if reply:
+            raise RuntimeError(f"Boot ROM returned {reply!r}. Reset before retrying.")
+    raise RuntimeError("Boot ROM did not respond. Check DDR calibration, clock and UART.")
+
+
+def upload(port, payload, digest):
+    # The ROM copies each packet from scratchpad to DDR while the host waits.
+    # Sending another packet early can overrun the one-byte UART receiver.
+    send(port, b"L" + struct.pack("<II", len(payload), digest))
+    expect(port, b"<", "Load header")
+    for offset in range(0, len(payload), BLOCK_BYTES):
+        send(port, payload[offset : offset + BLOCK_BYTES])
+        expect(port, b".", f"Load block at byte {offset}")
+        if (offset + BLOCK_BYTES) % (1024 * 1024) == 0:
+            print(f"Uploaded {(offset + BLOCK_BYTES) // (1024 * 1024)} MiB", flush=True)
+    print("Waiting for DDR readback", flush=True)
+    port.timeout = 60
+    expect(port, b"V", "DDR readback")
+    actual = int.from_bytes(receive(port, 4, "DDR digest"), "little")
+    if actual != digest:
+        raise RuntimeError(f"DDR digest mismatch. Expected {digest:08x}, got {actual:08x}")
+    send(port, b"G")
+    expect(port, b"+", "Execute")
+
+
+def collect(port, reference, marker):
+    send(port, b"m")
+    raw = receive(port, 4 * len(COUNTERS), "Performance counters")
+    counters = dict(zip(COUNTERS, struct.unpack("<8I", raw)))
+    print(f"Guest counters {counters}", flush=True)
+    send(port, b"r")
+    frame = receive(port, pixels.PIXELS, "Framebuffer")
+    # A repeated marker also detects an overlong response without racing USB.
+    send(port, b"?")
+    expect(port, marker, "End of framebuffer")
+    if frame != reference:
+        first = next(i for i, pair in enumerate(zip(frame, reference)) if pair[0] != pair[1])
+        y, x = divmod(first, pixels.WIDTH)
+        raise RuntimeError(
+            f"Framebuffer mismatch at ({x}, {y}). Expected {reference[first]}, got {frame[first]}"
+        )
+    if not counters["clocks"] or not counters["retired"] or not counters["i_ddr_requests"]:
+        raise RuntimeError(f"Missing DDR execution counters {counters}")
+    return frame, counters
+
+
+def run(port, image, expected, out):
+    """Use an already open UART. A missing reference selects the smoke image."""
+    data = image.read_bytes()
+    if not 0 < len(data) <= MAX_BYTES:
+        raise ValueError(f"Image size must be 1 to {MAX_BYTES} bytes")
+    payload = data + bytes(-len(data) % 4)
+    digest = pixels.digest(payload)
+    reference = expected.read_bytes() if expected is not None else smoke_frame()
+    if len(reference) != pixels.PIXELS:
+        raise ValueError(f"Expected {pixels.PIXELS} raw reference bytes, got {len(reference)}")
+    marker = b"E1M1\n" if expected is not None else b"SMOK\n"
+
+    old_timeout = port.timeout
+    try:
+        # Opening channel B can reset the board via JP2.
+        time.sleep(0.25)
+        port.reset_input_buffer()
+        wait_for_boot(port)
+        port.timeout = 5
+        print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
+        start = time.monotonic()
+        upload(port, payload, digest)
+        launch = time.monotonic()
+        print(f"DDR verified ({digest:08x}). Waiting for {marker.strip()!r}", flush=True)
+        port.timeout = 300
+        expect(port, marker, "Guest")
+        ready = time.monotonic()
+        port.timeout = 30
+        frame, counters = collect(port, reference, marker)
+    finally:
+        port.timeout = old_timeout
+
+    report = {
+        "utc": datetime.now(timezone.utc).isoformat(),
+        "uart": port.name,
+        "baud": port.baudrate,
+        "image": image.name,
+        "image_bytes": len(data),
+        "image_sha256": hashlib.sha256(data).hexdigest(),
+        "padded_word_digest": f"{digest:08x}",
+        "load_and_verify_s": launch - start,
+        "launch_to_marker_s": ready - launch,
+        "counters": counters,
+        "cpi": counters["clocks"] / counters["retired"],
+        "frame_sha256": hashlib.sha256(frame).hexdigest(),
+        "width": pixels.WIDTH,
+        "height": pixels.HEIGHT,
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "frame.idx").write_bytes(frame)
+    receipt = out / "receipt.json"
+    temp = receipt.with_suffix(".tmp")
+    temp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    temp.replace(receipt)
+    print(f"Verified {len(frame):,} index bytes. Saved {receipt}", flush=True)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--image", required=True, type=Path, help="raw DDR-linked .bin")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--expected", type=Path, help="native first E1M1 frame.idx")
+    mode.add_argument("--smoke", action="store_true", help="verify the smoke pattern")
+    parser.add_argument("--serial", help="USB serial of the Arty A7-100T")
+    parser.add_argument("--port", help="UART B device on the selected board")
+    parser.add_argument("--baud", type=int, default=500000)
+    parser.add_argument("--out", type=Path, help="default is the image's hardware/ directory")
+    args = parser.parse_args()
+
+    from serial import Serial
+    from serial.tools.list_ports import comports
+
+    serial = bringup.select_board(bringup.loader("--scan-usb"), args.serial)
+    path = bringup.uart_port(comports(), serial, args.port)
+    if not path:
+        raise RuntimeError("Cannot identify the selected Arty's UART B")
+    with Serial(path, args.baud, timeout=5, write_timeout=5, exclusive=True) as port:
+        run(port, args.image, args.expected, args.out or args.image.parent / "hardware")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(f"E1M1 transfer failed. {error}")

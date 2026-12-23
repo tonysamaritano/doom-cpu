@@ -39,6 +39,21 @@ doom_cpu_add_firmware_image(
 )
 
 doom_cpu_add_firmware_image(
+    arty-e1m1-boot
+    PROFILE rd32imd-arty-boot
+    STARTUP CRT0
+    OPTIMIZATION Oz
+    SOURCES examples/arty-e1m1-boot/main.c
+)
+doom_cpu_add_firmware_image(
+    arty-e1m1-smoke
+    PROFILE rd32imd-e1m1
+    STARTUP CRT0
+    OPTIMIZATION Oz
+    SOURCES examples/arty-e1m1-boot/smoke.c
+)
+
+doom_cpu_add_firmware_image(
     arty-tp1
     PROFILE rd32imd-arty-tp1
     STARTUP CRT0

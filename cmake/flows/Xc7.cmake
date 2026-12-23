@@ -23,7 +23,7 @@ function(doom_cpu_add_fpga_rom target firmware profile)
 endfunction()
 
 function(doom_cpu_add_xc7_synthesis target)
-    cmake_parse_arguments(PARSE_ARGV 1 SYNTH "ABC9" "DESIGN;CONFIG;ROM" "")
+    cmake_parse_arguments(PARSE_ARGV 1 SYNTH "ABC9" "DESIGN;CONFIG;ROM" "PARTITIONS")
     if(DEFINED SYNTH_UNPARSED_ARGUMENTS OR DEFINED SYNTH_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid xc7 synthesis declaration for '${target}'")
     endif()
@@ -50,6 +50,21 @@ function(doom_cpu_add_xc7_synthesis target)
     endif()
     if(SYNTH_ABC9)
         set(mapping " -abc9")
+    endif()
+    # Map unrelated clock domains independently. Otherwise ABC9 can spend
+    # the slowest domain's timing budget on every path in the design.
+    set(flatten "flatten -noscopeinfo ${design_TOP}")
+    set(rejoin "")
+    if(SYNTH_PARTITIONS)
+        list(TRANSFORM SYNTH_PARTITIONS PREPEND "t:*")
+        list(JOIN SYNTH_PARTITIONS " " partitions)
+        string(
+            CONCAT flatten
+            "setattr -set keep_hierarchy 1 ${partitions}\n"
+            "flatten -noscopeinfo\n"
+            "setattr -unset keep_hierarchy ${partitions}"
+        )
+        set(rejoin "\nflatten -noscopeinfo ${design_TOP}\nopt_clean")
     endif()
     set(script "${out}/synth.ys")
     configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/xc7/synth.ys.in" "${script}" @ONLY)
@@ -109,7 +124,7 @@ function(
         ROUTE
         "ALT_ROUTER_WEIGHTS"
         "EXTRA_XDC;VERIFY_IO;SEED;TIMING_WEIGHT;CRITICALITY_EXPONENT"
-        ""
+        "CLOCKS"
     )
     if(ROUTE_UNPARSED_ARGUMENTS OR ROUTE_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid XC7 route declaration for '${target}'")
@@ -127,9 +142,19 @@ function(
     if(ROUTE_ALT_ROUTER_WEIGHTS)
         list(APPEND placement --router2-alt-weights)
     endif()
+    set(clock_args "${mhz}")
+    if(ROUTE_CLOCKS)
+        set(clock_args ${ROUTE_CLOCKS})
+    endif()
     if(ROUTE_VERIFY_IO)
         cmake_path(ABSOLUTE_PATH ROUTE_VERIFY_IO)
-        set(verify_io COMMAND "${Python3_EXECUTABLE}" -B "${ROUTE_VERIFY_IO}")
+        set(verify_io
+            COMMAND
+            "${Python3_EXECUTABLE}"
+            -B
+            "${ROUTE_VERIFY_IO}"
+            ${ROUTE_CLOCKS}
+        )
     endif()
     if(ROUTE_EXTRA_XDC)
         cmake_path(ABSOLUTE_PATH ROUTE_EXTRA_XDC)
@@ -162,7 +187,7 @@ function(
         COMMAND
             "${bin}/bitread" --part_file "${db}/${part}/part.yaml" -o decoded.frames
             "${target}.tmp.bit"
-        COMMAND "${Python3_EXECUTABLE}" -B "${verify}" "${mhz}"
+        COMMAND "${Python3_EXECUTABLE}" -B "${verify}" ${clock_args}
         COMMAND "${CMAKE_COMMAND}" -E rename "${target}.tmp.bit" "${target}.bit"
         WORKING_DIRECTORY "${out}"
         DEPENDS
