@@ -471,6 +471,18 @@ doom_cpu_add_synthesis(
     CONFIG rd32im-icache
     PLATFORM nangate45
 )
+doom_cpu_add_platform(logic-estimate cmake/platforms/logic-estimate/synth.ys ESTIMATE_ONLY)
+foreach(config IN ITEMS boot lcd-boot)
+    doom_cpu_add_synthesis_estimate(
+        arty-${config}-logic-estimate
+        DESIGN arty_e1m1_soc
+        CONFIG ${config}
+        PLATFORM logic-estimate
+        ROM arty-e1m1-rom
+        HIERARCHY
+    )
+endforeach()
+
 doom_cpu_add_platform(xc7-estimate cmake/platforms/xc7-estimate/synth.ys ESTIMATE_ONLY)
 doom_cpu_add_synthesis_estimate(
     texel-pipeline-v1-xc7-estimate-synth

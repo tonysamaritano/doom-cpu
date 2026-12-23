@@ -98,17 +98,19 @@ block()
     set_tests_properties(arty_lcd.bars PROPERTIES LABELS rtl-firmware TIMEOUT 180)
     add_dependencies(rtl-firmware-test-inputs arty-lcd-bars arty-lcd-game-sim)
     # Board lint reads the prepared DDR controller and the Yosys Xilinx models.
-    # Build those files directly, without synthesizing or routing either image.
+    # Generic estimates stop below the wrapper, with no FPGA mapping or route.
     add_custom_target(
         check-arty-ci
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
             --no-tests=error -R
-            "^(arty_e1m1[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control))$"
+            "^(arty_e1m1[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control)|synthesis[.]cached[.](boot|lcd-boot))$"
         DEPENDS
             verilator
             yosys
             ${lint_sources}
+            arty-boot-logic-estimate
+            arty-lcd-boot-logic-estimate
             arty-reset-guest
             arty-reset-sim
             arty-e1m1-sim

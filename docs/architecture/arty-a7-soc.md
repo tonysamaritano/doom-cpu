@@ -67,6 +67,22 @@ The [CPU](rd32imd-core.md) has two data slots. The SoC adapter can accept a repl
 
 The [DDR path](arty-a7-e1m1.md#ddr-ordering) allows one outstanding 64-byte line refill, split into four 128-bit transfers at 83⅓ MHz. The [physical interface](arty-a7-ddr3.md#reuse-the-controller) runs at 333⅓ MHz on 16 pins, about 666.7 million transfers/s per pin. A cache miss also pays for arbitration, crossing the clock boundary and returning the line.
 
+## Portable memory boundary
+
+Build `arty-boot-logic-estimate` and `arty-lcd-boot-logic-estimate` for the two cached systems at reset PC zero. They stop at the DDR request and reply pins, below the board wrapper. They use the same boot image as the FPGA build. The [generic recipe](../../cmake/platforms/logic-estimate/synth.ys) flattens the logic with Yosys and leaves the following memories as black boxes.
+
+| Storage | Instances | Bits in total | Port contract |
+|---|---:|---:|---|
+| [Boot ROM](../../rtl/memory/arty_boot_rom.v) | 1 | 131,072 | One enabled 32-bit read. A literal wins over instruction fetch. |
+| [Scratch and graphics SRAM](../../rtl/memory/sram.v) | 2 | 2,621,440 | 16,384 and 65,536 words, four byte enables per word. |
+| [Cache tags](../../rtl/memory/arty_cache_tags.v) | 2 | 20,480 | 1,024 × 13 and 512 × 14, including valid. Clear and install take priority over lookup. |
+| [Cache data](../../rtl/memory/arty_cache_lane.v) | 32 | 786,432 | Sixteen byte lanes per bank. The CPU reads or updates a byte. The controller clock writes fills. |
+| TP1 colormaps | 14 | 28,672 | Two pixel banks and twelve setup banks, each 64 × 32. |
+| [LCD snapshot](../../rtl/memory/arty_snapshot.v) | 1 | 524,288 | Graphics writes and the CPU clock reads in separate ownership intervals. |
+| [LCD palettes](../../rtl/memory/arty_palette.v) | 1 | 8,192 | Two 256 × 16 arrays. A copy transfers one entry per clock. A lookup returns the previous active color. |
+
+The [estimate regression](../../tests/cmake/check_cached_estimate.py) checks elaborated array shapes, instance paths and final cell types. Headless has 51 macros with 3,588,096 bits. LCD has 53 with 4,120,576 bits. Small queues and the CPU register file are part of the synthesized logic count. The estimate excludes the PHY, board clocks and external DDR. An ASIC implementation still needs compatible memory bindings, Liberty timing, LEFs and a physical run.
+
 ## Evidence and limits
 
 The [board ledger](../results/arty.md) separates timed playback from verification and records whether anyone saw the panel. Rendering and SPI overlap. A mean below the 28.57 ms budget at 35 FPS cannot establish a deadline for every frame. See the [headless comparison](../results/arty-games.md#cpu-only-comparison) and [LCD measurements](../results/arty-games.md#lcd-playback) for historical results.

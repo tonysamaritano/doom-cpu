@@ -259,6 +259,18 @@ add_custom_target(
 
 block()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    foreach(config IN ITEMS boot lcd-boot)
+        set(target "arty-${config}-logic-estimate")
+        add_test(
+            NAME synthesis.cached.${config}
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_LIST_DIR}/cmake/check_cached_estimate.py" "${config}"
+                "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_HIERARCHY>"
+                "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_STATS>"
+        )
+        add_dependencies(check-project "${target}")
+    endforeach()
     get_property(base GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.BASE)
     get_property(final GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.FINAL)
     set(reference "risc-doom-core-${base}-xc7-estimate-synth")

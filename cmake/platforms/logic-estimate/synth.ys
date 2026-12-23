@@ -1,0 +1,3 @@
+# Count generic gates and registers around the declared memory macros.
+synth -flatten -noabc
+check -assert

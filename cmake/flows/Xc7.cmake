@@ -29,25 +29,7 @@ function(doom_cpu_add_xc7_synthesis target)
     endif()
     doom_cpu_resolve_design("${SYNTH_DESIGN}" "${SYNTH_CONFIG}" design)
     set(out "${PROJECT_BINARY_DIR}/targets/${target}")
-    doom_cpu_prepare_yosys_sources("${out}" design)
-    if(SYNTH_ROM)
-        get_target_property(profile ${SYNTH_ROM} DOOM_CPU_CONFIG)
-        if(NOT profile STREQUAL design_ROM_PROFILE)
-            message(FATAL_ERROR "${SYNTH_ROM} targets ${profile}, expected ${design_ROM_PROFILE}")
-        endif()
-        get_target_property(mem ${SYNTH_ROM} DOOM_CPU_MEM)
-        list(
-            APPEND prepare_inputs
-            COMMAND
-            "${CMAKE_COMMAND}"
-            -E
-            copy_if_different
-            "${mem}"
-            boot.mem
-        )
-        list(APPEND config_inputs ${SYNTH_ROM} "${mem}")
-        set(rom_output BYPRODUCTS "${out}/boot.mem")
-    endif()
+    doom_cpu_prepare_yosys_sources("${out}" design "${SYNTH_ROM}")
     if(SYNTH_ABC9)
         set(mapping " -abc9")
     endif()
