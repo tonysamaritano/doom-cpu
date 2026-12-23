@@ -83,3 +83,32 @@ For seeds 1–4, headless went from 1/4 to 3/4 passes and median CPU from 61.18 
 |---|---:|---|---|
 | Headless | 2 | `df580ca22a11` | `36dc225787c3` |
 | LCD | 1 | `9d0a3489f0d0` | `740acbabf587` |
+
+## Placement with the shared CPU binding
+
+At `32c22eb` the headless netlist is `a698b1a76c16` and the LCD netlist is `e7290137cfe2`. The comparison with the preceding change includes all four placements per image, including failed routes. Frequencies are nextpnr estimates in MHz.
+
+| Image | Passes before | Passes after | Median CPU before | Median CPU after |
+|---|---:|---:|---:|---:|
+| Headless | 3/4 | 2/4 | 67.28 | 65.37 |
+| LCD | 3/4 | 1/4 | 70.03 | 62.75 |
+
+| Image | Seed | CPU MHz | DDR MHz | Graphics MHz | Result |
+|---|---:|---:|---:|---:|---|
+| Headless | 1 | 57.24 | 88.34 | 36.12 | CPU miss |
+| Headless | 2 | 74.55 | 92.36 | 41.28 | Pass |
+| Headless | 3 | 70.31 | 83.80 | 38.46 | Pass |
+| Headless | 4 | 60.43 | 90.82 | 36.43 | CPU miss |
+| LCD | 1 | 65.39 | 95.03 | 39.13 | Pass |
+| LCD | 2 | 63.26 | 92.20 | 34.65 | CPU miss |
+| LCD | 3 | 60.20 | 92.31 | 40.13 | CPU miss |
+| LCD | 4 | 62.25 | 93.15 | 36.77 | CPU miss |
+
+Both selected images passed the clock, crossing, DDR I/O and 9,448-frame configuration checks. These hashes identify the build products. Board playback remains unmeasured for these images.
+
+| Image | Seed | Bitstream SHA-256 prefix | Configuration SHA-256 prefix |
+|---|---:|---|---|
+| Headless | 2 | `f30aa76391aa` | `be28f6675701` |
+| LCD | 1 | `011c228657bc` | `c4ea9e9bfcd3` |
+
+The selected seeds still meet the original constraints. Placement became less reliable in this sweep. Only one LCD placement cleared 65 MHz and its CPU margin is 0.39 MHz. The shared binding preserved the TP1 reference interval of 39,427,143 clocks and 14,178,844 retired instructions over frames 2–40.
