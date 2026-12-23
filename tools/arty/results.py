@@ -1,56 +1,14 @@
 """Bind an Arty run to the packaged hardware and publish complete results atomically."""
 
 from datetime import datetime, timezone
-import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
-import sys
 from uuid import uuid4
 
 
-def sha(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def revision():
-    root = Path(__file__).resolve().parents[2]
-
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
-
-    if (root / ".git").exists():
-        return {
-            "git_commit": git("rev-parse", "HEAD"),
-            "git_dirty": bool(git("status", "--porcelain")),
-        }
-    return {"git_commit": None, "git_dirty": None}
-
-
-def write_json(path, data):
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    temp.replace(path)
-
-
-def package(bit, target, part, seed, netlist):
-    """Called by the bitstream rule after frame and timing checks."""
-    route = (bit.parent / "route.json").read_bytes()
-    boot = netlist.parent / "boot.mem"
-    hardware = {
-        **revision(),
-        "target": target,
-        "part": part,
-        "bit_sha256": sha(bit.read_bytes()),
-        "netlist_sha256": sha(netlist.read_bytes()),
-        "boot_mem_sha256": sha(boot.read_bytes()) if boot.exists() else None,
-        "route_sha256": sha(route),
-        "route_seed": int(seed) if seed != "default" else "default",
-        "clocks_mhz": json.loads(route)["fmax"],
-    }
-    write_json(bit.parent / "image.json", hardware)
+from bitstream import configuration, revision, sha, write_json
 
 
 def snapshot(bit):
@@ -62,6 +20,7 @@ def snapshot(bit):
     if (
         bit.stem != hardware["target"]
         or digest != hardware["bit_sha256"]
+        or sha(configuration(data)) != hardware["configuration_sha256"]
         or sha(route) != hardware["route_sha256"]
         or json.loads(route)["fmax"] != hardware["clocks_mhz"]
     ):
@@ -98,9 +57,11 @@ class Run:
             "utc": now.isoformat(),
             "panel_visibility": "unknown",
             "bit_sha256": None,
+            "configuration_sha256": None,
             "target": None,
             "git_commit": None,
             "git_dirty": None,
+            "git_untracked": None,
             "route_seed": None,
             "clocks_mhz": None,
             **(hardware or {}),
@@ -120,10 +81,14 @@ class Run:
         for name, data in self.files.items():
             (self.path / name).write_bytes(data)
         if self.ask_panel:
-            answer = input("Panel visible throughout? [pass/fail/unknown] ").strip().lower()
-            if answer not in ("pass", "fail", "unknown", ""):
-                raise ValueError("Expected pass, fail or unknown")
-            self.metadata["panel_visibility"] = answer or "unknown"
+            while True:
+                try:
+                    answer = input("Panel visible throughout? [pass/fail/unknown] ").strip().lower()
+                except EOFError:
+                    answer = "unknown"
+                if answer in ("pass", "fail", "unknown", ""):
+                    self.metadata["panel_visibility"] = answer or "unknown"
+                    break
         report.update(self.metadata)
         if report["panel_visibility"] == "fail":
             raise RuntimeError(f"Panel visibility failed. Saved {self.path}")
@@ -158,8 +123,3 @@ class Run:
             ):
                 link(path, latest / name)
         link(latest, self.path)
-
-
-if __name__ == "__main__":
-    _, bit, target, part, seed, netlist = sys.argv
-    package(Path(bit), target, part, seed, Path(netlist))

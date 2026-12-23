@@ -25,13 +25,15 @@ The original receipts recorded the guest hash but omitted hardware identity. The
 | `arty-a7-100t-e1m1` | `f9fe60fee00c` | 1 | 70.59 | 91.89 | 40.47 |
 | `arty-a7-100t-lcd` | `c0bb8a2e9e85` | 1 | 69.54 | 94.65 | 38.82 |
 
+The SHA-256 of the configuration payload (field `e` of the Series 7 bitstream) identifies hardware across repacks. Headless file `f9fe60fee00c` has payload `da6ff47997e1ed73dd4e54e4659960c16c7c9009e882a865d486099edf5520e2`. LCD file `c0bb8a2e9e85` and its repack `41d66a969463` have the same payload `3bf4374332db61d4676147f3b38ae0df5492abfd29294a3d75398ffa71f794d4`. Their headers differ only in the time of generation.
+
 The source commit and dirty state of each run are unknown. The prototype and medium runs also lack a documented bitstream prefix, seed and route estimates. The medium verification ran at 16.25 MHz. The revised timing run used 8.125 MHz commands and 32.5 MHz pixels. No full digest pass is recorded for that revised image.
 
 All seven receipts match the native final buffer SHA-256 prefix `0d12be0dfcb4`. The three verification receipts match the native digest stream prefix `45559a1c5a3e`.
 
 ## Read a new run
 
-The [bring-up tool](../../tools/arty/bringup.py) checks the packaged `image.json` against both the bitstream and the route report before loading a copy named by its SHA-256. The manifest records the target, part, seed, per-clock constraints and routed estimates in MHz, netlist and boot memory hashes, and Git revision and dirty flag at packaging. A seed of `default` means no explicit nextpnr seed was supplied. The receipt also records the checkout at run time. A UART-only upload to an already programmed FPGA leaves its hardware identity unknown.
+The [bring-up tool](../../tools/arty/bringup.py) checks the packaged `image.json` against both the bitstream and the route report before loading a copy named by its SHA-256. The manifest records the target, part, seed, per-clock constraints and routed estimates in MHz, netlist and boot memory hashes, and Git revision and dirty flag at packaging. A seed of `default` means no explicit nextpnr seed was supplied. The [packager](../../tools/arty/bitstream.py) records both the complete file hash for the loader and the configuration hash for hardware comparisons. The receipt also records the checkout at run time. In both records, `git_dirty` covers staged and unstaged tracked changes. Review `git_untracked` for additional source files. A UART-only upload to an already programmed FPGA leaves its hardware identity unknown.
 
 Each mode keeps `runs/<UTC>-<id>/result.json` and its frame files in the existing output directory. A successful run advances `latest`. The original `receipt.json` and frame paths follow it. The standalone DDR test keeps its `hardware-ddr3.json` alias. A failed hardware check records `failure.json` and leaves the previous result selected.
 

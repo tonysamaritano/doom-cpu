@@ -113,7 +113,7 @@ function(
     ExternalProject_Get_Property(openxc7 SOURCE_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(verify "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/xc7/verify.py")
-    set(package "${PROJECT_SOURCE_DIR}/tools/arty/results.py")
+    set(package "${PROJECT_SOURCE_DIR}/tools/arty/bitstream.py")
     set(bin "${SOURCE_DIR}/bin")
     set(db "${SOURCE_DIR}/share/nextpnr/external/prjxray-db/artix7")
     set(out "${PROJECT_BINARY_DIR}/targets/${target}")
