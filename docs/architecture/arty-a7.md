@@ -31,6 +31,42 @@ Each load first builds its checks and bitstream, then uses [openFPGALoader](http
 
 After the runner exits, open the reported UART port in a terminal with local echo off. Press and release red RESET. Expect one fresh `OK` line and a reply to `?`. Repeat once after a power cycle and reload. Record the revision, FPGA ID, image hashes, observed LEDs and serial output with any failure.
 
+## RD32IMD clock and CPI
+
+The optional `rd32imd-arty` configuration uses 16 KiB of ROM, 64 KiB of block RAM at `0x10000000` and the same UART and LEDs as the base CPU. The [board manifest](../../cmake/designs/ArtyA7.cmake) selects 65 MHz for the PLL, UART and timing constraint. The 100 MHz input drives a ×13, ÷20 PLL. At 65 MHz the UART uses 564 clocks per bit. Reset release takes about 2.02 ms and LD4 toggles every 129 ms.
+
+Build and verify without a board first.
+
+```sh
+cmake --preset default
+cmake --build --preset default --target check-arty-a7-rd32imd arty-a7-100t-rd32imd
+```
+
+Run `python3 tools/arty/bringup.py rd32imd` to load the verified image into volatile FPGA memory. This is separate from `all`. The [self-test](../../firmware/examples/uart-echo/rd32imd.S) writes distinct addresses into four SRAM quarters before reading any of them. It also checks an indexed byte load from the final word, spot extraction, integer multiplication and division, and fixed-point multiplication and division. A mismatch sends `!` and stops. Each `?` reruns the checks. The host reopens the UART and verifies 64 replies and 16,320 echoed bytes.
+
+The [interlocked core](memory.md#micro-architecture-knobs) keeps the SRAM response out of the execute-stage ALU. It stalls a dependent instruction in decode and still forwards the result on the response edge. Registering every LSU response would delay independent memory traffic too.
+
+With both submodules initialized, run the comparison independently of the FPGA build.
+
+```sh
+cmake --build --preset default --target rd32imd-clock-compare
+cat build/targets/rd32imd-clock-compare/table.md
+```
+
+The three Verilator runners use the same indexed DEMO1 ROM. The comparison checks all 40 frame hashes and the retired instruction count in each interval from frames 2–40. It reports total cycles divided by total instructions for CPI. The break-even clock is 52 MHz multiplied by the ratio of candidate to stock cycles per frame.
+
+| Profile | Mean cycles/frame | CPI | MHz to match stock at 52 MHz |
+|---|---:|---:|---:|
+| Stock RD32IMD | 1,114,636 | 1.352 | 52.00 |
+| Registered LSU response | 1,381,198 | 1.675 | 64.44 |
+| Interlocked load use | 1,216,978 | 1.476 | 56.77 |
+
+The interlocked core projects to 49.30 frames/s at 60 MHz and 53.41 at 65 MHz. Stock at 52 MHz projects to 46.65 frames/s. The 25% higher clock offsets the 9.18% increase in cycles per frame, for a projected 14.49% throughput gain. These projections assume the benchmark's one-cycle 8 MiB ROM and 8 MiB SRAM and exclude scanout. The on-board firmware exercises the core and on-chip SRAM. It does not run Doom.
+
+The 65 MHz build uses nextpnr seed 4, a placement timing weight of 40, a criticality exponent of 4 and alternate router weights. With that configuration and the RD32IMD self-test ROM, two of eight placements (default seed and seeds 1–7) met 65 MHz. Seed 4 reported 67.24 MHz after routing. Twelve trials at 70 MHz using different seeds and weights fell short. The selected image passed the UART self-tests on an Arty A7-100T. This is a bench result for one device.
+
+When testing another clock, change `ARTY_A7_RD32IMD_CLOCK_MHZ` in the board manifest and rebuild both targets. Inspect `build/targets/arty-a7-100t-rd32imd/route.json` after routing. The PLL supports 25 MHz, 52 MHz and 50–75 MHz in 5 MHz steps. Placement, the ROM image and RTL changes can all affect timing. A failed build may leave a prior bitstream on disk. The runner checks the build result before programming.
+
 ## External memory
 
 Use the [dedicated DDR3L benchmark](arty-a7-ddr3.md) after these checks. It replaces the CPU image and overwrites all 256 MiB of external memory. The `all` command remains limited to lights and CPU.
@@ -64,7 +100,7 @@ python3 -m pip install pyserial==3.5
 
 | Stage | Contract |
 |---|---|
-| `arty-a7-lights-sim` and `arty-a7-sim` | Verilator drives the 100 MHz pins. The CPU model substitutes a divider for PLL frequency and assumes lock. It checks serial framing and restart during TX. |
+| `arty-a7-lights-sim`, `arty-a7-sim` and `arty-a7-rd32imd-sim` | Verilator drives the 100 MHz pins. The CPU model follows the PLL frequency ratio with edges quantized to 5 ns and assumes lock. It checks reset timing, serial framing and restart during TX. |
 | `arty-a7-rom` | The shared [base profile](../../cmake/designs/RiscDoomSoc.cmake) supplies 16 KiB each of ROM and SRAM. One little-endian, zero-padded image feeds Verilator and synthesis. The SoC registers the ROM response. |
 | `arty-a7-lights-synth` and `arty-a7-synth` | Pinned Yosys maps complete designs to Series 7 resources. SRAM infers block RAM. The CPU PLL multiplies 100 MHz by ten and divides by forty. The UART uses 217 clocks per bit. |
 | `arty-a7-100t-lights` and `arty-a7-100t` | nextpnr uses the same [eight pins](../../cmake/platforms/arty-a7/arty-a7-100t.xdc) from [Digilent](https://github.com/Digilent/digilent-xdc/blob/master/Arty-A7-100-Master.xdc). The [packaging check](../../cmake/flows/xc7/verify.py) requires the routed clock to meet its target and compares decoded configuration frames with the packer's input before publishing `build/targets/<target>/<target>.bit`. |

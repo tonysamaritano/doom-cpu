@@ -10,11 +10,18 @@ def check_clock(report, mhz):
     clocks = json.loads(report.read_text())["fmax"]
     if len(clocks) != 1:
         raise ValueError(f"expected one routed clock, got {clocks}")
+    if not 0 < mhz <= 1_000_000:
+        raise ValueError(f"invalid target frequency {mhz} MHz")
     name, rate = next(iter(clocks.items()))
+    # nextpnr truncates a derived clock's period to whole picoseconds before
+    # converting back to MHz. Allow float32 rounding at either value only.
+    period_ps = math.floor(1_000_000 / mhz)
+    targets = (mhz, 1_000_000 / period_ps)
+    constraint = rate["constraint"]
     if (
-        not math.isclose(rate["constraint"], mhz, abs_tol=0.00001)
+        not any(math.isclose(constraint, target, rel_tol=2**-23) for target in targets)
         or not math.isfinite(rate["achieved"])
-        or rate["achieved"] < mhz
+        or rate["achieved"] < max(mhz, constraint)
     ):
         raise ValueError(f"expected {mhz} MHz on {name}, got {rate}")
     print(f"Routed {name} estimate {rate['achieved']:.2f} MHz, target {mhz} MHz")

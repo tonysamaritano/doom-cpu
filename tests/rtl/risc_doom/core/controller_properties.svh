@@ -439,11 +439,22 @@ begin
                     assert (x_operand_b == load_result);
             end
         end
-        if (FORWARDING == 0)
+        if (FORWARDING == 0 || LOAD_USE == 0)
         begin
             assert (!lhs[33] && !rhs[33]);
-            if (x_valid)
-                assert (!x_defer_a && !x_defer_b);
+            assert (!x_defer_a && !x_defer_b && x_operands_ready);
+        end
+        if (LOAD_USE == 0)
+        begin
+            assert (!m_defer_load);
+            // An accepted load cannot supply decode until its reply. A
+            // younger EX producer of the same register takes precedence.
+            if (watched_src != 0 && m_valid && m_class == `RD_CLASS_LOAD &&
+                watched_src == m_rd && !(x_valid && watched_src == x_rd))
+                assert (watched_operand[32] && !push);
+        end
+        if (FORWARDING == 0)
+        begin
             if (watched_src != 0 &&
                 ((x_valid && watched_src == x_rd) ||
                  (m_valid && watched_src == m_rd) || q_writer_found ||
@@ -464,9 +475,9 @@ begin
             end
             else if (watched_src != 0 && m_valid && watched_src == m_rd)
             begin
-                assert (watched_operand[33] == m_load_issued);
-                assert (m_integer_ready || m_load_issued);
-                if (!m_load_issued)
+                assert (watched_operand[33] == m_defer_load);
+                assert (m_integer_ready || m_defer_load);
+                if (!m_defer_load)
                     assert (watched_value == m_integer_value);
             end
             else if (q_writer_found)

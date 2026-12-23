@@ -5,9 +5,15 @@ namespace
 {
 // The terminal sees the board pins. Derive its timing independently of the
 // clock divider and UART parameters in the FPGA.
-constexpr unsigned clock_hz = 100'000'000;
-constexpr unsigned bit_ticks = (clock_hz + 115200 / 2) / 115200;
-constexpr unsigned ms = clock_hz / 1000;
+constexpr unsigned oscillator_mhz = 100;
+constexpr unsigned bit_ticks =
+    (oscillator_mhz * 1'000'000 + 115200 / 2) / 115200;
+// The reset LED measures the internal clock independently of the UART. Allow
+// one internal period for the phase of the first sample of the reset button.
+constexpr unsigned release_ticks =
+    ((1u << 17) + 2) * oscillator_mhz / TEST_CLOCK_MHZ;
+constexpr unsigned period_ticks =
+    (oscillator_mhz + TEST_CLOCK_MHZ - 1) / TEST_CLOCK_MHZ;
 constexpr unsigned tx_seen = 2, halted = 4, reset = 8;
 
 class Board
@@ -75,8 +81,8 @@ class Board
     {
         dut.reset_n = 1;
         run(64);
-        held_reset(4 * ms);
-        for (unsigned i = 0; i < 3 * ms && (dut.led & reset); ++i)
+        held_reset(release_ticks - period_ticks - 64);
+        for (unsigned i = 0; i < 2 * period_ticks && (dut.led & reset); ++i)
         {
             check(dut.tx && !(dut.led & tx_seen), "TX before reset release");
             run(1);
@@ -124,7 +130,7 @@ int main()
     board.dut.reset_n = 0;
     board.run(64);
     // A held button must inhibit boot beyond the release delay.
-    board.held_reset(6 * ms);
+    board.held_reset(release_ticks + period_ticks);
     board.boot();
     board.send(0xff);
     board.expect(0xff);

@@ -27,6 +27,7 @@ constexpr uint32_t tret = 0x2013;
 constexpr bool pipelined_multiply = TEST_UARCH_MULTIPLIER == 2;
 constexpr bool pipelined_divide = TEST_UARCH_DIVIDER == 1;
 constexpr unsigned divider_depth = 19;
+constexpr unsigned load_use_delay = TEST_UARCH_LOAD_USE ? 0 : 1;
 
 uint32_t immediate(unsigned opcode, unsigned op, unsigned rd, unsigned rs1,
                    int value)
@@ -225,13 +226,13 @@ class CoreTest
                 return held_data.has_value();
             },
             "dependent store offered");
-        // The store waits in EX for the byte and offers its registered
-        // MEM address and data on the edge after the response.
+        // A deferred store waits in EX. An interlocked store waits in
+        // decode and takes one more edge to reach MEM.
         if (!TEST_UARCH_ICACHE_INDEX_BITS && TEST_UARCH_FETCH &&
             TEST_UARCH_FORWARDING)
             expect_value(cycle - 1,
-                         response_cycle + 1 + !TEST_UARCH_LOAD_BYPASS +
-                             !TEST_UARCH_LSU_OFFER,
+                         response_cycle + 1 + load_use_delay +
+                             !TEST_UARCH_LOAD_BYPASS + !TEST_UARCH_LSU_OFFER,
                          "load response to dependent store offer");
         expect_value(held_data->data, 0xffffff80u, "forwarded signed byte");
         finish();
@@ -1095,9 +1096,11 @@ class CoreTest
                 expect_value(retire_cycles[index],
                              retire_cycles[3] + (index - 3) * spacing,
                              "cycle of consecutive SRAM retirement");
-            expect_value(data_accept_cycles[5], data_accept_cycles[4] + 2,
+            expect_value(data_accept_cycles[5],
+                         data_accept_cycles[4] + 2 + load_use_delay,
                          "cycle of dependent store request");
-            expect_value(retire_cycles[8], retire_cycles[7] + 2,
+            expect_value(retire_cycles[8],
+                         retire_cycles[7] + 2 + load_use_delay,
                          "cycle of dependent store retirement");
         }
 
@@ -1192,7 +1195,7 @@ class CoreTest
         finish();
 
         block_data_response = true;
-        boot("a backward branch waits for a deferred load operand",
+        boot("a backward branch waits for a load operand",
              {lui(1, sram_word), load(2, 2, 1, 0), branch(1, 2, 2, -4),
               jal(0, 0)},
              {{0, 1, sram_word}, {4, 2, ram_data}, {8}, {12}, {12}},

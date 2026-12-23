@@ -39,6 +39,17 @@ foreach(core IN ITEMS rd32i rd32im rd32imd rd32im-icache)
     )
 endforeach()
 
+doom_cpu_add_mmio_instance(arty_sram sram 0x10000000 65536 RTL_INSTANCE sram0)
+doom_cpu_add_soc_config(
+    rd32imd-arty
+    CORE rd32imd-load-use-interlocked
+    BSP rd32i-base
+    ROM_REGION rom0
+    MEMORIES rom0 arty_sram
+    STACK_REGION arty_sram
+    PERIPHERALS ${base_peripherals}
+)
+
 doom_cpu_add_mmio_instance(doom_rom external_rom 0 4194304 RTL_INSTANCE rom0)
 doom_cpu_add_mmio_instance(doom_sram sram 0x10000000 524288 RTL_INSTANCE sram0)
 doom_cpu_add_mmio_instance(spi0 spi 0x40000010 16 PARAMETERS HALF_PERIOD=2)
@@ -102,6 +113,12 @@ endfunction()
 
 foreach(core IN ITEMS rd32i rd32im rd32imd)
     _doom_cpu_add_index_board("${core}-index-bench" "${core}")
+endforeach()
+set_property(GLOBAL PROPERTY DOOM_CPU_CLOCK_BENCH_PROFILES rd32imd-index-bench)
+foreach(core IN ITEMS rd32imd-load-bypass-registered rd32imd-load-use-interlocked)
+    _doom_cpu_add_index_board("${core}-index-bench" "${core}")
+    _doom_cpu_require_same_benchmark_map("${core}-index-bench" rd32imd-index-bench)
+    set_property(GLOBAL APPEND PROPERTY DOOM_CPU_CLOCK_BENCH_PROFILES "${core}-index-bench")
 endforeach()
 _doom_cpu_add_index_board(rd32imd-tp1-index-bench rd32imd PERIPHERALS tp1)
 block()

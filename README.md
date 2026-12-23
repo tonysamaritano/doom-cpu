@@ -184,6 +184,8 @@ The historical LSU throughput baseline at `221faae` used LLVM `c11305f23` and th
 
 ## Measure each pipeline optimization
 
+Build `rd32imd-clock-compare` to compare three load paths using one Doom ROM. The [Arty timing experiment](docs/architecture/arty-a7.md#rd32imd-clock-and-cpi) explains how to read the break-even clock, reproduce the FPGA build and run the 64 KiB SRAM smoke test.
+
 The `history` ladder rebuilds the RD32IMD core one optimization at a time, in the order the project added them. Every rung runs the same Doom ROM, retires the same 845,704.5 instructions per frame over frames 3–10 and matches native Doom's frame hashes. Only the clock count changes.
 
 ```sh

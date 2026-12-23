@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Design.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/designs/RiscDoomSoc.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/designs/ArtyA7.cmake")
 
 if(CHECK_UNSUPPORTED_RTL_INSTANCE)
     doom_cpu_add_mmio_instance(uart1 uart 0x40000008 8)
@@ -181,6 +182,20 @@ if(
     OR NOT "UART0_BASE=1073741824" IN_LIST base_PARAMETERS
 )
     message(FATAL_ERROR "SoC profile resolved incorrect RTL or address parameters")
+endif()
+
+doom_cpu_resolve_design(arty_a7 rd32imd-arty arty)
+doom_cpu_resolve_design(risc_doom_soc rd32imd-load-use-interlocked-index-bench indexed)
+get_property(arty_bytes GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-arty.STACK_SIZE)
+if(
+    NOT arty_DEFINES STREQUAL indexed_DEFINES
+    OR NOT "RISC_DOOM_UARCH_LOAD_USE=0" IN_LIST arty_DEFINES
+    OR NOT "RISC_DOOM_UARCH_LOAD_BYPASS=1" IN_LIST arty_DEFINES
+    OR NOT "CLOCK_MHZ=${ARTY_A7_RD32IMD_CLOCK_MHZ}" IN_LIST arty_PARAMETERS
+    OR NOT "SRAM0_MASK=4294901760" IN_LIST arty_PARAMETERS
+    OR NOT arty_bytes EQUAL 65536
+)
+    message(FATAL_ERROR "Arty and indexed runner disagree on the interlocked core or board map")
 endif()
 
 doom_cpu_resolve_design(risc_doom_core rd32im-icache cache_core)
@@ -454,6 +469,7 @@ set(expected_defines
     RISC_DOOM_UARCH_FETCH=0
     RISC_DOOM_UARCH_FORWARDING=1
     RISC_DOOM_UARCH_LOAD_BYPASS=1
+    RISC_DOOM_UARCH_LOAD_USE=1
     RISC_DOOM_UARCH_LSU_OFFER=1
     RISC_DOOM_UARCH_REDIRECT_OFFER=1
     RISC_DOOM_UARCH_MULTIPLIER=1

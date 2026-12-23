@@ -1,19 +1,21 @@
 """Exercise indexed Doom result publication without guest binaries."""
 
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from check_doom_index import (
     CURRENT,
-    RECEIPT,
+    FRAME_COUNT,
+    NATIVE_GOLDEN,
     RESULTS,
     file_digest,
     frame_intervals,
     publish_results,
     verify_receipt,
 )
+from clock_compare import compare_clocks
 
 
 class FrameIntervalTest(unittest.TestCase):
@@ -74,6 +76,40 @@ class ReceiptTest(unittest.TestCase):
         for filename in RESULTS:
             (staging / filename).write_text(f"{filename} from {name}\n", encoding="utf-8")
         return staging
+
+    def clock_run(self, profile, cycles, rom="shared", retired=500000, digest="same"):
+        output = self.root / profile
+        output.mkdir(exist_ok=True)
+        stage = self.stage("incoming")
+        (stage / "intervals.csv").write_text(
+            "frame,cycles,retired_instructions\n"
+            + "".join(f"{i},{cycles},{retired}\n" for i in range(2, FRAME_COUNT + 1))
+        )
+        (stage / "frames.sha256").write_text(
+            "".join(f"{digest}  frame-{i}.idx\n" for i in range(1, FRAME_COUNT + 1))
+        )
+        request = {
+            "profile": profile,
+            "frames": FRAME_COUNT,
+            "warmup": 1,
+            "memory_model": "one-cycle-rom-sram",
+            "input_sha256": {"rom": rom, "sim": profile},
+        }
+        publish_results(stage, output, request, NATIVE_GOLDEN.read_text().splitlines()[-1], True)
+        return profile, output
+
+    def test_clock_tradeoff(self):
+        stock = self.clock_run("stock", 1_000_000)
+        slower = self.clock_run("slower", 1_250_000)
+        table = compare_clocks([stock, slower], [52, 65])
+        self.assertIn("| slower | 1,250,000.0 | 500,000.0 | 2.500 | 65.00 | 41.60 | 52.00 |", table)
+        for field, error in (
+            ({"rom": "other"}, "inputs differ"),
+            ({"digest": "other"}, "Frame hashes differ"),
+            ({"retired": 499999}, "Retired instructions differ"),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, error):
+                compare_clocks([stock, self.clock_run("slower", 1_250_000, **field)], [52])
 
     def test_failed_run_preserves_previous_receipt(self):
         previous = {"profile": "rd32i-index-bench"}

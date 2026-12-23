@@ -16,8 +16,18 @@ doom_cpu_add_firmware_image(
     STARTUP OWN
     CONSOLE UART_TX
     SOURCES examples/uart-echo/main.S
+    ASM_INCLUDES examples/uart-echo/console.inc
     TEST_CASE firmware.uart-echo
     EXPECTED_LINE "OK"
+)
+
+doom_cpu_add_firmware_image(
+    uart-echo-rd32imd
+    PROFILE rd32imd-arty
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES examples/uart-echo/rd32imd.S
+    ASM_INCLUDES examples/uart-echo/console.inc
 )
 
 if(BUILD_TESTING)

@@ -10,22 +10,26 @@ doom_cpu_add_design(
     SIM_TESTS "../../tests/rtl/arty_a7"
 )
 
-set(ARTY_A7_CLOCK_MHZ 25)
-block()
+function(_doom_cpu_add_arty_config profile clock_mhz)
     foreach(field IN ITEMS DEPENDS DEFINES PARAMETERS)
         get_property(
             ${field}
             GLOBAL
-            PROPERTY "DOOM_CPU_DESIGN.risc_doom_soc.CONFIG.rd32i-base.${field}"
+            PROPERTY "DOOM_CPU_DESIGN.risc_doom_soc.CONFIG.${profile}.${field}"
         )
     endforeach()
     # The board derives the serial divider from the PLL output and the baud rate.
     list(FILTER PARAMETERS EXCLUDE REGEX "^UART0_CLKS_PER_BIT=")
     doom_cpu_add_design_config(
         DESIGN arty_a7
-        NAME rd32i-base
+        NAME ${profile}
         DEPENDS ${DEPENDS}
         DEFINES ${DEFINES}
-        PARAMETERS ${PARAMETERS} "CLOCK_MHZ=${ARTY_A7_CLOCK_MHZ}"
+        PARAMETERS ${PARAMETERS} "CLOCK_MHZ=${clock_mhz}"
     )
-endblock()
+endfunction()
+
+set(ARTY_A7_CLOCK_MHZ 25)
+set(ARTY_A7_RD32IMD_CLOCK_MHZ 65)
+_doom_cpu_add_arty_config(rd32i-base ${ARTY_A7_CLOCK_MHZ})
+_doom_cpu_add_arty_config(rd32imd-arty ${ARTY_A7_RD32IMD_CLOCK_MHZ})

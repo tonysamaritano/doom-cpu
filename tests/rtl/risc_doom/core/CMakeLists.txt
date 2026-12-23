@@ -215,9 +215,12 @@ if(
         "(q_integer[slot+:1]==1) => 0"
     )
 endif()
-if("RISC_DOOM_UARCH_FORWARDING=0" IN_LIST design_DEFINES)
-    # The disabled-forwarding assertions in controller_properties.svh prove
-    # EX never receives an operand tagged for deferred completion.
+if(
+    "RISC_DOOM_UARCH_FORWARDING=0" IN_LIST design_DEFINES
+    OR "RISC_DOOM_UARCH_LOAD_USE=0" IN_LIST design_DEFINES
+)
+    # controller_properties.svh proves EX cannot receive a deferred operand
+    # without forwarding or with load-use interlocks.
     list(
         APPEND unreachable_points
         --unreachable-point
@@ -260,6 +263,26 @@ if("RISC_DOOM_UARCH_FORWARDING=0" IN_LIST design_DEFINES)
         "assign m_input_valid = x_valid && x_operands_ready;"
         expr
         "(x_operands_ready==0) => 0"
+    )
+endif()
+if(
+    "RISC_DOOM_UARCH_LOAD_USE=0" IN_LIST design_DEFINES
+    AND "RISC_DOOM_UARCH_FORWARDING=1" IN_LIST design_DEFINES
+)
+    # Interlocked loads never reserve an EX operand, so the forwarding
+    # function cannot see a deferred MEM result or a waiting EX producer.
+    list(
+        APPEND unreachable_points
+        --unreachable-point
+        "${controller}"
+        "!(m_integer_ready || m_defer_load)"
+        expr
+        "(m_defer_load==1) => 0"
+        --unreachable-point
+        "${controller}"
+        "!(x_early_result && x_operands_ready)"
+        expr
+        "(x_operands_ready==0) => 1"
     )
 endif()
 if("RISC_DOOM_UARCH_BRANCH_PREDICT=0" IN_LIST design_DEFINES)

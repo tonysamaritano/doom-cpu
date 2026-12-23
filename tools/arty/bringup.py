@@ -10,7 +10,12 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
-IMAGES = {"lights": "arty-a7-100t-lights", "cpu": "arty-a7-100t", "ddr3": "arty-a7-100t-ddr3"}
+IMAGES = {
+    "lights": "arty-a7-100t-lights",
+    "cpu": "arty-a7-100t",
+    "rd32imd": "arty-a7-100t-rd32imd",
+    "ddr3": "arty-a7-100t-ddr3",
+}
 
 
 def loader(*args):
@@ -95,6 +100,7 @@ def exchange(port, request, expected):
 
 
 def check_uart(port, image, *, extended=False):
+    cpu = image in ("cpu", "rd32imd")
     # Opening the terminal may reset the CPU through JP2. Discard any startup
     # banner and ask the running image to identify itself.
     time.sleep(0.15)
@@ -103,24 +109,24 @@ def check_uart(port, image, *, extended=False):
         # Wait for the whole three-byte response before sending the next
         # block. The CPU has a single RX holding register and no flow control.
         block = bytes(range(256))
-        if image == "cpu":
+        if cpu:
             block = block.replace(b"?", b"")
             rounds = 64
         else:
             rounds = 16
         for _ in range(rounds):
-            if image == "cpu":
+            if cpu:
                 exchange(port, b"?", b"OK\n")
             exchange(port, block, block)
             block = block[::-1]
         time.sleep(0.05)
         if port.in_waiting:
             raise RuntimeError(f"{image} returned extra UART data on {port.name}")
-        checks = f" and {rounds} SRAM checks" if image == "cpu" else ""
+        checks = f" and {rounds} SRAM checks" if cpu else ""
         print(f"{image} verified {rounds * len(block)} echoed bytes{checks} after reopening UART")
     else:
         for byte in (b"?", b"\x00", b"\xa5", b"\x5a", b"\xff", b"?"):
-            expected = b"OK\n" if image == "cpu" and byte == b"?" else byte
+            expected = b"OK\n" if cpu and byte == b"?" else byte
             exchange(port, byte, expected)
         print(f"{image} passed USB UART at 115200 8N1 on {port.name}")
 
@@ -136,6 +142,7 @@ def run(args):
     images = ["lights", "cpu"] if args.mode == "all" else [args.mode]
     check = {
         "lights": "check-arty-a7-lights",
+        "rd32imd": "check-arty-a7-rd32imd",
         "ddr3": "check-arty-a7-ddr3",
     }.get(args.mode, "check-arty-a7")
     subprocess.run(
@@ -179,7 +186,7 @@ def run(args):
                 ddr3.run(port, args.trials)
                 return
             check_uart(port, image)
-            if args.mode == "all":
+            if args.mode in ("all", "rd32imd"):
                 port.close()
                 port.open()
                 check_uart(port, image, extended=True)

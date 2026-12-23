@@ -24,7 +24,8 @@ add_custom_target(
     check-arty-a7
     COMMAND
         "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-        --no-tests=error -R "^(arty_a7[.]|(rtl[.])?firmware[.]uart-echo$)"
+        --no-tests=error -R
+        "^(arty_a7[.](boot|lights|rom|packaging)|(rtl[.])?firmware[.]uart-echo)$"
     DEPENDS
         arty-a7-lights-sim
         arty-a7-lights-synth
@@ -32,6 +33,22 @@ add_custom_target(
         arty-a7-synth
         rd32-interpreter
         rd32i-sim
+    USES_TERMINAL
+    VERBATIM
+)
+
+get_property(arty_core GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-arty.CORE)
+add_custom_target(
+    check-arty-a7-rd32imd
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R
+        "^(arty_a7[.](rd32imd-arty[.]boot|rom|packaging)$|risc_doom[.]core[.]${arty_core}[.])"
+    DEPENDS
+        arty-a7-rd32imd-sim
+        arty-a7-rd32imd-synth
+        risc-doom-core-${arty_core}-sim
+        risc-doom-core-${arty_core}-proof
     USES_TERMINAL
     VERBATIM
 )

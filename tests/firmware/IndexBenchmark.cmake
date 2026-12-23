@@ -26,12 +26,21 @@ function(doom_cpu_index_benchmark_flags profile output)
 endfunction()
 
 function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
-    cmake_parse_arguments(PARSE_ARGV 3 benchmark "" "BASELINE_INTERVALS_SHA256" "")
-    set(image "doom-index-uncompressed${suffix}")
+    cmake_parse_arguments(
+        PARSE_ARGV 3
+        benchmark
+        "BENCHMARK_ONLY"
+        "BASELINE_INTERVALS_SHA256;IMAGE"
+        ""
+    )
+    set(image "${benchmark_IMAGE}")
+    if(NOT image)
+        set(image "doom-index-uncompressed${suffix}")
+    endif()
     if(NOT TARGET doomgeneric_index_reference)
         # The image target explains how to initialize the missing source.
         add_custom_target(benchmark-doom-index${suffix} DEPENDS ${image})
-        if(BUILD_TESTING)
+        if(BUILD_TESTING AND NOT benchmark_BENCHMARK_ONLY)
             add_custom_target(check-doom-index${suffix} DEPENDS ${image})
             add_dependencies(doom-test-inputs ${image})
         endif()
@@ -90,7 +99,7 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
             DOOM_CPU_BENCHMARK_WATCHDOG "${watchdog_scale}"
     )
 
-    if(BUILD_TESTING)
+    if(BUILD_TESTING AND NOT benchmark_BENCHMARK_ONLY)
         add_dependencies(doom-test-inputs ${inputs})
         set(test "doom.index.gameplay${suffix}")
         math(EXPR timeout "240 * ${watchdog_scale}")
@@ -193,6 +202,39 @@ doom_cpu_add_index_benchmark(
     1
     BASELINE_INTERVALS_SHA256 fc43fb25d77f09f51eff84135bdd5ab42753a0c342a371b72f18084b680a8370
 )
+
+# Timing-only variants run the exact same linked image as the stock core.
+block()
+    set(image doom-index-uncompressed-rd32imd)
+    get_property(profiles GLOBAL PROPERTY DOOM_CPU_CLOCK_BENCH_PROFILES)
+    set(benchmarks "")
+    set(variants "")
+    foreach(profile IN LISTS profiles)
+        get_property(core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
+        set(benchmark "benchmark-doom-index-${core}")
+        if(NOT profile STREQUAL "rd32imd-index-bench")
+            doom_cpu_add_index_benchmark("${profile}" "-${core}" 1 IMAGE "${image}" BENCHMARK_ONLY)
+        endif()
+        list(APPEND benchmarks "${benchmark}")
+        if(TARGET doomgeneric_index_reference)
+            get_target_property(receipt "${benchmark}" DOOM_CPU_BENCHMARK_RECEIPT)
+            list(APPEND variants --variant "${profile}" "${receipt}")
+        endif()
+    endforeach()
+    if(TARGET doomgeneric_index_reference)
+        add_custom_target(
+            rd32imd-clock-compare
+            COMMAND
+                "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/clock_compare.py" --output
+                "${PROJECT_BINARY_DIR}/targets/rd32imd-clock-compare" ${variants}
+            DEPENDS ${benchmarks}
+            USES_TERMINAL
+            VERBATIM
+        )
+    else()
+        add_custom_target(rd32imd-clock-compare DEPENDS ${image})
+    endif()
+endblock()
 
 if(BUILD_TESTING)
     if(TARGET doom-tp1-zone-test)

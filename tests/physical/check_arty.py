@@ -85,8 +85,9 @@ class ArtyTests(unittest.TestCase):
         bringup.check_uart(port, "lights")
         with self.assertRaises(RuntimeError):
             bringup.check_uart(port, "cpu")
-        port.read.side_effect = [b"OK\n", b"\x00", b"\xa5", b"\x5a", b"\xff", b"OK\n"]
-        bringup.check_uart(port, "cpu")
+        for image in ("cpu", "rd32imd"):
+            port.read.side_effect = [b"OK\n", b"\x00", b"\xa5", b"\x5a", b"\xff", b"OK\n"]
+            bringup.check_uart(port, image)
         port.read.side_effect = [b""]
         with self.assertRaises(RuntimeError):
             bringup.check_uart(port, "cpu")
@@ -102,14 +103,15 @@ class ArtyTests(unittest.TestCase):
             [call.args[0] for call in port.write.call_args_list], [data, data[::-1]] * 8
         )
 
-        port.write.reset_mock()
         payload = data.replace(b"?", b"")
-        port.read.side_effect = [b"OK\n", payload, b"OK\n", payload[::-1]] * 32
-        bringup.check_uart(port, "cpu", extended=True)
-        self.assertEqual(
-            [call.args[0] for call in port.write.call_args_list],
-            [b"?", payload, b"?", payload[::-1]] * 32,
-        )
+        for image in ("cpu", "rd32imd"):
+            port.write.reset_mock()
+            port.read.side_effect = [b"OK\n", payload, b"OK\n", payload[::-1]] * 32
+            bringup.check_uart(port, image, extended=True)
+            self.assertEqual(
+                [call.args[0] for call in port.write.call_args_list],
+                [b"?", payload, b"?", payload[::-1]] * 32,
+            )
         for bad in (payload[:-1], payload[:-1] + b"x"):
             port.read.side_effect = [b"OK\n", bad]
             with self.assertRaisesRegex(RuntimeError, "255/255"):
@@ -144,13 +146,30 @@ class ArtyTests(unittest.TestCase):
             report.write_text('{"fmax":{}}')
             with self.assertRaises(ValueError):
                 verify.check_clock(report, 25)
-            for target, achieved in [(25, 24.9), (10, 40), (25, float("nan"))]:
-                rate = {"constraint": target, "achieved": achieved}
+
+            def check(target, constraint, achieved):
+                rate = {"constraint": constraint, "achieved": achieved}
                 report.write_text(json.dumps({"fmax": {"clk": rate}}))
-                with self.assertRaises(ValueError):
-                    verify.check_clock(report, 25)
-            report.write_text('{"fmax":{"clk":{"constraint":25,"achieved":25}}}')
-            verify.check_clock(report, 25)
+                verify.check_clock(report, target)
+
+            check(25, 25, 25)
+            check(52, 52, 52)
+            # Routed single-precision constraints for the PLL and DDR3 clock.
+            check(52, 52.00208282470703, 52.00208282470703)
+            check(60, 60.00239944458008, 61)
+            check(83.333333, 83.33333587646484, 86)
+            for target, constraint, achieved in [
+                (25, 25, 24.9),
+                (25, 10, 40),
+                (25, 25, float("nan")),
+                (52, 52.001, 53),  # Between exact and truncated values.
+                (52, 1_000_000 / 19231, 53),  # Rounded up one picosecond.
+                (52, 52.00208282470703, 52.001),  # Below routed constraint.
+                (60, 59.999996, 59.999999),  # Below requested target.
+            ]:
+                with self.subTest(target=target, constraint=constraint, achieved=achieved):
+                    with self.assertRaises(ValueError):
+                        check(target, constraint, achieved)
 
     def test_frames(self):
         with tempfile.TemporaryDirectory(dir=".") as directory:
