@@ -6,13 +6,22 @@ from pathlib import Path
 import sys
 
 
-def check_clock(report, mhz):
-    clocks = json.loads(report.read_text())["fmax"]
-    if len(clocks) != 1:
-        raise ValueError(f"expected one routed clock, got {clocks}")
+def parse_clocks(arguments):
+    clocks = {}
+    for argument in arguments:
+        name, _, value = argument.partition("=")
+        mhz = float(value)
+        if not name or name in clocks or not 0 < mhz <= 1_000_000:
+            raise ValueError(f"invalid clock specification {argument!r}")
+        clocks[name] = mhz
+    if not clocks:
+        raise ValueError("expected at least one clock")
+    return clocks
+
+
+def check_rate(name, rate, mhz):
     if not 0 < mhz <= 1_000_000:
         raise ValueError(f"invalid target frequency {mhz} MHz")
-    name, rate = next(iter(clocks.items()))
     # nextpnr truncates a derived clock's period to whole picoseconds before
     # converting back to MHz. Allow float32 rounding at either value only.
     period_ps = math.floor(1_000_000 / mhz)
@@ -25,6 +34,51 @@ def check_clock(report, mhz):
     ):
         raise ValueError(f"expected {mhz} MHz on {name}, got {rate}")
     print(f"Routed {name} estimate {rate['achieved']:.2f} MHz, target {mhz} MHz")
+
+
+def check_clock(report, mhz):
+    clocks = json.loads(report.read_text())["fmax"]
+    if len(clocks) != 1:
+        raise ValueError(f"expected one routed clock, got {clocks}")
+    name, rate = next(iter(clocks.items()))
+    check_rate(name, rate, mhz)
+
+
+def check_clocks(report, expected):
+    routed = json.loads(report.read_text())
+    clocks = routed["fmax"]
+    if not expected or clocks.keys() != expected.keys():
+        raise ValueError(f"expected clocks {sorted(expected)}, got {sorted(clocks)}")
+    for name, mhz in expected.items():
+        check_rate(name, clocks[name], mhz)
+    if len(expected) == 1:
+        return
+
+    # Each mailbox holds its payload until acknowledgement, with at least
+    # two destination edges to synchronize the token. Bound the longest
+    # reported crossing to one destination period, including setup. This
+    # checks routed delays only. It cannot prove synchronizer placement,
+    # metastability margins, or protocol correctness.
+    required = set()
+    for name in expected.keys() - {"cpu_clk"}:
+        required.update({("cpu_clk", name), (name, "cpu_clk")})
+    edges = {f"posedge {name}": name for name in expected}
+    for path in routed.get("critical_paths", []):
+        source, target = path["from"], path["to"]
+        if source not in edges or target not in edges:
+            raise ValueError(f"unexpected clock path {source} -> {target}")
+        if source == target:
+            continue
+        src, dst = edges[source], edges[target]
+        delays = [hop["delay"] for hop in path["path"]]
+        period = 1000 / max(expected[dst], clocks[dst]["constraint"])
+        delay = math.fsum(delays)
+        if any(d < 0 for d in delays) or not 0 < delay < period:
+            raise ValueError(f"{src} -> {dst} delay {delay} ns must be below {period} ns")
+        print(f"Routed {src} -> {dst} delay {delay:.3f} ns, limit {period:.3f} ns")
+        required.discard((src, dst))
+    if required:
+        raise ValueError(f"missing routed crossings {sorted(required)}")
 
 
 def read_frames(records):
@@ -53,5 +107,8 @@ def check_frames(source, decoded):
 
 
 if __name__ == "__main__":
-    check_clock(Path("route.json"), float(sys.argv[1]))
+    if len(sys.argv) == 2 and "=" not in sys.argv[1]:
+        check_clock(Path("route.json"), float(sys.argv[1]))
+    else:
+        check_clocks(Path("route.json"), parse_clocks(sys.argv[1:]))
     check_frames(Path("design.frames"), Path("decoded.frames"))

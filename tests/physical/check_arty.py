@@ -1,5 +1,7 @@
 """Exercise the board contract and packaging failures without FPGA tools."""
 
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 import re
@@ -11,9 +13,11 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "cmake/flows/xc7"))
+sys.path.insert(0, str(ROOT / "cmake/platforms/arty-a7"))
 sys.path.insert(0, str(ROOT / "tools/arty"))
 import bringup
 import verify
+import verify_ddr3
 
 
 class ArtyTests(unittest.TestCase):
@@ -158,6 +162,9 @@ class ArtyTests(unittest.TestCase):
             check(52, 52.00208282470703, 52.00208282470703)
             check(60, 60.00239944458008, 61)
             check(83.333333, 83.33333587646484, 86)
+            verify.check_clocks(report, verify.parse_clocks(["clk=83.333333"]))
+            with self.assertRaises(ValueError):
+                verify.check_clocks(report, {"cpu_clk": 83.333333})
             for target, constraint, achieved in [
                 (25, 25, 24.9),
                 (25, 10, 40),
@@ -170,6 +177,111 @@ class ArtyTests(unittest.TestCase):
                 with self.subTest(target=target, constraint=constraint, achieved=achieved):
                     with self.assertRaises(ValueError):
                         check(target, constraint, achieved)
+
+    def test_multi_clock(self):
+        clocks = verify.parse_clocks(["clk=83.333333", "cpu_clk=65", "gfx_clk=25"])
+        self.assertEqual(clocks, {"clk": 83.333333, "cpu_clk": 65, "gfx_clk": 25})
+        for bad in [[], ["=1"], ["clk=nan"], ["clk=0"], ["clk=1", "clk=2"], ["clk=1", "65"]]:
+            with self.assertRaises(ValueError):
+                verify.parse_clocks(bad)
+
+        rates = {
+            "clk": {"constraint": 83.33333587646484, "achieved": 84},
+            "cpu_clk": {"constraint": 65.00260162353516, "achieved": 66},
+            "gfx_clk": {"constraint": 25, "achieved": 26},
+        }
+
+        def crossing(src, dst, delay):
+            return {
+                "from": "posedge " + src,
+                "to": "posedge " + dst,
+                "path": [{"delay": 0.35}, {"delay": delay}, {"delay": 0.1}],
+            }
+
+        paths = [
+            crossing("clk", "cpu_clk", 14),
+            crossing("cpu_clk", "clk", 11),
+            crossing("cpu_clk", "gfx_clk", 30),
+            crossing("gfx_clk", "cpu_clk", 12),
+            crossing("clk", "gfx_clk", 2),
+        ]
+        with tempfile.TemporaryDirectory(dir=".") as directory, redirect_stdout(StringIO()):
+            report = Path(directory) / "route.json"
+
+            def check(fmax=rates, critical_paths=paths):
+                report.write_text(json.dumps({"fmax": fmax, "critical_paths": critical_paths}))
+                verify.check_clocks(report, clocks)
+
+            check()
+            with self.assertRaises(ValueError):
+                check(dict(rates, rogue=rates["clk"]))
+            for name, rate in rates.items():
+                with self.assertRaises(ValueError):
+                    check({key: value for key, value in rates.items() if key != name})
+                for field in ("achieved", "constraint"):
+                    with self.subTest(name=name, field=field), self.assertRaises(ValueError):
+                        check({**rates, name: {**rate, field: 10}})
+            for omitted in paths[:4]:
+                with self.assertRaisesRegex(ValueError, "missing routed crossings"):
+                    check(critical_paths=[path for path in paths if path != omitted])
+            for bad in [
+                crossing("cpu_clk", "clk", 11.6),  # Setup and clock-to-Q push it over 12 ns.
+                crossing("clk", "gfx_clk", 39.55),
+                crossing("gfx_clk", "cpu_clk", float("nan")),
+                crossing("clk", "cpu_clk", -0.1),
+                crossing("unknown", "cpu_clk", 1),
+            ]:
+                with self.assertRaises(ValueError):
+                    check(critical_paths=[*paths, bad])
+
+    def test_pll_tiles(self):
+        def pll(tile, settings):
+            prefix = f"{tile}.PLLE2_ADV."
+            features = [prefix + "DIVCLK_DIVCLK_NO_COUNT[0]"]
+            for clock, high, low, phase in settings:
+                output = prefix + "CLK" + clock + "_CLKOUT"
+                features.extend(
+                    [
+                        output + "1_OUTPUT_ENABLE[0]",
+                        output + f"1_HIGH_TIME[5:0] = 6'b{high:06b}",
+                        output + f"1_LOW_TIME[5:0] = 6'b{low:06b}",
+                        output + f"1_PHASE_MUX[2:0] = 3'b{phase:03b}",
+                        output + "2_DELAY_TIME[5:0] = 6'b000000",
+                    ]
+                )
+                if high != low:
+                    features.append(output + "2_EDGE[0]")
+            return features
+
+        common = [
+            ("FBOUT", 5, 5, 0),
+            ("OUT0", 6, 6, 0),
+            ("OUT1", 1, 2, 0),
+            ("OUT2", 2, 3, 0),
+            ("OUT3", 1, 2, 6),
+            ("OUT5", 20, 20, 0),
+        ]
+        direct = pll("L", [*common, ("OUT4", 12, 13, 0)])
+        reference = pll("L", [*common, ("OUT4", 5, 5, 0)])
+        cpu = pll("R", [("FBOUT", 6, 7, 0), ("OUT0", 10, 10, 0)])
+        clocks = {"clk": 83.333333, "cpu_clk": 65, "gfx_clk": 25}
+        slow = dict(clocks, cpu_clk=40)
+        verify_ddr3.check_plls(direct, slow)
+        verify_ddr3.check_plls(cpu + reference, clocks)
+        for features, targets in [
+            (direct + cpu, slow),
+            (direct + cpu, clocks),
+            (reference, clocks),
+            (reference + cpu[:-1], clocks),
+            (reference + cpu, dict(clocks, gfx_clk=20)),
+            (reference + cpu, dict(clocks, clk=100)),
+            (direct, dict(slow, cpu_clk=43)),
+            (direct, {"clk": 83.333333, "cpu_clk": 40}),
+            # This phase record only belongs to the DDR tile.
+            (reference[:-1] + [reference[-1].replace("L.", "R.")] + cpu, clocks),
+        ]:
+            with self.assertRaises(ValueError):
+                verify_ddr3.check_plls(features, targets)
 
     def test_frames(self):
         with tempfile.TemporaryDirectory(dir=".") as directory:

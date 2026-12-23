@@ -1,7 +1,7 @@
 read_verilog -defer@verilog_arguments@
 hierarchy -top @design_TOP@@parameter_arguments@
-flatten -noscopeinfo @design_TOP@
-synth_xilinx -family xc7@mapping@ -top @design_TOP@
+@flatten@
+synth_xilinx -family xc7@mapping@ -top @design_TOP@@rejoin@
 check -assert -mapped
 tee -o synthesis.stat.json stat -json
 write_json netlist.json

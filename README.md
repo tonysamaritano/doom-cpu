@@ -188,7 +188,9 @@ Build `rd32imd-clock-compare` to compare three load paths using one Doom ROM. Th
 
 Run `python3 tools/arty/bringup.py pixels` for the [65 MHz SRAM pixel benchmark](docs/architecture/arty-a7.md#sram-pixel-benchmark). It measures packed stores, byte stores and textured spans and columns on a 320×200 index buffer. Build `check-arty-a7-pixels` to verify the ROM without a board.
 
-Build `check-arty-a7-tp1` for the [RD32IMD and TP1 benchmark](docs/architecture/arty-a7.md#tp1-wall-and-floor-jobs). It checks CPU-issued wall and floor jobs with 128 KiB of SRAM at the simulated board pins. Run `python3 tools/arty/bringup.py tp1` for the verified 25 MHz board image. The integrated 65 MHz route missed timing.
+Build `check-arty-a7-tp1` for the [RD32IMD and TP1 benchmark](docs/architecture/arty-a7.md#tp1-wall-and-floor-jobs). It checks CPU-issued wall and floor jobs with 128 KiB of SRAM at the simulated board pins. Run `python3 tools/arty/bringup.py tp1` for the verified 25 MHz board image. The shared-clock 65 MHz route missed timing.
+
+Run `python3 tools/arty/bringup.py e1m1-smoke` followed by `python3 tools/arty/bringup.py e1m1` to [boot from block RAM, load the game into DDR3L and verify the first E1M1 frame](docs/architecture/arty-a7-e1m1.md). The CPU and TP1 use separate clocks.
 
 The `history` ladder rebuilds the RD32IMD core one optimization at a time, in the order the project added them. Every rung runs the same Doom ROM, retires the same 845,704.5 instructions per frame over frames 3–10 and matches native Doom's frame hashes. Only the clock count changes.
 

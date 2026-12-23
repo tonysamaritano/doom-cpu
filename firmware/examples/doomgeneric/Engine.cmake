@@ -142,62 +142,75 @@ doomgeneric_patch_source(
 set(doomgeneric_d_sources ${doomgeneric_sources})
 list(TRANSFORM doomgeneric_d_sources REPLACE "^.*/(m_fixed|r_draw)[.]c$" "${d_prepared}/\\1.c")
 
-# Apply the hardware renderer only to the tp0 image. Stage the patched inputs
-# outside the pinned engine and share the Tier 1 fixed-point implementation.
-set(tp_prepared "${prepared}/rd32imd-tp")
-set(tp_staging "${tp_prepared}/patch-input")
-set(tp_patch "${patches}/texel-pipeline.patch")
+# Patch staged copies so each renderer can build on the previous one without
+# changing the pinned engine or any other image's sources.
+function(doomgeneric_patch_renderer result directory patch)
+    set(staging "${directory}/patch-input")
+    set(outputs "")
+    set(staged "")
+    foreach(input IN LISTS ARGN)
+        cmake_path(GET input FILENAME name)
+        list(APPEND outputs "${directory}/${name}")
+        list(APPEND staged "${staging}/${name}")
+    endforeach()
+    add_custom_command(
+        OUTPUT ${outputs}
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${staging}"
+        COMMAND "${CMAKE_COMMAND}" -E copy ${ARGN} "${staging}"
+        COMMAND "${DOOM_CPU_PATCH}" -d "${staging}" -f -F 0 -p1 -i "${patch}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${staged} "${directory}"
+        DEPENDS ${ARGN} "${patch}"
+        VERBATIM
+    )
+    set(${result} ${outputs} PARENT_SCOPE)
+endfunction()
+
+# TP0 adds raw column and span hooks to the Tier 1 implementation.
 set(tp_inputs
     "${engine}/r_data.c"
     "${d_prepared}/r_draw.c"
     "${engine}/r_main.c"
     "${engine}/z_zone.c"
 )
-set(doomgeneric_tp_sources ${doomgeneric_d_sources})
-set(tp_outputs "")
-set(tp_staged_sources "")
-foreach(input IN LISTS tp_inputs)
-    cmake_path(GET input FILENAME name)
-    list(REMOVE_ITEM doomgeneric_tp_sources "${input}")
-    list(APPEND tp_outputs "${tp_prepared}/${name}")
-    list(APPEND tp_staged_sources "${tp_staging}/${name}")
-endforeach()
-add_custom_command(
-    OUTPUT ${tp_outputs}
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${tp_staging}"
-    COMMAND "${CMAKE_COMMAND}" -E copy ${tp_inputs} "${tp_staging}"
-    COMMAND "${DOOM_CPU_PATCH}" -d "${tp_staging}" -f -F 0 -p1 -i "${tp_patch}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${tp_staged_sources} "${tp_prepared}"
-    DEPENDS ${tp_inputs} "${tp_patch}"
-    VERBATIM
+doomgeneric_patch_renderer(
+    tp_outputs
+    "${prepared}/rd32imd-tp"
+    "${patches}/texel-pipeline.patch"
+    ${tp_inputs}
 )
+set(doomgeneric_tp_sources ${doomgeneric_d_sources})
+list(REMOVE_ITEM doomgeneric_tp_sources ${tp_inputs})
 list(APPEND doomgeneric_tp_sources ${tp_outputs})
 
-# Keep the TP0 renderer's raw column and span hooks in TP1, and add its
-# setup, directory, and asynchronous lifetime handling in a separate patch.
+# TP1 adds wall and plane setup, directories and asynchronous lifetimes.
 set(tp1_prepared "${prepared}/rd32imd-tp1")
-set(tp1_staging "${tp1_prepared}/patch-input")
-set(tp1_patch "${patches}/texel-pipeline-v1.patch")
 set(tp1_inputs ${tp_outputs} "${engine}/r_plane.c" "${engine}/r_segs.c")
-set(doomgeneric_tp1_sources ${doomgeneric_tp_sources})
-set(tp1_outputs "")
-set(tp1_staged_sources "")
-foreach(input IN LISTS tp1_inputs)
-    cmake_path(GET input FILENAME name)
-    list(REMOVE_ITEM doomgeneric_tp1_sources "${input}")
-    list(APPEND tp1_outputs "${tp1_prepared}/${name}")
-    list(APPEND tp1_staged_sources "${tp1_staging}/${name}")
-endforeach()
-add_custom_command(
-    OUTPUT ${tp1_outputs}
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${tp1_staging}"
-    COMMAND "${CMAKE_COMMAND}" -E copy ${tp1_inputs} "${tp1_staging}"
-    COMMAND "${DOOM_CPU_PATCH}" -d "${tp1_staging}" -f -F 0 -p1 -i "${tp1_patch}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${tp1_staged_sources} "${tp1_prepared}"
-    DEPENDS ${tp1_inputs} "${tp1_patch}"
-    VERBATIM
+doomgeneric_patch_renderer(
+    tp1_outputs
+    "${tp1_prepared}"
+    "${patches}/texel-pipeline-v1.patch"
+    ${tp1_inputs}
 )
+set(doomgeneric_tp1_sources ${doomgeneric_tp_sources})
+list(REMOVE_ITEM doomgeneric_tp1_sources ${tp1_inputs})
 list(APPEND doomgeneric_tp1_sources ${tp1_outputs} "${CMAKE_CURRENT_LIST_DIR}/doom_tp1.c")
+
+# Arty runs the engine in DDR. Only the graphics aperture is visible to TP1.
+set(e1m1_inputs
+    "${tp1_prepared}/r_data.c"
+    "${tp1_prepared}/r_draw.c"
+    "${tp1_prepared}/r_plane.c"
+    "${tp1_prepared}/r_segs.c"
+)
+doomgeneric_patch_renderer(
+    e1m1_outputs
+    "${prepared}/arty-e1m1"
+    "${patches}/arty-e1m1.patch"
+    ${e1m1_inputs}
+)
+set(doomgeneric_e1m1_sources ${doomgeneric_tp1_sources})
+list(REMOVE_ITEM doomgeneric_e1m1_sources ${e1m1_inputs} "${CMAKE_CURRENT_LIST_DIR}/doom_tp1.c")
+list(APPEND doomgeneric_e1m1_sources ${e1m1_outputs} "${CMAKE_CURRENT_LIST_DIR}/e1m1_tp1.c")
 
 set(doomgeneric_defines CMAP256 DOOMGENERIC_RESX=320 DOOMGENERIC_RESY=200 NDEBUG)
 set(doomgeneric_compile_options -fwrapv -fno-strict-aliasing)

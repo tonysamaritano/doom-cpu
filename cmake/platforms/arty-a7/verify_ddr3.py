@@ -1,10 +1,12 @@
 """Inspect the Arty bank and PLL features actually emitted by openXC7."""
 
+import math
 from pathlib import Path
 import re
+import sys
 
 
-def check_io(fasm):
+def check_io(fasm, clocks=None):
     features = set(fasm.splitlines())
     if {f for f in features if ".VREF." in f} != {"HCLK_IOI3_X146Y78.VREF.V_675_MV"}:
         raise ValueError("Expected a 675 mV internal reference on bank 34")
@@ -17,31 +19,77 @@ def check_io(fasm):
         f"RIOB33_X57Y{y}.OUT_DIFF" for y in (57, 81, 93)
     }:
         raise ValueError("Expected differential CK and both DQS pairs")
-    # The 1 GHz PLL uses eighth-cycle phase taps. Six taps give 750 ps,
-    # one quarter of a memory clock. The UI and IDELAY clocks are /12 and /5.
-    pll = {f.split(".PLLE2_ADV.")[1] for f in features if ".PLLE2_ADV." in f}
-
-    def clock_matches(name, divider, taps=0):
-        # The fractional phase alone cannot distinguish 90 from 210 degrees
-        # on a /3 output. Check whole VCO cycles and the half-cycle edge too.
-        expected = {
-            f"{name}_CLKOUT1_OUTPUT_ENABLE[0]",
-            f"{name}_CLKOUT1_HIGH_TIME[5:0] = 6'b{divider // 2:06b}",
-            f"{name}_CLKOUT1_LOW_TIME[5:0] = 6'b{(divider + 1) // 2:06b}",
-            f"{name}_CLKOUT1_PHASE_MUX[2:0] = 3'b{taps:03b}",
-            f"{name}_CLKOUT2_DELAY_TIME[5:0] = 6'b000000",
-        }
-        if divider % 2:
-            expected.add(f"{name}_CLKOUT2_EDGE[0]")
-        return {feature for feature in pll if feature.startswith(name + "_")} == expected
-
-    if "DIVCLK_DIVCLK_NO_COUNT[0]" not in pll or not clock_matches("CLKFBOUT", 10):
-        raise ValueError("Expected a 10x PLL multiplier on the 100 MHz reference")
-    for output, divider in enumerate((12, 3, 5, 3)):
-        if not clock_matches(f"CLKOUT{output}", divider, 6 if output == 3 else 0):
-            raise ValueError(f"DDR3 PLL output {output} has incorrect divider or phase")
+    check_plls(features, clocks)
     print("Verified Arty DDR3L bank 34, CK/DQS pairs, terminations and PLL outputs")
 
 
+def clock_matches(pll, name, divider, taps=0):
+    # The fractional phase alone cannot distinguish 90 from 210 degrees
+    # on a /3 output. Check whole VCO cycles and the half-cycle edge too.
+    expected = {
+        f"{name}_CLKOUT1_OUTPUT_ENABLE[0]",
+        f"{name}_CLKOUT1_HIGH_TIME[5:0] = 6'b{divider // 2:06b}",
+        f"{name}_CLKOUT1_LOW_TIME[5:0] = 6'b{(divider + 1) // 2:06b}",
+        f"{name}_CLKOUT1_PHASE_MUX[2:0] = 3'b{taps:03b}",
+        f"{name}_CLKOUT2_DELAY_TIME[5:0] = 6'b000000",
+    }
+    if divider % 2:
+        expected.add(f"{name}_CLKOUT2_EDGE[0]")
+    return {feature for feature in pll if feature.startswith(name + "_")} == expected
+
+
+def divider_for(mhz):
+    if 0 < mhz <= 500:
+        divider = round(1000 / mhz)
+        if 2 <= divider <= 126 and math.isclose(1000 / divider, mhz, rel_tol=2**-23):
+            return divider
+    raise ValueError(f"Expected an integer divisor of 1 GHz, got {mhz} MHz")
+
+
+def check_plls(features, clocks=None):
+    # A feature from a different tile must never complete a partial PLL.
+    tiles = {}
+    for feature in features:
+        tile, separator, setting = feature.partition(".PLLE2_ADV.")
+        if separator:
+            tiles.setdefault(tile, set()).add(setting)
+
+    def take_pll(multiplier):
+        matches = [
+            tile
+            for tile, pll in tiles.items()
+            if "DIVCLK_DIVCLK_NO_COUNT[0]" in pll and clock_matches(pll, "CLKFBOUT", multiplier)
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one {multiplier}x PLL multiplier on a 100 MHz reference")
+        return tiles.pop(matches[0])
+
+    # The 1 GHz PLL uses eighth-cycle phase taps. Six taps give 750 ps,
+    # one quarter of a memory clock. The UI and IDELAY clocks are /12 and /5.
+    ddr = take_pll(10)
+    dividers = [12, 3, 5, 3]
+    if clocks is not None:
+        if clocks.keys() != {"clk", "cpu_clk", "gfx_clk"} or divider_for(clocks["clk"]) != 12:
+            raise ValueError(f"Unexpected Arty DDR3 clock configuration {clocks}")
+        if clocks["cpu_clk"] == 65:
+            # Output 4 feeds a buffered 100 MHz reference to the second PLL.
+            dividers.append(10)
+            if not clock_matches(take_pll(13), "CLKOUT0", 20):
+                raise ValueError("CPU PLL output 0 has incorrect divider or phase")
+        else:
+            dividers.append(divider_for(clocks["cpu_clk"]))
+        dividers.append(divider_for(clocks["gfx_clk"]))
+    if tiles:
+        raise ValueError(f"Unexpected PLLs in {sorted(tiles)}")
+    for output, divider in enumerate(dividers):
+        if not clock_matches(ddr, f"CLKOUT{output}", divider, 6 if output == 3 else 0):
+            raise ValueError(f"DDR3 PLL output {output} has incorrect divider or phase")
+
+
 if __name__ == "__main__":
-    check_io(Path("design.fasm").read_text())
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "flows/xc7"))
+    from verify import parse_clocks
+
+    check_io(
+        Path("design.fasm").read_text(), parse_clocks(sys.argv[1:]) if len(sys.argv) > 1 else None
+    )

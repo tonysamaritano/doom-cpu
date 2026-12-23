@@ -33,6 +33,7 @@ include(cmake/designs/RiscDoomCore.cmake)
 include(cmake/designs/RiscDoomSoc.cmake)
 include(cmake/designs/RiscDoomChip.cmake)
 include(cmake/designs/ArtyA7.cmake)
+include(cmake/designs/ArtyE1M1.cmake)
 include(cmake/designs/ArtyA7Lights.cmake)
 include(cmake/designs/ArtyA7Ddr3.cmake)
 include(cmake/flows/Simulation.cmake)
@@ -152,6 +153,51 @@ doom_cpu_add_xc7_synthesis(
     CONFIG rd32imd-arty
     ROM arty-a7-pixels-rom
 )
+doom_cpu_add_fpga_rom(arty-e1m1-rom arty-e1m1-boot rd32imd-arty-boot)
+doom_cpu_add_simulation(arty-cache-sim DESIGN arty_cache CONFIG default)
+doom_cpu_add_simulation(
+    arty-e1m1-sim
+    DESIGN arty_e1m1_soc
+    CONFIG boot
+    APP sim/arty_e1m1
+    ROM arty-e1m1-rom
+)
+doom_cpu_add_simulation(
+    arty-e1m1-game-sim
+    DESIGN arty_e1m1_soc
+    CONFIG game
+    APP sim/arty_e1m1
+    ROM arty-e1m1-rom
+)
+doom_cpu_add_simulation(
+    arty-e1m1-small-sim
+    DESIGN arty_e1m1_soc
+    CONFIG small
+    APP sim/arty_e1m1
+    ROM arty-e1m1-rom
+)
+set_property(
+    TARGET arty-e1m1-sim arty-e1m1-game-sim arty-e1m1-small-sim
+    PROPERTY EXCLUDE_FROM_ALL TRUE
+)
+doom_cpu_add_xc7_synthesis(
+    arty-e1m1-synth
+    DESIGN arty_a7_e1m1
+    CONFIG default
+    ROM arty-e1m1-rom
+    ABC9
+    PARTITIONS arty_graphics xc7_ddr3
+)
+doom_cpu_add_xc7_synthesis(
+    arty-e1m1-diagnostic-synth
+    DESIGN arty_a7_e1m1
+    CONFIG diagnostic
+    ROM arty-e1m1-rom
+    ABC9
+    PARTITIONS arty_graphics xc7_ddr3
+)
+add_dependencies(arty-e1m1-synth uberddr3)
+add_dependencies(arty-e1m1-diagnostic-synth uberddr3)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
 doom_cpu_add_simulation(arty-a7-tp1-sim DESIGN arty_a7 CONFIG rd32imd-arty-tp1 ROM arty-a7-tp1-rom)
 doom_cpu_add_xc7_synthesis(
@@ -220,6 +266,19 @@ block()
         arty-a7-tp1-synth
         ${board}
         ${ARTY_A7_RD32IMD_CLOCK_MHZ}
+        SEED 4
+        TIMING_WEIGHT 40
+        CRITICALITY_EXPONENT 4
+        ALT_ROUTER_WEIGHTS
+    )
+    doom_cpu_add_xc7_bitstream(
+        arty-a7-100t-e1m1
+        arty-e1m1-synth
+        ${board}
+        83.333333
+        CLOCKS clk=83.333333 cpu_clk=${ARTY_E1M1_MHZ} gfx_clk=25
+        EXTRA_XDC cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
+        VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
         SEED 4
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
