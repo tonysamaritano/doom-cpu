@@ -221,6 +221,36 @@ set_tests_properties(
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 
+# The ordinary SoC lint tests use the register headers generated at configure
+# time. Neither a guest toolchain nor a physical platform is needed here.
+string(
+    CONCAT rtl_ci_tests
+    "^("
+    "soc[.]lint[.]|arty_cache[.]regression$|arty_graphics[.](regression|lcd)$|"
+    "risc_doom[.]core[.](rd32imd[.])?(programs|random)$|"
+    "risc_doom[.]core[.]rd32imd-arty-ddr[.](programs|random|coverage|proof)$|"
+    "async_fifo[.]proof$|risc_doom[.]fetch[.]depth-5[.]proof$)"
+)
+add_custom_target(
+    check-rtl-ci
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R "${rtl_ci_tests}"
+    DEPENDS
+        verilator
+        arty-cache-sim
+        arty-graphics-sim
+        arty-graphics-lcd-sim
+        risc-doom-core-sim
+        risc-doom-core-rd32imd-sim
+        risc-doom-core-rd32imd-arty-ddr-sim
+        async-fifo-proof
+        risc-doom-fetch-depth-5-proof
+        risc-doom-core-rd32imd-arty-ddr-proof
+    USES_TERMINAL
+    VERBATIM
+)
+
 block()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     get_property(base GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.BASE)

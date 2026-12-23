@@ -21,11 +21,12 @@ export PATH="$PWD/build/toolchain/format/bin:$PWD/build/toolchain/format/node_mo
 tools/scripts/format check --all
 ```
 
-GitHub Actions runs the host and formatting checks on pull requests to `main` and pushes to `main`. Changes to RTL, RTL tests or shared build inputs also run directed and randomized programs on RD32I and RD32IMD. Both workflows can be started manually from Actions. To reproduce the CPU checks after configuring, run
+GitHub Actions runs the host and formatting checks on pull requests to `main` and pushes to `main`. Changes to hardware, simulation, firmware or build inputs also run the RTL suite. Both workflows can be started manually from Actions.
+
+The RTL suite builds pinned Verilator and Yosys without either submodule or Docker. It runs RD32I, RD32IMD and Arty CPU programs, the cache and graphics simulations (including LCD), SoC lint and the FIFO, depth-five fetch and Arty core proofs.
 
 ```sh
-cmake --build --preset default --target risc-doom-core-sim risc-doom-core-rd32imd-sim
-ctest --preset default -R '^risc_doom[.]core[.](rd32imd[.])?(programs|random)$'
+cmake --build --preset default --target check-rtl-ci
 ```
 
 Add a focused regression for the behavior you changed.
