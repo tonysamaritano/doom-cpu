@@ -25,15 +25,16 @@ endmodule
     )
 
     # Resolve the normal include paths and defines, including cached_windows.vh.
-    # Only the endpoint port declarations are needed. Evert them so SAT can
-    # drive arbitrary requests and inspect the actual device selects.
+    # Check the real scratch arrays before replacing the endpoint with
+    # arbitrary replies. Other endpoints only need their port declarations.
     doom_cpu_resolve_design(arty_e1m1_soc game model)
     get_property(system GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_system.SOURCES)
+    get_property(sram GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.sram.SOURCES)
     set(cells ${model_SOURCES})
     list(
         FILTER cells
         INCLUDE
-        REGEX "/(risc_doom_core|arty_cache|sram|uart|arty_graphics|arty_perf)[.]v$"
+        REGEX "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf)[.]v$"
     )
     list(TRANSFORM model_INCLUDE_DIRS PREPEND "-I")
     list(TRANSFORM model_DEFINES PREPEND "-D")
@@ -41,6 +42,9 @@ endmodule
     string(JOIN "\" \"" inputs ${cells})
     set(checks "")
     foreach(config IN ITEMS game lcd)
+        # Compare the elaborated instance, before eversion, with its aperture.
+        get_property(bytes GLOBAL PROPERTY "DOOM_CPU_SOC.arty-${config}.WINDOW.SRAM0.SIZE")
+        math(EXPR words "${bytes} / 4")
         get_property(
             parameters
             GLOBAL
@@ -58,6 +62,9 @@ endmodule
 chparam -set ${params} arty_e1m1_soc
 hierarchy -check -top arty_e1m1_soc
 proc
+memory_collect *sram*
+select -assert-count 4 *sram*/r:SIZE=${words} *sram*/r:WIDTH=8 %i
+blackbox *sram*
 flatten
 select -assert-count 1 c:processor.core
 expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf
@@ -68,6 +75,7 @@ connect -nounset -set f_can_fault processor.core.dmem_req_can_fault
 connect -nounset -set f_fetch cache.i_valid
 connect -nounset -set f_ddr cache.d_valid
 connect -nounset -set f_sram scratchpad.req_valid
+connect -nounset -set f_scratch_word scratchpad.word_address
 connect -nounset -set f_uart console.req_valid
 connect -nounset -set f_perf perf.read
 connect -nounset -set f_video video.req_valid
@@ -93,7 +101,7 @@ sat -verify -prove-asserts -seq 3 -tempinduct -maxsteps 4 -timeout 30
         OUTPUT "${dir}/run.ys"
         CONTENT
             "read_verilog -sv -lib @flags@ \"@inputs@\"
-read_verilog -formal -sv @flags@ \"@system@\" \"@dir@/soc.sv\"
+read_verilog -formal -sv @flags@ \"@system@\" \"@sram@\" \"@dir@/soc.sv\"
 design -save source
 @checks@"
         @ONLY
@@ -102,7 +110,14 @@ design -save source
         arty-decode-proof
         arty_decode.proof
         "${dir}/run.ys"
-        DEPENDS "${soc}" "${dir}/soc.sv" "${properties}" "${system}" ${cells} ${model_HEADERS}
+        DEPENDS
+            "${soc}"
+            "${dir}/soc.sv"
+            "${properties}"
+            "${system}"
+            "${sram}"
+            ${cells}
+            ${model_HEADERS}
         COMMENT "Proving Arty fetch, data routing and fault classification"
     )
 endblock()

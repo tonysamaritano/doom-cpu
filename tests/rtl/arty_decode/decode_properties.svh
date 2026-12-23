@@ -4,6 +4,7 @@ wire f_lcd, f_can_fault, f_fetch, f_ddr, f_sram, f_uart, f_perf;
 wire f_video, f_control, f_panel, f_video_write;
 wire [31 : 0] f_video_address, f_video_data;
 wire [3 : 0] f_video_mask;
+wire [13 : 0] f_scratch_word;
 
 // Check the published byte ranges independently of the generated masks.
 // No alignment, mask, direction or request-valid assumptions.
@@ -49,6 +50,9 @@ begin
     assert (f_uart == (offered && f_held[4]));
     assert (f_perf == (offered && f_held[6] && !write));
     assert (f_sram == (!offered || f_held[1]));
+    if (f_sram)
+        assert (f_scratch_word ==
+                (offered ? address[15 : 2] : data_address[15 : 2]));
     assert (f_ddr == (offered ? f_held[3] : early && f_live[3]));
     assert (literal == (offered && f_held[0]));
     if (offered && f_invalid)
