@@ -53,17 +53,12 @@ module arty_lcd
     // The display gets an immutable palette alongside its image. Firmware
     // can replace any staging entry during a transfer. Copy all 256 entries
     // while the graphics side captures the frame, before returning PRESENT.
-    reg [15 : 0] staging[0 : 255], colors[0 : 255];
     reg [3 : 0] settings, selected;
     reg [7 : 0] entry;
     reg loading;
     assign palette_ready = !loading;
     always @(posedge clk)
     begin
-        if (palette_write)
-            staging[data[23 : 16]] <= data[15 : 0];
-        if (loading)
-            colors[entry] <= staging[entry];
         if (reset)
         begin
             loading <= 0;
@@ -139,26 +134,34 @@ module arty_lcd
     // One dual-clock RAM, with no combinational path between domains.
     // Suppress reads while graphics owns the buffer. A held address lets
     // the pipeline absorb any length of SPI command or byte stall.
-    reg [31 : 0] snapshot[0 : 16383];
-    always @(posedge gfx_clk)
-        if (put)
-            snapshot[destination] <= source_data;
     wire busy;
-    reg [31 : 0] word;
+    wire [31 : 0] word;
     reg [1 : 0] lane;
     reg [7 : 0] index;
-    reg [15 : 0] pixel;
+    wire [15 : 0] pixel;
     reg [2 : 0] filled;
+    arty_snapshot snapshot(.write_clk(gfx_clk),
+                           .write(put),
+                           .write_address(destination),
+                           .write_data(source_data),
+                           .read_clk(clk),
+                           .read(busy),
+                           .read_address(word_address),
+                           .read_data(word));
+    arty_palette palette(.clk(clk),
+                         .write(palette_write),
+                         .write_address(data[23 : 16]),
+                         .write_data(data[15 : 0]),
+                         .copy(loading),
+                         .entry(entry),
+                         .index(index),
+                         .pixel(pixel));
     assign valid = filled[2];
     always @(posedge clk)
     begin
         if (busy)
-        begin
-            word <= snapshot[word_address];
             lane <= x[1 : 0];
-        end
         index <= word[8 * lane +: 8];
-        pixel <= colors[index];
         if (reset || !busy || (take && valid))
             filled <= 0;
         else

@@ -3,8 +3,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/ddr/Proof.cmake")
 
 block()
     set(dir "${PROJECT_BINARY_DIR}/targets/arty-cache-proof")
-    get_property(fifo GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.async_fifo.SOURCES)
-    get_property(sources GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_cache.SOURCES)
+    doom_cpu_resolve_design(arty_cache default model)
+    set(sources ${model_SOURCES})
     set(cache ${sources})
     list(FILTER cache INCLUDE REGEX "/arty_cache[.]v$")
     list(REMOVE_ITEM sources "${cache}")
@@ -29,7 +29,7 @@ endmodule
 
     # Keep the real banks and both ends of the command word. Abstract
     # the memory contents, FIFO availability and DDR completion latency.
-    list(APPEND sources "${fifo}" "${dir}/arty_cache.sv")
+    list(APPEND sources "${dir}/arty_cache.sv")
     list(JOIN sources "\" \"" inputs)
     set(prove "")
     foreach(bits IN ITEMS 10 7 1)
@@ -41,7 +41,9 @@ endmodule
             APPEND prove
             "design -load source
 chparam -set I_INDEX_BITS ${bits} -set D_INDEX_BITS ${d_bits} arty_cache
-hierarchy -top arty_cache
+hierarchy -check -top arty_cache
+select -assert-count 2 t:*arty_cache_tags*
+select -assert-count 32 t:*arty_cache_lane*
 proc
 flatten
 select -assert-count 7 w:*.hit w:*.beat w:commands.wr_ready w:commands.rd_data w:ddr.complete

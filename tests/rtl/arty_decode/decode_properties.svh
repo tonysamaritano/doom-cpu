@@ -1,5 +1,7 @@
 // Proof.cmake connects these to the actual instance ports after elaboration.
 // The game and LCD configurations have independent expected LCD enables.
+wire f_boot;
+wire [11 : 0] f_word;
 wire f_lcd, f_can_fault, f_fetch, f_ddr, f_sram, f_uart, f_perf;
 wire f_video, f_control, f_panel, f_video_write;
 wire [31 : 0] f_video_address, f_video_data;
@@ -65,6 +67,9 @@ begin
     assert (in_ddr == f_retire[3]);
     assert (f_fetch == (fetching && f_pc[3]));
     assert (take_boot == (fetching && !f_pc[3] && !literal && filling == 0));
+    assert (f_boot == (literal || take_boot));
+    if (f_boot)
+        assert (f_word == (literal ? address[13 : 2] : pc[13 : 2]));
 end
 
 // Check the live-to-held handoff and registered replies. Arbitrary endpoint

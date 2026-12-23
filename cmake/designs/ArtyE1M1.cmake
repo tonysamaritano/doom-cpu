@@ -10,12 +10,15 @@ doom_cpu_add_rtl_block(
 )
 doom_cpu_add_design(NAME arty_a7_e1m1 ROOT arty_a7_e1m1 TOP arty_a7_e1m1 HDL verilog-2005)
 function(_doom_cpu_arty_e1m1_board config cpu_mhz)
+    set(devices "")
     if(config STREQUAL "lcd")
         list(APPEND arty_core_defines ARTY_LCD_PINS)
+        set(devices DEPENDS arty_lcd)
     endif()
     doom_cpu_add_design_config(
         DESIGN arty_a7_e1m1
         NAME ${config}
+        ${devices}
         ROM_PROFILE rd32imd-arty-boot
         DEFINES ${arty_core_defines}
         PARAMETERS

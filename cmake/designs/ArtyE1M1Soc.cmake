@@ -11,12 +11,14 @@ get_property(header GLOBAL PROPERTY "DOOM_CPU_MAP.${layout}.HEADER")
 if(NOT CMAKE_SCRIPT_MODE_FILE)
     file(CONFIGURE OUTPUT "${map_dir}/cached_windows.vh" CONTENT "@header@" @ONLY)
 endif()
+doom_cpu_add_rtl_block(NAME arty_boot_rom SOURCES "../../rtl/memory/arty_boot_rom.v")
+doom_cpu_add_memory_macro(arty_boot_rom BLOCK arty_boot_rom)
 doom_cpu_add_rtl_block(
     NAME arty_e1m1_soc
     SOURCES "../../rtl/soc/arty_e1m1_soc.v"
     HEADERS "${map_dir}/cached_windows.vh"
     INCLUDE_DIRS "${map_dir}"
-    DEPENDS ${arty_core_blocks} risc_doom_system arty_cache arty_graphics sram uart
+    DEPENDS ${arty_core_blocks} risc_doom_system arty_boot_rom arty_cache arty_graphics sram uart
 )
 doom_cpu_add_rtl_block(NAME arty_perf SOURCES "../../rtl/soc/arty_perf.v")
 doom_cpu_add_rtl_block(NAME arty_cached_system DEPENDS arty_e1m1_soc arty_perf)

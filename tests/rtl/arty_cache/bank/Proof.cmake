@@ -5,6 +5,8 @@ block()
     set(dir "${PROJECT_BINARY_DIR}/targets/arty-cache-bank-proof")
     get_property(bank GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.arty_cache.SOURCES")
     list(FILTER bank INCLUDE REGEX "/arty_cache_bank[.]v$")
+    get_property(tags GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_cache_tags.SOURCES)
+    get_property(lane GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_cache_lane.SOURCES)
     set(properties "${CMAKE_CURRENT_LIST_DIR}/bank_properties.svh")
 
     # Expose internal control signals in the proof copy only.
@@ -40,8 +42,11 @@ endmodule
             APPEND prove
             "design -load unelaborated
 chparam -set INDEX_BITS ${index_bits} -set READ_ONLY ${read_only} arty_cache_bank
-hierarchy -top arty_cache_bank
+hierarchy -check -top arty_cache_bank
+select -assert-count 1 t:*arty_cache_tags*
+select -assert-count 16 t:*arty_cache_lane*
 proc
+flatten
 select -assert-count 2 w:hit w:beat
 cutpoint w:hit w:beat
 opt_clean
@@ -56,7 +61,7 @@ sat -verify -set-assumes -prove-asserts -seq 10 -tempinduct -maxsteps 8 -timeout
         CONFIGURE
         OUTPUT "${dir}/run.ys"
         CONTENT
-            "read_verilog -formal -sv \"@dir@/bank.sv\"
+            "read_verilog -formal -sv \"@tags@\" \"@lane@\" \"@dir@/bank.sv\"
 design -save unelaborated
 @prove@"
         @ONLY
@@ -65,7 +70,7 @@ design -save unelaborated
         arty-cache-bank-proof
         arty_cache.bank.proof
         "${dir}/run.ys"
-        DEPENDS "${bank}" "${dir}/bank.sv" "${properties}"
+        DEPENDS "${bank}" "${tags}" "${lane}" "${dir}/bank.sv" "${properties}"
         COMMENT "Proving Arty cache bank request ownership, ordered replies and reset"
     )
 endblock()

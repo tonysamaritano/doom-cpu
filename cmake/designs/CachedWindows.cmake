@@ -23,14 +23,14 @@ function(_doom_cpu_cached_port id block bits)
     set_property(GLOBAL PROPERTY "${key}.BITS" "${bits}")
     set_property(GLOBAL PROPERTY "${key}.NO_FAULT" "${PORT_NO_FAULT}")
 endfunction()
-_doom_cpu_cached_port(rom0 external_rom 14 IMPLEMENTATION arty_e1m1_soc)
+_doom_cpu_cached_port(rom0 external_rom 14 IMPLEMENTATION arty_boot_rom)
 _doom_cpu_cached_port(sram0 sram 16 NO_FAULT)
 _doom_cpu_cached_port(graphics sram 18 NO_FAULT)
 _doom_cpu_cached_port(ddr arty_cache 28 NO_FAULT)
 _doom_cpu_cached_port(uart0 uart 3 PREFIX UART)
 _doom_cpu_cached_port(tp1 texel_pipeline_v1 6 DISABLED_BY ENABLE_TP1=0)
 _doom_cpu_cached_port(perf arty_perf 5)
-_doom_cpu_cached_port(lcd pico_lcd 4 ENABLED_BY ENABLE_LCD=1)
+_doom_cpu_cached_port(lcd pico_lcd 4 ENABLED_BY ENABLE_LCD=1 IMPLEMENTATION arty_lcd)
 
 # Both cached variants share the same physical layout. The optional LCD
 # has a reserved address, which decodes as a hole when disabled.

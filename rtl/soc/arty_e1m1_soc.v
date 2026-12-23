@@ -148,14 +148,15 @@ module arty_e1m1_soc
 
     // One synchronous 16 KiB boot store. A literal load wins over a fetch.
     // A trap or redirect to ROM must drain stale DDR responses first.
-    reg [31 : 0] boot[0 : 4095];
-    initial
-        $readmemh("boot.mem", boot);
-    reg [31 : 0] boot_word;
+    wire [31 : 0] boot_word;
     reg boot_response, boot_mapped;
     wire literal = offered && rom;
     wire boot_ready = !literal && filling == 0;
     wire take_boot = fetching && !code && boot_ready;
+    arty_boot_rom boot_rom(.clk(clk),
+                           .read(literal || take_boot),
+                           .address(literal ? address[13 : 2] : pc[13 : 2]),
+                           .data(boot_word));
     assign fetch_ready = !reset && (!fetching || (code ? i_ready : boot_ready));
     always @(posedge clk)
     begin
@@ -179,8 +180,6 @@ module arty_e1m1_soc
             instruction_valid <= boot_response || i_response;
             instruction <= i_response ? i_data : boot_mapped ? boot_word : 0;
         end
-        if (literal || take_boot)
-            boot_word <= boot[literal ? address[13 : 2] : pc[13 : 2]];
     end
 
     wire local_response, uart_response, uart_ready;
@@ -194,13 +193,15 @@ module arty_e1m1_soc
         early_response <=
             !reset && ((early && early_scratch) || (offered && scratch));
     assign local_response = early_response;
-    sram #(.WORDS(16384))
+    localparam integer SCRATCH_WORDS = ((~SRAM0_MASK) >> 2) + 1;
+    localparam integer SCRATCH_MSB = $clog2(SCRATCH_WORDS) + 1;
+    sram #(.WORDS(SCRATCH_WORDS))
         scratchpad(.clk(clk),
                    .reset(reset),
                    .req_valid(!offered || scratch),
                    .req_write(offered && write),
-                   .word_address(offered ? address[15 : 2]
-                                         : data_address[15 : 2]),
+                   .word_address(offered ? address[SCRATCH_MSB : 2]
+                                         : data_address[SCRATCH_MSB : 2]),
                    .req_mask(offered ? mask : 4'hf),
                    .req_data(data),
                    .rsp_valid(unused_scratch_response),

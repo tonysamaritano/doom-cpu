@@ -7,8 +7,6 @@ block()
     list(FILTER soc INCLUDE REGEX "/arty_e1m1_soc[.]v$")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${soc}")
     file(READ "${soc}" rtl)
-    # The boot word is arbitrary. Keep the real read arbitration and reply mux.
-    string(REGEX REPLACE "initial[ \n\r\t]+[$]readmemh[(][^;]*;" "" rtl "${rtl}")
     string(REGEX REPLACE "\nendmodule[ \t\r\n]*$" "" body "${rtl}")
     if(body STREQUAL rtl OR body MATCHES "endmodule")
         message(FATAL_ERROR "Expected a single arty_e1m1_soc module ending in endmodule")
@@ -34,7 +32,7 @@ endmodule
     list(
         FILTER cells
         INCLUDE
-        REGEX "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf)[.]v$"
+        REGEX "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf|arty_boot_rom)[.]v$"
     )
     list(TRANSFORM model_INCLUDE_DIRS PREPEND "-I")
     list(TRANSFORM model_DEFINES PREPEND "-D")
@@ -67,12 +65,13 @@ select -assert-count 4 *sram*/r:SIZE=${words} *sram*/r:WIDTH=8 %i
 blackbox *sram*
 flatten
 select -assert-count 1 c:processor.core
-expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf
-cutpoint w:boot_word
+expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf c:boot_rom
 cd arty_e1m1_soc
 connect -nounset -set f_lcd 1'b${lcd}
 connect -nounset -set f_can_fault processor.core.dmem_req_can_fault
 connect -nounset -set f_fetch cache.i_valid
+connect -nounset -set f_boot boot_rom.read
+connect -nounset -set f_word boot_rom.address
 connect -nounset -set f_ddr cache.d_valid
 connect -nounset -set f_sram scratchpad.req_valid
 connect -nounset -set f_scratch_word scratchpad.word_address

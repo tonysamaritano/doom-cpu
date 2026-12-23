@@ -5,7 +5,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/ArtyReset.cmake")
 doom_cpu_add_rtl_block(
     NAME arty_reset_test
     SOURCES "../../tests/rtl/arty_reset/arty_reset_test.v"
-    DEPENDS arty_reset arty_cached_system
+    DEPENDS arty_reset arty_cached_system arty_lcd
 )
 doom_cpu_add_design(NAME arty_reset_test ROOT arty_reset_test TOP arty_reset_test HDL verilog-2005)
 doom_cpu_add_design_config(
