@@ -1,36 +1,45 @@
 // Digilent Arty A7. Only the clock, reset, USB UART and four LEDs cross
-// this boundary. The firmware sees the normal RD32I base memory map.
+// this boundary. The selected SoC profile owns the firmware memory map.
 module arty_a7
     #(parameter integer ENABLE_UART0 = 0, ENABLE_SRAM0 = 0, ENABLE_ROM0 = 0,
       parameter [31 : 0] ROM0_BASE = 0, ROM0_MASK = 0, UART0_BASE = 0,
                          UART0_MASK = 0, SRAM0_BASE = 0, SRAM0_MASK = 0,
+      parameter integer ENABLE_TP1 = 0,
+      parameter [31 : 0] TP1_BASE = 0, TP1_MASK = 0,
       parameter integer CLOCK_MHZ = 25)
     (input wire clk100, reset_n, rx,
      output wire tx,
      output wire [3 : 0] led);
-    // A power-of-two divider keeps the simulation model and PLL in step.
-    localparam integer DIVIDE = 100 / CLOCK_MHZ;
+    // From the 100 MHz oscillator, divide the PLL VCO by 20 for 50..75
+    // MHz in 5 MHz steps. Use 1000/40 for 25 MHz and 1300/25 for 52 MHz.
+    // This keeps the VCO within the Artix-7 -1 limit of 800..1600 MHz.
+    localparam integer PLL_DIVIDE = CLOCK_MHZ == 25   ? 40
+                                    : CLOCK_MHZ == 52 ? 25
+                                                      : 20;
+    localparam integer PLL_MULT = CLOCK_MHZ * PLL_DIVIDE / 100;
     generate
-        if (DIVIDE < 2 || (DIVIDE & (DIVIDE - 1)) != 0 ||
-            DIVIDE * CLOCK_MHZ != 100)
+        if ((CLOCK_MHZ != 25 && (CLOCK_MHZ < 50 || CLOCK_MHZ > 75)) ||
+            100 * PLL_MULT != CLOCK_MHZ * PLL_DIVIDE)
         begin : invalid_clock
             unsupported_arty_clock invalid();
         end
     endgenerate
     wire clk, locked;
 `ifdef VERILATOR
-    // Frequency model only. Analog lock and clock routing need a board test.
-    reg [$clog2(DIVIDE) - 1 : 0] phase = 0;
-    always @(posedge clk100)
-        phase <= phase + 1'b1;
-    assign clk = phase[$clog2(DIVIDE) - 1];
+    // Advance a half-cycle on the input at each edge. The same PLL ratio
+    // gives the exact mean frequency with edges quantized to 5 ns.
+    // Analog lock and clock routing still need a board test.
+    integer phase = 0;
+    always @(posedge clk100 or negedge clk100)
+        phase <= (phase + PLL_MULT) % (2 * PLL_DIVIDE);
+    assign clk = phase >= PLL_DIVIDE;
     assign locked = 1'b1;
 `else
     wire feedback, pll_clk;
     PLLE2_BASE #(.CLKIN1_PERIOD(10.0),
                  .DIVCLK_DIVIDE(1),
-                 .CLKFBOUT_MULT(10),
-                 .CLKOUT0_DIVIDE(10 * DIVIDE))
+                 .CLKFBOUT_MULT(PLL_MULT),
+                 .CLKOUT0_DIVIDE(PLL_DIVIDE))
         pll(.CLKIN1(clk100),
             .CLKFBIN(feedback),
             .CLKFBOUT(feedback),
@@ -67,6 +76,9 @@ module arty_a7
     wire halted, serial_tx;
     risc_doom_soc #(.ENABLE_UART0(ENABLE_UART0),
                     .ENABLE_SRAM0(ENABLE_SRAM0),
+                    .ENABLE_TP1(ENABLE_TP1),
+                    .TP1_BASE(TP1_BASE),
+                    .TP1_MASK(TP1_MASK),
                     .ENABLE_ROM0(ENABLE_ROM0),
                     .ROM0_BASE(ROM0_BASE),
                     .ROM0_MASK(ROM0_MASK),

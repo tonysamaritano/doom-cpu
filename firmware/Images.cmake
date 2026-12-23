@@ -16,8 +16,35 @@ doom_cpu_add_firmware_image(
     STARTUP OWN
     CONSOLE UART_TX
     SOURCES examples/uart-echo/main.S
+    ASM_INCLUDES examples/uart-echo/console.inc
     TEST_CASE firmware.uart-echo
     EXPECTED_LINE "OK"
+)
+
+doom_cpu_add_firmware_image(
+    uart-echo-rd32imd
+    PROFILE rd32imd-arty
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES examples/uart-echo/rd32imd.S
+    ASM_INCLUDES examples/uart-echo/console.inc
+)
+
+doom_cpu_add_firmware_image(
+    arty-pixels
+    PROFILE rd32imd-arty
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES examples/arty-pixels/main.S
+)
+
+doom_cpu_add_firmware_image(
+    arty-tp1
+    PROFILE rd32imd-arty-tp1
+    STARTUP CRT0
+    OPTIMIZATION Oz
+    SOURCES examples/arty-tp1/main.c
+    C_OPTIONS "-I${CMAKE_CURRENT_LIST_DIR}/platforms/tp1" "-I${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
 )
 
 if(BUILD_TESTING)

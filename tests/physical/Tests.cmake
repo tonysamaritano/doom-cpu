@@ -4,6 +4,10 @@ add_test(
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_arty.py"
 )
 add_test(
+    NAME arty_a7.pixels_host
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_pixels.py"
+)
+add_test(
     NAME ddr3_host.protocol
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_ddr3.py"
 )

@@ -1,24 +1,33 @@
 #include "../peripheral_test.h"
 #include "Varty_a7.h"
+#include <cstdint>
 
 namespace
 {
 // The terminal sees the board pins. Derive its timing independently of the
 // clock divider and UART parameters in the FPGA.
-constexpr unsigned clock_hz = 100'000'000;
-constexpr unsigned bit_ticks = (clock_hz + 115200 / 2) / 115200;
-constexpr unsigned ms = clock_hz / 1000;
+constexpr unsigned oscillator_mhz = 100;
+constexpr unsigned bit_ticks =
+    (oscillator_mhz * 1'000'000 + 115200 / 2) / 115200;
+// The reset LED measures the internal clock independently of the UART. Allow
+// one internal period for the phase of the first sample of the reset button.
+constexpr unsigned release_ticks =
+    ((1u << 17) + 2) * oscillator_mhz / TEST_CLOCK_MHZ;
+constexpr unsigned period_ticks =
+    (oscillator_mhz + TEST_CLOCK_MHZ - 1) / TEST_CLOCK_MHZ;
 constexpr unsigned tx_seen = 2, halted = 4, reset = 8;
 
 class Board
 {
     VerilatedContext context;
+    std::uint64_t elapsed_ticks = 0;
 
   public:
     Varty_a7 dut{&context};
 
     void run(unsigned ticks)
     {
+        elapsed_ticks += ticks;
         while (ticks--)
         {
             dut.clk100 = 0;
@@ -38,18 +47,20 @@ class Board
         }
     }
 
-    void expect_start()
+    std::uint64_t expect_start(unsigned timeout = 10 * bit_ticks)
     {
-        for (unsigned i = 0; i < 10 * bit_ticks && dut.tx; ++i)
+        for (unsigned i = 0; i < timeout && dut.tx; ++i)
             run(1);
         check(!dut.tx, "timed out waiting for TX");
+        const auto start = elapsed_ticks;
         run(bit_ticks / 2);
         check(!dut.tx, "short start bit");
+        return start;
     }
 
-    void expect(unsigned byte)
+    std::uint64_t expect(unsigned byte, unsigned timeout = 10 * bit_ticks)
     {
-        expect_start();
+        const auto start = expect_start(timeout);
         unsigned received = 0;
         for (unsigned i = 0; i < 8; ++i)
         {
@@ -59,6 +70,7 @@ class Board
         run(bit_ticks);
         check(dut.tx, "missing TX stop bit");
         check(received == byte, "unexpected UART byte");
+        return start;
     }
 
     void idle()
@@ -71,17 +83,22 @@ class Board
         }
     }
 
-    void boot()
+    void release_reset()
     {
         dut.reset_n = 1;
         run(64);
-        held_reset(4 * ms);
-        for (unsigned i = 0; i < 3 * ms && (dut.led & reset); ++i)
+        held_reset(release_ticks - period_ticks - 64);
+        for (unsigned i = 0; i < 2 * period_ticks && (dut.led & reset); ++i)
         {
             check(dut.tx && !(dut.led & tx_seen), "TX before reset release");
             run(1);
         }
         check(!(dut.led & reset), "reset did not release");
+    }
+
+    void boot()
+    {
+        release_reset();
         expect('O');
         expect('K');
         expect('\n');
@@ -101,12 +118,9 @@ class Board
         dut.rx = 1;
     }
 };
-} // namespace
 
-int main()
+void test_echo(Board &board)
 {
-    Board board;
-    board.dut.rx = 1;
     board.boot();
     board.send('?');
     board.expect('O');
@@ -124,10 +138,97 @@ int main()
     board.dut.reset_n = 0;
     board.run(64);
     // A held button must inhibit boot beyond the release delay.
-    board.held_reset(6 * ms);
+    board.held_reset(release_ticks + period_ticks);
     board.boot();
     board.send(0xff);
     board.expect(0xff);
     board.idle();
+}
+
+constexpr unsigned width = 320, height = 200;
+
+// Model the final SRAM contents in raster order, independently of the
+// firmware's traversal order. The one-frame commands render frame zero.
+unsigned expected_pixel(char mode, unsigned x, unsigned y, bool tp1)
+{
+    if (tp1)
+    {
+        const unsigned texel =
+            mode == 'p' ? 13 * ((x * (y + 1)) & 63) + 17 * ((y + 1) & 63) + 29
+                        : 11 * (x & 127) + 23 * (y & 127) + 31;
+        return (7 * texel + 23) & 255;
+    }
+    if (mode == 'w')
+        return x & 3;
+    if (mode == 'b')
+        return (y * width + x) & 255;
+    const unsigned texel = (13 * (x + 3 * y) + 17) & 255;
+    return texel < 32 ? 0 : (7 * texel + 23) & 255;
+}
+
+std::uint32_t frame_digest(char mode, bool tp1)
+{
+    std::uint32_t hash = 2166136261u;
+    for (unsigned y = 0; y < height; ++y)
+        for (unsigned x = 0; x < width; x += 4)
+        {
+            std::uint32_t word = 0;
+            for (unsigned lane = 0; lane < 4; ++lane)
+            {
+                const unsigned index = expected_pixel(mode, x + lane, y, tp1);
+                word |= index << (8 * lane);
+            }
+            hash = (hash ^ word) * 16777619u;
+        }
+    return hash;
+}
+
+void test_pixels(Board &board, bool tp1)
+{
+    constexpr unsigned timeout = 5'000'000 * oscillator_mhz / TEST_CLOCK_MHZ;
+    board.dut.reset_n = 0;
+    board.run(64);
+    board.release_reset();
+    board.run(12 * bit_ticks);
+    check(!(board.dut.led & tx_seen), "unsolicited pixel ROM response");
+    board.send('?');
+    // UART holds the request while startup clears BSS and seeds textures.
+    for (char byte : std::string_view(tp1 ? "TP1\n" : "PIX1\n"))
+        board.expect(byte, timeout);
+    board.idle();
+    for (char mode : std::string_view(tp1 ? "pw" : "wsbc"))
+    {
+        board.send(mode);
+        // Use the same edge on both markers. The digest and readback are
+        // outside the timed interval. Pin timestamps resolve to 10 ns.
+        const auto start = board.expect(mode, timeout);
+        const auto ticks = board.expect('.', timeout) - start;
+        board.expect(1);
+        board.expect(0);
+        const auto hash = frame_digest(mode, tp1);
+        for (unsigned i = 0; i < 4; ++i)
+            board.expect((hash >> (8 * i)) & 255, timeout);
+        board.idle();
+        const auto cycles =
+            (ticks * TEST_CLOCK_MHZ + oscillator_mhz / 2) / oscillator_mhz;
+        std::cout << mode << "  " << ticks << " oscillator ticks, " << cycles
+                  << " cycles, " << double(cycles) / (width * height)
+                  << " cycles/pixel\n";
+    }
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    Board board;
+    board.dut.rx = 1;
+    if (argc == 1 && TEST_TP1)
+        test_pixels(board, true);
+    else if (argc == 1)
+        test_echo(board);
+    else if (!TEST_TP1 && argc == 2 && std::string_view(argv[1]) == "pixels")
+        test_pixels(board, false);
+    else
+        check(false, "usage: arty_a7_test [pixels]");
     board.dut.final();
 }

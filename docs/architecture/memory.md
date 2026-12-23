@@ -69,6 +69,7 @@ The sections above describe the default selection of every `RISC_DOOM_UARCH_*` k
 | `fetch=serial` | One instruction slot. Every response enters the buffer, and fetch waits one idle cycle after decode takes or discards it. Independent instructions retire four clocks apart. |
 | `forwarding=none` | Decode stalls while EX, MEM, the completion queue or WB holds a writer of a source register, then reads the register file after the writeback edge. No operand is deferred to a load slot. |
 | `load_bypass=registered` | The LSU captures every response and offers completion on the following cycle. |
+| `load_use=interlocked` | Decode waits for a pending load when it is the youngest writer of a source. With forwarding enabled and one-cycle SRAM, the immediate consumer takes one extra cycle. Independent loads and stores can still issue on successive clocks. |
 | `lsu_offer=registered` | An idle LSU registers a legal request and offers it to the bus on the next cycle. Issue is still acknowledged only when the bus accepts it. |
 | `redirect_offer=next-cycle` | A redirect records its target, and fetch offers it on the following cycle. |
 | `multiplier=radix2` | Multiplication adds one partial product per iteration and registers its result on the 33rd clock, like division. |

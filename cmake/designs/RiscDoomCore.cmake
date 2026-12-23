@@ -77,6 +77,12 @@ doom_cpu_add_core_microarch(
     DEFAULT response-edge
 )
 doom_cpu_add_core_microarch(
+    load_use
+    DEFINE RISC_DOOM_UARCH_LOAD_USE
+    VALUES interlocked deferred
+    DEFAULT deferred
+)
+doom_cpu_add_core_microarch(
     lsu_offer
     DEFINE RISC_DOOM_UARCH_LSU_OFFER
     VALUES registered issue-edge

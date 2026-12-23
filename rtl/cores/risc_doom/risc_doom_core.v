@@ -555,9 +555,22 @@ module risc_doom_core
     endgenerate
     assign x_operand_a = x_defer_a ? load_result : x_lhs;
     assign x_operand_b = x_defer_b ? load_result : x_rhs;
-    wire m_load_issued =
-             m_class == `RD_CLASS_LOAD && dmem_req_valid && dmem_req_ready;
-
+    // A deferred operand can use the LSU reply directly in EX. Interlocking
+    // instead holds only a dependent instruction in decode until the result
+    // can be forwarded there, keeping the response off the EX result path.
+    localparam LOAD_USE = `RISC_DOOM_UARCH_LOAD_USE;
+    wire m_defer_load;
+    generate
+        if (LOAD_USE != 0)
+        begin : deferred_load_use
+            assign m_defer_load = m_class == `RD_CLASS_LOAD && dmem_req_valid &&
+                                  dmem_req_ready;
+        end
+        else
+        begin : interlocked_load_use
+            assign m_defer_load = 1'b0;
+        end
+    endgenerate
     localparam FORWARDING = `RISC_DOOM_UARCH_FORWARDING;
     wire [33 : 0] lhs, rhs;
     generate
@@ -579,8 +592,7 @@ module risc_doom_core
                     slot = q_head;
                     for (age = 0; age < DATA_OUTSTANDING; age = age + 1)
                     begin
-                        if (source != 0 && q_pending[slot] &&
-                            q_rd[slot] == source)
+                        if (q_pending[slot] && q_rd[slot] == source)
                         begin
                             if (q_memory[slot])
                                 operand = {1'b0,
@@ -592,19 +604,23 @@ module risc_doom_core
                         end
                         slot = next_slot(slot);
                     end
-                    if (source != 0 && m_valid && m_rd == source)
-                        operand = {m_load_issued,
-                                   !(m_integer_ready || m_load_issued),
+                    if (m_valid && m_rd == source)
+                        operand = {m_defer_load,
+                                   !(m_integer_ready || m_defer_load),
                                    m_integer_value};
                     if (DEEP_SLOTS != 0 && pending_divide)
                         operand = {1'b0, 1'b1, 32'b0};
-                    if (source != 0 && x_valid && x_rd == source)
+                    if (x_valid && x_rd == source)
                         operand = {1'b0, !(x_early_result && x_operands_ready),
                                    x_value};
                 end
             endfunction
-            assign lhs = operand(source_a, d_lhs, deep_pending_a);
-            assign rhs = operand(source_b, d_rhs, deep_pending_b);
+            // Match register fields in parallel with opcode decode. An unused
+            // source or r0 takes the register file value without a dependency.
+            assign lhs = source_a != 0 ? operand(d_rs1, d_lhs, deep_pending_a)
+                                       : {2'b0, d_lhs};
+            assign rhs = source_b != 0 ? operand(d_rs2, d_rhs, deep_pending_b)
+                                       : {2'b0, d_rhs};
         end
         else
         begin : without_forwarding
@@ -705,8 +721,11 @@ module risc_doom_core
                 !x_ready && (x_prediction_sent || predict_backward);
             if (x_ready)
             begin
+                // A hazard inserts a bubble. Only validity needs the interlock
+                // decision; decode retries the same instruction on the next
+                // edge.
                 x_valid <= d_valid && !hazard;
-                if (d_valid && !hazard)
+                if (d_valid)
                 begin
                     x_pc <= d_pc;
                     x_rd <= d_writes ? d_rd : 5'd0;

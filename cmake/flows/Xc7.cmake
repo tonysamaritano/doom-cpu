@@ -32,8 +32,8 @@ function(doom_cpu_add_xc7_synthesis target)
     doom_cpu_prepare_yosys_sources("${out}" design)
     if(SYNTH_ROM)
         get_target_property(profile ${SYNTH_ROM} DOOM_CPU_CONFIG)
-        if(NOT profile STREQUAL SYNTH_CONFIG)
-            message(FATAL_ERROR "${SYNTH_ROM} targets ${profile}, expected ${SYNTH_CONFIG}")
+        if(NOT profile STREQUAL design_ROM_PROFILE)
+            message(FATAL_ERROR "${SYNTH_ROM} targets ${profile}, expected ${design_ROM_PROFILE}")
         endif()
         get_target_property(mem ${SYNTH_ROM} DOOM_CPU_MEM)
         list(
@@ -104,12 +104,28 @@ function(
     file(MAKE_DIRECTORY "${out}")
     get_target_property(netlist ${synthesis} DOOM_CPU_NETLIST)
     cmake_path(ABSOLUTE_PATH xdc)
-    cmake_parse_arguments(PARSE_ARGV 5 ROUTE "" "EXTRA_XDC;VERIFY_IO;SEED" "")
+    cmake_parse_arguments(
+        PARSE_ARGV 5
+        ROUTE
+        "ALT_ROUTER_WEIGHTS"
+        "EXTRA_XDC;VERIFY_IO;SEED;TIMING_WEIGHT;CRITICALITY_EXPONENT"
+        ""
+    )
     if(ROUTE_UNPARSED_ARGUMENTS OR ROUTE_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid XC7 route declaration for '${target}'")
     endif()
+    set(placement "")
     if(DEFINED ROUTE_SEED)
-        set(seed --seed "${ROUTE_SEED}")
+        list(APPEND placement --seed "${ROUTE_SEED}")
+    endif()
+    if(DEFINED ROUTE_TIMING_WEIGHT)
+        list(APPEND placement --placer-heap-timingweight "${ROUTE_TIMING_WEIGHT}")
+    endif()
+    if(DEFINED ROUTE_CRITICALITY_EXPONENT)
+        list(APPEND placement --placer-heap-critexp "${ROUTE_CRITICALITY_EXPONENT}")
+    endif()
+    if(ROUTE_ALT_ROUTER_WEIGHTS)
+        list(APPEND placement --router2-alt-weights)
     endif()
     if(ROUTE_VERIFY_IO)
         cmake_path(ABSOLUTE_PATH ROUTE_VERIFY_IO)
@@ -130,8 +146,8 @@ function(
     add_custom_command(
         OUTPUT "${out}/design.fasm" "${out}/route.json" "${out}/route.log"
         COMMAND
-            "${bin}/nextpnr-xilinx" ${seed} --device "${part}" --json "${netlist}" --freq "${mhz}"
-            -o "xdc=${xdc}" -o fasm=design.fasm --report route.json --log route.log --quiet
+            "${bin}/nextpnr-xilinx" ${placement} --device "${part}" --json "${netlist}" --freq
+            "${mhz}" -o "xdc=${xdc}" -o fasm=design.fasm --report route.json --log route.log --quiet
         WORKING_DIRECTORY "${out}"
         DEPENDS openxc7 ${synthesis} "${netlist}" "${xdc}" "${SOURCE_DIR}/BUILD-INFO.json"
         VERBATIM

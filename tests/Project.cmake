@@ -24,7 +24,8 @@ add_custom_target(
     check-arty-a7
     COMMAND
         "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-        --no-tests=error -R "^(arty_a7[.]|(rtl[.])?firmware[.]uart-echo$)"
+        --no-tests=error -R
+        "^(arty_a7[.](boot|lights|rom|packaging)|(rtl[.])?firmware[.]uart-echo)$"
     DEPENDS
         arty-a7-lights-sim
         arty-a7-lights-synth
@@ -32,6 +33,71 @@ add_custom_target(
         arty-a7-synth
         rd32-interpreter
         rd32i-sim
+    USES_TERMINAL
+    VERBATIM
+)
+
+get_property(arty_core GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-arty.CORE)
+add_custom_target(
+    check-arty-a7-rd32imd
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R
+        "^(arty_a7[.](rd32imd-arty[.]boot|rom|packaging)$|risc_doom[.]core[.]${arty_core}[.])"
+    DEPENDS
+        arty-a7-rd32imd-sim
+        arty-a7-rd32imd-synth
+        risc-doom-core-${arty_core}-sim
+        risc-doom-core-${arty_core}-proof
+    USES_TERMINAL
+    VERBATIM
+)
+
+# Both 65 MHz applications use the same board model. The working directory
+# selects the ROM loaded by $readmemh at startup.
+block()
+    ExternalProject_Get_Property(arty-a7-rd32imd-sim BINARY_DIR)
+    get_target_property(mem arty-a7-pixels-rom DOOM_CPU_MEM)
+    cmake_path(GET mem PARENT_PATH rom_dir)
+    add_test(
+        NAME arty_a7.pixels
+        COMMAND "${BINARY_DIR}/tests/arty_a7_test" pixels
+        WORKING_DIRECTORY "${rom_dir}"
+    )
+    set_tests_properties(arty_a7.pixels PROPERTIES LABELS rtl-firmware)
+    add_dependencies(rtl-firmware-test-inputs arty-a7-pixels-rom arty-a7-rd32imd-sim)
+endblock()
+add_custom_target(
+    check-arty-a7-pixels
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R
+        "^(arty_a7[.](pixels|pixels_host|rom|packaging)$|risc_doom[.]core[.]${arty_core}[.])"
+    DEPENDS
+        arty-a7-rd32imd-sim
+        arty-a7-pixels-rom
+        arty-a7-pixels-synth
+        risc-doom-core-${arty_core}-sim
+        risc-doom-core-${arty_core}-proof
+    USES_TERMINAL
+    VERBATIM
+)
+
+add_custom_target(
+    check-arty-a7-tp1
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R
+        "^(arty_a7[.](rd32imd-arty-tp1(-25)?[.]boot|pixels_host|rom|packaging)$|risc_doom[.]core[.]${arty_core}[.]|texel_pipeline_v1[.]|soc[.]profiles$)"
+    DEPENDS
+        arty-a7-tp1-sim
+        arty-a7-tp1-synth
+        arty-a7-tp1-25-sim
+        arty-a7-tp1-25-synth
+        risc-doom-core-${arty_core}-sim
+        risc-doom-core-${arty_core}-proof
+        texel-pipeline-v1-sim
+        texel-pipeline-v1-proof
     USES_TERMINAL
     VERBATIM
 )
@@ -203,7 +269,8 @@ string(
     CONCAT host_tests
     "^("
     "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
-    "arty_a7[.](rom|packaging)$|ddr3_host[.]|texel_pipeline[.]register_map|synthesis[.]memory_macro[.]|"
+    "arty_a7[.](rom|packaging|pixels_host)$|ddr3_host[.]|texel_pipeline[.]register_map|"
+    "synthesis[.]memory_macro[.]|"
     "physical[.]|toolchain[.]configure-recovery|viewer[.])"
 )
 add_custom_target(

@@ -10,7 +10,14 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
-IMAGES = {"lights": "arty-a7-100t-lights", "cpu": "arty-a7-100t", "ddr3": "arty-a7-100t-ddr3"}
+IMAGES = {
+    "lights": "arty-a7-100t-lights",
+    "cpu": "arty-a7-100t",
+    "rd32imd": "arty-a7-100t-rd32imd",
+    "pixels": "arty-a7-100t-pixels",
+    "tp1": "arty-a7-100t-tp1",
+    "ddr3": "arty-a7-100t-ddr3",
+}
 
 
 def loader(*args):
@@ -95,6 +102,7 @@ def exchange(port, request, expected):
 
 
 def check_uart(port, image, *, extended=False):
+    cpu = image in ("cpu", "rd32imd")
     # Opening the terminal may reset the CPU through JP2. Discard any startup
     # banner and ask the running image to identify itself.
     time.sleep(0.15)
@@ -103,24 +111,24 @@ def check_uart(port, image, *, extended=False):
         # Wait for the whole three-byte response before sending the next
         # block. The CPU has a single RX holding register and no flow control.
         block = bytes(range(256))
-        if image == "cpu":
+        if cpu:
             block = block.replace(b"?", b"")
             rounds = 64
         else:
             rounds = 16
         for _ in range(rounds):
-            if image == "cpu":
+            if cpu:
                 exchange(port, b"?", b"OK\n")
             exchange(port, block, block)
             block = block[::-1]
         time.sleep(0.05)
         if port.in_waiting:
             raise RuntimeError(f"{image} returned extra UART data on {port.name}")
-        checks = f" and {rounds} SRAM checks" if image == "cpu" else ""
+        checks = f" and {rounds} SRAM checks" if cpu else ""
         print(f"{image} verified {rounds * len(block)} echoed bytes{checks} after reopening UART")
     else:
         for byte in (b"?", b"\x00", b"\xa5", b"\x5a", b"\xff", b"?"):
-            expected = b"OK\n" if image == "cpu" and byte == b"?" else byte
+            expected = b"OK\n" if cpu and byte == b"?" else byte
             exchange(port, byte, expected)
         print(f"{image} passed USB UART at 115200 8N1 on {port.name}")
 
@@ -136,6 +144,9 @@ def run(args):
     images = ["lights", "cpu"] if args.mode == "all" else [args.mode]
     check = {
         "lights": "check-arty-a7-lights",
+        "rd32imd": "check-arty-a7-rd32imd",
+        "pixels": "check-arty-a7-pixels",
+        "tp1": "check-arty-a7-tp1",
         "ddr3": "check-arty-a7-ddr3",
     }.get(args.mode, "check-arty-a7")
     subprocess.run(
@@ -173,13 +184,18 @@ def run(args):
         else:
             raise RuntimeError("Cannot identify UART B. Check the serial driver or specify --port.")
         with Serial(path, 115200, timeout=1, write_timeout=1, exclusive=True) as port:
+            if image in ("pixels", "tp1"):
+                import pixels
+
+                pixels.run(port, args.trials, tp1=image == "tp1")
+                return
             if image == "ddr3":
                 import ddr3
 
                 ddr3.run(port, args.trials)
                 return
             check_uart(port, image)
-            if args.mode == "all":
+            if args.mode in ("all", "rd32imd"):
                 port.close()
                 port.open()
                 check_uart(port, image, extended=True)
@@ -194,14 +210,17 @@ if __name__ == "__main__":
         choices=["detect", *IMAGES, "all"],
         default="detect",
         nargs="?",
-        help="all runs lights and CPU. ddr3 separately overwrites volatile DDR3L",
+        help="all runs lights and CPU. tp1 runs the 25 MHz RD32IMD and TP1 benchmark. "
+        "ddr3 separately overwrites volatile DDR3L",
     )
     parser.add_argument("--serial", help="exact USB serial of a confirmed Arty A7-100T")
     parser.add_argument("--port", help="UART B device on the same USB serial")
-    parser.add_argument("--trials", type=int, help="full DDR3 test repetitions (default 3)")
+    parser.add_argument(
+        "--trials", type=int, help="repetitions per CPU or TP1 pixel mode or DDR3 test (default 3)"
+    )
     args = parser.parse_args()
-    if args.trials is not None and (args.mode != "ddr3" or args.trials < 1):
-        parser.error("--trials requires ddr3 mode and a positive integer")
+    if args.trials is not None and (args.mode not in ("pixels", "tp1", "ddr3") or args.trials < 1):
+        parser.error("--trials requires pixels, tp1 or ddr3 mode and a positive integer")
     try:
         run(args)
     except (OSError, ImportError, RuntimeError, subprocess.SubprocessError) as error:
