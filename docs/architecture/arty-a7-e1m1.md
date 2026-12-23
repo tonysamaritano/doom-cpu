@@ -31,7 +31,7 @@ cmake --build --preset default --target check-arty-e1m1-small-cache
 cmake --build --preset default --target arty-a7-100t-e1m1
 ```
 
-The short check covers the cache with unrelated clocks and stalls, ROM handshake, host protocol, board lint, synthesis and existing CPU and TP1 proofs. The long check sends a corrupted image, checks rejection, loads the smoke program and reads its frame over the simulated UART. The game test runs both the CPU and TP1 guests. It preloads the DDR model and starts at the guest entry point to skip the multi-megabyte serial upload. Both must match the native frame. The TP1 run also requires accelerator writes to SRAM. The small-cache test repeats that game with an 8 KiB instruction cache. The final target routes and verifies the bitstream.
+The short check covers both bridges with unrelated clocks, stalls and resets, ROM handshake, host protocol, board lint, synthesis and the CPU, FIFO and TP1 proofs. The [FIFO proof](../../tests/rtl/async_fifo/Proof.cmake) checks ordering, capacity and shared reset with independent clocks. Build `async-fifo-proof` to run it separately. The long check sends a corrupted image, checks rejection, loads the smoke program and reads its frame over the simulated UART. The game test runs both the CPU and TP1 guests. It preloads the DDR model and starts at the guest entry point to skip the multi-megabyte serial upload. Both must match the native frame. The TP1 run also requires accelerator writes to SRAM. The small-cache test repeats that game with an 8 KiB instruction cache. The final target routes and verifies the bitstream.
 
 The guest checks `gametic == 1`, episode 1, map 1 and active level play with demo playback disabled. The native run uses the software renderer with the same `-warp 1 1 -skill 3` settings. Its frame SHA-256 is pinned in [CheckE1M1.cmake](../../firmware/examples/doomgeneric/CheckE1M1.cmake). The [board renderer adapter](../../firmware/examples/doomgeneric/e1m1_tp1.c) stages source texels, full 64×64 flats, light tables and descriptors in local graphics RAM. Each pool waits for completion before reusing live slots. Software retains access for drawing and readback. The guest fences outstanding work before reporting completion.
 
@@ -50,9 +50,33 @@ The guest checks `gametic == 1`, episode 1, map 1 and active level play with dem
 
 The [linker views](../../cmake/designs/ArtyE1M1Map.cmake) describe two programs on one [SoC](../../rtl/soc/arty_e1m1_soc.v). The ROM treats the application region as writable. The application treats it as immutable. A data store does not invalidate an instruction line, so code must remain unchanged from launch until reset.
 
-The CPU has separate 64 KiB instruction and 32 KiB data caches. A miss transfers a stable request across clocks and issues four consecutive 128-bit DDR reads for a 64-byte cache line. Ordered replies fill the cache via its memory-clock port. A synchronized acknowledgement publishes the line and permits replay. The data cache writes through with byte enables. Cache hits and refills are counted independently of retirement, including speculative instruction requests.
+The `rd32imd-arty-ddr` core keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. The SoC counts accepted cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to ROM.
 
-The [graphics bridge](../../rtl/soc/arty_graphics.v) transfers one ordered CPU access at a time. TP1 and graphics SRAM run together at 25 MHz. The CPU scratch RAM and caches stay outside that arbitration path. The [DDR controller](arty-a7-ddr3.md) runs at 83⅓ MHz with a 333⅓ MHz memory clock. The route gate checks every reported clock and requires bounded CPU-to-memory and CPU-to-graphics crossings in both directions. Timing estimates alone cannot establish metastability margins, DDR eye width or board stability across operating conditions.
+### CPU data accesses
+
+Scratch and DDR loads can start on the edge that accepts the CPU request. The scratch RAM and idle data bank sample the address early. Only an accepted request can produce a reply. A DDR load that arrives during tag clear or a store update waits in the registered request slot. Stores always use that slot.
+
+The SoC can replace the slot when a registered peripheral reply moves into the CPU response register. The CPU sees that reply one clock later. The LSU checks alignment before issue. Only scratch, graphics SRAM and the full 256 MiB DDR window guarantee success for every legal access. The decoder uses the configured base of each window. TP1 registers, the other peripherals, ROM and unmapped addresses remain serialized until the core checks their replies.
+
+The [data-port test ROM](../../tests/firmware/arty_data.S) runs on the boot model in `check-arty-e1m1`. It checks paired loads, masked stores followed by reads, a busy data cache and reset during a refill. It also checks the fault address, cause and PC and verifies that a younger store cannot change scratch. To rerun just this test after building the model and test ROM, use `ctest --preset default -R '^arty_e1m1[.]data$'`.
+
+### DDR ordering
+
+The CPU has separate 64 KiB instruction and 32 KiB data caches. A store completes for the CPU when it enters the same 16-entry [queue](../../rtl/memory/arty_cache.v) used for both banks’ refills. A data hit updates the selected bytes through the CPU port before another lookup. A store miss leaves the resident line alone. A later miss, including the first instruction fetch after loading an image, must follow older stores through DDR. A data hit can finish while its write is still queued.
+
+The [DDR request logic](../../rtl/memory/arty_cache_ddr.v) holds one command in an output register and tracks up to 16 outstanding beat replies in order. A line read issues four consecutive 128-bit requests. Only read replies write the selected bank. One refill owns that bank until the last beat is written and the completion toggle crosses back to the CPU. The CPU can continue posting stores during an instruction refill. Shared cold reset cancels queued work, clears both caches and restarts DDR calibration. The loader must reload the image.
+
+### Graphics ordering
+
+TP1 and graphics SRAM run together at 25 MHz. The [graphics bridge](../../rtl/soc/arty_graphics.v) sends CPU accesses to both through a single 16-entry FIFO. An output register holds a request while TP1 is stalled. A successful store response means the FIFO accepted the write. Earlier staging writes reach SRAM before the following GO can start.
+
+Reads enter the same queue and block younger CPU accesses until their reply returns. A framebuffer read sees earlier CPU writes. A STATUS read can still report busy while TP1 draws. Poll until busy clears before reusing staging memory or reading completed pixels. The STATUS queue count describes TP1's internal work and excludes the bridge FIFO.
+
+The CPU and TP1 use the [same permission decoder](../../rtl/peripherals/texel/texel_pipeline_v1_access.v). Partial register accesses, undefined offsets and reads of write-only fields fault locally and never enter the FIFO. Invalid job contents remain [TP1 STATUS errors](texel-pipeline.md). Shared reset discards queued commands and replies. SRAM retains writes that already took effect.
+
+### Clock crossings
+
+The CPU scratch RAM and caches stay outside graphics arbitration. The [DDR controller](arty-a7-ddr3.md) runs at 83⅓ MHz with a 333⅓ MHz memory clock. The route gate requires crossings in both directions between the CPU and each peripheral clock. It bounds every reported crossing to the shorter clock period so successive Gray pointer changes cannot overlap in transit. Timing estimates alone cannot establish metastability margins, DDR eye width or board stability across operating conditions.
 
 ## Serial protocol and benchmark scope
 
@@ -64,7 +88,7 @@ Counters start at the first retired DDR instruction and freeze on the first coun
 
 ## Measured behavior
 
-The routed 100T build uses 100 RAMB36E1 and 18 RAMB18E1 primitives, equivalent to 109 of 135 full blocks. CPU, DDR controller and graphics clocks run at 65, 83⅓ and 25 MHz. With seed 4, the routed estimates are 71.02, 93.88 and 42.83 MHz respectively. A second placement at seed 6 also met all three targets. The board checks the first frame at the configured rates. The estimates do not qualify operation at the higher rates.
+The original two-slot 100T build used 100 RAMB36E1 and 18 RAMB18E1 primitives, equivalent to 109 of 135 full blocks. CPU, DDR controller and graphics clocks run at 65, 83⅓ and 25 MHz. With seed 4, the original routed estimates were 71.02, 93.88 and 42.83 MHz respectively. A second placement at seed 6 also met all three targets. The board checks the first frame at the configured rates. The estimates do not qualify operation at the higher rates. See [DEMO1](arty-a7-demo1.md) for the subsequent hardware measurements.
 
 ### Is instruction capacity the bottleneck?
 

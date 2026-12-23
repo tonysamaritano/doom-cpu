@@ -71,11 +71,23 @@ class FetchTest
     }
 
   private:
+    static constexpr unsigned capacity = TEST_PIPELINED ? TEST_DEPTH : 1;
+
+    void fill_window()
+    {
+        for (unsigned i = 0; i < capacity; ++i)
+            expect(tick({true, false}), "missed a free fetch credit");
+        expect(!tick({true, false}), "exceeded fetch window");
+    }
+
     void pipelined_protocol()
     {
-        scenario = "one instruction per clock";
+        scenario = "one instruction per clock with delayed memory";
         reset({});
-        take_request(0);
+        // Registered credits require one spare slot to keep issuing on
+        // every reply. At depth five this models four-cycle Arty fetches.
+        for (unsigned i = 1; i < capacity; ++i)
+            expect(tick({true, true}), "gap while filling the pipeline");
         for (uint32_t pc = 0; pc < 256; pc += 4)
         {
             Inputs inputs{true, true, {}, pc ^ 0x12345678u};
@@ -97,29 +109,47 @@ class FetchTest
         tick(target_response);
         wait_for_request(0x104u);
 
-        scenario = "two reservations absorb late returns and a decode stall";
+        scenario = "all reservations absorb late returns and a decode stall";
         reset({});
-        take_request(0);
-        take_request(4);
-        expect(!tick({true, false}), "exceeded fetch window");
-        expect(!tick({true, false, {}, 0x11u}), "returned credit too early");
-        tick({false, false, {}, 0x22u});
-        expect_output(0, 0x11u);
-        tick({false, true});
-        drive({});
-        expect_output(4, 0x22u);
-        expect(tick({true, true}), "registered credit did not return");
+        fill_window();
+        for (unsigned i = 0; i < capacity; ++i)
+            expect(!tick({true, false, {}, 0x11u + i}),
+                   "returned credit too early");
+        for (unsigned i = 0; i < capacity; ++i)
+        {
+            drive({});
+            expect_output(4 * i, 0x11u + i);
+            expect(tick({true, true}) == (i != 0),
+                   "credit did not return one cycle after consumption");
+        }
+
+        scenario = "full batches wrap through the instruction FIFO";
+        reset({});
+        std::mt19937 words(0x12345678);
+        for (unsigned batch = 0; batch < 64; ++batch)
+        {
+            fill_window();
+            for (unsigned i = 0; i < capacity; ++i)
+                tick({false, false, {}, words()});
+            for (unsigned i = 0; i < capacity; ++i)
+                tick({false, true});
+            expect(returned.empty(), "failed to drain the full batch");
+        }
 
         scenario =
             "latest redirect wins across delayed responses and held offers";
         reset({});
-        take_request(0);
-        tick({false, false}); // Hold the offer for PC 4.
+        for (unsigned i = 1; i < capacity; ++i)
+            expect(tick({true, false}), "gap before the held request");
+        tick({false, false}); // Stall the last offer across a redirect.
         tick({false, true, 0x100u});
         tick({true, true, 0x200u});
-        tick({true, true, 0x300u, 0x33u}); // Drain PC 0.
+        expect(!tick({true, true, 0x300u, 0x33u}),
+               "target used an unregistered credit");
         take_request(0x300u);
-        tick({false, true, {}, 0x44u}); // Drain the stale held PC 4.
+        // All remaining replies, including the held request, are stale.
+        for (unsigned i = 1; i < capacity; ++i)
+            tick({true, true, {}, 0x44u + i});
         tick({false, false, {}, 0x55u});
         wait_for_output(0x300u, 0x55u);
 
@@ -133,12 +163,11 @@ class FetchTest
         tick({false, false, {}, 0x22u});
         wait_for_output(0, 0x22u);
 
-        scenario = "redirect discards two buffered words and wraps PC";
+        scenario = "redirect discards a full buffer and wraps PC";
         reset({});
-        take_request(0);
-        take_request(4);
-        tick({false, false, {}, 0x11u});
-        tick({false, false, {}, 0x22u});
+        fill_window();
+        for (unsigned i = 0; i < capacity; ++i)
+            tick({false, false, {}, 0x11u + i});
         expect(tick({true, false, 0xfffffffcu}) == bool(TEST_REDIRECT_OFFER),
                "wrong offer timing with buffered words");
         if (!TEST_REDIRECT_OFFER)
@@ -271,6 +300,15 @@ class FetchTest
 
     void check_transactions(const Inputs &inputs)
     {
+        if (TEST_PIPELINED)
+        {
+            const auto used =
+                outstanding.size() + (inputs.redirect ? 0 : returned.size());
+            const bool can_offer = !inputs.redirect || TEST_REDIRECT_OFFER;
+            expect(bool(dut.req_valid) ==
+                       (held_request || (can_offer && used < capacity)),
+                   "incorrect offer for the registered fetch credits");
+        }
         if (held_request)
             expect(dut.req_valid, "stalled request lost valid");
         if (dut.req_valid)
@@ -307,8 +345,6 @@ class FetchTest
             if (inputs.req_ready)
             {
                 outstanding.push_back(request);
-                expect(outstanding.size() <= (TEST_PIPELINED ? 2u : 1u),
-                       "accepted a read without a reservation");
                 if (!request.stale)
                     next_pc = request.pc + 4u;
                 held_request.reset();
@@ -333,6 +369,10 @@ class FetchTest
                 returned.pop_front();
         }
         held_output = dut.out_valid && !inputs.out_ready;
+        expect(outstanding.size() + returned.size() +
+                       held_request.has_value() <=
+                   capacity,
+               "offered a read without a reservation");
     }
 
     void reset(Inputs inputs)

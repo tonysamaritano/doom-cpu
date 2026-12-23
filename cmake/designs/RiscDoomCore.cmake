@@ -65,6 +65,13 @@ doom_cpu_add_core_microarch(
     DEFAULT pipelined
 )
 doom_cpu_add_core_microarch(
+    fetch_depth
+    DEFINE RISC_DOOM_UARCH_FETCH_DEPTH
+    VALUES 2 ${RISC_DOOM_EXTENDED_FETCH_DEPTHS}
+    DEFAULT 2
+    REQUIRES fetch=pipelined
+)
+doom_cpu_add_core_microarch(
     forwarding
     DEFINE RISC_DOOM_UARCH_FORWARDING
     VALUES none full
@@ -141,6 +148,11 @@ doom_cpu_add_core_profile(
 )
 # Regress each knob mode against the full RD32IMD core.
 doom_cpu_add_core_ablations(rd32imd)
+doom_cpu_add_derived_core_profile(
+    rd32imd-arty-ddr
+    rd32imd-load-use-interlocked
+    MICROARCH fetch_depth=5
+)
 doom_cpu_add_derived_core_profile(
     rd32imd-pipelined-final-div19
     rd32imd

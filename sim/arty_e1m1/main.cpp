@@ -48,6 +48,8 @@ class Ddr
     // Sample the registered request and present due replies before mem_clk.
     void prepare(Soc &soc)
     {
+        if (soc.mem_reset)
+            pending = {};
         auto &reply = pending[tail];
         tail = (tail + 1) % pending.size();
         soc.rsp_valid = reply.valid;
@@ -115,7 +117,7 @@ class Board
     Soc &soc;
     const std::vector<unsigned> edges = clock_schedule();
     size_t index = 0;
-    uint64_t cycles = 0, draws = 0;
+    uint64_t cycles = 0, retired = 0, draws = 0;
     uint32_t last_pc = 0;
     bool allow_halt = false;
     static constexpr unsigned bit = UART_CLKS_PER_BIT;
@@ -149,7 +151,10 @@ class Board
             if (rising & graphics)
                 draws += soc.sim_draw;
             if ((rising & cpu) && soc.retire_valid)
+            {
+                ++retired;
                 last_pc = soc.retire_pc;
+            }
             soc.clk = (rising & cpu) != 0;
             soc.gfx_clk = (rising & graphics) != 0;
             soc.mem_clk = (rising & memory) != 0;
@@ -306,6 +311,50 @@ class Board
         reset();
     }
 
+    void check_data_port()
+    {
+        // Interrupt the first line fill before its 11-edge DDR reply.
+        // A stale response after reboot would return the wrong first word.
+        ddr.preload({0xdeadbeef});
+        for (unsigned i = 0; !ddr.reads && i < 2048; ++i)
+            tick();
+        if (!ddr.reads)
+            fail("Missing initial DDR read");
+        const auto interrupted = ddr.reads;
+        reset();
+        ddr.preload({0x10203040});
+
+        // The test ROM places adjacent scratch and warm DDR loads at
+        // 0x100..0x10c. Count accepted loads parked during tag clear and
+        // during the masked hit store's extra cache update cycle.
+        std::array<uint64_t, 4> burst{};
+        bool clear_wait = false, update_wait = false;
+        for (unsigned i = 0; !burst.back() && i < 4096; ++i)
+        {
+            if (soc.sim_load_wait)
+            {
+                if (ddr.reads == interrupted)
+                    clear_wait = true;
+                else
+                    update_wait = true;
+            }
+            if (soc.retire_valid && soc.retire_pc >= 0x100 &&
+                soc.retire_pc <= 0x10c)
+                burst[(soc.retire_pc - 0x100) / 4] = cycles;
+            tick();
+        }
+        if (!clear_wait || !update_wait)
+            fail("Missing load during D-cache clear or hit update");
+        if (!burst[0] || burst[1] != burst[0] + 1)
+            fail("Expected consecutive scratch load retirements");
+        if (!burst[2] || burst[3] != burst[2] + 2)
+            fail("Expected warm DDR loads two clocks apart");
+        expect("OK\n", 20000);
+        if (ddr.reads != interrupted + 4 || ddr.writes != 2)
+            fail("Expected one complete refill and two stores after reset");
+        std::puts("Verified data port timing, ordering, reset and traps");
+    }
+
     void boot(const Image &image, bool handshake_only)
     {
         expect_boot();
@@ -334,25 +383,34 @@ class Board
         expect("+");
     }
 
-    void check_demo1(const std::filesystem::path &reference)
+    void check_demo1(const char *reference)
     {
-        // Request a short prefix of the same stream used on the board.
-        // Each ACK releases the guest to overwrite the current frame.
-        constexpr uint16_t limit = 3;
-        std::ifstream hashes(reference / "hashes.bin", std::ios::binary);
-        std::array<uint32_t, limit> expected{};
-        for (auto &hash : expected)
+        // V waits for an ACK after each digest. T streams only frame markers.
+        std::array<uint32_t, 3> expected{};
+        struct Marker
         {
-            std::array<uint8_t, 4> bytes;
-            if (!hashes.read(reinterpret_cast<char *>(bytes.data()),
-                             bytes.size()))
-                fail("Missing or truncated DEMO1 hashes.bin");
-            for (unsigned i = 0; i < bytes.size(); ++i)
-                hash |= uint32_t(bytes[i]) << (8 * i);
+            uint64_t clocks, instructions;
+        };
+        std::array<Marker, 40> markers{};
+        const unsigned limit = reference ? expected.size() : markers.size();
+        if (reference)
+        {
+            std::ifstream hashes(std::filesystem::path(reference) /
+                                     "hashes.bin",
+                                 std::ios::binary);
+            for (auto &hash : expected)
+            {
+                std::array<uint8_t, 4> bytes;
+                if (!hashes.read(reinterpret_cast<char *>(bytes.data()),
+                                 bytes.size()))
+                    fail("Missing or truncated DEMO1 hashes.bin");
+                for (unsigned i = 0; i < bytes.size(); ++i)
+                    hash |= uint32_t(bytes[i]) << (8 * i);
+            }
         }
 
         expect("DEMO1\n", 1'500'000'000);
-        send('V');
+        send(reference ? 'V' : 'T');
         send(limit & 0xff);
         send(limit >> 8);
         uint64_t previous_draws = 0;
@@ -361,24 +419,50 @@ class Board
             expect("F", 1'500'000'000);
             unsigned number = receive();
             number |= unsigned(receive()) << 8;
-            const auto digest = receive_word();
-            if (number != frame || digest != expected[frame - 1])
-            {
-                std::fprintf(stderr,
-                             "Expected frame %u (%08x), got %u (%08x)\n", frame,
-                             expected[frame - 1], number, digest);
-                fail("DEMO1 frame mismatch");
-            }
+            markers[frame - 1] = {cycles, retired};
+            if (number != frame)
+                fail("Unexpected DEMO1 frame number");
             check_execution();
             if (draws == previous_draws)
                 fail("No TP1 writes for DEMO1 frame");
             previous_draws = draws;
-            send('.');
+            if (reference)
+            {
+                const auto digest = receive_word();
+                if (digest != expected[frame - 1])
+                {
+                    std::fprintf(stderr, "Frame %u expected %08x, got %08x\n",
+                                 frame, expected[frame - 1], digest);
+                    fail("DEMO1 frame mismatch");
+                }
+                send('.');
+            }
         }
         expect("DONE\n");
         progress();
-        std::printf("Verified %u TP1 DEMO1 frame digests over UART\n",
-                    unsigned(limit));
+        if (reference)
+        {
+            std::printf("Verified %u TP1 DEMO1 frame digests over UART\n",
+                        limit);
+            return;
+        }
+
+        // Subtract matching UART stop-bit samples to exclude startup and
+        // the fixed serial latency of the frame marker.
+        for (unsigned last : {12u, limit})
+        {
+            const auto elapsed =
+                markers[last - 1].clocks - markers.front().clocks;
+            const auto count =
+                markers[last - 1].instructions - markers.front().instructions;
+            if (!count)
+                fail("No retirement between frame markers");
+            std::printf("TP1 DEMO1 frames 2-%u, %" PRIu64
+                        " CPU clocks over %u frames, %.3f clocks/frame, "
+                        "%" PRIu64 " retired, %.6f CPI\n",
+                        last, elapsed, last - 1, double(elapsed) / (last - 1),
+                        count, double(elapsed) / count);
+        }
     }
 
     void check(const Frame &expected, bool smoke, bool require_tp1)
@@ -421,6 +505,8 @@ class Board
 
 int main(int argc, char **argv)
 {
+    const bool data_port =
+        argc == 2 && std::string_view(argv[1]) == "--data-port";
     const bool handshake_only = argc == 4 &&
                                 std::string_view(argv[1]) == "--boot-smoke" &&
                                 std::string_view(argv[3]) == "--handshake-only";
@@ -432,21 +518,24 @@ int main(int argc, char **argv)
     const bool game =
         (argc == 4 || require_tp1) && std::string_view(argv[1]) == "--game";
     const bool demo1 = argc == 4 && std::string_view(argv[1]) == "--demo1";
-    if (!(smoke && RESET_PC == 0) && !((game || demo1) && RESET_PC == DDR_BASE))
-    {
-        std::fprintf(stderr, "Usage: %s %s\n", argv[0],
-                     RESET_PC == 0
-                         ? "--boot-smoke image.bin [--handshake-only]"
-                         : "--game image.bin frame.idx [--require-tp1] | "
-                           "--demo1 image.bin reference_dir");
-        return 1;
-    }
-    auto image = load_rom(argv[2], IMAGE_SIZE);
-    if (image.empty() || !std::ifstream("boot.mem"))
+    const bool timed =
+        argc == 3 && std::string_view(argv[1]) == "--demo1-timed";
+    if (!((smoke || data_port) && RESET_PC == 0) &&
+        !((game || demo1 || timed) && RESET_PC == DDR_BASE))
     {
         std::fprintf(
-            stderr,
-            "Need a linked image and boot.mem in the working directory\n");
+            stderr, "Usage: %s %s\n", argv[0],
+            RESET_PC == 0
+                ? "--boot-smoke image.bin [--handshake-only] | --data-port"
+                : "--game image.bin frame.idx [--require-tp1] | "
+                  "--demo1 image.bin reference_dir | "
+                  "--demo1-timed image.bin");
+        return 1;
+    }
+    auto image = data_port ? Image{} : load_rom(argv[2], IMAGE_SIZE);
+    if ((!data_port && image.empty()) || !std::ifstream("boot.mem"))
+    {
+        std::fprintf(stderr, "Missing boot.mem or required game image\n");
         return 1;
     }
     Frame expected;
@@ -475,13 +564,15 @@ int main(int argc, char **argv)
     context.threads(1);
     Soc soc(&context);
     Board board(soc);
-    if (smoke)
+    if (data_port)
+        board.check_data_port();
+    else if (smoke)
         board.boot(image, handshake_only);
     else
         board.ddr.preload(image);
-    if (demo1)
-        board.check_demo1(argv[3]);
-    else if (!handshake_only)
+    if (demo1 || timed)
+        board.check_demo1(demo1 ? argv[3] : nullptr);
+    else if (!handshake_only && !data_port)
         board.check(expected, smoke, require_tp1);
     soc.final();
 }

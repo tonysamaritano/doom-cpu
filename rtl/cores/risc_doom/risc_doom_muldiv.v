@@ -459,7 +459,12 @@ module risc_doom_muldiv
                                      ? {product_high[15 : 0], work_low[31 : 16]}
                                      : integer_product;
                 assign next_completed = finishing || early_complete;
-                assign next_result = early_complete ? clamped : held_result;
+                // Prepare the clamp locally while idle. Only an accepted
+                // saturating request publishes it via done. A normal divide
+                // overwrites it at finishing. This keeps WB cancellation off
+                // the wide result register's write enable.
+                wire prepare_clamp = idle && request_fixed && request_divide;
+                assign next_result = prepare_clamp ? clamped : held_result;
                 always @(posedge clk)
                     if (accept)
                         fixed_product <= request_fixed;

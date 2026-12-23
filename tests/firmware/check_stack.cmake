@@ -73,3 +73,37 @@ _start:
         )
     endif()
 endforeach()
+
+# The same last heap fixture must fit when the stack has its own memory.
+# Put the stack below writable data so subtracting from its top cannot
+# accidentally give the heap a valid upper bound.
+file(
+    WRITE "${WORK}/memory.ld"
+    "MEMORY {
+        ROM (rx) : ORIGIN = 0, LENGTH = 4096
+        STACK (rw) : ORIGIN = 0x10000000, LENGTH = ${stack_bytes}
+        SRAM (rw) : ORIGIN = 0x22000000, LENGTH = ${SRAM_BYTES}
+    }
+    ASSERT(__stack_top == 0x10000000 + ${stack_bytes}, \"wrong stack top\")
+    ASSERT(__llvm_libc_heap_limit == 0x22000000 + ${SRAM_BYTES}, \"wrong heap limit\")
+"
+)
+set(split_link
+    -L
+    "${WORK}"
+    -T
+    "${SCRIPT}"
+    "${WORK}/heap.o"
+    -o
+    "${WORK}/split.elf"
+)
+execute_process(COMMAND "${LLD}" -flavor gnu ${split_link} COMMAND_ERROR_IS_FATAL ANY)
+math(EXPR oversized "${stack_bytes} + 16")
+execute_process(
+    COMMAND "${LLD}" -flavor gnu "--defsym=__stack_reserve=${oversized}" ${split_link}
+    RESULT_VARIABLE status
+    ERROR_VARIABLE diagnostic
+)
+if(status EQUAL 0 OR NOT diagnostic MATCHES "stack reservation exceeds stack region")
+    message(FATAL_ERROR "Expected split stack overflow: ${status} ${diagnostic}")
+endif()

@@ -25,19 +25,35 @@ block()
         COMMAND "${boot}" --boot-smoke "${smoke}" --handshake-only
         WORKING_DIRECTORY "${rom_dir}"
     )
-    set_tests_properties(arty_e1m1.boot PROPERTIES LABELS rtl-firmware)
-    add_dependencies(rtl-firmware-test-inputs arty-e1m1-sim arty-e1m1-smoke arty-e1m1-rom)
+    doom_cpu_add_fpga_rom(arty-e1m1-data-rom arty-e1m1-data rd32imd-arty-boot)
+    add_test(
+        NAME arty_e1m1.data
+        COMMAND "${boot}" --data-port
+        WORKING_DIRECTORY "${sim_dir}/arty-e1m1-data-rom"
+    )
+    set_tests_properties(arty_e1m1.boot arty_e1m1.data PROPERTIES LABELS rtl-firmware)
+    add_dependencies(
+        rtl-firmware-test-inputs
+        arty-e1m1-sim
+        arty-e1m1-smoke
+        arty-e1m1-rom
+        arty-e1m1-data-rom
+    )
     add_custom_target(
         check-arty-e1m1
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-            --no-tests=error -R "^(arty_cache[.]|arty_e1m1[.]|arty_a7[.]packaging$)"
+            --no-tests=error -R
+            "^(arty_cache[.]|arty_graphics[.]|arty_e1m1[.]|arty_a7[.]packaging$)"
         DEPENDS
             arty-e1m1-sim
             arty-e1m1-smoke
             arty-e1m1-rom
+            arty-e1m1-data-rom
             arty-cache-sim
+            arty-graphics-sim
             arty-e1m1-synth
+            async-fifo-proof
             risc-doom-core-${ARTY_E1M1_CPU}-proof
             texel-pipeline-v1-proof
         USES_TERMINAL
@@ -99,6 +115,14 @@ block()
                 "${demo_reference}"
             WORKING_DIRECTORY "${rom_dir}"
             DEPENDS check-arty-e1m1 arty-e1m1-game-sim check-arty-demo1-firmware
+            USES_TERMINAL
+            VERBATIM
+        )
+        add_custom_target(
+            benchmark-arty-demo1-tp1
+            COMMAND "${sim_dir}/arty-e1m1-game-sim/app/arty_e1m1_sim" --demo1-timed "${demo}"
+            WORKING_DIRECTORY "${rom_dir}"
+            DEPENDS arty-e1m1-game-sim arty-demo1-game-tp1 arty-e1m1-rom
             USES_TERMINAL
             VERBATIM
         )

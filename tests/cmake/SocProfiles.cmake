@@ -3,6 +3,21 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Design.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/designs/RiscDoomSoc.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/designs/ArtyA7.cmake")
 
+if(CHECK_MISSING_DATA_REGION OR CHECK_WRITABLE_ROM)
+    set(data missing)
+    if(CHECK_WRITABLE_ROM)
+        set(data rom0)
+    endif()
+    doom_cpu_add_soc_config(
+        bad_data
+        CORE rd32i
+        MEMORIES rom0 sram0
+        ROM_REGION rom0
+        STACK_REGION sram0
+        DATA_REGION ${data}
+    )
+    return()
+endif()
 if(CHECK_UNSUPPORTED_RTL_INSTANCE)
     doom_cpu_add_mmio_instance(uart1 uart 0x40000008 8)
     doom_cpu_add_soc_config(pair CORE rd32i PERIPHERALS ${base_peripherals} uart1)
@@ -467,6 +482,7 @@ endforeach()
 set(expected_defines
     RISC_DOOM_ENABLE_MULDIV
     RISC_DOOM_UARCH_FETCH=0
+    RISC_DOOM_UARCH_FETCH_DEPTH=2
     RISC_DOOM_UARCH_FORWARDING=1
     RISC_DOOM_UARCH_LOAD_BYPASS=1
     RISC_DOOM_UARCH_LOAD_USE=1

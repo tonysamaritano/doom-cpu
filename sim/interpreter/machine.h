@@ -29,7 +29,7 @@ struct Profile
     Window rom, ram, uart, spi, dma, texel;
     uint32_t clocks_per_bit, half_period;
     // Optional CPU-only RAM. DMA and texel engines still use ram exclusively.
-    Window data{};
+    Window data{}, scratch{};
 };
 
 class Bus
@@ -148,6 +148,8 @@ class Bus
             return ram.data() + (address - profile.ram.base);
         if (profile.data.contains(address))
             return data_ram.data() + (address - profile.data.base);
+        if (profile.scratch.contains(address))
+            return scratch_ram.data() + (address - profile.scratch.base);
         return nullptr;
     }
     static uint32_t load_bytes(const uint8_t *bytes, unsigned width)
@@ -189,7 +191,7 @@ class Bus
     void send_uart(uint8_t byte);
     std::vector<uint32_t> rom;
     std::vector<Instruction> code;
-    std::vector<uint8_t> ram, data_ram;
+    std::vector<uint8_t> ram, data_ram, scratch_ram;
     SpiLcd *lcd;
     uint64_t now = 0, spi_end = 0, uart_end = 0;
     uint8_t spi_control = 0, spi_byte = 0, uart_byte = 0;

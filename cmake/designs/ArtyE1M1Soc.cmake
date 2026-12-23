@@ -1,16 +1,14 @@
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyE1M1Map.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyCache.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/ArtyGraphics.cmake")
 
 get_property(arty_core_blocks GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_E1M1_CPU}.BLOCKS")
 get_property(arty_core_defines GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_E1M1_CPU}.DEFINES")
 doom_cpu_add_rtl_block(
     NAME arty_e1m1_soc
-    SOURCES
-        "../../rtl/soc/arty_e1m1_soc.v"
-        "../../rtl/soc/arty_perf.v"
-        "../../rtl/soc/arty_graphics.v"
-    DEPENDS ${arty_core_blocks} arty_cache sram uart texel_pipeline_v1
+    SOURCES "../../rtl/soc/arty_e1m1_soc.v" "../../rtl/soc/arty_perf.v"
+    DEPENDS ${arty_core_blocks} arty_cache arty_graphics sram uart
 )
 doom_cpu_add_design(NAME arty_e1m1_soc ROOT arty_e1m1_soc TOP arty_e1m1_soc HDL verilog-2005)
 set(ARTY_E1M1_BAUD 500000)

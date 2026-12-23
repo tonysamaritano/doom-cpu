@@ -3,7 +3,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomSoc.cmake")
 
 # Two link views share one hardware map. The bootloader programs the DDR
 # image through GAME. The application executes it as its read-only segment.
-set(ARTY_E1M1_CPU rd32imd-load-use-interlocked)
+set(ARTY_E1M1_CPU rd32imd-arty-ddr)
 math(EXPR ARTY_E1M1_DDR_BASE "0x20000000")
 set(ARTY_E1M1_IMAGE_SIZE 8388608)
 doom_cpu_add_mmio_instance(game arty_cache ${ARTY_E1M1_DDR_BASE} ${ARTY_E1M1_IMAGE_SIZE})
@@ -27,17 +27,30 @@ doom_cpu_add_soc_config(
     MEMORIES rom0 arty_sram game
     PERIPHERALS uart0
 )
-function(_doom_cpu_e1m1_application profile)
+# The loader jumps to the guest and never returns. DEMO1 can reclaim its
+# SRAM for the stack. Keep the DDR data window under its existing SRAM0 ID.
+get_property(scratch_base GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-arty-boot.WINDOW.SRAM0.BASE)
+get_property(scratch_size GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-arty-boot.WINDOW.SRAM0.SIZE)
+doom_cpu_add_mmio_instance(scratch sram ${scratch_base} ${scratch_size})
+
+function(_doom_cpu_e1m1_application profile stack)
+    set(memories e1m1_code e1m1_data graphics)
+    if(NOT stack IN_LIST memories)
+        list(APPEND memories ${stack})
+    endif()
     doom_cpu_add_soc_config(
         ${profile}
         FIRMWARE_ONLY
         CORE ${ARTY_E1M1_CPU}
         BSP headless
         ROM_REGION e1m1_code
-        STACK_REGION e1m1_data
-        MEMORIES e1m1_code e1m1_data graphics
+        DATA_REGION e1m1_data
+        STACK_REGION ${stack}
+        MEMORIES ${memories}
         PERIPHERALS uart0 perf ${ARGN}
     )
 endfunction()
-_doom_cpu_e1m1_application(rd32imd-e1m1)
-_doom_cpu_e1m1_application(rd32imd-e1m1-tp1 tp1)
+_doom_cpu_e1m1_application(rd32imd-e1m1 e1m1_data)
+_doom_cpu_e1m1_application(rd32imd-e1m1-tp1 e1m1_data tp1)
+_doom_cpu_e1m1_application(rd32imd-demo1 scratch)
+_doom_cpu_e1m1_application(rd32imd-demo1-tp1 scratch tp1)

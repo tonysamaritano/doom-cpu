@@ -3,7 +3,7 @@
 // including any unaccepted offer that must stay stable on the address bus.
 module risc_doom_fetch
     #(parameter [31 : 0] RESET_PC = 32'h0000_0000,
-      parameter integer REDIRECT_OFFER = 1, PIPELINED = 1)
+      parameter integer REDIRECT_OFFER = 1, PIPELINED = 1, DEPTH = 2)
     (input wire clk, reset,
      input wire redirect_valid,
      input wire [31 : 0] redirect_pc,
@@ -18,14 +18,20 @@ module risc_doom_fetch
 
     reg [31 : 0] next_pc, delivery_pc, held_pc;
     reg held_offer, stale_offer;
-    reg [1 : 0] pending, stale, buffered;
-    reg [31 : 0] words[0 : 1];
-    reg head, tail;
+    // Depth limits accepted requests. Round only the storage up to a power
+    // of two so both pointers wrap naturally, including at depths 3 and 5.
+    localparam integer COUNT_BITS = $clog2(DEPTH + 1);
+    localparam integer PTR_BITS = $clog2(DEPTH);
+    localparam [COUNT_BITS - 1 : 0] CAPACITY = PIPELINED != 0
+                                                   ? DEPTH[COUNT_BITS - 1 : 0]
+                                                   : 1;
+    reg [COUNT_BITS - 1 : 0] pending, stale, buffered;
+    reg [31 : 0] words[0 : (1 << PTR_BITS) - 1];
+    reg [PTR_BITS - 1 : 0] head, tail;
 
     // Only registered occupancy grants new offers. In particular, neither
     // decode readiness nor a returning instruction is on the request path.
-    wire [1 : 0] reserved = pending + buffered;
-    localparam CAPACITY = PIPELINED != 0 ? 2'd2 : 2'd1;
+    wire [COUNT_BITS - 1 : 0] reserved = pending + buffered;
     wire available = redirect_valid ? REDIRECT_OFFER != 0 && pending < CAPACITY
                                     : reserved < CAPACITY;
     wire new_offer, push;
@@ -121,9 +127,9 @@ module risc_doom_fetch
             else
             begin
                 if (consume)
-                    head <= !head;
+                    head <= head + 1'b1;
                 if (fresh)
-                    tail <= !tail;
+                    tail <= tail + 1'b1;
             end
         end
     end

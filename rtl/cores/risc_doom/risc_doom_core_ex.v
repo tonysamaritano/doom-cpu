@@ -75,18 +75,25 @@ module risc_doom_core_ex
                 ; // Load/store address addition.
         endcase
     end
+    // Compare registered operands directly. The branch decision must not
+    // wait for the ALU operand and operation selection.
+    wire unsigned_compare =
+             operation == `RD_OP_BLTU || operation == `RD_OP_BGEU;
+    wire equal = lhs == rhs;
+    wire less = {lhs[31] ^ !unsigned_compare, lhs[30 : 0]} <
+                {rhs[31] ^ !unsigned_compare, rhs[30 : 0]};
     reg condition;
     always @*
     begin
         case (operation)
             `RD_OP_BEQ:
-                condition = result == 0;
+                condition = equal;
             `RD_OP_BNE:
-                condition = result != 0;
+                condition = !equal;
             `RD_OP_BLT, `RD_OP_BLTU:
-                condition = result[0];
+                condition = less;
             default:
-                condition = !result[0];
+                condition = !less;
         endcase
         case (unit_class)
             `RD_CLASS_BRANCH:

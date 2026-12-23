@@ -622,7 +622,9 @@ class DifferentialTest
             instruction_responses.pop_front();
         if (dut.imem_req_valid && dut.imem_req_ready)
         {
-            expect(instruction_responses.size() < 2,
+            constexpr unsigned credits =
+                TEST_UARCH_FETCH ? TEST_UARCH_FETCH_DEPTH : 1;
+            expect(instruction_responses.size() < credits,
                    "instruction port exceeded its credits");
             const uint32_t address = dut.imem_req_addr;
             expect(address % 4 == 0, "unaligned instruction request");

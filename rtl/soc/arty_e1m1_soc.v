@@ -1,6 +1,5 @@
-// Board-independent clock domains for the bootable Arty system. Instructions
-// and data have separate registered offers. A single ordered data slot
-// prevents a quick MMIO answer from passing a pending cache refill.
+// Board-independent clock domains for the bootable Arty system. A single
+// ordered data slot prevents MMIO from passing a pending cache refill.
 module arty_e1m1_soc
     #(parameter integer ENABLE_TP1 = 1, UART_CLKS_PER_BIT = 130,
       parameter integer I_INDEX_BITS = 10, D_INDEX_BITS = 9,
@@ -21,7 +20,7 @@ module arty_e1m1_soc
      ,
      output wire retire_valid,
      output wire [31 : 0] retire_pc,
-     output wire sim_draw
+     output wire sim_draw, sim_load_wait
 `endif
     );
 `ifndef VERILATOR
@@ -40,10 +39,26 @@ module arty_e1m1_soc
     reg [31 : 0] load;
     reg instruction_valid;
     reg [31 : 0] instruction;
-    wire ready = !reset && !busy;
-    // The interlocked profile does not propagate a returning hit to EX.
-    // Until the address has crossed the register, treat every data access
-    // as potentially faulting. Only a successful reply permits more issue.
+    // Registered peripheral replies move into the CPU response register
+    // on this edge. A new request can reuse the vacated data slot.
+    wire answered;
+    wire ready = !reset && (!busy || answered);
+    // A load can start its RAM read from the registered MEM address on the
+    // request edge. RAM enables ignore the late request-valid term.
+    wire early_scratch = data_address[31 : 16] == SCRATCH_BASE[31 : 16];
+    wire early_ddr = data_address[31 : 28] == DDR_BASE[31 : 28];
+    wire early_graphics = data_address[31 : 18] == GRAPHICS_BASE[31 : 18];
+    wire early = ready && request && !store;
+    wire d_ready;
+    wire direct_load = !store && (early_scratch || (early_ddr && d_ready));
+    // The LSU checks alignment. Only the three RAM windows guarantee
+    // success for every legal mask and direction. TP1 registers can fault
+    // even though they share the bridge with graphics RAM.
+    wire can_fault = !(early_ddr || early_scratch || early_graphics);
+`ifdef VERILATOR
+    assign sim_load_wait = early && early_ddr && !d_ready;
+`endif
+
     // This ROM has no exception handler. Its first unmapped word reads
     // as an illegal instruction, making a trap halt instead of entering
     // the middle of the loader with the guest's stack and registers.
@@ -63,7 +78,7 @@ module arty_e1m1_soc
              .dmem_req_write(store),
              .dmem_req_mask(store_mask),
              .dmem_req_data(store_data),
-             .dmem_req_can_fault(1'b1),
+             .dmem_req_can_fault(can_fault),
              .dmem_rsp_valid(response),
              .dmem_rsp_fault(fault),
              .dmem_rsp_data(load),
@@ -76,7 +91,10 @@ module arty_e1m1_soc
 
     reg fetching;
     reg [31 : 0] pc;
-    reg [1 : 0] filling;
+    // Cover the entire fetch window, including stale DDR replies that
+    // must drain before handing the instruction port back to the ROM.
+    localparam integer FILL_BITS = $clog2(`RISC_DOOM_UARCH_FETCH_DEPTH + 1);
+    reg [FILL_BITS - 1 : 0] filling;
     reg write;
     reg [31 : 0] address, data;
     reg [3 : 0] mask;
@@ -91,10 +109,11 @@ module arty_e1m1_soc
     wire counters = address[31 : 5] == PERF_BASE[31 : 5] && !write;
     wire invalid = !(external_data || rom || scratch || display || serial ||
                      counters);
-    wire i_ready, d_ready, i_response, d_response, i_miss, d_miss;
+    wire i_ready, i_response, d_response, i_miss, d_miss;
     wire [31 : 0] i_data, d_data;
     wire i_accepted = fetching && code && i_ready;
-    wire d_accepted = offered && external_data && d_ready;
+    wire d_early = early && early_ddr && d_ready;
+    wire d_accepted = (offered && external_data && d_ready) || d_early;
     arty_cache #(.I_INDEX_BITS(I_INDEX_BITS),
                  .D_INDEX_BITS(D_INDEX_BITS))
         cache(.clk(clk),
@@ -106,10 +125,10 @@ module arty_e1m1_soc
               .i_ready(i_ready),
               .i_rsp_valid(i_response),
               .i_rsp_data(i_data),
-              .d_valid(offered && external_data),
+              .d_valid(offered ? external_data : early && early_ddr),
               .d_ready(d_ready),
-              .d_write(write),
-              .d_addr(address),
+              .d_write(offered && write),
+              .d_addr(offered ? address : data_address),
               .d_data(data),
               .d_mask(mask),
               .d_rsp_valid(d_response),
@@ -165,15 +184,24 @@ module arty_e1m1_soc
     wire local_response, uart_response, uart_ready;
     wire gfx_ready, gfx_response, gfx_fault;
     wire [31 : 0] local_data, uart_data, gfx_data, perf_data;
+    // Scratch can read speculatively, but only an accepted access owns
+    // its reply. Writes always come from the registered offer.
+    reg early_response;
+    wire unused_scratch_response;
+    always @(posedge clk)
+        early_response <=
+            !reset && ((early && early_scratch) || (offered && scratch));
+    assign local_response = early_response;
     sram #(.WORDS(16384))
         scratchpad(.clk(clk),
                    .reset(reset),
-                   .req_valid(offered && scratch),
-                   .req_write(write),
-                   .word_address(address[15 : 2]),
-                   .req_mask(mask),
+                   .req_valid(!offered || scratch),
+                   .req_write(offered && write),
+                   .word_address(offered ? address[15 : 2]
+                                         : data_address[15 : 2]),
+                   .req_mask(offered ? mask : 4'hf),
                    .req_data(data),
-                   .rsp_valid(local_response),
+                   .rsp_valid(unused_scratch_response),
                    .rsp_data(local_data));
     uart #(.CLKS_PER_BIT(UART_CLKS_PER_BIT))
         console(.clk(clk),
@@ -245,8 +273,8 @@ module arty_e1m1_soc
                     : serial      ? uart_ready
                     : display     ? gfx_ready
                                   : 1'b1;
-    wire answered = d_response || local_response || uart_response ||
-                    gfx_response || immediate;
+    assign answered = d_response || local_response || uart_response ||
+                      gfx_response || immediate;
     always @(posedge clk)
     begin
         if (reset)
@@ -259,13 +287,6 @@ module arty_e1m1_soc
         end
         else
         begin
-            if (ready && request)
-            begin
-                busy <= 1;
-                offered <= 1;
-                {address, write, mask, data} <=
-                    {data_address, store, store_mask, store_data};
-            end
             if (offered && accepted)
                 offered <= 0;
             immediate <= literal || (offered && (counters || invalid));
@@ -280,6 +301,15 @@ module arty_e1m1_soc
                         : gfx_response   ? gfx_data
                         : counters       ? perf_data
                                          : boot_word;
+            end
+            if (ready && request)
+            begin
+                // A busy D bank needs a registered retry. Replacing the
+                // slot here takes priority over clearing its old owner.
+                busy <= 1;
+                offered <= !direct_load;
+                {address, write, mask, data} <=
+                    {data_address, store, store_mask, store_data};
             end
         end
     end

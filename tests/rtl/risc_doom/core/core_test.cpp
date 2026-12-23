@@ -898,6 +898,7 @@ class CoreTest
                   {32},
                   {32}});
             finish();
+            interrupt_fixdiv();
             fast_fetch = false;
         }
 
@@ -920,6 +921,39 @@ class CoreTest
 
         if (TEST_DLBUX)
             indexed_byte_loads();
+    }
+
+    void interrupt_fixdiv()
+    {
+        // A pending IRQ takes effect as CSRW retires. The younger -3/0
+        // would saturate to INT_MIN. Change its divisor before restarting
+        // it, and put the opposite saturation (0/0) just beyond TRET.
+        irq_external = true;
+        boot("IRQ and TRET squash saturating divides before a visible retry",
+             {lui(1, io_word), addi(3, 0, -3), addi(4, 0, 0), addi(5, 0, 99),
+              addi(2, 0, 1), csrw(interrupt_enable, 2), doom(1, 5, 3, 4),
+              store(2, 1, 5, 0), jal(0, 0)},
+             {{0, 1, io_word},
+              {4, 3, 0xfffffffdu},
+              {8, 4, 0},
+              {12, 5, 99},
+              {16, 2, 1},
+              {20},
+              {0x100, 6, 24},
+              {0x104, 7, external_interrupt},
+              {0x108, 8, 99},
+              {0x10c, 4, 2},
+              {0x110},
+              {24, 5, 0xfffe8000u},
+              {28},
+              {32},
+              {32}},
+             {{28, true, 15, 0xfffe8000u}});
+        program(0x100, {csrr(6, trap_pc), csrr(7, trap_cause), addi(8, 5, 0),
+                        addi(4, 0, 2), tret, doom(1, 5, 0, 0)});
+        wait_for_retirements(7);
+        irq_external = false;
+        finish();
     }
 
     void indexed_byte_loads()
@@ -1620,7 +1654,9 @@ class CoreTest
         {
             reset_address_reads += address == 0;
             const auto it = instructions.find(address);
-            expect(instruction_responses.size() < (TEST_UARCH_FETCH ? 2u : 1u),
+            constexpr unsigned credits =
+                TEST_UARCH_FETCH ? TEST_UARCH_FETCH_DEPTH : 1;
+            expect(instruction_responses.size() < credits,
                    "instruction port exceeded its credits");
             instruction_responses.push_back(
                 {cycle + (fast_fetch ? 1u : 3u),

@@ -99,19 +99,11 @@ module texel_pipeline_v1
              mmio_req_addr == `TEXEL_PIPELINE_V1_REG_WALL_CONTEXT_BEGIN;
     wire context_data =
              mmio_req_addr == `TEXEL_PIPELINE_V1_REG_WALL_CONTEXT_DATA;
-    wire field_write = mmio_req_addr == `TEXEL_PIPELINE_V1_REG_DEST ||
-                       mmio_req_addr == `TEXEL_PIPELINE_V1_REG_COUNT ||
-                       mmio_req_addr == `TEXEL_PIPELINE_V1_REG_POS ||
-                       mmio_req_addr == `TEXEL_PIPELINE_V1_REG_STEP ||
-                       mmio_req_addr == `TEXEL_PIPELINE_V1_REG_SOURCE ||
-                       mmio_req_addr == `TEXEL_PIPELINE_V1_REG_WALL_GEOMETRY ||
-                       mmio_req_addr == `TEXEL_PIPELINE_V1_REG_WALL_SCALE;
     wire submit = legacy_go || plane_go || wall_go || control;
-    assign mmio_req_can_fault =
-               !(word_access &&
-                 (status_selected ||
-                  (mmio_req_write &&
-                   (submit || field_write || context_begin || context_data))));
+    texel_pipeline_v1_access access(.addr(mmio_req_addr),
+                                    .mask(mmio_req_mask),
+                                    .write(mmio_req_write),
+                                    .fault(mmio_req_can_fault));
     wire bypass_legacy = legacy_go && !setup_busy;
     assign mmio_req_ready =
                !reset && !(word_access && mmio_req_write &&

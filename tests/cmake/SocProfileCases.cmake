@@ -14,6 +14,8 @@ set(soc_profile_cases
     "MICROARCH_PARAMETER_OVERRIDE|must[ \r\n]+select[ \r\n]+'DATA_OUTSTANDING'[ \r\n]+through[ \r\n]+MICROARCH"
     "MISSING_ENABLE|SoC top must expose ENABLE_UART1"
     "OVERLAP|Overlapping MMIO windows in 'overlap'"
+    "MISSING_DATA_REGION|Data region must be a selected memory"
+    "WRITABLE_ROM|ROM cannot hold writable data or the stack"
     "DUPLICATE_RTL_INSTANCE|Multiple windows select RTL instance 'uart0'"
 )
 foreach(entry IN LISTS soc_profile_cases)
