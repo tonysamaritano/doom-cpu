@@ -45,6 +45,17 @@ module risc_doom_chip
             .spi_mosi(),
             .spi_cs_n(),
             .spi_dc(),
+`ifdef VERILATOR
+            // Simulation observers have no package pins.
+            .retire_valid(),
+            .retire_pc(),
+            .sim_texel_busy(),
+            .sim_texel_status_poll(),
+            .sim_texel_submit_stall(),
+            .sim_texel_pixel_busy(),
+            .sim_texel_setup_busy(),
+            .sim_sram_grants(),
+`endif
             .tx(core_tx),
             .halted(core_halted),
             .rom_address(core_rom_address),

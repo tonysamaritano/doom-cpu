@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Design.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/designs/ArtyE1M1Map.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/designs/ArtyE1M1Soc.cmake")
 
 # Exercise the real Arty map resolver. Check the reason, so a missing
 # prerequisite cannot masquerade as rejection of a bad hardware profile.
@@ -16,6 +16,29 @@ function(expect_rejection case pattern)
 endfunction()
 
 if(NOT CASE)
+    get_property(headless GLOBAL PROPERTY DOOM_CPU_SOC.arty-game.INSTANCES)
+    get_property(panel GLOBAL PROPERTY DOOM_CPU_SOC.arty-lcd.INSTANCES)
+    get_property(software GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-demo1.INSTANCES)
+    get_property(divider GLOBAL PROPERTY DOOM_CPU_SOC.arty-boot.UART0_CLKS_PER_BIT)
+    if(
+        lcd IN_LIST headless
+        OR NOT lcd IN_LIST panel
+        OR NOT tp1 IN_LIST headless
+        OR tp1 IN_LIST software
+        OR NOT divider EQUAL 130
+    )
+        message(FATAL_ERROR "Incorrect cached hardware selections or firmware exposure")
+    endif()
+    expect_rejection(parameter "Unknown SoC top parameter")
+    expect_rejection(enable "Expected a binary device enable")
+    expect_rejection(partial "must expose all")
+    expect_rejection(duplicate "Duplicate SoC profile")
+    expect_rejection(alternate "Fixed layout and explicit windows conflict")
+    expect_rejection(repeated "Duplicate SoC top parameter")
+    expect_rejection(alias "absent from hardware")
+    expect_rejection(panel "absent from hardware")
+    expect_rejection(link "Unknown hardware profile")
+    expect_rejection(binding "does not bind")
     expect_rejection(unknown "Unknown MMIO instance")
     expect_rejection(overlap "Overlapping MMIO windows")
     expect_rejection(unaligned "Invalid 32-bit MMIO window")
@@ -30,7 +53,37 @@ endif()
 
 get_property(windows GLOBAL PROPERTY DOOM_CPU_MAP.arty.WINDOWS)
 list(REMOVE_ITEM windows tp1)
-if(CASE STREQUAL "overlap")
+if(CASE STREQUAL "parameter")
+    _doom_cpu_e1m1_model(bad 0 UNKNOWN_OVERRIDE=1)
+elseif(CASE STREQUAL "enable")
+    _doom_cpu_e1m1_model(bad 0 ENABLE_LCD=2)
+elseif(CASE STREQUAL "partial")
+    doom_cpu_add_soc_view(arty-game HARDWARE arty-game MEMORIES arty_sram)
+elseif(CASE STREQUAL "duplicate")
+    doom_cpu_add_soc_view(rd32i-base HARDWARE rd32i-base MEMORIES rom0)
+elseif(CASE STREQUAL "alternate")
+    doom_cpu_add_soc_hardware(
+        bad
+        DESIGN arty_e1m1_soc
+        CONFIG bad
+        CORE rd32imd-arty-ddr
+        WINDOWS rom0
+    )
+elseif(CASE STREQUAL "repeated")
+    _doom_cpu_e1m1_model(bad 0 RESET_PC=16)
+elseif(CASE STREQUAL "alias")
+    doom_cpu_add_soc_view(bad HARDWARE arty-game MEMORIES sram0)
+elseif(CASE STREQUAL "panel")
+    doom_cpu_add_soc_view(bad HARDWARE arty-game PERIPHERALS lcd)
+elseif(CASE STREQUAL "link")
+    doom_cpu_add_soc_view(bad HARDWARE rd32imd-demo1 MEMORIES scratch)
+elseif(CASE STREQUAL "binding")
+    set_property(
+        GLOBAL
+        PROPERTY DOOM_CPU_SOC_RTL_INSTANCE.arty_e1m1_soc.perf.IMPLEMENTATION missing
+    )
+    _doom_cpu_e1m1_model(bad 0)
+elseif(CASE STREQUAL "overlap")
     doom_cpu_add_mmio_instance(test texel_pipeline_v1 0x40000000 64 RTL_INSTANCE tp1)
 elseif(CASE STREQUAL "unaligned")
     doom_cpu_add_mmio_instance(test texel_pipeline_v1 0x40000044 64 RTL_INSTANCE tp1)

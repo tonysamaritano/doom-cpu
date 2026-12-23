@@ -2,15 +2,22 @@ include_guard(GLOBAL)
 
 # The SoC top owns its instance IDs. Every mapped block must be the block
 # instantiated by the matching ENABLE parameter.
-function(doom_cpu_register_soc_rtl_instances)
-    get_property(top_file GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.risc_doom_soc.SOURCES")
+function(_doom_cpu_soc_top_parameters design output)
+    get_property(cached GLOBAL PROPERTY "DOOM_CPU_DESIGN.${design}.TOP_PARAMETERS")
+    if(cached)
+        set(${output} "${cached}" PARENT_SCOPE)
+        return()
+    endif()
+    get_property(top GLOBAL PROPERTY "DOOM_CPU_DESIGN.${design}.TOP")
+    get_property(top_file GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.${design}.SOURCES")
+    list(FILTER top_file INCLUDE REGEX "/${top}[.]v$")
     if(NOT CMAKE_SCRIPT_MODE_FILE)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${top_file}")
     endif()
     file(READ "${top_file}" rtl)
     string(REGEX REPLACE "//[^\n]*|/\\*([^*]|\\*+[^*/])*\\*+/" "" rtl "${rtl}")
     string(
-        REGEX MATCH "module[ \t\r\n]+risc_doom_soc[ \t\r\n]*#[ \t\r\n]*\\([^;]*\\)[ \t\r\n]*\\("
+        REGEX MATCH "module[ \t\r\n]+${top}[ \t\r\n]*#[ \t\r\n]*\\([^;]*\\)[ \t\r\n]*\\("
         header
         "${rtl}"
     )
@@ -20,7 +27,12 @@ function(doom_cpu_register_soc_rtl_instances)
         string(REGEX REPLACE "[ \t\r\n,=]" "" parameter "${declaration}")
         list(APPEND top_parameters "${parameter}")
     endforeach()
-    set_property(GLOBAL PROPERTY DOOM_CPU_SOC_TOP_PARAMETERS "${top_parameters}")
+    set_property(GLOBAL PROPERTY "DOOM_CPU_DESIGN.${design}.TOP_PARAMETERS" "${top_parameters}")
+    set(${output} "${top_parameters}" PARENT_SCOPE)
+endfunction()
+
+function(doom_cpu_register_soc_rtl_instances)
+    _doom_cpu_soc_top_parameters(risc_doom_soc top_parameters)
     foreach(instance IN LISTS ARGN)
         if(NOT instance MATCHES "^([a-z][a-z0-9_]*)=([A-Za-z_][A-Za-z0-9_-]*)$")
             message(FATAL_ERROR "Expected ID=BLOCK for SoC RTL instance '${instance}'")
@@ -34,7 +46,10 @@ function(doom_cpu_register_soc_rtl_instances)
                 "SoC top must expose ENABLE_${id} for RTL instance '${rtl_instance}'"
             )
         endif()
-        set_property(GLOBAL PROPERTY "DOOM_CPU_SOC_RTL_INSTANCE.${rtl_instance}.BLOCK" "${block}")
+        set_property(
+            GLOBAL
+            PROPERTY "DOOM_CPU_SOC_RTL_INSTANCE.risc_doom_soc.${rtl_instance}.BLOCK" "${block}"
+        )
     endforeach()
 endfunction()
 
@@ -95,32 +110,213 @@ function(doom_cpu_validate_windows name)
     endforeach()
 endfunction()
 
-function(doom_cpu_add_soc_config name)
-    cmake_parse_arguments(
-        PARSE_ARGV 1
-        SOC
-        "FIRMWARE_ONLY"
-        "CORE;STACK_REGION;DATA_REGION;ROM_REGION;BSP"
-        "MEMORIES;PERIPHERALS"
+# A physical configuration owns every device. Local windows become top
+# parameters. A fixed layout uses the generated constants in the adapter.
+function(doom_cpu_add_soc_hardware name)
+    cmake_parse_arguments(PARSE_ARGV 1 SOC "" "CORE;DESIGN;CONFIG;ROM_PROFILE" "WINDOWS;PARAMETERS")
+    if(
+        NOT SOC_CORE
+        OR NOT SOC_DESIGN
+        OR NOT SOC_CONFIG
+        OR SOC_UNPARSED_ARGUMENTS
+        OR SOC_KEYWORDS_MISSING_VALUES
     )
-    if(NOT SOC_CORE OR SOC_UNPARSED_ARGUMENTS OR SOC_KEYWORDS_MISSING_VALUES)
-        message(FATAL_ERROR "Invalid SoC configuration '${name}'")
+        message(FATAL_ERROR "Invalid hardware configuration '${name}'")
+    endif()
+    set(profile "DOOM_CPU_SOC.${name}")
+    get_property(known GLOBAL PROPERTY "${profile}.CORE" SET)
+    if(known)
+        message(FATAL_ERROR "Duplicate SoC profile '${name}'")
     endif()
     get_property(blocks GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${SOC_CORE}.BLOCKS")
     if(NOT blocks)
         message(FATAL_ERROR "Unknown SoC core profile '${SOC_CORE}'")
     endif()
     get_property(defines GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${SOC_CORE}.DEFINES")
-    set(profile "DOOM_CPU_SOC.${name}")
-    # Standalone linker views (bootloader and DDR application) can share
-    # one multi-clock design. Only the regular SoC has a generic interpreter.
-    if(NOT SOC_FIRMWARE_ONLY)
-        set_property(GLOBAL APPEND PROPERTY DOOM_CPU_SOC_PROFILES "${name}")
-    endif()
-    set_property(GLOBAL PROPERTY "${profile}.CORE" "${SOC_CORE}")
-    set_property(GLOBAL PROPERTY "${profile}.BSP" "${SOC_BSP}")
     get_property(core_parameters GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${SOC_CORE}.PARAMETERS")
     list(TRANSFORM core_parameters PREPEND "CORE_" OUTPUT_VARIABLE parameters)
+    # A fixed adapter consumes one generated header shared by every
+    # configuration. Only the device enables can differ between them.
+    get_property(SOC_LAYOUT GLOBAL PROPERTY "DOOM_CPU_DESIGN.${SOC_DESIGN}.LAYOUT")
+    if(SOC_LAYOUT)
+        if(SOC_WINDOWS)
+            message(FATAL_ERROR "Fixed layout and explicit windows conflict in '${name}'")
+        endif()
+        foreach(option IN LISTS SOC_PARAMETERS)
+            if(option MATCHES "^ENABLE_" AND NOT option MATCHES "=[01]$")
+                message(FATAL_ERROR "Expected a binary device enable in '${name}', got '${option}'")
+            endif()
+        endforeach()
+        get_property(layout GLOBAL PROPERTY "DOOM_CPU_MAP.${SOC_LAYOUT}.WINDOWS")
+        if(NOT layout)
+            message(FATAL_ERROR "Unknown hardware layout '${SOC_LAYOUT}'")
+        endif()
+        foreach(instance IN LISTS layout)
+            get_property(port GLOBAL PROPERTY "DOOM_CPU_MMIO.${instance}.RTL_INSTANCE")
+            set(binding "DOOM_CPU_SOC_RTL_INSTANCE.${SOC_DESIGN}.${port}")
+            get_property(enable GLOBAL PROPERTY "${binding}.ENABLED_BY")
+            get_property(disable GLOBAL PROPERTY "${binding}.DISABLED_BY")
+            if((NOT enable OR enable IN_LIST SOC_PARAMETERS) AND NOT disable IN_LIST SOC_PARAMETERS)
+                list(APPEND SOC_WINDOWS "${instance}")
+            endif()
+        endforeach()
+    endif()
+    doom_cpu_validate_windows("${name}" ${SOC_WINDOWS})
+    set(selected_rtl_instances "")
+    foreach(instance IN LISTS SOC_WINDOWS)
+        set(key "DOOM_CPU_MMIO.${instance}")
+        get_property(block GLOBAL PROPERTY "${key}.BLOCK")
+        get_property(first GLOBAL PROPERTY "${key}.FIRST")
+        get_property(last GLOBAL PROPERTY "${key}.LAST")
+        get_property(rtl_instance GLOBAL PROPERTY "${key}.RTL_INSTANCE")
+        set(binding "DOOM_CPU_SOC_RTL_INSTANCE.${SOC_DESIGN}.${rtl_instance}")
+        get_property(rtl_block GLOBAL PROPERTY "${binding}.BLOCK")
+        if(NOT rtl_block)
+            message(
+                FATAL_ERROR
+                "Unsupported RTL instance '${rtl_instance}' selected by '${instance}' in SoC profile '${name}'"
+            )
+        endif()
+        if(NOT block STREQUAL rtl_block)
+            message(
+                FATAL_ERROR
+                "RTL instance '${rtl_instance}' belongs to block '${rtl_block}', but '${instance}' selects '${block}' in SoC profile '${name}'"
+            )
+        endif()
+        if(rtl_instance IN_LIST selected_rtl_instances)
+            message(
+                FATAL_ERROR
+                "Multiple windows select RTL instance '${rtl_instance}' in '${name}'"
+            )
+        endif()
+        list(APPEND selected_rtl_instances "${rtl_instance}")
+        get_property(implementation GLOBAL PROPERTY "${binding}.IMPLEMENTATION")
+        if(implementation)
+            list(APPEND blocks "${implementation}")
+        else()
+            list(APPEND blocks "${block}")
+        endif()
+        string(TOUPPER "${rtl_instance}" id)
+        math(EXPR size "${last} - ${first} + 1")
+        set_property(GLOBAL PROPERTY "${profile}.WINDOW.${id}.BASE" "${first}")
+        set_property(GLOBAL PROPERTY "${profile}.WINDOW.${id}.SIZE" "${size}")
+        if(NOT SOC_LAYOUT)
+            math(EXPR mask "0xffffffff ^ (${last} - ${first})")
+            list(APPEND parameters "ENABLE_${id}=1" "${id}_BASE=${first}" "${id}_MASK=${mask}")
+        endif()
+        get_property(prefix GLOBAL PROPERTY "${binding}.PREFIX")
+        if(NOT prefix)
+            set(prefix "${id}")
+        endif()
+        get_property(instance_parameters GLOBAL PROPERTY "${key}.PARAMETERS")
+        foreach(parameter IN LISTS instance_parameters)
+            if(NOT parameter MATCHES "^([A-Z][A-Z0-9_]*)=(.+)$")
+                message(
+                    FATAL_ERROR
+                    "Expected NAME=VALUE for '${instance}' parameter '${parameter}'"
+                )
+            endif()
+            if(CMAKE_MATCH_1 STREQUAL "BASE" OR CMAKE_MATCH_1 STREQUAL "MASK")
+                message(
+                    FATAL_ERROR
+                    "Use the MMIO window to set '${instance}' parameter '${CMAKE_MATCH_1}'"
+                )
+            endif()
+            set(attribute "${id}_${CMAKE_MATCH_1}")
+            set(option "${prefix}_${CMAKE_MATCH_1}")
+            set(value "${CMAKE_MATCH_2}")
+            set(overrides "${SOC_PARAMETERS}")
+            list(FILTER overrides INCLUDE REGEX "^${option}=")
+            if(overrides)
+                string(REGEX REPLACE "^[^=]+=" "" value "${overrides}")
+            else()
+                list(APPEND parameters "${prefix}_${parameter}")
+            endif()
+            set_property(GLOBAL PROPERTY "${profile}.${attribute}" "${value}")
+        endforeach()
+    endforeach()
+    list(APPEND parameters ${SOC_PARAMETERS})
+    _doom_cpu_soc_top_parameters("${SOC_DESIGN}" top_parameters)
+    set(seen "")
+    foreach(parameter IN LISTS parameters)
+        string(REGEX REPLACE "=.*$" "" parameter_name "${parameter}")
+        if(parameter_name IN_LIST seen)
+            message(FATAL_ERROR "Duplicate SoC top parameter '${parameter_name}' in '${name}'")
+        endif()
+        list(APPEND seen "${parameter_name}")
+        if(NOT parameter_name IN_LIST top_parameters)
+            message(
+                FATAL_ERROR
+                "Unknown SoC top parameter '${parameter_name}' in SoC profile '${name}'"
+            )
+        endif()
+    endforeach()
+    set_property(GLOBAL APPEND PROPERTY DOOM_CPU_SOC_PROFILES "${name}")
+    set_property(GLOBAL PROPERTY "${profile}.CORE" "${SOC_CORE}")
+    set_property(GLOBAL PROPERTY "${profile}.DESIGN" "${SOC_DESIGN}")
+    set_property(GLOBAL PROPERTY "${profile}.CONFIG" "${SOC_CONFIG}")
+    set_property(GLOBAL PROPERTY "${profile}.WINDOWS" "${SOC_WINDOWS}")
+    set_property(GLOBAL PROPERTY "${profile}.INSTANCES" "${selected_rtl_instances}")
+    set(args "")
+    if(SOC_ROM_PROFILE)
+        list(APPEND args ROM_PROFILE "${SOC_ROM_PROFILE}")
+    endif()
+    if(parameters)
+        list(APPEND args PARAMETERS ${parameters})
+    endif()
+    if(defines)
+        list(APPEND args DEFINES ${defines})
+    endif()
+    # Fixed adapters also serve as blocks under wrappers. Their dependencies
+    # must already be reachable in that role, independent of this config.
+    if(SOC_LAYOUT)
+        get_property(root GLOBAL PROPERTY "DOOM_CPU_DESIGN.${SOC_DESIGN}.ROOT")
+        set(bound "")
+        _doom_cpu_append_rtl_blocks("${root}" "" bound)
+        foreach(block IN LISTS blocks)
+            if(NOT block IN_LIST bound)
+                message(FATAL_ERROR "Hardware profile '${name}' does not bind '${block}'")
+            endif()
+        endforeach()
+    else()
+        list(APPEND args DEPENDS ${blocks})
+    endif()
+    doom_cpu_add_design_config(DESIGN "${SOC_DESIGN}" NAME "${SOC_CONFIG}" ${args})
+endfunction()
+
+# A firmware view may rename a device or select a registered allocation in
+# it. Never infer physical membership from a matching address or RTL ID.
+function(doom_cpu_add_soc_view name)
+    cmake_parse_arguments(
+        PARSE_ARGV 1
+        SOC
+        ""
+        "HARDWARE;STACK_REGION;DATA_REGION;ROM_REGION;BSP"
+        "MEMORIES;PERIPHERALS"
+    )
+    if(NOT SOC_HARDWARE OR SOC_UNPARSED_ARGUMENTS OR SOC_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "Invalid firmware view '${name}'")
+    endif()
+    set(parent "DOOM_CPU_SOC.${SOC_HARDWARE}")
+    set(profile "DOOM_CPU_SOC.${name}")
+    get_property(hardware GLOBAL PROPERTY "${parent}.DESIGN")
+    if(NOT hardware)
+        message(FATAL_ERROR "Unknown hardware profile '${SOC_HARDWARE}' for view '${name}'")
+    endif()
+    get_property(known GLOBAL PROPERTY "${profile}.CORE" SET)
+    get_property(view GLOBAL PROPERTY "${profile}.HARDWARE" SET)
+    if(view OR (known AND NOT name STREQUAL SOC_HARDWARE))
+        message(FATAL_ERROR "Duplicate SoC profile '${name}'")
+    endif()
+    get_property(core GLOBAL PROPERTY "${parent}.CORE")
+    get_property(physical GLOBAL PROPERTY "${parent}.WINDOWS")
+    set(windows ${SOC_MEMORIES} ${SOC_PERIPHERALS})
+    if(name STREQUAL SOC_HARDWARE AND NOT "${windows}" STREQUAL "${physical}")
+        message(FATAL_ERROR "A same-name firmware view must expose all of '${name}'")
+    endif()
+    set_property(GLOBAL PROPERTY "${profile}.CORE" "${core}")
+    set_property(GLOBAL PROPERTY "${profile}.BSP" "${SOC_BSP}")
+    set_property(GLOBAL PROPERTY "${profile}.HARDWARE" "${SOC_HARDWARE}")
     doom_cpu_validate_windows("${name}" ${SOC_MEMORIES} ${SOC_PERIPHERALS})
     set(selected_rtl_instances "")
     set(symbols "")
@@ -144,23 +340,18 @@ function(doom_cpu_add_soc_config name)
     set(regions "MEMORY {\n")
     foreach(instance IN LISTS SOC_MEMORIES SOC_PERIPHERALS)
         set(key "DOOM_CPU_MMIO.${instance}")
-        get_property(block GLOBAL PROPERTY "${key}.BLOCK")
+        set(endpoint "${instance}")
+        get_property(ancestor GLOBAL PROPERTY "${key}.PARENT")
+        while(ancestor)
+            set(endpoint "${ancestor}")
+            get_property(ancestor GLOBAL PROPERTY "DOOM_CPU_MMIO.${endpoint}.PARENT")
+        endwhile()
+        if(NOT endpoint IN_LIST physical)
+            message(FATAL_ERROR "Window '${instance}' is absent from hardware '${SOC_HARDWARE}'")
+        endif()
         get_property(first GLOBAL PROPERTY "${key}.FIRST")
         get_property(last GLOBAL PROPERTY "${key}.LAST")
         get_property(rtl_instance GLOBAL PROPERTY "${key}.RTL_INSTANCE")
-        get_property(rtl_block GLOBAL PROPERTY "DOOM_CPU_SOC_RTL_INSTANCE.${rtl_instance}.BLOCK")
-        if(NOT SOC_FIRMWARE_ONLY AND NOT rtl_block)
-            message(
-                FATAL_ERROR
-                "Unsupported RTL instance '${rtl_instance}' selected by '${instance}' in SoC profile '${name}'"
-            )
-        endif()
-        if(NOT SOC_FIRMWARE_ONLY AND NOT block STREQUAL rtl_block)
-            message(
-                FATAL_ERROR
-                "RTL instance '${rtl_instance}' belongs to block '${rtl_block}', but '${instance}' selects '${block}' in SoC profile '${name}'"
-            )
-        endif()
         if(rtl_instance IN_LIST selected_rtl_instances)
             message(
                 FATAL_ERROR
@@ -168,7 +359,6 @@ function(doom_cpu_add_soc_config name)
             )
         endif()
         list(APPEND selected_rtl_instances "${rtl_instance}")
-        list(APPEND blocks "${block}")
         string(TOUPPER "${rtl_instance}" id)
         math(EXPR size "${last} - ${first} + 1")
         set_property(GLOBAL PROPERTY "${profile}.WINDOW.${id}.BASE" "${first}")
@@ -188,25 +378,6 @@ function(doom_cpu_add_soc_config name)
             set_property(GLOBAL PROPERTY "${profile}.ROM_BASE" "${first}")
             set_property(GLOBAL PROPERTY "${profile}.ROM_SIZE" "${size}")
         endif()
-        math(EXPR mask "0xffffffff ^ (${last} - ${first})")
-        list(APPEND parameters "ENABLE_${id}=1" "${id}_BASE=${first}" "${id}_MASK=${mask}")
-        get_property(instance_parameters GLOBAL PROPERTY "${key}.PARAMETERS")
-        foreach(parameter IN LISTS instance_parameters)
-            if(NOT parameter MATCHES "^([A-Z][A-Z0-9_]*)=(.+)$")
-                message(
-                    FATAL_ERROR
-                    "Expected NAME=VALUE for '${instance}' parameter '${parameter}'"
-                )
-            endif()
-            if(CMAKE_MATCH_1 STREQUAL "BASE" OR CMAKE_MATCH_1 STREQUAL "MASK")
-                message(
-                    FATAL_ERROR
-                    "Use the MMIO window to set '${instance}' parameter '${CMAKE_MATCH_1}'"
-                )
-            endif()
-            set_property(GLOBAL PROPERTY "${profile}.${id}_${CMAKE_MATCH_1}" "${CMAKE_MATCH_2}")
-            list(APPEND parameters "${id}_${parameter}")
-        endforeach()
     endforeach()
     string(APPEND regions "}\n")
     if(SOC_STACK_REGION AND SOC_STACK_REGION STREQUAL SOC_DATA_REGION)
@@ -227,28 +398,40 @@ function(doom_cpu_add_soc_config name)
     set_property(GLOBAL PROPERTY "${profile}.ASM" "${asm_symbols}")
     set_property(GLOBAL PROPERTY "${profile}.C_HEADER" "${c_symbols}")
     set_property(GLOBAL PROPERTY "${profile}.REGIONS" "${regions}")
-    if(SOC_FIRMWARE_ONLY)
-        return()
+endfunction()
+
+# Local systems expose their complete hardware profile to firmware.
+function(doom_cpu_add_soc_config name)
+    cmake_parse_arguments(
+        PARSE_ARGV 1
+        SOC
+        ""
+        "CORE;STACK_REGION;DATA_REGION;ROM_REGION;BSP"
+        "MEMORIES;PERIPHERALS"
+    )
+    if(NOT SOC_CORE OR SOC_UNPARSED_ARGUMENTS OR SOC_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "Invalid SoC configuration '${name}'")
     endif()
-    get_property(top_parameters GLOBAL PROPERTY DOOM_CPU_SOC_TOP_PARAMETERS)
-    foreach(parameter IN LISTS parameters)
-        string(REGEX REPLACE "=.*$" "" parameter_name "${parameter}")
-        if(NOT parameter_name IN_LIST top_parameters)
-            message(
-                FATAL_ERROR
-                "Unknown SoC top parameter '${parameter_name}' in SoC profile '${name}'"
-            )
+    set(windows "")
+    if(SOC_MEMORIES OR SOC_PERIPHERALS)
+        set(windows WINDOWS ${SOC_MEMORIES} ${SOC_PERIPHERALS})
+    endif()
+    doom_cpu_add_soc_hardware(
+        "${name}"
+        DESIGN risc_doom_soc
+        CONFIG "${name}"
+        CORE "${SOC_CORE}"
+        ${windows}
+    )
+    set(view "")
+    foreach(
+        field
+        IN
+        ITEMS STACK_REGION DATA_REGION ROM_REGION BSP MEMORIES PERIPHERALS
+    )
+        if(DEFINED SOC_${field})
+            list(APPEND view ${field} ${SOC_${field}})
         endif()
     endforeach()
-    if(parameters)
-        list(PREPEND parameters PARAMETERS)
-    endif()
-    if(defines)
-        list(PREPEND defines DEFINES)
-    endif()
-    doom_cpu_add_design_config(
-        DESIGN risc_doom_soc
-        NAME "${name}"
-        DEPENDS ${blocks} ${defines} ${parameters}
-    )
+    doom_cpu_add_soc_view("${name}" HARDWARE "${name}" ${view})
 endfunction()

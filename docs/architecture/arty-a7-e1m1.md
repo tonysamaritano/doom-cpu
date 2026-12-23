@@ -46,7 +46,7 @@ The [board guests](../../firmware/examples/doomgeneric/CMakeLists.txt) for E1M1 
 
 ## Memory and clock ownership
 
-The [firmware profiles](../../cmake/designs/ArtyE1M1Map.cmake) give each program its own [linker view](../../firmware/runtime/rom.ld) of the same physical memory. The loader hands off once. The guest establishes its own stack and never returns.
+The [firmware profiles](../../cmake/designs/ArtyE1M1Soc.cmake) give each program its own [linker view](../../firmware/runtime/rom.ld) of the same physical memory. The loader hands off once. The guest establishes its own stack and never returns.
 
 | Storage | Loader | E1M1 guest | DEMO1 guests, including LCD |
 |---|---|---|---|

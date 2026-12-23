@@ -64,11 +64,13 @@ Start with the [SoC map and clock domains](docs/architecture/arty-a7-soc.md). Th
 
 | Target | What it checks |
 |---|---|
-| `check-rtl-ci` | Base and Arty CPU regressions, cache and graphics simulation, SoC lint, FIFO, fetch and core proofs. No submodules or Docker. |
-| `check-arty-ci` | Both board lints, boot handshake, data accesses, LCD bars, reset sequence and broken control. Requires the LLVM fork and the pinned DDR sources. |
+| `check-rtl-ci` | Base and Arty CPU regressions, cache and graphics simulation, SoC and chip lint, FIFO, cache, graphics, address decode, fetch and core proofs. No submodules or Docker. |
+| `check-arty-ci` | Both board lints, boot handshake, data accesses, headless and LCD address boundaries, LCD bars and both reset controls. Requires the LLVM fork and the pinned DDR sources. |
 | `check-host` | UART and receipt handling using host fixtures, alongside the other host suites. |
 | `benchmark-arty-demo1-tp1` | TP1 clocks and retirement for frames 2–40. Compare both totals before drawing conclusions from a frequency change. |
 | `check-arty-lcd-demo1` | Three DEMO1 digests and all 57,600 first-frame pixels decoded at SPI pins. Both game targets need the [Doom inputs](docs/architecture/arty-a7-demo1.md#reproduce-without-hardware). |
+
+The [cached hardware map](cmake/designs/ArtyE1M1Map.cmake) and [port definitions](cmake/designs/CachedWindows.cmake) generate `cached_windows.vh`. Register cached hardware with `doom_cpu_add_soc_hardware` and attach firmware with `doom_cpu_add_soc_view` in the [SoC manifest](cmake/designs/ArtyE1M1Soc.cmake). Use a slice for a linker allocation and an alias for a different name for the same bytes. The generic interpreter only accepts local memory systems.
 
 The root [bitstream declarations](CMakeLists.txt) select placement seeds and clocks per image. `arty-e1m1-synth` and `arty-lcd-synth` produce the two game netlists. Build `arty-a7-100t-e1m1` for headless or `arty-a7-100t-lcd` for the panel. Bring-up targets include `arty-a7-100t-lights`, `arty-a7-100t`, `arty-a7-100t-pixels`, `arty-a7-100t-tp1` and `arty-a7-100t-ddr3`. The [xc7 flow](cmake/flows/Xc7.cmake) runs Yosys and openXC7, combines the [base, DDR and optional LCD constraints](cmake/platforms/arty-a7/), checks DDR I/O placement, then verifies timing, crossings and decoded configuration frames. Keep platform primitives out of portable IP.
 
