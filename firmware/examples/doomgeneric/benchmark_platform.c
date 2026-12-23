@@ -5,6 +5,7 @@
 #include "doomstat.h"
 #include "i_video.h"
 
+#include <stdint.h>
 #include <string.h>
 
 #ifdef DOOMGENERIC_BENCH_NATIVE
@@ -12,31 +13,77 @@
 static const char *capture_directory;
 static char *capture_path;
 static size_t capture_path_size;
+#ifdef ARTY_DEMO1
+static FILE *hashes;
+#endif
 #else
 extern const uint8_t __doom_wad_start[], __doom_wad_end[];
+#ifdef ARTY_DEMO1
+#include "../arty-e1m1-boot/readback.h"
+#ifdef TP1_BASE
+#include "doom_tp1.h"
+#endif
+static int verify;
+#else
 void benchmark_frame_ready(void);
 _Noreturn void benchmark_complete(void);
+#endif
 _Noreturn void benchmark_failed(void);
 #endif
 
+#ifdef ARTY_DEMO1
+/* The pinned shareware DEMO1 has 5,026 commands. Reading the next byte
+ * would make Doom report timedemo completion through I_Error. */
+enum
+{
+    demo_tics = 5026,
+};
+static unsigned frame_count = demo_tics;
+#else
 enum
 {
     frame_count = 40,
 };
+#endif
 
 _Static_assert(SCREENWIDTH == 320 && SCREENHEIGHT == 200,
                "the indexed benchmark requires 320 by 200 pixels");
 
+#if defined(ARTY_DEMO1) && !defined(DOOMGENERIC_BENCH_NATIVE)
+_Static_assert(SCREENWIDTH *SCREENHEIGHT <= GRAPHICS_SIZE,
+               "DEMO1 requires a complete indexed graphics buffer");
+extern _Alignas(4) uint8_t doom_framebuffer[SCREENWIDTH * SCREENHEIGHT];
+#else
 #ifndef DOOMGENERIC_BENCH_NATIVE
 __attribute__((section(".bss.doom_framebuffer"), aligned(4)))
 #endif
 uint8_t doom_framebuffer[SCREENWIDTH * SCREENHEIGHT];
+#endif
 
 const uint8_t *doomgeneric_benchmark_wad;
 size_t doomgeneric_benchmark_wad_size;
 
 static unsigned captured_frames;
 static uint32_t clock_ms = 1;
+
+#ifdef ARTY_DEMO1
+/* Match tools/arty/pixels.py. Read each group of four indices in a
+ * single graphics SRAM transfer, without aliasing the byte buffer. */
+static uint32_t frame_digest(void)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < sizeof(doom_framebuffer); i += 4)
+    {
+        uint32_t word;
+        __builtin_memcpy(&word, doom_framebuffer + i, sizeof(word));
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        word = __builtin_bswap32(word);
+#endif
+        hash = (hash ^ word) * 16777619u;
+    }
+    return hash;
+}
+#endif
 
 static _Noreturn void fail(const char *message)
 {
@@ -52,6 +99,15 @@ static _Noreturn void fail(const char *message)
 #ifdef DOOMGENERIC_BENCH_NATIVE
 static void capture_frame(void)
 {
+#ifdef ARTY_DEMO1
+    uint32_t digest = frame_digest();
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        if (fputc((digest >> shift) & 255, hashes) == EOF)
+            fail("Cannot write DEMO1 hashes");
+    if (captured_frames != 1 && captured_frames != 40 &&
+        captured_frames != demo_tics)
+        return;
+#endif
     snprintf(capture_path, capture_path_size, "%s/frame-%u.idx",
              capture_directory, captured_frames);
     FILE *capture = fopen(capture_path, "wb");
@@ -81,6 +137,41 @@ static uint8_t *load_wad(const char *path)
         fail("Cannot read the benchmark WAD");
     return data;
 }
+#elif defined(ARTY_DEMO1)
+_Noreturn void benchmark_failed(void)
+{
+    send_line("FAIL");
+    for (;;)
+        if (receive_byte() == '?')
+            send_line("FAIL");
+}
+
+static void benchmark_frame_ready(void)
+{
+#ifdef TP1_BASE
+    tp_fence();
+#endif
+    send_byte('F');
+    send_byte(captured_frames);
+    send_byte(captured_frames >> 8);
+    if (!verify)
+        return;
+
+    uint32_t digest = frame_digest();
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        send_byte(digest >> shift);
+    /* Keep this frame immutable until the host has checked it. */
+    for (;;)
+    {
+        uint8_t command = receive_byte();
+        if (command == '.')
+            return;
+        if (command != 'r')
+            benchmark_failed();
+        for (size_t i = 0; i < sizeof(doom_framebuffer); ++i)
+            send_byte(doom_framebuffer[i]);
+    }
+}
 #endif
 
 void DG_Init(void)
@@ -89,6 +180,10 @@ void DG_Init(void)
 
 void DG_DrawFrame(void)
 {
+#ifdef ARTY_DEMO1
+    if (gameepisode != 1 || gamemap != 5)
+        fail("Expected E1M5 during shareware DEMO1");
+#endif
     if (gamestate != GS_LEVEL || !demoplayback ||
         captured_frames >= frame_count || gametic != (int)captured_frames + 1)
         fail("Expected one indexed gameplay frame for each DEMO1 tic");
@@ -148,13 +243,24 @@ int main(int argc, char **argv)
     if (argc != 3)
         fail("Usage: doomgeneric_index_reference WAD CAPTURE_DIR");
     capture_directory = argv[2];
-    capture_path_size = strlen(capture_directory) + sizeof("/frame-40.idx");
+    capture_path_size = strlen(capture_directory) + sizeof("/frame-5026.idx");
     capture_path = malloc(capture_path_size);
     if (!capture_path)
         fail("Cannot allocate the frame output path");
     uint8_t *wad = load_wad(argv[1]);
     doomgeneric_benchmark_wad = wad;
+#ifdef ARTY_DEMO1
+    snprintf(capture_path, capture_path_size, "%s/hashes.bin",
+             capture_directory);
+    hashes = fopen(capture_path, "wb");
+    if (!hashes)
+        fail("Cannot open DEMO1 hashes");
+#endif
     run_demo();
+#ifdef ARTY_DEMO1
+    if (fclose(hashes) != 0)
+        fail("Cannot close DEMO1 hashes");
+#endif
     free(wad);
     free(capture_path);
     return 0;
@@ -165,7 +271,23 @@ void main(void)
     doomgeneric_benchmark_wad = __doom_wad_start;
     doomgeneric_benchmark_wad_size =
         (uintptr_t)__doom_wad_end - (uintptr_t)__doom_wad_start;
+#ifdef ARTY_DEMO1
+    memset(doom_framebuffer, 0, sizeof(doom_framebuffer));
+    send_line("DEMO1");
+    uint8_t mode = receive_byte();
+    if (mode != 'V' && mode != 'T')
+        benchmark_failed();
+    verify = mode == 'V';
+    frame_count = receive_byte();
+    frame_count |= (unsigned)receive_byte() << 8;
+    if (!frame_count || frame_count > demo_tics)
+        benchmark_failed();
+#endif
     run_demo();
+#ifdef ARTY_DEMO1
+    serve_frame("DONE", doom_framebuffer);
+#else
     benchmark_complete();
+#endif
 }
 #endif

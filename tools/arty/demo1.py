@@ -1,0 +1,155 @@
+"""Check DEMO1 against native Doom or time uninterrupted playback on the Arty."""
+
+from datetime import datetime, timezone
+import hashlib
+import json
+import struct
+import time
+
+import e1m1
+import pixels
+
+
+TICS = 5026
+CHECKPOINTS = (1, 40)
+DONE = b"DONE\n"
+
+
+def references(directory, frames):
+    hashes = (directory / "hashes.bin").read_bytes()
+    if len(hashes) != TICS * 4:
+        raise ValueError(f"Expected {TICS} native DEMO1 word digests")
+    digests = struct.unpack(f"<{TICS}I", hashes)
+    snapshots = {}
+    for number in sorted({*CHECKPOINTS, frames}):
+        image = (directory / f"frame-{number}.idx").read_bytes()
+        if len(image) != pixels.PIXELS or pixels.digest(image) != digests[number - 1]:
+            raise ValueError(f"Invalid native reference for frame {number}")
+        snapshots[number] = image
+    return digests, snapshots
+
+
+def read_frame(port, out, number, expected, failure=None):
+    e1m1.send(port, b"r")
+    frame = e1m1.receive(port, pixels.PIXELS, f"Frame {number} readback")
+    if expected is not None and frame != expected:
+        offset = next(i for i, (a, b) in enumerate(zip(frame, expected)) if a != b)
+        y, x = divmod(offset, pixels.WIDTH)
+        failure = f"pixel ({x}, {y}) expected {expected[offset]}, got {frame[offset]}"
+    if failure:
+        out.mkdir(parents=True, exist_ok=True)
+        dump = out / f"mismatch-{number}.idx"
+        dump.write_bytes(frame)
+        raise RuntimeError(f"Frame {number} mismatch, {failure}. Saved {dump}")
+    return frame
+
+
+def playback(port, out, frames, timed, digests, snapshots):
+    e1m1.expect(port, b"DEMO1\n", "Guest")
+    e1m1.send(port, struct.pack("<cH", b"T" if timed else b"V", frames))
+    checked = bytearray()
+    raw_frames = {}
+    for number in range(1, frames + 1):
+        e1m1.expect(port, struct.pack("<cH", b"F", number), f"Frame {number}")
+        if timed:
+            # Measure complete marker to complete marker. Only the guest
+            # transmits during these intervals. There is no host pacing.
+            if number == 1:
+                start = time.monotonic()
+            elif number == frames:
+                elapsed = time.monotonic() - start
+                if elapsed <= 0:
+                    raise RuntimeError("Nonpositive DEMO1 playback interval")
+        else:
+            raw = e1m1.receive(port, 4, f"Frame {number} digest")
+            actual = int.from_bytes(raw, "little")
+            expected = digests[number - 1]
+            if actual != expected:
+                # The guest holds this frame until the host acknowledges it.
+                read_frame(
+                    port,
+                    out,
+                    number,
+                    snapshots.get(number),
+                    f"digest expected {expected:08x}, got {actual:08x}",
+                )
+            checked.extend(raw)
+            if number in CHECKPOINTS:
+                raw_frames[number] = read_frame(port, out, number, snapshots[number])
+            e1m1.send(port, b".")
+        if number % 250 == 0:
+            print(f"DEMO1 frame {number:,} of {frames:,}", flush=True)
+
+    e1m1.expect(port, DONE, "Playback completion")
+    raw_frames[frames] = read_frame(port, out, frames, snapshots[frames])
+    e1m1.send(port, b"?")
+    e1m1.expect(port, DONE, "End of framebuffer")
+
+    summary = {
+        "frames": frames,
+        "verified_digests": len(checked) // 4,
+        "raw_frames": sorted(raw_frames),
+        "frame_sha256": hashlib.sha256(raw_frames[frames]).hexdigest(),
+    }
+    if timed:
+        summary.update(measured_intervals=frames - 1, elapsed_s=elapsed, fps=(frames - 1) / elapsed)
+    else:
+        summary["digests_sha256"] = hashlib.sha256(checked).hexdigest()
+    return summary, raw_frames
+
+
+def run(port, image, reference, out, *, timed=False, frames=TICS):
+    """Upload the DDR guest and record one verified or timed DEMO1 run."""
+    if frames not in (40, TICS):
+        raise ValueError(f"DEMO1 supports 40 or {TICS} frames")
+    digests, snapshots = references(reference, frames)
+    data = image.read_bytes()
+    if not 0 < len(data) <= e1m1.MAX_BYTES:
+        raise ValueError(f"Image size must be 1 to {e1m1.MAX_BYTES} bytes")
+    payload = data + bytes(-len(data) % 4)
+    digest = pixels.digest(payload)
+    mode = "timed" if timed else "verify"
+    out = out / (mode if frames == TICS else f"{mode}-{frames}")
+    old_timeout = port.timeout
+    try:
+        time.sleep(0.25)
+        port.reset_input_buffer()
+        e1m1.wait_for_boot(port)
+        port.timeout = 5
+        print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
+        start = time.monotonic()
+        e1m1.upload(port, payload, digest)
+        load_seconds = time.monotonic() - start
+        print(f"DDR verified ({digest:08x}). Starting DEMO1 {mode}, {frames:,} frames", flush=True)
+        port.timeout = 30
+        report, raw_frames = playback(port, out, frames, timed, digests, snapshots)
+    finally:
+        port.timeout = old_timeout
+
+    report.update(
+        utc=datetime.now(timezone.utc).isoformat(),
+        uart=port.name,
+        baud=port.baudrate,
+        mode=mode,
+        image=image.name,
+        image_bytes=len(data),
+        image_sha256=hashlib.sha256(data).hexdigest(),
+        padded_word_digest=f"{digest:08x}",
+        load_and_verify_s=load_seconds,
+        width=pixels.WIDTH,
+        height=pixels.HEIGHT,
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    for number, raw in raw_frames.items():
+        name = "frame.idx" if number == frames else f"frame-{number}.idx"
+        (out / name).write_bytes(raw)
+    receipt = out / "receipt.json"
+    temp = receipt.with_suffix(".tmp")
+    temp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    temp.replace(receipt)
+    if timed:
+        print(f"{frames - 1:,} intervals in {report['elapsed_s']:.3f} s, {report['fps']:.3f} fps")
+    else:
+        print(f"Matched all {frames:,} native DEMO1 digests")
+    print(f"Verified final frame. Saved {receipt}", flush=True)
+    return report

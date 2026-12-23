@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <numeric>
 #include <string_view>
@@ -290,6 +291,12 @@ class Board
         expect_boot();
     }
 
+    void check_execution() const
+    {
+        if (!soc.executing || !ddr.reads || !ddr.writes)
+            fail("Missing DDR execution or data traffic");
+    }
+
   public:
     Ddr ddr;
 
@@ -327,12 +334,58 @@ class Board
         expect("+");
     }
 
+    void check_demo1(const std::filesystem::path &reference)
+    {
+        // Request a short prefix of the same stream used on the board.
+        // Each ACK releases the guest to overwrite the current frame.
+        constexpr uint16_t limit = 3;
+        std::ifstream hashes(reference / "hashes.bin", std::ios::binary);
+        std::array<uint32_t, limit> expected{};
+        for (auto &hash : expected)
+        {
+            std::array<uint8_t, 4> bytes;
+            if (!hashes.read(reinterpret_cast<char *>(bytes.data()),
+                             bytes.size()))
+                fail("Missing or truncated DEMO1 hashes.bin");
+            for (unsigned i = 0; i < bytes.size(); ++i)
+                hash |= uint32_t(bytes[i]) << (8 * i);
+        }
+
+        expect("DEMO1\n", 1'500'000'000);
+        send('V');
+        send(limit & 0xff);
+        send(limit >> 8);
+        uint64_t previous_draws = 0;
+        for (unsigned frame = 1; frame <= limit; ++frame)
+        {
+            expect("F", 1'500'000'000);
+            unsigned number = receive();
+            number |= unsigned(receive()) << 8;
+            const auto digest = receive_word();
+            if (number != frame || digest != expected[frame - 1])
+            {
+                std::fprintf(stderr,
+                             "Expected frame %u (%08x), got %u (%08x)\n", frame,
+                             expected[frame - 1], number, digest);
+                fail("DEMO1 frame mismatch");
+            }
+            check_execution();
+            if (draws == previous_draws)
+                fail("No TP1 writes for DEMO1 frame");
+            previous_draws = draws;
+            send('.');
+        }
+        expect("DONE\n");
+        progress();
+        std::printf("Verified %u TP1 DEMO1 frame digests over UART\n",
+                    unsigned(limit));
+    }
+
     void check(const Frame &expected, bool smoke, bool require_tp1)
     {
         const char *marker = smoke ? "SMOK\n" : "E1M1\n";
         expect(marker, 1'500'000'000);
-        if (!soc.executing || !ddr.reads || !ddr.writes)
-            fail("Missing DDR execution or data traffic");
+        check_execution();
         if (require_tp1 && !draws)
             fail("No writes by TP1");
         send('m');
@@ -378,12 +431,14 @@ int main(int argc, char **argv)
         argc == 5 && std::string_view(argv[4]) == "--require-tp1";
     const bool game =
         (argc == 4 || require_tp1) && std::string_view(argv[1]) == "--game";
-    if (!(smoke && RESET_PC == 0) && !(game && RESET_PC == DDR_BASE))
+    const bool demo1 = argc == 4 && std::string_view(argv[1]) == "--demo1";
+    if (!(smoke && RESET_PC == 0) && !((game || demo1) && RESET_PC == DDR_BASE))
     {
         std::fprintf(stderr, "Usage: %s %s\n", argv[0],
                      RESET_PC == 0
                          ? "--boot-smoke image.bin [--handshake-only]"
-                         : "--game image.bin frame.idx [--require-tp1]");
+                         : "--game image.bin frame.idx [--require-tp1] | "
+                           "--demo1 image.bin reference_dir");
         return 1;
     }
     auto image = load_rom(argv[2], IMAGE_SIZE);
@@ -403,7 +458,7 @@ int main(int argc, char **argv)
             expected[i] = x + (x >> 8) + 17 * (i / width);
         }
     }
-    else
+    else if (game)
     {
         std::ifstream input(argv[3], std::ios::binary);
         if (!input.read(reinterpret_cast<char *>(expected.data()),
@@ -424,7 +479,9 @@ int main(int argc, char **argv)
         board.boot(image, handshake_only);
     else
         board.ddr.preload(image);
-    if (!handshake_only)
+    if (demo1)
+        board.check_demo1(argv[3]);
+    else if (!handshake_only)
         board.check(expected, smoke, require_tp1);
     soc.final();
 }

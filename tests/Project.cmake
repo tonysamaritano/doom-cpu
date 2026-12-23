@@ -270,7 +270,7 @@ string(
     CONCAT host_tests
     "^("
     "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
-    "arty_a7[.](rom|packaging|pixels_host)$|arty_e1m1[.]host$|ddr3_host[.]|texel_pipeline[.]register_map|"
+    "arty_a7[.](rom|packaging|pixels_host)$|arty_(e1m1|demo1)[.]host$|ddr3_host[.]|texel_pipeline[.]register_map|"
     "synthesis[.]memory_macro[.]|"
     "physical[.]|toolchain[.]configure-recovery|viewer[.])"
 )

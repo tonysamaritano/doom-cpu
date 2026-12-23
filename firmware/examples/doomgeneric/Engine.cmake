@@ -212,6 +212,31 @@ set(doomgeneric_e1m1_sources ${doomgeneric_tp1_sources})
 list(REMOVE_ITEM doomgeneric_e1m1_sources ${e1m1_inputs} "${CMAKE_CURRENT_LIST_DIR}/doom_tp1.c")
 list(APPEND doomgeneric_e1m1_sources ${e1m1_outputs} "${CMAKE_CURRENT_LIST_DIR}/e1m1_tp1.c")
 
+# Keep the 40-frame benchmarks and E1M1 on their original source sets.
+# Full DEMO1 reaches sprite and composite edges beyond that prefix.
+set(demo1_dir "${prepared}/arty-demo1")
+file(MAKE_DIRECTORY "${demo1_dir}/tp1")
+doomgeneric_patch_source(
+    "${engine}/r_things.c"
+    "${patches}/demo1-sprites.patch"
+    "${demo1_dir}/r_things.c"
+)
+doomgeneric_patch_source(
+    "${engine}/r_data.c"
+    "${patches}/demo1-composite.patch"
+    "${demo1_dir}/r_data.c"
+)
+doomgeneric_patch_source(
+    "${prepared}/arty-e1m1/r_data.c"
+    "${patches}/demo1-composite.patch"
+    "${demo1_dir}/tp1/r_data.c"
+)
+doomgeneric_patch_source(
+    "${prepared}/arty-e1m1/r_segs.c"
+    "${patches}/demo1-short-walls.patch"
+    "${demo1_dir}/tp1/r_segs.c"
+)
+
 set(doomgeneric_defines CMAP256 DOOMGENERIC_RESX=320 DOOMGENERIC_RESY=200 NDEBUG)
 set(doomgeneric_compile_options -fwrapv -fno-strict-aliasing)
 # Upstream uses compatibility hooks, partial initializers, and signed indices.

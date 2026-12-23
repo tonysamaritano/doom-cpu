@@ -12,7 +12,8 @@ static constexpr uint32_t uart_offset_mask = 7, four_word_offset_mask = 15;
 static constexpr uint32_t dma_offset_mask = 31, dma_wait_offset = 16;
 
 Bus::Bus(Profile config, std::vector<uint32_t> image, SpiLcd *panel)
-    : profile(config), rom(std::move(image)), ram(config.ram.size), lcd(panel)
+    : profile(config), rom(std::move(image)), ram(config.ram.size),
+      data_ram(config.data.size), lcd(panel)
 {
     if (rom.size() > config.rom.size / 4)
         rom.resize(config.rom.size / 4);
@@ -55,8 +56,16 @@ std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
     if (profile.uart.contains(address))
     {
         access_serial(SerialAccess::Register);
-        // The headless runner has no RX data or errors; its RX pin is idle.
-        return (address & uart_offset_mask) == 4 && queued_uart < 0;
+        const uint32_t offset = address & uart_offset_mask;
+        if (offset == 4)
+            return (queued_uart < 0 ? 1u : 0u) | (uart_input.empty() ? 0u : 2u);
+        if (offset == 0 && !uart_input.empty())
+        {
+            const uint8_t byte = uart_input.front();
+            uart_input = uart_input.subspan(1);
+            return byte;
+        }
+        return 0;
     }
     if (profile.spi.contains(address))
     {

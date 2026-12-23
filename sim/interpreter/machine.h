@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -27,6 +28,8 @@ struct Profile
     Features features;
     Window rom, ram, uart, spi, dma, texel;
     uint32_t clocks_per_bit, half_period;
+    // Optional CPU-only RAM. DMA and texel engines still use ram exclusively.
+    Window data{};
 };
 
 class Bus
@@ -53,8 +56,8 @@ class Bus
     [[gnu::always_inline]] std::optional<uint32_t> load(uint32_t address,
                                                         unsigned width)
     {
-        if (profile.ram.contains(address))
-            return load_ram(address, width);
+        if (const auto *bytes = cpu_ram(address))
+            return load_bytes(bytes, width);
         if (profile.rom.contains(address))
         {
             const uint32_t word = fetch(address) >> (8 * (address & 3));
@@ -65,14 +68,14 @@ class Bus
     [[gnu::always_inline]] bool store(uint32_t address, unsigned width,
                                       uint32_t value)
     {
-        const bool in_ram = profile.ram.contains(address);
-        const bool in_texel = !in_ram && profile.texel.contains(address);
+        auto *bytes = cpu_ram(address);
+        const bool in_texel = !bytes && profile.texel.contains(address);
         if (in_texel)
         {
             if (!store_texel(address - profile.texel.base, width, value))
                 return false;
         }
-        else if (!in_ram && !profile.rom.contains(address) &&
+        else if (!bytes && !profile.rom.contains(address) &&
                  !profile.uart.contains(address) &&
                  !profile.spi.contains(address) &&
                  !profile.dma.contains(address))
@@ -82,11 +85,10 @@ class Bus
             watch_hit = {address, width, value};
             yield_requested = true;
         }
-        if (in_ram)
+        if (bytes)
         {
-            const auto offset = address - profile.ram.base;
             for (unsigned i = 0; i < width; ++i)
-                ram[offset + i] = value >> (8 * i);
+                bytes[i] = value >> (8 * i);
         }
         else if (!in_texel)
             store_device(address, width, value);
@@ -128,6 +130,8 @@ class Bus
     }
     std::optional<WatchHit> watch_hit;
     const Profile profile;
+    // Already-received UART bytes. The host owns storage until consumed.
+    std::span<const uint8_t> uart_input;
     // TX bytes become visible after the character has finished shifting.
     std::function<void(uint8_t)> uart_output;
 
@@ -138,13 +142,24 @@ class Bus
         UartTransmit,
         SpiTransmitOrControl
     };
-    uint32_t load_ram(uint32_t address, unsigned width) const
+    uint8_t *cpu_ram(uint32_t address)
     {
-        const auto offset = address - profile.ram.base;
+        if (profile.ram.contains(address))
+            return ram.data() + (address - profile.ram.base);
+        if (profile.data.contains(address))
+            return data_ram.data() + (address - profile.data.base);
+        return nullptr;
+    }
+    static uint32_t load_bytes(const uint8_t *bytes, unsigned width)
+    {
         uint32_t result = 0;
         for (unsigned i = 0; i < width; ++i)
-            result |= uint32_t{ram[offset + i]} << (8 * i);
+            result |= uint32_t{bytes[i]} << (8 * i);
         return result;
+    }
+    uint32_t load_ram(uint32_t address, unsigned width) const
+    {
+        return load_bytes(ram.data() + (address - profile.ram.base), width);
     }
     std::optional<uint32_t> load_device(uint32_t address, unsigned width);
     void store_device(uint32_t address, unsigned width, uint32_t value);
@@ -174,7 +189,7 @@ class Bus
     void send_uart(uint8_t byte);
     std::vector<uint32_t> rom;
     std::vector<Instruction> code;
-    std::vector<uint8_t> ram;
+    std::vector<uint8_t> ram, data_ram;
     SpiLcd *lcd;
     uint64_t now = 0, spi_end = 0, uart_end = 0;
     uint8_t spi_control = 0, spi_byte = 0, uart_byte = 0;

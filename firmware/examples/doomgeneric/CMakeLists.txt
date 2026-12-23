@@ -15,6 +15,9 @@ if(NOT EXISTS "${engine}/doomgeneric.c")
     add_custom_target(doom-index-uncompressed-rd32imd-tp1 DEPENDS doomgeneric-source)
     add_custom_target(doom-index-live-rd32imd-tp DEPENDS doomgeneric-source)
     add_custom_target(doom-index-live-rd32imd-tp1 DEPENDS doomgeneric-source)
+    add_custom_target(arty-demo1-reference DEPENDS doomgeneric-source)
+    add_custom_target(arty-demo1-game DEPENDS doomgeneric-source)
+    add_custom_target(arty-demo1-game-tp1 DEPENDS doomgeneric-source)
     add_custom_target(arty-e1m1-reference DEPENDS doomgeneric-source)
     add_custom_target(arty-e1m1-game DEPENDS doomgeneric-source)
     add_custom_target(arty-e1m1-game-tp1 DEPENDS doomgeneric-source)
@@ -25,15 +28,23 @@ include(Engine.cmake)
 include(Headers.cmake)
 
 set(benchmark_platform "${CMAKE_CURRENT_SOURCE_DIR}/benchmark_platform.c")
-add_library(doomgeneric_reference_engine OBJECT EXCLUDE_FROM_ALL ${doomgeneric_sources})
+set(reference_sources ${doomgeneric_sources})
+list(REMOVE_ITEM reference_sources "${engine}/r_data.c" "${engine}/r_things.c")
+add_library(doomgeneric_reference_engine OBJECT EXCLUDE_FROM_ALL ${reference_sources})
 target_include_directories(doomgeneric_reference_engine PUBLIC "${engine}")
 target_compile_definitions(
     doomgeneric_reference_engine
     PUBLIC ${doomgeneric_defines} DOOMGENERIC_BENCH_NATIVE
 )
 target_compile_options(doomgeneric_reference_engine PUBLIC -O2 ${doomgeneric_compile_options})
-function(add_doomgeneric_reference target platform)
-    add_executable(${target} EXCLUDE_FROM_ALL "${platform}")
+function(add_doomgeneric_reference target platform renderer)
+    add_executable(
+        ${target}
+        EXCLUDE_FROM_ALL
+        "${platform}"
+        "${renderer}/r_data.c"
+        "${renderer}/r_things.c"
+    )
     target_link_libraries(${target} PRIVATE doomgeneric_reference_engine)
     set_target_properties(
         ${target}
@@ -41,8 +52,8 @@ function(add_doomgeneric_reference target platform)
     )
 endfunction()
 
-add_doomgeneric_reference(doomgeneric_index_reference "${benchmark_platform}")
-add_doomgeneric_reference(doomgeneric_e1m1_reference e1m1_platform.c)
+add_doomgeneric_reference(doomgeneric_index_reference "${benchmark_platform}" "${engine}")
+add_doomgeneric_reference(doomgeneric_e1m1_reference e1m1_platform.c "${engine}")
 set(e1m1_reference "${PROJECT_BINARY_DIR}/targets/arty-e1m1-reference")
 set(e1m1_check "${CMAKE_CURRENT_SOURCE_DIR}/CheckE1M1.cmake")
 file(MAKE_DIRECTORY "${e1m1_reference}")
@@ -56,8 +67,25 @@ add_custom_command(
 )
 add_custom_target(arty-e1m1-reference DEPENDS "${e1m1_reference}/frame.idx")
 
+add_doomgeneric_reference(doomgeneric_demo1_reference "${benchmark_platform}" "${demo1_dir}")
+target_compile_definitions(doomgeneric_demo1_reference PRIVATE ARTY_DEMO1=1)
+set(demo1_reference "${PROJECT_BINARY_DIR}/targets/arty-demo1-reference")
+set(demo1_check "${CMAKE_CURRENT_SOURCE_DIR}/CheckDemo1.cmake")
+set(demo1_files hashes.bin frame-1.idx frame-40.idx frame-5026.idx)
+list(TRANSFORM demo1_files PREPEND "${demo1_reference}/")
+file(MAKE_DIRECTORY "${demo1_reference}/pending")
+add_custom_command(
+    OUTPUT ${demo1_files}
+    COMMAND doomgeneric_demo1_reference "${doomgeneric_wad}" pending
+    COMMAND "${CMAKE_COMMAND}" -P "${demo1_check}"
+    WORKING_DIRECTORY "${demo1_reference}"
+    DEPENDS doomgeneric_demo1_reference doomgeneric-wad "${doomgeneric_wad}" "${demo1_check}"
+    VERBATIM
+)
+add_custom_target(arty-demo1-reference DEPENDS ${demo1_files})
+
 function(add_doomgeneric_image profile image)
-    cmake_parse_arguments(PARSE_ARGV 2 GAME "E1M1" "" "")
+    cmake_parse_arguments(PARSE_ARGV 2 GAME "E1M1;DEMO1" "" "")
     get_property(arch GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
     get_property(instances GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.INSTANCES")
     set(output "${PROJECT_BINARY_DIR}/targets/${image}")
@@ -120,12 +148,12 @@ function(add_doomgeneric_image profile image)
             "${CMAKE_CURRENT_SOURCE_DIR}/doom_tp1.h"
             "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}/texel_pipeline_v1_regs.h"
         )
-    elseif(arch STREQUAL "rd32imd" OR GAME_E1M1)
+    elseif(arch STREQUAL "rd32imd" OR GAME_E1M1 OR GAME_DEMO1)
         set(sources ${doomgeneric_d_sources})
     endif()
     set(platform_sources "${benchmark_platform}" benchmark_markers.S)
     set(link_options --gc-sections --defsym=__stack_reserve=65536)
-    if(GAME_E1M1)
+    if(GAME_E1M1 OR GAME_DEMO1)
         set(platform_sources e1m1_platform.c e1m1_memory.c)
         get_property(graphics GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.WINDOW.GRAPHICS.BASE")
         list(APPEND link_options "--defsym=doom_framebuffer=${graphics}")
@@ -134,6 +162,25 @@ function(add_doomgeneric_image profile image)
             set(sources ${doomgeneric_e1m1_sources})
             list(APPEND source_headers "${CMAKE_CURRENT_SOURCE_DIR}/e1m1_tp1.h")
             list(APPEND image_options "-I${tp1_platform}" "-I${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}")
+        endif()
+    endif()
+    if(GAME_DEMO1)
+        set(platform_sources "${benchmark_platform}" e1m1_memory.c)
+        list(APPEND image_options -DARTY_DEMO1=1)
+        list(REMOVE_ITEM sources "${engine}/r_things.c")
+        list(APPEND sources "${demo1_dir}/r_things.c")
+        if("tp1" IN_LIST instances)
+            set(library doomgeneric-demo1-tp1)
+            list(
+                REMOVE_ITEM sources
+                "${prepared}/arty-e1m1/r_data.c"
+                "${prepared}/arty-e1m1/r_segs.c"
+            )
+            list(APPEND sources "${demo1_dir}/tp1/r_data.c" "${demo1_dir}/tp1/r_segs.c")
+        else()
+            set(library doomgeneric-demo1)
+            list(REMOVE_ITEM sources "${engine}/r_data.c")
+            list(APPEND sources "${demo1_dir}/r_data.c")
         endif()
     endif()
     foreach(source IN LISTS sources doomgeneric_guest_sources)
@@ -182,6 +229,8 @@ add_doomgeneric_image(rd32imd-tp-index-bench doom-index-uncompressed-rd32imd-tp)
 add_doomgeneric_image(rd32imd-tp1-index-bench doom-index-uncompressed-rd32imd-tp1)
 add_doomgeneric_image(rd32imd-e1m1 arty-e1m1-game E1M1)
 add_doomgeneric_image(rd32imd-e1m1-tp1 arty-e1m1-game-tp1 E1M1)
+add_doomgeneric_image(rd32imd-e1m1 arty-demo1-game DEMO1)
+add_doomgeneric_image(rd32imd-e1m1-tp1 arty-demo1-game-tp1 DEMO1)
 
 if(BUILD_TESTING)
     set(tp1_image "${PROJECT_BINARY_DIR}/targets/doom-index-uncompressed-rd32imd-tp1")
