@@ -27,6 +27,8 @@ cmake --build --preset default --target risc-doom-core-sim
 ctest --preset default -R '^risc_doom\.core\.(programs|random|coverage)$'
 ```
 
+For hardware, start with the [Arty A7-100T lights and UART checks](docs/architecture/arty-a7.md), then run the [standalone DDR3L benchmark](docs/architecture/arty-a7-ddr3.md). You can test the [DDR3 controller](rtl/memory/xc7_ddr3.v) without a board using `cmake --build --preset default --target check-arty-a7-ddr3`.
+
 For firmware, continue with [Hello World](#run-c-hello-world). To run Doom, follow the [benchmark setup](#benchmark-doom-drawing-directly-to-sram) or [watch the demo on macOS](#watch-the-rd32imd-tp1-simulation). The [project verification guide](#verify-the-project) covers the full test suite.
 
 ## Run C Hello World
@@ -141,6 +143,8 @@ UART TX goes to stdout. The LCD consumes the SPI master’s transmitted bytes af
 ## Verify the project
 
 For the host suite used in CI, install Node.js 20 or newer and run `cmake --build --preset default --target check-host` after configuring. This exercises the interpreter, renderer, SoC configuration, physical flow fixtures and viewer without submodules or game data.
+
+For the full suite or the [DDR3 controller tests](docs/architecture/arty-a7-ddr3.md#reproduce-the-build-without-a-board), install Autoconf, gperf and `patch`. The first run builds Icarus Verilog for the DDR3 pin simulation. The tests run without an attached Arty.
 
 With both submodules initialized and the default preset configured, run `cmake --build --preset verify`. This builds the test inputs and simulator test providers, runs the four LLVM target suites and the RD32I, RD32IM, and RD32IMD core proofs, then runs CTest across RTL, firmware, Doom, and host tools. Use `ctest --preset default` to replay built tests. Its RTL discovery depends on which simulator targets have been built. The DEF/LEF viewer regression requires Node.js. The physical recovery tests use local fixtures. Build `pong-nangate45` separately for a live route.
 

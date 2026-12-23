@@ -292,6 +292,7 @@ function(doom_cpu_add_firmware_image target)
     set_target_properties(
         ${target}
         PROPERTIES
+            DOOM_CPU_FIRMWARE_PROFILE "${IMAGE_PROFILE}"
             DOOM_CPU_FIRMWARE_MARCH "${march}"
             DOOM_CPU_FIRMWARE_MATTR "${features}"
             DOOM_CPU_FIRMWARE_ROM "${rom}"

@@ -1,0 +1,101 @@
+`verilator_config
+
+// Reviewed with the Yosys Xilinx cell library pinned by this project and
+// UberDDR3 8421f916. No project RTL is matched. Review these ranges on updates.
+`define XC7_SIM -file "*/toolchain/yosys/install/share/yosys/xilinx/cells_sim.v"
+`define XC7_XTRA -file "*/toolchain/yosys/install/share/yosys/xilinx/cells_xtra.v"
+`define DDR_CTRL -file "*/targets/xc7-ddr3/ddr3_controller.v"
+`define DDR_PHY -file "*/toolchain/uberddr3/src/uberddr3/rtl/ddr3_phy.v"
+`define DDR_TOP -file "*/toolchain/uberddr3/src/uberddr3/rtl/ddr3_top.v"
+
+// Lint ignores the library's specify timing arcs. The simulation models
+// have unnamed generate blocks and unused OBUF/IOBUF electrical parameters.
+lint_off -rule SPECIFYIGN   `XC7_SIM
+lint_off -rule GENUNNAMED   `XC7_SIM
+lint_off -rule UNUSEDPARAM  `XC7_SIM -lines 63-66
+lint_off -rule UNUSEDPARAM  `XC7_SIM -lines 80-83
+
+// Black-box declarations provide port and parameter signatures only. Limit
+// exceptions to ODDR, IDELAYCTRL, IDELAYE2, the two SERDES types, IOBUFDS,
+// OBUFDS and PLLE2_BASE. Connections at their call sites are still checked.
+lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 6188-6195
+lint_off -rule UNDRIVEN     `XC7_XTRA -lines 6196
+lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 6199-6206
+lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 6211
+lint_off -rule UNDRIVEN     `XC7_XTRA -lines 6212
+lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 6214-6215
+lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 6495-6506
+lint_off -rule UNDRIVEN     `XC7_XTRA -lines 6507-6508
+lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 6511-6522
+lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 6556-6579
+lint_off -rule UNDRIVEN     `XC7_XTRA -lines 6580-6590
+lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 6591-6620
+lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 6625-6649
+lint_off -rule UNDRIVEN     `XC7_XTRA -lines 6650-6656
+lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 6659-6692
+lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 7814-7818
+lint_off -rule UNDRIVEN     `XC7_XTRA -lines 7819
+lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 7824-7825
+lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 7943-7945
+lint_off -rule UNDRIVEN     `XC7_XTRA -lines 7947-7949
+lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 7950
+lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 8906-8930
+lint_off -rule UNDRIVEN     `XC7_XTRA -lines 8931-8938
+lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 8939-8942
+
+// FPGA register power-up values precede synchronous procedural updates.
+lint_off -rule PROCASSINIT `DDR_CTRL -lines 441-663
+lint_off -rule PROCASSINIT `DDR_PHY  -lines 139
+lint_off -rule PROCASSINIT `DDR_TOP  -lines 225
+
+// ECC and the debug Wishbone port are disabled. Their constant-only @*
+// blocks have no sensitivity list. No selected logic consumes these outputs.
+lint_off -rule UNDRIVEN `DDR_CTRL -lines 134-136
+lint_off -rule UNDRIVEN `DDR_CTRL -lines 475-480
+lint_off -rule ALWNEVER `DDR_CTRL -lines 1634
+lint_off -rule ALWNEVER `DDR_CTRL -lines 3848
+// The clocked writes at 2321-2326 require ECC_ENABLE == 1 or 2. Only the
+// combinational ECC_ENABLE == 0 branch drives the six outputs in this build.
+lint_off -rule MULTIDRIVENPROC `DDR_CTRL -lines 2335-2340
+// PRECHARGE_SLOT is zero. Its != 0 guard removes the loop. For the x16
+// lane selector, widening a 30-bit zero-padded shift operand loses no bits.
+lint_off -rule UNSIGNED    `DDR_CTRL -lines 1731
+lint_off -rule WIDTHEXPAND `DDR_CTRL -lines 3385-3387
+
+// The A7 uses one rank and HR banks without ODELAY. Unused nets also include
+// the alternative bitslip reference and two optional DQS debug outputs.
+lint_off -rule UNUSEDSIGNAL    `DDR_PHY -lines 63-65
+lint_off -rule UNUSEDSIGNAL    `DDR_PHY -lines 130-143
+lint_off -rule PINCONNECTEMPTY `DDR_TOP -lines 391-392
+// The initial DQS delay expression is 750 ps / 78.125 ps. In VAR_LOAD mode
+// calibration explicitly loads the controller's $rtoi result of nine taps.
+lint_off -rule REALCVT `DDR_PHY -lines 1227
+
+// Upstream uses unnamed generate blocks and explicit open pins for unused
+// SERDES expansion, data, feedback, clock modes and delay monitoring.
+lint_off -rule GENUNNAMED      `DDR_PHY
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 197-217
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 251-271
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 330-349
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 381
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 529-550
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 583
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 660-682
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 733-739
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 775-815
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 842-862
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 896
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 943-964
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 1017-1038
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 1070
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 1154-1180
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 1233-1239
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 1276-1316
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 1371-1411
+lint_off -rule PINCONNECTEMPTY `DDR_PHY -lines 1431-1450
+
+`undef DDR_TOP
+`undef DDR_PHY
+`undef DDR_CTRL
+`undef XC7_XTRA
+`undef XC7_SIM

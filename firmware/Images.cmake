@@ -10,6 +10,16 @@ doom_cpu_add_firmware_image(
     EXPECTED_SHA256 4cdab38caf733ff74367d3e15be301bbe983f6df1a2c4ebf8f0529ff4f5af974
 )
 
+doom_cpu_add_firmware_image(
+    uart-echo
+    PROFILE rd32i-base
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES examples/uart-echo/main.S
+    TEST_CASE firmware.uart-echo
+    EXPECTED_LINE "OK"
+)
+
 if(BUILD_TESTING)
     set(hello_boot_compat BOOT_COMPAT)
 endif()

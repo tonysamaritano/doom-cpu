@@ -1,0 +1,3 @@
+add_executable(ddr3_console_test console_test.cpp)
+target_link_libraries(ddr3_console_test PRIVATE ddr3_console_model)
+add_test(NAME ddr3_console.protocol COMMAND ddr3_console_test)

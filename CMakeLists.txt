@@ -10,10 +10,14 @@ set(DOOM_CPU_TOOLCHAIN_DIR "${PROJECT_BINARY_DIR}/toolchain")
 
 include(cmake/Verilator.cmake)
 include(cmake/Yosys.cmake)
+include(cmake/OpenXC7.cmake)
 include(cmake/LLVM.cmake)
 include(cmake/RD32ILibc.cmake)
 
 include(CTest)
+if(BUILD_TESTING)
+    include(cmake/Icarus.cmake)
+endif()
 include(cmake/Design.cmake)
 include(cmake/designs/Pong.cmake)
 include(cmake/designs/Uart.cmake)
@@ -28,6 +32,9 @@ include(cmake/designs/RiscDoomLsu.cmake)
 include(cmake/designs/RiscDoomCore.cmake)
 include(cmake/designs/RiscDoomSoc.cmake)
 include(cmake/designs/RiscDoomChip.cmake)
+include(cmake/designs/ArtyA7.cmake)
+include(cmake/designs/ArtyA7Lights.cmake)
+include(cmake/designs/ArtyA7Ddr3.cmake)
 include(cmake/flows/Simulation.cmake)
 include(tests/rtl/risc_doom/core/Proof.cmake)
 include(tests/rtl/risc_doom/fetch/Proof.cmake)
@@ -118,6 +125,34 @@ if(BUILD_TESTING)
     include(tests/cmake/SocProfileCases.cmake)
 endif()
 include(firmware/Images.cmake)
+
+include(cmake/flows/Xc7.cmake)
+doom_cpu_add_simulation(arty-a7-lights-sim DESIGN arty_a7_lights CONFIG default)
+doom_cpu_add_xc7_synthesis(arty-a7-lights-synth DESIGN arty_a7_lights CONFIG default)
+doom_cpu_add_fpga_rom(arty-a7-rom uart-echo rd32i-base)
+doom_cpu_add_simulation(arty-a7-sim DESIGN arty_a7 CONFIG rd32i-base ROM arty-a7-rom)
+doom_cpu_add_xc7_synthesis(arty-a7-synth DESIGN arty_a7 CONFIG rd32i-base ROM arty-a7-rom)
+set_property(TARGET arty-a7-lights-sim arty-a7-sim PROPERTY EXCLUDE_FROM_ALL TRUE)
+doom_cpu_add_simulation(ddr3-bench-sim DESIGN ddr3_bench CONFIG small)
+doom_cpu_add_simulation(ddr3-console-sim DESIGN ddr3_console CONFIG fast)
+set_property(TARGET ddr3-bench-sim ddr3-console-sim PROPERTY EXCLUDE_FROM_ALL TRUE)
+doom_cpu_add_xc7_synthesis(arty-a7-ddr3-synth DESIGN arty_a7_ddr3 CONFIG default ABC9)
+add_dependencies(arty-a7-ddr3-synth uberddr3)
+block()
+    set(board xc7a100tcsg324-1 cmake/platforms/arty-a7/arty-a7-100t.xdc)
+    doom_cpu_add_xc7_bitstream(arty-a7-100t-lights arty-a7-lights-synth ${board} 100)
+    doom_cpu_add_xc7_bitstream(arty-a7-100t arty-a7-synth ${board} ${ARTY_A7_CLOCK_MHZ})
+    doom_cpu_add_xc7_bitstream(
+        arty-a7-100t-ddr3
+        arty-a7-ddr3-synth
+        ${board}
+        83.333333
+        EXTRA_XDC cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
+        VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
+        SEED 4
+    )
+endblock()
+
 include(firmware/examples/doomgeneric/Wad.cmake)
 add_subdirectory(firmware/examples/doomgeneric)
 include(sim/doom-index-bench/Launch.cmake)

@@ -1,5 +1,7 @@
 # RISC-DOOM memory interface
 
+The [Arty DDR3L port](arty-a7-ddr3.md#reuse-the-controller) is a separate 128-bit burst interface. Its addresses count 16-byte bursts. Connecting it to these byte-addressed CPU ports requires an adapter.
+
 ## Instruction reads
 
 Fetch uses 32-bit byte addresses and reads one aligned, little-endian instruction word per transaction. The memory adapter places the byte at `req_addr` in `rsp_data[7:0]`. Instruction reads may be speculative, so the SoC must serve them from memory where reads have no side effects.

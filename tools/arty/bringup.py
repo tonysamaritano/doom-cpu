@@ -1,0 +1,208 @@
+"""Select one Arty A7-100T, load volatile test images and check the USB UART."""
+
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
+IMAGES = {"lights": "arty-a7-100t-lights", "cpu": "arty-a7-100t", "ddr3": "arty-a7-100t-ddr3"}
+
+
+def loader(*args):
+    program = LOCAL_LOADER if LOCAL_LOADER.is_file() else "openFPGALoader"
+    result = subprocess.run(
+        [program, *args],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=45,
+    )
+    if result.returncode:
+        raise RuntimeError(result.stdout.strip() or f"loader exited {result.returncode}")
+    return result.stdout
+
+
+def select_board(scan, requested):
+    # The Digilent FT2232 is shared by several boards. Only auto-select the
+    # Arty product prefix. Always bind subsequent JTAG calls to the same USB serial.
+    candidates = re.findall(
+        r"0x0403:0x6010[ \t]+FTDI2232[ \t]+Digilent(?: Inc\.?)?[ \t]+(\w+)\b",
+        scan,
+        re.IGNORECASE,
+    )
+    matches = [
+        s
+        for s in candidates
+        if s.lower() != "none" and (s == requested if requested else s.startswith("210319"))
+    ]
+    if len(matches) != 1:
+        raise RuntimeError(
+            f"Expected one matching Arty, found {len(matches)}. Check J10 and the data cable. "
+            "Use --serial with the board's USB serial to select it explicitly."
+        )
+    return matches[0]
+
+
+def detect(serial):
+    cable = ["-b", "arty_a7_100t", "--usb-serial-num", serial]
+    output = loader(*cable, "--detect")
+    devices = re.findall(r"^index (\d+):", output, re.MULTILINE)
+    ids = re.findall(r"^\s*idcode\s+(0x[0-9a-fA-F]+)\s*$", output, re.MULTILINE)
+    if devices != ["0"] or [int(value, 16) for value in ids] != [0x03631093]:
+        raise RuntimeError(f"Expected one XC7A100T (0x03631093). JTAG reported\n{output}")
+    print(f"Found XC7A100T on Digilent {serial}", flush=True)
+    return cable
+
+
+def uart_port(ports, serial, requested):
+    # macOS appends A/B or 0/1 to the USB serial. Linux reports the interface
+    # in the location. Never open channel A (JTAG), even via --port.
+    matching = [
+        port
+        for port in ports
+        if (port.vid, port.pid, port.serial_number) == (0x0403, 0x6010, serial)
+        and not port.device.endswith((serial + "A", serial + "0"))
+        and not (port.location or "").endswith(":1.0")
+    ]
+    if requested:
+        matching = [port for port in matching if port.device == requested]
+    elif len(matching) > 1:
+        matching = [
+            port
+            for port in matching
+            if port.device.endswith((serial + "B", serial + "1"))
+            or (port.location or "").endswith(":1.1")
+        ]
+    if len(matching) == 1:
+        return matching[0].device
+    return None
+
+
+def exchange(port, request, expected):
+    port.write(request)
+    reply = port.read(len(expected))
+    if reply != expected:
+        offset = next((i for i, b in enumerate(reply) if b != expected[i]), len(reply))
+        raise RuntimeError(
+            f"UART byte {offset + 1}/{len(expected)} on {port.name}: "
+            f"expected {expected[offset : offset + 1]!r}, got {reply[offset : offset + 1]!r}"
+        )
+
+
+def check_uart(port, image, *, extended=False):
+    # Opening the terminal may reset the CPU through JP2. Discard any startup
+    # banner and ask the running image to identify itself.
+    time.sleep(0.15)
+    port.reset_input_buffer()
+    if extended:
+        # Wait for the whole three-byte response before sending the next
+        # block. The CPU has a single RX holding register and no flow control.
+        block = bytes(range(256))
+        if image == "cpu":
+            block = block.replace(b"?", b"")
+            rounds = 64
+        else:
+            rounds = 16
+        for _ in range(rounds):
+            if image == "cpu":
+                exchange(port, b"?", b"OK\n")
+            exchange(port, block, block)
+            block = block[::-1]
+        time.sleep(0.05)
+        if port.in_waiting:
+            raise RuntimeError(f"{image} returned extra UART data on {port.name}")
+        checks = f" and {rounds} SRAM checks" if image == "cpu" else ""
+        print(f"{image} verified {rounds * len(block)} echoed bytes{checks} after reopening UART")
+    else:
+        for byte in (b"?", b"\x00", b"\xa5", b"\x5a", b"\xff", b"?"):
+            expected = b"OK\n" if image == "cpu" and byte == b"?" else byte
+            exchange(port, byte, expected)
+        print(f"{image} passed USB UART at 115200 8N1 on {port.name}")
+
+
+def run(args):
+    serial = select_board(loader("--scan-usb"), args.serial)
+    if args.mode == "detect":
+        detect(serial)
+        return
+    from serial import Serial
+    from serial.tools.list_ports import comports
+
+    images = ["lights", "cpu"] if args.mode == "all" else [args.mode]
+    check = {
+        "lights": "check-arty-a7-lights",
+        "ddr3": "check-arty-a7-ddr3",
+    }.get(args.mode, "check-arty-a7")
+    subprocess.run(
+        [
+            "cmake",
+            "--build",
+            "--preset",
+            "default",
+            "--target",
+            check,
+            *(IMAGES[i] for i in images),
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+    for image in images:
+        cable = detect(serial)
+        target = IMAGES[image]
+        bit = ROOT / "build/targets" / target / f"{target}.bit"
+        print(f"Loading {bit.name} into FPGA SRAM", flush=True)
+        status = loader(*cable, "--write-sram", bit)
+        if not re.search(r"\binit 1 done 1\s*$", status, re.MULTILINE):
+            raise RuntimeError(f"Missing FPGA INIT/DONE confirmation\n{status}")
+        if image == "lights":
+            print(
+                "Look for LD4 through LD7 chasing. Hold RESET to light all four.",
+                flush=True,
+            )
+        # macOS can re-enumerate the FTDI device when JTAG releases it.
+        for _ in range(20):
+            path = uart_port(comports(), serial, args.port)
+            if path:
+                break
+            time.sleep(0.25)
+        else:
+            raise RuntimeError("Cannot identify UART B. Check the serial driver or specify --port.")
+        with Serial(path, 115200, timeout=1, write_timeout=1, exclusive=True) as port:
+            if image == "ddr3":
+                import ddr3
+
+                ddr3.run(port, args.trials)
+                return
+            check_uart(port, image)
+            if args.mode == "all":
+                port.close()
+                port.open()
+                check_uart(port, image, extended=True)
+        if image == "lights" and args.mode == "all":
+            time.sleep(3)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "mode",
+        choices=["detect", *IMAGES, "all"],
+        default="detect",
+        nargs="?",
+        help="all runs lights and CPU. ddr3 separately overwrites volatile DDR3L",
+    )
+    parser.add_argument("--serial", help="exact USB serial of a confirmed Arty A7-100T")
+    parser.add_argument("--port", help="UART B device on the same USB serial")
+    parser.add_argument("--trials", type=int, help="full DDR3 test repetitions (default 3)")
+    args = parser.parse_args()
+    if args.trials is not None and (args.mode != "ddr3" or args.trials < 1):
+        parser.error("--trials requires ddr3 mode and a positive integer")
+    try:
+        run(args)
+    except (OSError, ImportError, RuntimeError, subprocess.SubprocessError) as error:
+        sys.exit(f"Arty bring-up failed: {error}")

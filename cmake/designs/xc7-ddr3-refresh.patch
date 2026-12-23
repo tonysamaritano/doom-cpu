@@ -1,0 +1,5 @@
+--- ddr3_controller.v
++++ ddr3_controller.v
+@@ -262 +262 @@
+-    localparam tREFI = 7_800_000; //ps Average periodic refresh interval
++    localparam tREFI = 7_800_000 - 50 * CONTROLLER_CLK_PERIOD; // Arty x16: reserve drain, precharge, refresh and sequencer overhead

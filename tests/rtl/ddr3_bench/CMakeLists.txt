@@ -1,0 +1,3 @@
+add_executable(ddr3_bench_test bench_test.cpp)
+target_link_libraries(ddr3_bench_test PRIVATE ddr3_bench_model)
+add_test(NAME ddr3_bench.regression COMMAND ddr3_bench_test)

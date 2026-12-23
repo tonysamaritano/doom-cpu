@@ -1,0 +1,3 @@
+add_executable(arty_a7_lights_test lights_test.cpp)
+target_link_libraries(arty_a7_lights_test PRIVATE arty_a7_lights_model)
+add_test(NAME arty_a7.lights COMMAND arty_a7_lights_test)
