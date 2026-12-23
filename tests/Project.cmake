@@ -271,6 +271,13 @@ block()
         )
         add_dependencies(check-project "${target}")
     endforeach()
+    add_test(
+        NAME synthesis.cached.reject
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_cached_mutations.py"
+            "$<TARGET_PROPERTY:arty-lcd-boot-logic-estimate,DOOM_CPU_ESTIMATE_HIERARCHY>"
+            "$<TARGET_PROPERTY:arty-lcd-boot-logic-estimate,DOOM_CPU_ESTIMATE_STATS>"
+    )
     get_property(base GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.BASE)
     get_property(final GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.FINAL)
     set(reference "risc-doom-core-${base}-xc7-estimate-synth")

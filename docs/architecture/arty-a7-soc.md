@@ -81,7 +81,9 @@ Build `arty-boot-logic-estimate` and `arty-lcd-boot-logic-estimate` for the two 
 | [LCD snapshot](../../rtl/memory/arty_snapshot.v) | 1 | 524,288 | Graphics writes and the CPU clock reads in separate ownership intervals. |
 | [LCD palettes](../../rtl/memory/arty_palette.v) | 1 | 8,192 | Two 256 × 16 arrays. A copy transfers one entry per clock. A lookup returns the previous active color. |
 
-The [estimate regression](../../tests/cmake/check_cached_estimate.py) checks elaborated array shapes, instance paths and final cell types. Headless has 51 macros with 3,588,096 bits. LCD has 53 with 4,120,576 bits. Small queues and the CPU register file are part of the synthesized logic count. The estimate excludes the PHY, board clocks and external DDR. An ASIC implementation still needs compatible memory bindings, Liberty timing, LEFs and a physical run.
+The [estimate regression](../../tests/cmake/check_cached_estimate.py) checks elaborated array shapes, instance paths and final cell types. Headless has 51 macros with 3,588,096 bits. LCD has 53 with 4,120,576 bits. Small queues and the CPU register file are part of the synthesized logic count. The largest array mapped to logic is the 200 × 9 `texel_setup.starts` table. Before synthesis converts arrays into registers, the check rejects arrays above 1,800 bits outside declared macros. [Negative tests](../../tests/cmake/check_cached_mutations.py) exercise this limit and the macro checks using a copy of the LCD estimate.
+
+The estimate excludes the PHY, board clocks and external DDR. An ASIC implementation still needs compatible memory bindings, Liberty timing, LEFs and a physical run.
 
 ## Evidence and limits
 

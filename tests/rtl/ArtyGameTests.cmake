@@ -104,7 +104,7 @@ block()
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
             --no-tests=error -R
-            "^(arty_game[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control)|synthesis[.]cached[.](boot|lcd-boot))$"
+            "^(arty_game[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control)|synthesis[.]cached[.](boot|lcd-boot|reject))$"
         DEPENDS
             verilator
             yosys

@@ -9,6 +9,9 @@ import re
 
 TOP = "arty_game_soc"
 
+# texel_setup.starts is the largest array intentionally mapped to logic.
+MAX_LOGIC_ARRAY_BITS = 200 * 9
+
 # Instance path prefix, macro, instances, arrays per instance, depth, width.
 # Check instruction/data and scratch/graphics separately, even if a swap
 # would preserve the total number of bits.
@@ -43,15 +46,26 @@ def verify(config, modules, stats):
     params = modules[TOP]["parameter_default_values"]
     if int(params["RESET_PC"], 2) != 0 or int(params["ENABLE_LCD"], 2) != (config == "lcd-boot"):
         raise ValueError(f"Expected the {config} hardware configuration")
+    macros = {row[1] for row in COMMON + LCD}
     for name, module in modules.items():
         attrs = module["attributes"]
         if "blackbox" in attrs or "whitebox" in attrs:
             raise ValueError(f"Unresolved module before memory exclusion: {name}")
         if re.search(r"/(xc7[-_]|xilinx/|uberddr3/|cells_(sim|xtra)[.]v)", attrs["src"], re.I):
             raise ValueError(f"Platform-specific source in {name}: {attrs['src']}")
+        # Inspect the top as well as its children before synth lowers arrays
+        # to registers and leaves num_memories at zero.
+        if attrs["hdlname"] in macros:
+            continue
+        for array, memory in module.get("memories", {}).items():
+            bits = memory["size"] * memory["width"]
+            if bits > MAX_LOGIC_ARRAY_BITS:
+                raise ValueError(
+                    f"Undeclared array {attrs['hdlname']}.{array} has {bits} bits, "
+                    f"limit {MAX_LOGIC_ARRAY_BITS}. Declare a memory macro."
+                )
 
     expected = COMMON + LCD if config == "lcd-boot" else COMMON
-    macros = {row[1] for row in COMMON + LCD}
     observed = Counter()
     types = Counter()
     bits = 0
