@@ -65,7 +65,7 @@ The [DDR path](arty-a7-e1m1.md#ddr-ordering) allows one outstanding 64-byte line
 
 ## Evidence and limits
 
-The [headless TP1 baseline](arty-a7-demo1.md#cpu-only-comparison) measured **44.77 FPS**. The [LCD build](arty-a7-lcd.md#arty-a7-100t-results) measured **38.55 FPS**, or 25.94 ms per frame across 5,025 intervals. That mean fits the 28.57 ms budget at 35 FPS. It cannot establish a deadline for every frame. The 3.61 ms difference includes waiting and firmware overhead. Rendering and SPI overlap.
+The [board ledger](../results/arty.md) separates timed playback from verification and records whether anyone saw the panel. Rendering and SPI overlap. A mean below the 28.57 ms budget at 35 FPS cannot establish a deadline for every frame. See the [headless comparison](../results/arty-games.md#cpu-only-comparison) and [LCD measurements](../results/arty-games.md#lcd-playback) for historical results.
 
 The LCD route uses 116 RAMB36 and 20 RAMB18 primitives, equivalent to 126 of 135 full blocks. The nine remaining block equivalents are FPGA capacity. The [12,800 unused bytes in graphics SRAM](arty-a7-demo1.md#graphics-sram-layout) are already allocated in hardware. The LCD snapshot has its own RAM and no CPU address.
 
@@ -79,4 +79,4 @@ Use the smallest test that exercises the boundary you changed.
 | Do addresses, colors and timing survive scanout? | `check-arty-lcd-demo1` decodes SPI at the simulated pins. [Bars and playback](arty-a7-lcd.md#connect-and-check-the-panel) exercise the physical panel. |
 | Will the image clock and start? | Build the selected FPGA target, inspect `route.json` and verify [boot on hardware](arty-a7-e1m1.md#run-on-hardware). The SoC simulator models memory and bypasses the physical PLLs and calibration. |
 
-A cold reset discards queued work. Already committed SRAM writes may remain. Re-upload the executable and initialize the framebuffer and palette before reuse. The [reset sequence](arty-a7-e1m1.md#clock-crossings) crosses several clocks. Standalone FIFO proofs assume shared reset assertion and cannot establish the behavior of the entire board during loss of calibration.
+A cold reset discards queued work. Already committed SRAM writes may remain. Re-upload the executable and initialize the framebuffer and palette before reuse. Run `check-arty-ci` to exercise the [reset sequence](arty-a7-e1m1.md#clock-crossings) with interrupted traffic. Standalone FIFO proofs assume shared reset assertion and cannot establish the behavior of the entire board during loss of calibration.

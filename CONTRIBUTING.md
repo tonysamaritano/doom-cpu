@@ -29,7 +29,7 @@ The RTL suite builds pinned Verilator and Yosys without either submodule or Dock
 cmake --build --preset default --target check-rtl-ci
 ```
 
-The second CI step exercises board boot, data loads, LCD color bars and both board lints. For a local build, initialize the pinned LLVM fork. The target builds the required guest tools and downloads the pinned DDR controller on first use. It needs neither a board nor game data.
+The second CI step exercises board boot, data loads, LCD color bars, cross-domain reset and both board lints. For a local build, initialize the pinned LLVM fork. The target builds the required guest tools and downloads the pinned DDR controller on first use. It needs neither a board nor game data.
 
 ```sh
 git submodule update --init --depth 1 -- toolchain/llvm-project

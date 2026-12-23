@@ -27,7 +27,7 @@ python3 tools/arty/bringup.py demo1-lcd
 python3 tools/arty/bringup.py demo1-lcd --timed
 ```
 
-The loader checks and programs volatile FPGA SRAM, then uploads a guest to DDR. The first command sends eight bars at 8.125 MHz. Look for white, yellow, cyan, green, magenta, red, blue and black from left to right, a black square with a white center at top left, and 30 black rows above and below. The UART check compares all 64,000 source indices. The panel has no readback path. Visual inspection checks the actual wiring, orientation and colors.
+The loader checks and programs volatile FPGA SRAM, then uploads a guest to DDR. The first command sends eight bars at 8.125 MHz. Look for white, yellow, cyan, green, magenta, red, blue and black from left to right, a black square with a white center at top left, and 30 black rows above and below. The UART check compares all 64,000 source indices. The panel has no readback path. Visual inspection checks the actual wiring, orientation and colors. Add `--ask-panel` to `lcd-bars` or `demo1-lcd` to [record what you saw](../results/arty.md#read-a-new-run). Without an observation the result stays unknown.
 
 ## Display controls
 
@@ -42,7 +42,7 @@ The loader checks and programs volatile FPGA SRAM, then uploads a guest to DDR. 
 
 Without `--timed`, the host checks every source frame digest and reads the full buffer at frames 1, 40 and the end. Expect short pauses during readback. With `--timed`, the guest runs without host pacing and the host checks the final buffer. The last frame stays on screen when the recording ends.
 
-The [LCD guest](../../firmware/examples/doomgeneric/benchmark_platform.c) accepts an optional byte matching the configuration register before the [UART playback request](arty-a7-demo1.md#uart-playback-protocol). Omitting the byte selects classic at fast speed. It waits for the first and last transfers to finish before sending those UART markers. This excludes panel initialization from the mean and includes the final transmission. Intermediate markers indicate a completed snapshot. Each run saves receipts under `build/targets/arty-demo1-game-lcd/hardware/<mode>-<speed>/`.
+The [LCD guest](../../firmware/examples/doomgeneric/benchmark_platform.c) accepts an optional byte matching the configuration register before the [UART playback request](arty-a7-demo1.md#uart-playback-protocol). Omitting the byte selects classic at fast speed. It waits for the first and last transfers to finish before sending those UART markers. This excludes panel initialization from the mean and includes the final transmission. Intermediate markers indicate a completed snapshot. Playback results live under `build/targets/arty-demo1-game-lcd/hardware/<mode>-<speed>/{verify,timed}/`. A 40-frame run adds `-40` to the final directory name.
 
 ## Data path
 
@@ -77,25 +77,4 @@ cmake --build --preset default --target benchmark-arty-lcd-demo1
 
 The short check includes board lint, the SPI receiver, reset and ordering tests, and the real bars image on the SoC. The DEMO1 check verifies three frame digests and compares every pixel sampled at the SPI pins on the first frame against the native indexed frame and IWAD palette. The raw 240 × 240 RGB565 capture is in `build/targets/arty-lcd-game-sim/frame-1.rgb565`, high byte first. The benchmark measures 40 frames in simulation. These tests cannot establish electrical timing through jumper wires.
 
-## Arty A7-100T results
-
-The board uses seed 1. All three placements of netlist `f047d7f55968` passed the clock and crossing checks. These are routed frequency estimates in MHz. The CPU, DDR controller and graphics clocks remain at 65, 83.33 and 25 MHz.
-
-| Seed | CPU | DDR controller | Graphics |
-|---:|---:|---:|---:|
-| 1 | 69.54 | 94.65 | 38.82 |
-| 2 | 71.81 | 84.16 | 38.76 |
-| 3 | 66.09 | 85.69 | 38.61 |
-
-Seed 1 uses 15,383 LUTs, 8 DSPs, 116 RAMB36 and 20 RAMB18. That leaves nine of 135 equivalent 36 Kb blocks. The snapshot and palette add 17 equivalents over the [headless build](arty-a7-demo1.md#early-scratch-and-ddr-loads).
-
-On the first prototype, clocking both commands and pixels at 32.5 MHz produced a black screen with the backlight still on while UART frame markers continued. The same board and wiring displayed the entire demo at 16.25 MHz. All 5,026 digests and all 64,000 bytes at frames 1, 40 and 5,026 matched the reference on that run. This is why the driver now separates command and pixel rates.
-
-With 8.125 MHz commands and 32.5 MHz pixels, the full 240 × 180 demo stayed visible through the last frame. The timed run used bitstream `c0bb8a2e9e85` and guest `2c0ab7596dba`. All 64,000 final indices matched the native reference. The headless row uses the [previous TP1 measurement](arty-a7-demo1.md#cpu-only-comparison) on the same board.
-
-| TP1 output | 5,025 intervals | Mean frame time | Frames/s |
-|---|---:|---:|---:|
-| Headless | 112.242 s | 22.34 ms | 44.77 |
-| LCD, classic, fast | 130.363 s | 25.94 ms | 38.55 |
-
-Displaying each frame added 3.61 ms on average. The mean is below the 28.57 ms budget for 35 frames/s. The timing run does not measure individual frame deadlines or the panel's internal refresh rate.
+The [LCD playback measurements](../results/arty-games.md#lcd-playback) record routing margins and the panel observations behind the separate command and pixel rates.

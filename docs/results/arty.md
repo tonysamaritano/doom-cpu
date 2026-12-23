@@ -4,7 +4,7 @@
 
 **44.77 FPS belongs to the seed 1 headless image.** There is no recorded board run for the seed 3 headless target in this snapshot. The revised LCD image delivered **38.55 FPS** with the picture visible through the last frame. The prototype reached the same rounded rate while its screen went black.
 
-Each row identifies one historical `receipt.json` by UTC time and SHA-256 prefix. Verification compared all 5,026 native digests and all 64,000 indices at frames 1, 40 and 5,026. Timing measured 5,025 intervals between UART markers and checked only the final index buffer. Panel observations come from the [LCD test notes](../architecture/arty-a7-lcd.md). UART success alone cannot establish visibility.
+Each row identifies one historical `receipt.json` by UTC time and SHA-256 prefix. Verification compared all 5,026 native digests and all 64,000 indices at frames 1, 40 and 5,026. Timing measured 5,025 intervals between UART markers and checked only the final index buffer. Panel observations come from the [LCD test notes](arty-games.md#lcd-playback). UART success alone cannot establish visibility.
 
 | UTC | Receipt | Output | Guest SHA-256 | Bitstream SHA-256 | Check | Seconds | FPS | Panel |
 |---|---|---|---|---|---|---:|---:|---|
@@ -18,7 +18,7 @@ Each row identifies one historical `receipt.json` by UTC time and SHA-256 prefix
 
 ### Hardware evidence
 
-The original receipts recorded the guest hash but omitted hardware identity. The [headless measurements](../architecture/arty-a7-demo1.md) and [LCD measurements](../architecture/arty-a7-lcd.md) at `6d2ead0` identify the following builds. Frequencies are routed estimates. The configured CPU, DDR controller and graphics clocks were 65, 83.33 and 25 MHz.
+The original receipts recorded the guest hash but omitted hardware identity. The [headless measurements](arty-games.md#tp1-hardware-results) and [LCD measurements](arty-games.md#lcd-playback) at `6d2ead0` identify the following builds. Frequencies are routed estimates. The configured CPU, DDR controller and graphics clocks were 65, 83.33 and 25 MHz.
 
 | FPGA target at the time | Bitstream SHA-256 prefix | Seed | CPU MHz | DDR MHz | Graphics MHz |
 |---|---|---:|---:|---:|---:|

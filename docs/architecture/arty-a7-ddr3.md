@@ -44,7 +44,7 @@ The wrapper holds the upstream Wishbone cycle active and gates requests and repl
 
 The [Micron 2 Gbit DDR3L specification](https://file.hstatic.net/1000180878/file/mt41k128m16_ddr3l_sdram.pdf#page=1) calls for 8,192 refreshes in 64 ms up to 85 °C. This profile targets at most 7.8 µs between periodic refresh commands in normal operation. Higher temperatures require a different refresh policy.
 
-The pinned controller counts 7.8 µs of idle time in its refresh sequencer, then spends additional clocks draining requests, precharging and refreshing. The pin test observed gaps up to 8.196 µs. The [one-line adjustment](../../cmake/designs/xc7-ddr3-refresh.patch) reserves 50 user clocks (600 ns) for that overhead. CMake applies it to a build copy for lint, simulation and synthesis. The regression measures actual REF commands under load. The Micron simulation model alone does not check the average refresh rate.
+The pinned controller counts 7.8 µs of idle time in its refresh sequencer, then spends additional clocks draining requests, precharging and refreshing. The [pin-test results](../results/arty-bringup.md#ddr3l-refresh-and-throughput) show how this overhead extends the interval. The [one-line adjustment](../../cmake/designs/xc7-ddr3-refresh.patch) reserves 50 user clocks (600 ns) for that overhead. CMake applies it to a build copy for lint, simulation and synthesis. The regression measures actual REF commands under load. The Micron simulation model alone does not check the average refresh rate.
 
 ## Read the numbers
 
@@ -57,9 +57,11 @@ The [board wrapper](../../rtl/boards/arty_a7_ddr3.v) derives a 333⅓ MHz memory
 | Sequential write or read | 536,870,912 bytes × 1,000 ÷ (direction clocks × 12) | Decimal MB/s for the two complete sweeps in that direction. Multiple requests can overlap. |
 | Scattered read | Sample clocks × 12 ÷ 65,536 | Mean nanoseconds per isolated 16-byte read, including the request cycle. Reversing the burst index bits samples one burst per 4 KiB region in a deterministic order. |
 
-The [host](../../tools/arty/ddr3.py) reports median sequential rates and the mean scattered-read time across trials. It requires a new run ID and two identical final snapshots. After every trial passes, it atomically replaces `build/targets/arty-a7-100t-ddr3/hardware-ddr3.json` with the UTC time, image hash, serial port, cycle counts and results. A failed run leaves any previous successful file intact. Check the timestamp.
+The [host](../../tools/arty/ddr3.py) reports median sequential rates and the mean scattered-read time across trials. It requires a new run ID and two identical final snapshots. Each run has a directory under `build/targets/arty-a7-100t-ddr3/hardware-ddr3/runs/`. After all trials pass, `hardware-ddr3/latest` selects that run and `build/targets/arty-a7-100t-ddr3/hardware-ddr3.json` follows its result. Check the UTC time, image hash, serial port and cycle counts. A failure leaves the previous success selected.
 
-In one A7-100T trial recorded at `0798932`, 35,063,324 write clocks at 12 ns took 0.42076 s. Moving 512 MiB in that time gave 1,275.96 MB/s, about 95.7% of peak. In the same trial, 745,909 clocks for 65,536 scattered reads gave 136.58 ns per read. The streaming test overlaps requests. The scattered test pays the wait for each read individually. A CPU cache miss also pays for the memory adapter, arbitration, clock crossings and the remaining beats of the line.
+The [worked example](../results/arty-bringup.md#ddr3l-refresh-and-throughput) converts the counters from a board trial into throughput and latency.
+
+The streaming test overlaps requests. The scattered test pays the wait for each read individually. A CPU cache miss also pays for the memory adapter, arbitration, clock crossings and the remaining beats of the line.
 
 ## Diagnose a failure
 
@@ -89,4 +91,4 @@ The optional `check-ddr3-startup` runs one boot with hardware power-up delays. I
 
 Only the bitstream target requires openXC7. The [pin map](../../cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc) comes from [Digilent's A7-100 project](https://github.com/Digilent/vivado-boards/blob/d8d43ed9f3f7e367ee3de82782ed601d88305677/new/board_files/arty-a7-100/E.0/1.1/mig.prj). The [build check](../../cmake/platforms/arty-a7/verify_ddr3.py) inspects the emitted bank and clock settings. CMake never programs the board.
 
-The router estimates controller timing. The bench demonstrates operation on the connected board. It cannot establish electrical margins across temperature, voltage and devices or long-term retention. For CPU and renderer measurements, see the [first E1M1 frame](arty-a7-e1m1.md#measured-behavior) and [DEMO1 playback](arty-a7-demo1.md#measured-playback).
+The router estimates controller timing. The bench demonstrates operation on the connected board. It cannot establish electrical margins across temperature, voltage and devices or long-term retention. For CPU and renderer measurements, see the [first E1M1 frame](../results/arty-games.md#e1m1-first-frame), [DEMO1 playback](../results/arty-games.md#measured-playback) and [game hardware ledger](../results/arty.md).

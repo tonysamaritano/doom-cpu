@@ -58,6 +58,24 @@ Build `pong-sim` before running `ctest --preset default -R pong`. The suite cove
 
 For physical changes, build `pong-nangate45`. Check `openroad-verify.log` and `drc.rpt` in its target directory. The build requires complete routing, zero detailed-router violations, valid placement, and connected supply grids. The viewer ZIP contains one DEF and two LEFs.
 
+## Arty A7-100T and xc7
+
+Start with the [SoC map and clock domains](docs/architecture/arty-a7-soc.md). The default preset supports these checks without a board.
+
+| Target | What it checks |
+|---|---|
+| `check-rtl-ci` | Base and Arty CPU regressions, cache and graphics simulation, SoC lint, FIFO, fetch and core proofs. No submodules or Docker. |
+| `check-arty-ci` | Both board lints, boot handshake, data accesses, LCD bars, reset sequence and broken control. Requires the LLVM fork and the pinned DDR sources. |
+| `check-host` | UART and receipt handling using host fixtures, alongside the other host suites. |
+| `benchmark-arty-demo1-tp1` | TP1 clocks and retirement for frames 2–40. Compare both totals before drawing conclusions from a frequency change. |
+| `check-arty-lcd-demo1` | Three DEMO1 digests and all 57,600 first-frame pixels decoded at SPI pins. Both game targets need the [Doom inputs](docs/architecture/arty-a7-demo1.md#reproduce-without-hardware). |
+
+The root [bitstream declarations](CMakeLists.txt) select placement seeds and clocks per image. `arty-e1m1-synth` and `arty-lcd-synth` produce the two game netlists. Build `arty-a7-100t-e1m1` for headless or `arty-a7-100t-lcd` for the panel. Bring-up targets include `arty-a7-100t-lights`, `arty-a7-100t`, `arty-a7-100t-pixels`, `arty-a7-100t-tp1` and `arty-a7-100t-ddr3`. The [xc7 flow](cmake/flows/Xc7.cmake) runs Yosys and openXC7, combines the [base, DDR and optional LCD constraints](cmake/platforms/arty-a7/), checks DDR I/O placement, then verifies timing, crossings and decoded configuration frames. Keep platform primitives out of portable IP.
+
+For game images require CPU 65, DDR controller 83⅓ and graphics 25 MHz. Inspect `route.json` and `route.log` under the target directory. Change `SEED` on the specific bitstream declaration to compare placements of the same netlist. Record misses as well as passes. Keep clock requirements and crossing checks intact. An xc7 area estimate cannot establish routed timing.
+
+Consult the [board results ledger](docs/results/arty.md) before comparing runs. Match the configuration digest, guest digest and mode. Preserve hardware archives before replacing old builds. The [loader](tools/arty/bringup.py) programs volatile FPGA SRAM and can overwrite DDR. Run it only with the operator's approval. Use `--ask-panel` for a human observation. A UART verification cannot establish panel visibility.
+
 ## Offline inputs and Docker
 
 The Nangate45 targets verify cached assets on demand. To seed the cache from a local mirror, configure with `-DDOOM_CPU_NANGATE45_SOURCE_DIR=/path/to/nangate45`; use the upstream `lib/` and `lef/` layout.

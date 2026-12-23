@@ -4,7 +4,7 @@
 
 RISC-DOOM is a custom 32-bit CPU designed to run Doom. Its [five-stage Verilog core](rtl/cores/risc_doom/risc_doom_core.v) supports optional multiply, divide and fixed-point instructions. A [hardware texel pipeline](docs/architecture/texel-pipeline.md) can take over texture drawing. The [benchmarks](#measure-each-pipeline-optimization) show how many cycles it takes to render the same frames with different hardware.
 
-The [Arty A7-100T SoC](docs/architecture/arty-a7-soc.md) plays the shareware DEMO1 recording on a Pico-LCD-1.3 at **38.55 FPS** with a 65 MHz CPU and a 25 MHz TP1. The [architecture guide](docs/architecture/README.md) maps the implementation, tests and measured results.
+The [Arty A7-100T SoC](docs/architecture/arty-a7-soc.md) played the shareware DEMO1 recording on a Pico-LCD-1.3 at [**38.55 FPS**](docs/results/arty.md) with a 65 MHz CPU and a 25 MHz TP1. The [architecture guide](docs/architecture/README.md) maps the implementation, tests and measured results.
 
 The [instruction set](docs/isa/risc-doom.md) is a design draft. The functional interpreter checks firmware behavior. Verilator measures cycles with modeled memory. The [routed chip layouts](#explore-the-hardware) use evaluation libraries and would need further work for fabrication.
 
@@ -196,7 +196,7 @@ Read the [system diagram and memory map](docs/architecture/arty-a7-soc.md) for t
 | Check the [panel and orientation](docs/architecture/arty-a7-lcd.md) | `lcd-bars` |
 | Play DEMO1 with hardware scaling and measure throughput | `demo1-lcd --timed` |
 
-Omit `--timed` for per-frame verification. To exercise the display pipeline without a board, build `check-arty-lcd-demo1`.
+Omit `--timed` for per-frame verification. Add `--ask-panel` for a visual observation on LCD runs. The [results ledger](docs/results/arty.md) explains how to compare hardware and guest hashes. To exercise the display pipeline without a board, build `check-arty-lcd-demo1`.
 
 ### Standalone CPU and SRAM experiments
 
@@ -204,7 +204,7 @@ Build `rd32imd-clock-compare` to compare three load paths using one Doom ROM. Th
 
 Run `python3 tools/arty/bringup.py pixels` for the [65 MHz SRAM pixel benchmark](docs/architecture/arty-a7.md#sram-pixel-benchmark). It measures packed stores, byte stores and textured spans and columns on a 320×200 index buffer. Build `check-arty-a7-pixels` to verify the ROM without a board.
 
-Build `check-arty-a7-tp1` for the [RD32IMD and TP1 benchmark](docs/architecture/arty-a7.md#tp1-wall-and-floor-jobs). It checks CPU-issued wall and floor jobs with 128 KiB of SRAM at the simulated board pins. Run `python3 tools/arty/bringup.py tp1` for the verified 25 MHz board image. The shared-clock 65 MHz route missed timing.
+Build `check-arty-a7-tp1` for the [RD32IMD and TP1 benchmark](docs/architecture/arty-a7.md#tp1-wall-and-floor-jobs). It checks CPU-issued wall and floor jobs with 128 KiB of SRAM at the simulated board pins. Run `python3 tools/arty/bringup.py tp1` for the verified 25 MHz board image. The [shared-clock 65 MHz route](docs/results/arty-bringup.md#shared-clock-timing) missed timing.
 
 ## Measure each pipeline optimization
 

@@ -20,7 +20,7 @@ Each command rebuilds the necessary targets, checks the selected FPGA, programs 
 * **Smoke** loads a small DDR executable, exercises the data path and writes a coordinate pattern into graphics RAM.
 * **E1M1** loads the TP1 guest and embedded Doom v1.9 shareware IWAD. At 500,000 baud, the payload alone takes about 93 seconds on the wire. The host waits for the ROM's readback digest before starting the guest.
 * **CPU baseline** uses `python3 tools/arty/bringup.py e1m1-cpu`. It loads the software renderer on the same FPGA design and checks the same native frame.
-* **Results** are in `build/targets/<guest>/hardware/frame.idx` and `receipt.json`. The guest target is `arty-e1m1-smoke`, `arty-e1m1-game` or `arty-e1m1-game-tp1`. Only successful comparisons generate a receipt. Check its UTC timestamp and image hash when repeating a test.
+* **Results** are under `build/targets/<guest>/hardware/`. The guest target is `arty-e1m1-smoke`, `arty-e1m1-game` or `arty-e1m1-game-tp1`. The `frame.idx` and `receipt.json` links follow the latest successful comparison. Use the [run directory](../results/arty.md#read-a-new-run) to identify the exact image and retain earlier attempts.
 
 LD4 indicates DDR calibration. LD5 indicates release of the CPU reset. LD6 latches execution in DDR. LD7 indicates a halted CPU. The default trap vector points at an unmapped instruction so an unhandled exception halts the core before it can continue in the loader. RESET requests another cold boot and invalidates both caches. Upload the guest again after reset. PROG clears the configuration.
 
@@ -42,6 +42,8 @@ cmake --build --preset default --target arty-a7-100t-e1m1
 
 The guest checks `gametic == 1`, episode 1, map 1 and active level play with demo playback disabled. The native run uses the software renderer with the same `-warp 1 1 -skill 3` settings. Its frame SHA-256 is pinned in [CheckE1M1.cmake](../../firmware/examples/doomgeneric/CheckE1M1.cmake). The [board renderer adapter](../../firmware/examples/doomgeneric/e1m1_tp1.c) stages source texels, full 64×64 flats, light tables and descriptors in local graphics RAM. Each pool waits for completion before reusing live slots. Software retains access for drawing and readback. The guest fences outstanding work before reporting completion.
 
+The [board guests](../../firmware/examples/doomgeneric/CMakeLists.txt) for E1M1 and DEMO1 use [aligned word copies and fills](../../firmware/examples/doomgeneric/e1m1_memory.c) to reduce DDR transfers. After building the interpreter and RTL firmware suites, run `ctest --preset default -R 'firmware[.]arty-e1m1-memory'` for the guard and tail checks.
+
 ## Memory and clock ownership
 
 The [firmware profiles](../../cmake/designs/ArtyE1M1Map.cmake) give each program its own [linker view](../../firmware/runtime/rom.ld) of the same physical memory. The loader hands off once. The guest establishes its own stack and never returns.
@@ -58,7 +60,7 @@ The two DDR regions are linker allocations inside a single 256 MiB hardware wind
 
 ### Instruction fetch
 
-The [`rd32imd-arty-ddr` profile](../../cmake/designs/RiscDoomCore.cmake) keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. The [SoC](../../rtl/soc/arty_e1m1_soc.v) counts accepted instruction-cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to the boot port. A data access to boot ROM wins over a simultaneous fetch. Instruction fetches outside ROM and DDR return zero, an illegal instruction.
+The [`rd32imd-arty-ddr` profile](../../cmake/designs/RiscDoomCore.cmake) keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. The [SoC](../../rtl/soc/arty_e1m1_soc.v) counts accepted instruction-cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to the boot port. See the [fetch window sweep](../results/arty-games.md#increasing-the-fetch-window) for the effect of varying that credit count. A data access to boot ROM wins over a simultaneous fetch. Instruction fetches outside ROM and DDR return zero, an illegal instruction.
 
 ### CPU data accesses
 
@@ -109,30 +111,4 @@ The guest sends `SMOK` or `E1M1` followed by a newline. Send `m` to read eight l
 
 The [counters](../../rtl/soc/arty_perf.v) start at the first retired DDR instruction and freeze on the first counter read. They record clocks, instructions retired, instruction-cache requests, instruction line refills, instruction wait cycles, data-cache requests, data line refills and data wait cycles. The request counts include hits. Wait cycles include normal access latency and can overlap with each other and with execution. The interval includes C startup, WAD processing, level setup, rendering and the final fence. It excludes upload and serial readback. At 65 MHz the 32-bit cycle counter wraps after about 66 seconds. [DEMO1 timing](arty-a7-demo1.md) uses UART frame markers for sustained playback.
 
-## Measured behavior
-
-The results below describe the original two-slot E1M1 build (`afbf249`). It used 100 RAMB36E1 and 18 RAMB18E1 primitives, equivalent to 109 of 135 full blocks. CPU, DDR controller and graphics clocks ran at 65, 83⅓ and 25 MHz. With seed 4, the original routed estimates were 71.02, 93.88 and 42.83 MHz respectively. A second placement at seed 6 also met all three targets. The estimates do not qualify operation at the higher rates. See [DEMO1](arty-a7-demo1.md) for the subsequent hardware measurements.
-
-### Is instruction capacity the bottleneck?
-
-The two Verilator profiles run the same TP1 guest at the same three clock rates with a 32 KiB write-through data cache and an ordered DDR latency model. In both runs, TP1 issued 23,142 SRAM writes and the guest produced the pinned frame.
-
-| I-cache | Instruction line refills | Data line refills | Clocks through first frame |
-|---|---:|---:|---:|
-| 8 KiB | 50,260 | 59,079 | 84,402,046 |
-| 64 KiB | 2,695 | 59,079 | 83,471,192 |
-
-More instruction capacity cut refills by 94.6% but saved only 1.1% of total clocks. That comparison isolates capacity and conflict misses. It says little about the cost of a hit, a redirect or a later gameplay frame.
-
-The larger improvement came from reducing the number of transfers. With 64 KiB of instruction cache, the original byte-oriented copy and fill loops produced 3,039,728 DDR writes and took 144,303,201 clocks. [Aligned word copies and fills](../../firmware/examples/doomgeneric/e1m1_memory.c) reduced that to 1,382,846 writes and 83,471,192 clocks, a 42.2% reduction in elapsed cycles. The [current build](../../firmware/examples/doomgeneric/CMakeLists.txt) links these routines into both the E1M1 and DEMO1 board guests. Run the guard and tail checks on the interpreter and RTL after building the firmware suites with `ctest --preset default -R 'firmware[.]arty-e1m1-memory'`.
-
-### Arty readback
-
-Three pairs of cold boots on one Arty A7-100T alternated `e1m1-cpu` and `e1m1`. Each command reloaded the same bitstream, recalibrated DDR, transferred the selected guest and compared its returned frame. All six measurements below matched the native SHA-256 `d52e4c6b5a93bef31d1439678d8d529c3970f97e26b559cb31bde6e3d325511f`.
-
-| Renderer | Run 1 clocks | Run 2 clocks | Run 3 clocks | Median at 65 MHz | I refills per run |
-|---|---:|---:|---:|---:|---:|
-| RD32IMD software | 78,703,491 | 78,780,699 | 78,710,640 | 1.210933 s | 3,713 |
-| RD32IMD and TP1 | 78,852,000 | 78,849,043 | 78,771,473 | 1.213062 s | 2,695 |
-
-The TP1 median was 2.13 ms longer (0.18%). The CPU stages texture and lighting data into graphics SRAM as part of this measurement. A draw-only comparison after loading the level would be needed to estimate a sustained rendering benefit. Use the on-chip counter divided by 65,000,000 for the interval. Host serial timing includes USB buffering. The simulated preload and physical boot also leave different data cache contents at entry, and the memory model uses a fixed response latency.
+For elapsed seconds at 65 MHz, divide the on-chip clock count by 65,000,000. Host serial timing includes USB buffering. See the [first-frame measurements](../results/arty-games.md#e1m1-first-frame) for the cache comparison and cold-boot runs.

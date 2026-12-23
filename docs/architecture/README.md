@@ -10,7 +10,7 @@ Start with the [Arty A7-100T SoC](arty-a7-soc.md) for the board that plays DEMO1
 | How does a program get into DDR3L? | [Loader and linker views](arty-a7-e1m1.md) · [controller](arty-a7-ddr3.md#reuse-the-controller) | [ROM firmware](../../firmware/examples/arty-e1m1-boot/main.c) · [DDR wrapper](../../rtl/memory/xc7_ddr3.v) |
 | Which pixels can TP1 touch and when? | [TP1 commands and ownership](texel-pipeline.md#arty-submission-and-ownership) · [graphics SRAM layout](arty-a7-demo1.md#graphics-sram-layout) | [Renderer adapter](../../firmware/examples/doomgeneric/e1m1_tp1.c) · [graphics bridge](../../rtl/soc/arty_graphics.v) |
 | What reaches the LCD? | [Snapshot, registers, timing and wiring](arty-a7-lcd.md) | [Capture and scaler](../../rtl/soc/arty_lcd.v) · [panel controller](../../rtl/peripherals/spi/pico_lcd.v) |
-| What does a reported FPS number include? | [DEMO1 protocol and results](arty-a7-demo1.md) · [LCD measurements](arty-a7-lcd.md#arty-a7-100t-results) | [Guest markers](../../firmware/examples/doomgeneric/benchmark_platform.c) · [host checks](../../tools/arty/demo1.py) |
+| What does a reported FPS number include? | [DEMO1 protocol](arty-a7-demo1.md) · [Board ledger](../results/arty.md) · [Measurements](../results/arty-games.md) | [Guest markers](../../firmware/examples/doomgeneric/benchmark_platform.c) · [host checks](../../tools/arty/demo1.py) |
 
 ## Other configurations and tools
 
