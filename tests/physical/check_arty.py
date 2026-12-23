@@ -199,9 +199,9 @@ class ArtyTests(unittest.TestCase):
             }
 
         paths = [
-            crossing("clk", "cpu_clk", 14),
+            crossing("clk", "cpu_clk", 11),
             crossing("cpu_clk", "clk", 11),
-            crossing("cpu_clk", "gfx_clk", 30),
+            crossing("cpu_clk", "gfx_clk", 14),
             crossing("gfx_clk", "cpu_clk", 12),
             crossing("clk", "gfx_clk", 2),
         ]
@@ -226,6 +226,8 @@ class ArtyTests(unittest.TestCase):
                     check(critical_paths=[path for path in paths if path != omitted])
             for bad in [
                 crossing("cpu_clk", "clk", 11.6),  # Setup and clock-to-Q push it over 12 ns.
+                crossing("clk", "cpu_clk", 12),  # Outside the Gray pointer source period.
+                crossing("cpu_clk", "gfx_clk", 16),
                 crossing("clk", "gfx_clk", 39.55),
                 crossing("gfx_clk", "cpu_clk", float("nan")),
                 crossing("clk", "cpu_clk", -0.1),

@@ -98,7 +98,7 @@ The table shows mean CPU clocks per frame in Verilator using the scratch-stack T
 | 4 | 1,685,439 | 1,552,754 | 9.11% |
 | 5 | 1,667,002 | 1,535,076 | 10.14% |
 
-To repeat a row, select `fetch_depth` on `rd32imd-arty-ddr` in [RiscDoomCore.cmake](../../cmake/designs/RiscDoomCore.cmake) and run `cmake --build --preset default --target benchmark-arty-demo1-tp1`. The simulator preloads DDR, checks TP1 activity and measures the intervals between UART markers in timed mode. This short prefix is faster than the full demo and the DDR model uses a fixed reply latency. Use the full board playback to judge the 35 FPS target.
+To repeat a row, use the fetch-only revision `38a78bc`, select `fetch_depth` on `rd32imd-arty-ddr` in [RiscDoomCore.cmake](../../cmake/designs/RiscDoomCore.cmake) and run `cmake --build --preset default --target benchmark-arty-demo1-tp1`. The simulator preloads DDR, checks TP1 activity and measures the intervals between UART markers in timed mode. This short prefix is faster than the full demo and the DDR model uses a fixed reply latency. Use the full board playback to judge the 35 FPS target.
 
 ## TP1 hardware results
 
@@ -108,6 +108,7 @@ The board ran the same scratch-stack TP1 guest (`3efa1d4a696b`) at 65 MHz CPU, 8
 |---|---:|---:|---:|---:|
 | Two fetch credits | 191.864 s | 38.18 | 26.19 | — |
 | Five fetch credits | 172.025 s | 34.23 | 29.21 | 11.5% |
+| Posted DDR stores | 153.450 s | 30.54 | 32.75 | 12.1% |
 
 Routed frequency estimates in MHz indicate timing margin at the configured clocks. The build also checks the delays between clock domains. Resource counts are placed LUTs and equivalent 36 Kib blocks out of 135.
 
@@ -115,6 +116,9 @@ Routed frequency estimates in MHz indicate timing margin at the configured clock
 |---|---:|---:|---:|---:|---:|---|
 | Two fetch credits | 71.02 | 93.88 | 42.83 | 14,863 | 109 | `86f9b9453221` |
 | Five fetch credits | 68.80 | 95.41 | 38.57 | 14,745 | 109 | `28e827a79ba8` |
+| Posted DDR stores | 65.78 | 93.40 | 42.42 | 14,970 | 109 | `e6ced7cc652b` |
+
+The first two builds used placement seed 4. Only seed 1 of the four tested placements met the clock requirements with posted DDR stores. That change added 225 LUTs and preserved the 16 data-cache byte lanes as dual-port block RAM. Over DEMO1 frames 2–40 in simulation, the CPU spent an average of 3.00 clocks waiting per DDR store, down from 19.37. The total number of stores remained 540,893.
 
 ## Reproduce without hardware
 

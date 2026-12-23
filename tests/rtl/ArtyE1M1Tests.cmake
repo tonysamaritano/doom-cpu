@@ -38,6 +38,7 @@ block()
             arty-e1m1-rom
             arty-cache-sim
             arty-e1m1-synth
+            async-fifo-proof
             risc-doom-core-${ARTY_E1M1_CPU}-proof
             texel-pipeline-v1-proof
         USES_TERMINAL

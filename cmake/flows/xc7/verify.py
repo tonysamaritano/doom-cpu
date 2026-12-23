@@ -54,9 +54,9 @@ def check_clocks(report, expected):
     if len(expected) == 1:
         return
 
-    # Each mailbox holds its payload until acknowledgement, with at least
-    # two destination edges to synchronize the token. Bound the longest
-    # reported crossing to one destination period, including setup. This
+    # Gray FIFO pointers can change on successive source edges. Payloads
+    # must settle before the synchronized pointer reaches the reader.
+    # Bound crossings including setup to the shorter clock period. This
     # checks routed delays only. It cannot prove synchronizer placement,
     # metastability margins, or protocol correctness.
     required = set()
@@ -71,7 +71,7 @@ def check_clocks(report, expected):
             continue
         src, dst = edges[source], edges[target]
         delays = [hop["delay"] for hop in path["path"]]
-        period = 1000 / max(expected[dst], clocks[dst]["constraint"])
+        period = 1000 / max(max(expected[c], clocks[c]["constraint"]) for c in (src, dst))
         delay = math.fsum(delays)
         if any(d < 0 for d in delays) or not 0 < delay < period:
             raise ValueError(f"{src} -> {dst} delay {delay} ns must be below {period} ns")

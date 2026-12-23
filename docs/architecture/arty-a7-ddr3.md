@@ -36,7 +36,7 @@ Declare a dependency on the `xc7_ddr3` block in [Xc7Ddr3.cmake](../../cmake/desi
 | `req_write`, `req_data`, `req_mask` | A high write bit selects a store. Mask bit 0 enables data bits 7 through 0, the lowest byte. Use `16'hffff` for full writes and reads. |
 | `rsp_valid`, `rsp_data` | Each accepted read or write receives one ordered reply unless reset cancels it. Consume every valid cycle. Only read replies carry meaningful data. |
 
-For example, to change byte offset `0x23`, send a write to index 2 with mask `0x0008` and the byte in bits 31 through 24. Track the operation for each pending reply. A future [CPU memory adapter](memory.md) must provide this tracking, width conversion and any clock crossing. No CPU address window is assigned yet.
+For example, to change byte offset `0x23`, send a write to index 2 with mask `0x0008` and the byte in bits 31 through 24. Track the operation for each pending reply. The [Arty game SoC](arty-a7-e1m1.md#memory-and-clock-ownership) provides this tracking, width conversion and clock crossing for CPU accesses.
 
 ### Refresh timing
 

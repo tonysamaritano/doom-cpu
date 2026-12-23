@@ -150,7 +150,7 @@ module arty_a7_e1m1
                     .ddr3_dm(ddr3_dm),
                     .ddr3_odt(ddr3_odt));
 
-    // Shared cold reset cancels both mailboxes. The boot CPU is released
+    // Shared cold reset cancels all queued work. The boot CPU is released
     // last so its first request cannot precede the slower graphics reset.
     (* async_reg = "true", keep = 1 *) reg [3 : 0] gfx_run;
     (* async_reg = "true", keep = 1 *) reg [3 : 0] cpu_run;

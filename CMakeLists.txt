@@ -37,6 +37,7 @@ include(cmake/designs/ArtyE1M1.cmake)
 include(cmake/designs/ArtyA7Lights.cmake)
 include(cmake/designs/ArtyA7Ddr3.cmake)
 include(cmake/flows/Simulation.cmake)
+include(tests/rtl/async_fifo/Proof.cmake)
 include(tests/rtl/risc_doom/core/Proof.cmake)
 include(tests/rtl/risc_doom/fetch/Proof.cmake)
 include(tests/rtl/risc_doom/muldiv/Proof.cmake)
@@ -286,7 +287,7 @@ block()
         CLOCKS clk=83.333333 cpu_clk=${ARTY_E1M1_MHZ} gfx_clk=25
         EXTRA_XDC cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
         VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
-        SEED 4
+        SEED 1
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS
