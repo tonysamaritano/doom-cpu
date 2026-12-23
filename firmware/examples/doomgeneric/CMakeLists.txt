@@ -109,6 +109,15 @@ function(add_doomgeneric_image profile image)
     set(source_headers ${doomgeneric_port_headers})
     set(sources ${doomgeneric_sources})
     set(image_options "")
+    if("tp1" IN_LIST instances OR GAME_DEMO1)
+        # Zone diagnostics embed __FILE__. Normalize both upstream and staged
+        # sources so the benchmark ROM and its timing receipt can be reproduced.
+        set(image_options
+            "-ffile-prefix-map=${PROJECT_SOURCE_DIR}/="
+            "-ffile-prefix-map=${PROJECT_BINARY_DIR}/=build/"
+        )
+        list(APPEND options ${image_options})
+    endif()
     if("tp0" IN_LIST instances)
         set(library doomgeneric-tp)
         set(sources ${doomgeneric_tp_sources})
@@ -127,13 +136,6 @@ function(add_doomgeneric_image profile image)
         set(library doomgeneric-tp1)
         set(sources ${doomgeneric_tp1_sources})
         set(tp1_platform "${PROJECT_SOURCE_DIR}/firmware/platforms/tp1")
-        # Zone diagnostics embed __FILE__. Normalize both upstream and staged
-        # sources so the benchmark ROM and its timing receipt can be reproduced.
-        set(image_options
-            "-ffile-prefix-map=${PROJECT_SOURCE_DIR}/="
-            "-ffile-prefix-map=${PROJECT_BINARY_DIR}/=build/"
-        )
-        list(APPEND options ${image_options})
         list(
             APPEND options
             "-I${tp1_platform}"
@@ -168,19 +170,28 @@ function(add_doomgeneric_image profile image)
         set(platform_sources "${benchmark_platform}" e1m1_memory.c)
         list(APPEND image_options -DARTY_DEMO1=1)
         list(REMOVE_ITEM sources "${engine}/r_things.c")
-        list(APPEND sources "${demo1_dir}/r_things.c")
         if("tp1" IN_LIST instances)
             set(library doomgeneric-demo1-tp1)
+            list(APPEND options -DARTY_DEMO1=1)
             list(
                 REMOVE_ITEM sources
                 "${prepared}/arty-e1m1/r_data.c"
+                "${prepared}/arty-e1m1/r_plane.c"
                 "${prepared}/arty-e1m1/r_segs.c"
             )
-            list(APPEND sources "${demo1_dir}/tp1/r_data.c" "${demo1_dir}/tp1/r_segs.c")
+            list(
+                APPEND sources
+                "${demo1_dir}/r_things.c"
+                "${demo1_dir}/tp1/r_data.c"
+                "${demo1_dir}/tp1/r_plane.c"
+                "${demo1_dir}/tp1/r_segs.c"
+            )
         else()
             set(library doomgeneric-demo1)
-            list(REMOVE_ITEM sources "${engine}/r_data.c")
-            list(APPEND sources "${demo1_dir}/r_data.c")
+            list(REMOVE_ITEM sources "${engine}/r_data.c" "${engine}/r_plane.c")
+            list(APPEND sources ${demo1_cpu_sources})
+            list(APPEND options "-I${CMAKE_CURRENT_SOURCE_DIR}")
+            list(APPEND source_headers "${CMAKE_CURRENT_SOURCE_DIR}/demo1_cpu.h")
         endif()
     endif()
     foreach(source IN LISTS sources doomgeneric_guest_sources)

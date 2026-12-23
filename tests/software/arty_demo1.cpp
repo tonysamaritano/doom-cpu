@@ -15,7 +15,8 @@
 namespace
 {
 constexpr unsigned frame_count = 5026, pixels = 320 * 200;
-static_assert(GRAPHICS_SIZE >= pixels);
+constexpr unsigned frame_region = 64 * 1024;
+static_assert(pixels <= frame_region && frame_region < GRAPHICS_SIZE);
 
 std::vector<uint8_t> reference(const std::filesystem::path &path, size_t size)
 {
@@ -66,6 +67,7 @@ int main(int argc, char **argv)
     rd::Cpu cpu(ROM0_BASE);
 
     std::vector<uint8_t> reply;
+    uint64_t stage_stores = 0, stage_bytes = 0;
     size_t length = 0;
     bus.uart_output = [&](uint8_t byte)
     {
@@ -77,28 +79,38 @@ int main(int argc, char **argv)
     {
         reply.clear();
         length = bytes;
-        // Observe one accelerator write per frame without tracing each draw.
-        bus.watch_hit.reset();
-        if (tp1 && frame)
+        // Count CPU uploads after the cold frame. Once the first TP1 write
+        // proves the renderer is active, watch only staging SRAM.
+        bool submitted = false;
+        const bool measure = tp1 && frame > 1;
+        bus.watch_begin = measure ? GRAPHICS_BASE + frame_region : TP1_BASE;
+        bus.watch_end = tp1 && frame ? TP1_BASE + TP1_SIZE : 0;
+        uint64_t remaining = 100'000'000;
+        while (remaining && reply.size() < length)
         {
-            bus.watch_begin = TP1_BASE;
-            bus.watch_end = TP1_BASE + TP1_SIZE;
-        }
-        constexpr uint64_t budget = 100'000'000;
-        const auto steps = cpu.run(bus, budget);
-        if (bus.watch_hit)
-        {
-            bus.watch_end = 0;
-            cpu.run(bus, budget - steps);
+            bus.watch_hit.reset();
+            remaining -= cpu.run(bus, remaining);
+            if (!bus.watch_hit)
+                break;
+            const auto store = *bus.watch_hit;
+            if (profile.texel.contains(store.address))
+            {
+                submitted = true;
+                bus.watch_end = measure ? GRAPHICS_BASE + GRAPHICS_SIZE : 0;
+            }
+            else if (profile.ram.contains(store.address))
+            {
+                ++stage_stores;
+                stage_bytes += store.width;
+            }
         }
         if (cpu.halted || cpu.active || !bus.uart_input.empty() ||
-            reply.size() != length || (tp1 && frame && !bus.watch_hit))
+            reply.size() != length || (tp1 && frame && !submitted))
         {
             std::fprintf(stderr,
                          "DEMO1 frame %u at PC %08x, received %zu/%zu bytes, "
                          "TP1 write %d\n",
-                         frame, cpu.pc, reply.size(), length,
-                         int(bool(bus.watch_hit)));
+                         frame, cpu.pc, reply.size(), length, int(submitted));
             std::exit(EXIT_FAILURE);
         }
     };
@@ -145,6 +157,20 @@ int main(int argc, char **argv)
         // Stop before the final ACK would enter the board-only counter service.
         if (frame < frame_count)
             bus.uart_input = ack;
+    }
+    if (tp1)
+    {
+        constexpr double intervals = frame_count - 1;
+        std::printf("CPU staging per frame after frame 1: %.1f stores, "
+                    "%.1f bytes\n",
+                    stage_stores / intervals, stage_bytes / intervals);
+        // This recording formerly uploaded 122 KiB/frame. Recopying either
+        // full wall columns or flats alone exceeds the warm traffic budget.
+        if (!stage_stores || stage_bytes > 40ull * 1024 * (frame_count - 1))
+        {
+            std::fputs("Unexpected DEMO1 texture staging traffic\n", stderr);
+            return 1;
+        }
     }
     std::printf("Verified %u %s DEMO1 digests and three raw frames\n",
                 frame_count, argv[1]);

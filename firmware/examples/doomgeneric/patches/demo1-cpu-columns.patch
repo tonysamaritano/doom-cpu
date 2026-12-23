@@ -1,0 +1,116 @@
+--- a/r_data.c
++++ b/r_data.c
+@@ -28,2 +28,3 @@
+ #include "w_wad.h"
++#include "demo1_cpu.h"
+
+@@ -121,1 +122,4 @@
++    byte **columns;
++    unsigned mask;
++
+     // All the patches[patchcount]
+@@ -146,2 +150,1 @@
+-int*			texturewidthmask;
+ // needed for texture pegging
+@@ -257,3 +260,3 @@
+     {
+-	realpatch = W_CacheLumpNum (patch->patch, PU_CACHE);
++	realpatch = demo1_cpu_lump(patch->patch);
+ 	x1 = patch->originx;
+@@ -286,4 +289,2 @@
+-    // Now that the texture has been built in column cache,
+-    //  it is purgable from zone memory.
+-    Z_ChangeTag (block, PU_CACHE);
++    // The directory keeps pointers into this PU_STATIC block for the demo.
+ }
+@@ -329,3 +330,3 @@
+     {
+-	realpatch = W_CacheLumpNum (patch->patch, PU_CACHE);
++	realpatch = demo1_cpu_lump(patch->patch);
+ 	x1 = patch->originx;
+@@ -381,23 +382,28 @@
+-//
+-// R_GetColumn
+-//
+-byte*
+-R_GetColumn
+-( int		tex,
+-  int		col )
++// The guest has one immutable IWAD. Resolve each texture once, keyed by
++// the translated texture number. The directory and any composites live
++// as long as the texture, so none of these pointers refer to PU_CACHE.
++// Keep allocation and WAD range checks off the hot lookup stack.
++static __attribute__((noinline)) byte *ResolveColumns(int tex, int col)
+ {
+-    int		lump;
+-    int		ofs;
+-	
+-    col &= texturewidthmask[tex];
+-    lump = texturecolumnlump[tex][col];
+-    ofs = texturecolumnofs[tex][col];
+-    
+-    if (lump > 0)
+-	return (byte *)W_CacheLumpNum(lump,PU_CACHE)+ofs;
++    texture_t *texture = textures[tex];
++    if (texturecompositesize[tex])
++        R_GenerateComposite(tex);
+
+-    if (!texturecomposite[tex])
+-	R_GenerateComposite (tex);
++    texture->columns =
++        Z_Malloc((texture->mask + 1) * sizeof(byte *), PU_STATIC, NULL);
++    for (unsigned x = 0; x <= texture->mask; ++x)
++    {
++        int lump = texturecolumnlump[tex][x];
++        byte *base = lump > 0 ? demo1_cpu_lump(lump) : texturecomposite[tex];
++        texture->columns[x] = base + texturecolumnofs[tex][x];
++    }
++    return texture->columns[col & texture->mask];
++}
+
+-    return texturecomposite[tex] + ofs;
++byte *R_GetColumn(int tex, int col)
++{
++    texture_t *texture = textures[tex];
++    if (!texture->columns)
++        return ResolveColumns(tex, col);
++    return texture->columns[col & texture->mask];
+ }
+@@ -528,3 +534,2 @@
+     texturecompositesize = Z_Malloc (numtextures * sizeof(*texturecompositesize), PU_STATIC, 0);
+-    texturewidthmask = Z_Malloc (numtextures * sizeof(*texturewidthmask), PU_STATIC, 0);
+     textureheight = Z_Malloc (numtextures * sizeof(*textureheight), PU_STATIC, 0);
+@@ -604,2 +609,3 @@
+-	texturewidthmask[i] = j-1;
++        texture->mask = j - 1;
++        texture->columns = NULL;
+ 	textureheight[i] = texture->height<<FRACBITS;
+@@ -675,2 +681,2 @@
+-	patch = W_CacheLumpNum (firstspritelump+i, PU_CACHE);
++	patch = demo1_cpu_lump(firstspritelump + i);
+ 	spritewidth[i] = SHORT(patch->width)<<FRACBITS;
+--- a/r_plane.c
++++ b/r_plane.c
+@@ -27,2 +27,3 @@
+ #include "w_wad.h"
++#include "demo1_cpu.h"
+
+@@ -417,3 +418,3 @@
+         lumpnum = firstflat + flattranslation[pl->picnum];
+-	ds_source = W_CacheLumpNum(lumpnum, PU_STATIC);
++        ds_source = demo1_cpu_lump(lumpnum);
+ 	
+@@ -444,2 +445,1 @@
+-        W_ReleaseLumpNum(lumpnum);
+     }
+--- a/r_things.c
++++ b/r_things.c
+@@ -32,2 +32,3 @@
+ #include "w_wad.h"
++#include "demo1_cpu.h"
+
+@@ -405,3 +406,3 @@
+-    patch = W_CacheLumpNum (vis->patch+firstspritelump, PU_CACHE);
++    patch = demo1_cpu_lump(vis->patch + firstspritelump);
+
+     dc_colormap = vis->colormap;
