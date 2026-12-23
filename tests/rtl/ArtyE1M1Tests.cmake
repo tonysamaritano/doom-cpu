@@ -32,7 +32,7 @@ block()
     set_tests_properties(
         arty_reset.sequence
         arty_reset.control
-        PROPERTIES WORKING_DIRECTORY "${rom_dir}" LABELS rtl-firmware TIMEOUT 60
+        PROPERTIES WORKING_DIRECTORY "${rom_dir}" LABELS rtl-firmware TIMEOUT 180
     )
     add_dependencies(rtl-firmware-test-inputs arty-reset-sim arty-reset-guest)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")

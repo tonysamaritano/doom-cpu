@@ -60,3 +60,26 @@ The reset sequencer at `d3dced6` qualifies calibration before it crosses clock d
 For the common seeds 1–4, headless passed 1/4 with median CPU 61.18 MHz. LCD passed 0/4 with median CPU 63.62 MHz. The extra LCD attempts passed 2/3. These results show sensitivity to placement. They do not isolate the reset change from other differences in the netlist.
 
 The headless and LCD netlist SHA-256 prefixes were `9c3b4c7ce0d8` and `91a97a0b1542`. At `89336d9` the explicit LCD clock parameter left all mapped cells and connections unchanged. The normal targets reproduced the selected routes and configuration payload hashes, headless seed 2 `8487d08ea950` and LCD seed 5 `55cfeec298e1`.
+
+## Generated address decode
+
+After `021f1da`, the physical map supplies the bases, masks and early-access policy. These are the complete placements for netlists `5c9696963fc9` (headless) and `729419b7c040` (LCD). The firmware-view separation in `0c9e7fc` produced byte-identical FPGA netlists.
+
+| Image | Seed | CPU MHz | DDR MHz | Graphics MHz | Result |
+|---|---:|---:|---:|---:|---|
+| Headless | 1 | 63.00 | 94.12 | 41.30 | CPU miss |
+| Headless | 2 | 72.32 | 87.03 | 42.59 | Pass |
+| Headless | 3 | 66.70 | 88.78 | 39.25 | Pass |
+| Headless | 4 | 67.87 | 89.02 | 38.46 | Pass |
+| LCD | 1 | 70.55 | 92.58 | 39.07 | Pass |
+| LCD | 2 | 60.05 | 96.81 | 41.78 | CPU miss |
+| LCD | 3 | 69.52 | 89.81 | 39.82 | Pass |
+| LCD | 4 | 72.97 | 93.21 | 40.71 | Pass |
+| LCD | 5 | 68.22 | 86.96 | 39.21 | Pass |
+
+For seeds 1–4, headless went from 1/4 to 3/4 passes and median CPU from 61.18 to 67.28 MHz. LCD went from 0/4 to 3/4 and 63.62 to 70.03 MHz. The extra LCD seed 5 also passed. Medians use unrounded route reports. The selected placements passed the crossing and DDR I/O checks and all 9,448 configuration frames. The hashes below identify the packaged files in this sweep. These are build results only.
+
+| Image | Seed | Bitstream SHA-256 prefix | Configuration SHA-256 prefix |
+|---|---:|---|---|
+| Headless | 2 | `df580ca22a11` | `36dc225787c3` |
+| LCD | 1 | `9d0a3489f0d0` | `740acbabf587` |
