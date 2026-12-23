@@ -88,6 +88,15 @@ doom_cpu_add_firmware_image(
 )
 
 doom_cpu_add_firmware_image(
+    arty-e1m1-data
+    PROFILE rd32imd-arty-boot
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES arty_data.S
+    ASM_INCLUDES report_ok.inc
+)
+
+doom_cpu_add_firmware_image(
     arty-e1m1-memory-rom
     PROFILE rd32imd-base
     STARTUP CRT0

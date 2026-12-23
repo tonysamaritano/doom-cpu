@@ -36,7 +36,10 @@ module arty_cache_bank
     wire retry = state == RETRY;
     wire update = READ_ONLY == 0 && state == UPDATE;
     wire replay = state == REPLAY;
-    wire lookup = accept || retry || replay;
+    // When idle the D bank can sample the address and RAM before valid
+    // settles. Only an accepted request advances to LOOKUP.
+    wire sample = READ_ONLY != 0 ? accept : ready;
+    wire lookup = sample || retry || replay;
     wire [INDEX_BITS + 5 : 4] lookup_addr =
                                   (retry || update)
                                       ? address[INDEX_BITS + 5 : 4]
@@ -135,9 +138,10 @@ module arty_cache_bank
                     else
                     begin
                         response <= state == LOOKUP;
+                        if (sample)
+                            address <= addr;
                         if (accept)
                         begin
-                            address <= addr;
                             store <= READ_ONLY == 0 && write;
                             state <= LOOKUP;
                         end

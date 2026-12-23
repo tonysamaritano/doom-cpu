@@ -81,7 +81,7 @@ The same Arty A7-100T and FPGA bitstream ran the original firmware at `7d5e6e5`,
 | RD32IMD with TP1 | Resident columns and flats | 221.076 s | 44.00 ms | 22.73 | 49.4% |
 | RD32IMD with TP1 | Also use scratch stack | 191.864 s | 38.18 ms | 26.19 | 15.2% |
 
-Moving the stack saved 8.00 ms per frame in software and 5.81 ms with TP1. With both changes, TP1 delivered 1.77× the throughput of the software guest. The recording needs one rendered frame per tic to play at its original speed in this test. At 35 frames/s the budget is 28.57 ms, so the TP1 guest still needs to save 9.61 ms per frame on average. These results cover one recording and include the cost of staging data for TP1.
+Moving the stack saved 8.00 ms per frame in software and 5.81 ms with TP1. With both changes, TP1 delivered 1.77× the throughput of the software guest. The recording needs one rendered frame per tic to play at its original speed in this test. At 35 frames/s the budget is 28.57 ms. This baseline exceeded the budget by 9.61 ms per frame on average. The [subsequent hardware changes](#tp1-hardware-results) brought the average down to 22.34 ms. These results cover one recording and include the cost of staging data for TP1.
 
 The verified and timed software guest SHA-256 prefixes were `0377c6e608ca` with the DDR stack and `3a538ebdcd5d` with the scratch stack. TP1 used `41b4dbf8612f` and `3efa1d4a696b`, respectively. Only the initial stack pointer and heap limit changed in the two guest binaries. All four ran on bitstream `86f9b9453221`. The digest stream matched the pinned native reference `45559a1c5a3e`.
 
@@ -111,6 +111,7 @@ The board ran the same scratch-stack TP1 guest (`3efa1d4a696b`) at 65 MHz CPU, 8
 | Posted DDR stores | 153.450 s | 30.54 | 32.75 | 12.1% |
 | Shorter CPU control paths | 153.546 s | 30.56 | 32.73 | −0.06% |
 | Posted graphics writes and direct branch comparison | 129.851 s | 25.84 | 38.70 | 18.25% |
+| Early loads and data slot reuse | 112.242 s | 22.34 | 44.77 | 15.69% |
 
 Routed frequency estimates in MHz indicate timing margin at the configured clocks. The build also checks the delays between clock domains. Resource counts are placed LUTs and equivalent 36 Kib blocks out of 135.
 
@@ -121,6 +122,7 @@ Routed frequency estimates in MHz indicate timing margin at the configured clock
 | Posted DDR stores | 65.78 | 93.40 | 42.42 | 14,970 | 109 | `e6ced7cc652b` |
 | Shorter CPU control paths | 68.82 | 88.18 | 40.27 | 14,591 | 109 | `94e06327b5bd` |
 | Posted graphics writes and direct branch comparison | 70.08 | 86.48 | 46.23 | 14,954 | 109 | `162fef65ccc2` |
+| Early loads and data slot reuse | 70.59 | 91.89 | 40.47 | 14,839 | 109 | `f9fe60fee00c` |
 
 The first two builds used placement seed 4. Only seed 1 of the four tested placements met the clock requirements with posted DDR stores. That change added 225 LUTs and preserved the 16 data-cache byte lanes as dual-port block RAM. Over DEMO1 frames 2–40 in simulation, the CPU spent an average of 3.00 clocks waiting per DDR store, down from 19.37. The total number of stores remained 540,893.
 
@@ -150,6 +152,22 @@ The CPU now queues graphics SRAM and TP1 writes together. The [graphics bridge](
 | 3 | 64.77 | 66.64 | 103.81 | 41.75 |
 
 The comparator preserved all 40 simulated frame digests and the 45,660,615 clocks for frames 2–40 with posting. The UART benchmark measured 14,169,707 retired instructions and 3.222411 CPI. The board result combines both changes. The instruction and data caches remain 64 KiB and 32 KiB.
+
+### Early scratch and DDR loads
+
+The [data adapter](arty-a7-e1m1.md#cpu-data-accesses) starts RAM reads on request acceptance and can accept a new request while registering the previous reply. The integrated boot test measured adjacent scratch loads retiring one clock apart and warm DDR loads two clocks apart. The same test checks ordering through a masked store, a busy data cache, reset and access faults.
+
+With the same cache sizes, simulated TP1 frames 2–40 took 39,427,143 clocks and 14,178,844 retired instructions, or 2.780702 CPI. This saved 13.65% of the clocks over the previous build. All 40 simulated frame digests matched. On the board the full demo saved 3.50 ms per frame. All three placements passed the clock and crossing checks. The board used seed 1.
+
+| Seed | CPU MHz | DDR MHz | Graphics MHz |
+|---:|---:|---:|---:|
+| 1 | 70.59 | 91.89 | 40.47 |
+| 2 | 65.14 | 91.24 | 46.61 |
+| 3 | 68.16 | 102.27 | 38.56 |
+
+### CPU-only comparison
+
+The same early-load bitstream (`f9fe60fee00c`) ran the scratch-stack software guest (`3a538ebdcd5d`) with TP1 idle. All 5,026 native digests and all bytes at frames 1, 40 and 5,026 matched. The separate timed run took 172.041 s over 5,025 intervals, or 34.24 ms per frame and **29.21 FPS**. With TP1, the board delivered **44.77 FPS**, a 53.3% throughput gain that saved 11.90 ms per frame. These averages include rendering and game logic. They do not measure how often an individual frame exceeds the 28.57 ms budget.
 
 ## Reproduce without hardware
 

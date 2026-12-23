@@ -25,8 +25,20 @@ block()
         COMMAND "${boot}" --boot-smoke "${smoke}" --handshake-only
         WORKING_DIRECTORY "${rom_dir}"
     )
-    set_tests_properties(arty_e1m1.boot PROPERTIES LABELS rtl-firmware)
-    add_dependencies(rtl-firmware-test-inputs arty-e1m1-sim arty-e1m1-smoke arty-e1m1-rom)
+    doom_cpu_add_fpga_rom(arty-e1m1-data-rom arty-e1m1-data rd32imd-arty-boot)
+    add_test(
+        NAME arty_e1m1.data
+        COMMAND "${boot}" --data-port
+        WORKING_DIRECTORY "${sim_dir}/arty-e1m1-data-rom"
+    )
+    set_tests_properties(arty_e1m1.boot arty_e1m1.data PROPERTIES LABELS rtl-firmware)
+    add_dependencies(
+        rtl-firmware-test-inputs
+        arty-e1m1-sim
+        arty-e1m1-smoke
+        arty-e1m1-rom
+        arty-e1m1-data-rom
+    )
     add_custom_target(
         check-arty-e1m1
         COMMAND
@@ -37,6 +49,7 @@ block()
             arty-e1m1-sim
             arty-e1m1-smoke
             arty-e1m1-rom
+            arty-e1m1-data-rom
             arty-cache-sim
             arty-graphics-sim
             arty-e1m1-synth

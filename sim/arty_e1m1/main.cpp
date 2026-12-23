@@ -48,6 +48,8 @@ class Ddr
     // Sample the registered request and present due replies before mem_clk.
     void prepare(Soc &soc)
     {
+        if (soc.mem_reset)
+            pending = {};
         auto &reply = pending[tail];
         tail = (tail + 1) % pending.size();
         soc.rsp_valid = reply.valid;
@@ -309,6 +311,50 @@ class Board
         reset();
     }
 
+    void check_data_port()
+    {
+        // Interrupt the first line fill before its 11-edge DDR reply.
+        // A stale response after reboot would return the wrong first word.
+        ddr.preload({0xdeadbeef});
+        for (unsigned i = 0; !ddr.reads && i < 2048; ++i)
+            tick();
+        if (!ddr.reads)
+            fail("Missing initial DDR read");
+        const auto interrupted = ddr.reads;
+        reset();
+        ddr.preload({0x10203040});
+
+        // The test ROM places adjacent scratch and warm DDR loads at
+        // 0x100..0x10c. Count accepted loads parked during tag clear and
+        // during the masked hit store's extra cache update cycle.
+        std::array<uint64_t, 4> burst{};
+        bool clear_wait = false, update_wait = false;
+        for (unsigned i = 0; !burst.back() && i < 4096; ++i)
+        {
+            if (soc.sim_load_wait)
+            {
+                if (ddr.reads == interrupted)
+                    clear_wait = true;
+                else
+                    update_wait = true;
+            }
+            if (soc.retire_valid && soc.retire_pc >= 0x100 &&
+                soc.retire_pc <= 0x10c)
+                burst[(soc.retire_pc - 0x100) / 4] = cycles;
+            tick();
+        }
+        if (!clear_wait || !update_wait)
+            fail("Missing load during D-cache clear or hit update");
+        if (!burst[0] || burst[1] != burst[0] + 1)
+            fail("Expected consecutive scratch load retirements");
+        if (!burst[2] || burst[3] != burst[2] + 2)
+            fail("Expected warm DDR loads two clocks apart");
+        expect("OK\n", 20000);
+        if (ddr.reads != interrupted + 4 || ddr.writes != 2)
+            fail("Expected one complete refill and two stores after reset");
+        std::puts("Verified data port timing, ordering, reset and traps");
+    }
+
     void boot(const Image &image, bool handshake_only)
     {
         expect_boot();
@@ -459,6 +505,8 @@ class Board
 
 int main(int argc, char **argv)
 {
+    const bool data_port =
+        argc == 2 && std::string_view(argv[1]) == "--data-port";
     const bool handshake_only = argc == 4 &&
                                 std::string_view(argv[1]) == "--boot-smoke" &&
                                 std::string_view(argv[3]) == "--handshake-only";
@@ -472,23 +520,22 @@ int main(int argc, char **argv)
     const bool demo1 = argc == 4 && std::string_view(argv[1]) == "--demo1";
     const bool timed =
         argc == 3 && std::string_view(argv[1]) == "--demo1-timed";
-    if (!(smoke && RESET_PC == 0) &&
+    if (!((smoke || data_port) && RESET_PC == 0) &&
         !((game || demo1 || timed) && RESET_PC == DDR_BASE))
     {
-        std::fprintf(stderr, "Usage: %s %s\n", argv[0],
-                     RESET_PC == 0
-                         ? "--boot-smoke image.bin [--handshake-only]"
-                         : "--game image.bin frame.idx [--require-tp1] | "
-                           "--demo1 image.bin reference_dir | "
-                           "--demo1-timed image.bin");
+        std::fprintf(
+            stderr, "Usage: %s %s\n", argv[0],
+            RESET_PC == 0
+                ? "--boot-smoke image.bin [--handshake-only] | --data-port"
+                : "--game image.bin frame.idx [--require-tp1] | "
+                  "--demo1 image.bin reference_dir | "
+                  "--demo1-timed image.bin");
         return 1;
     }
-    auto image = load_rom(argv[2], IMAGE_SIZE);
-    if (image.empty() || !std::ifstream("boot.mem"))
+    auto image = data_port ? Image{} : load_rom(argv[2], IMAGE_SIZE);
+    if ((!data_port && image.empty()) || !std::ifstream("boot.mem"))
     {
-        std::fprintf(
-            stderr,
-            "Need a linked image and boot.mem in the working directory\n");
+        std::fprintf(stderr, "Missing boot.mem or required game image\n");
         return 1;
     }
     Frame expected;
@@ -517,13 +564,15 @@ int main(int argc, char **argv)
     context.threads(1);
     Soc soc(&context);
     Board board(soc);
-    if (smoke)
+    if (data_port)
+        board.check_data_port();
+    else if (smoke)
         board.boot(image, handshake_only);
     else
         board.ddr.preload(image);
     if (demo1 || timed)
         board.check_demo1(demo1 ? argv[3] : nullptr);
-    else if (!handshake_only)
+    else if (!handshake_only && !data_port)
         board.check(expected, smoke, require_tp1);
     soc.final();
 }

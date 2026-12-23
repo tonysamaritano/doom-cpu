@@ -52,6 +52,16 @@ The [linker views](../../cmake/designs/ArtyE1M1Map.cmake) describe two programs 
 
 The `rd32imd-arty-ddr` core keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. The SoC counts accepted cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to ROM.
 
+### CPU data accesses
+
+Scratch and DDR loads can start on the edge that accepts the CPU request. The scratch RAM and idle data bank sample the address early. Only an accepted request can produce a reply. A DDR load that arrives during tag clear or a store update waits in the registered request slot. Stores always use that slot.
+
+The SoC can replace the slot when a registered peripheral reply moves into the CPU response register. The CPU sees that reply one clock later. The LSU checks alignment before issue. Only scratch, graphics SRAM and the full 256 MiB DDR window guarantee success for every legal access. The decoder uses the configured base of each window. TP1 registers, the other peripherals, ROM and unmapped addresses remain serialized until the core checks their replies.
+
+The [data-port test ROM](../../tests/firmware/arty_data.S) runs on the boot model in `check-arty-e1m1`. It checks paired loads, masked stores followed by reads, a busy data cache and reset during a refill. It also checks the fault address, cause and PC and verifies that a younger store cannot change scratch. To rerun just this test after building the model and test ROM, use `ctest --preset default -R '^arty_e1m1[.]data$'`.
+
+### DDR ordering
+
 The CPU has separate 64 KiB instruction and 32 KiB data caches. A store completes for the CPU when it enters the same 16-entry [queue](../../rtl/memory/arty_cache.v) used for both banks’ refills. A data hit updates the selected bytes through the CPU port before another lookup. A store miss leaves the resident line alone. A later miss, including the first instruction fetch after loading an image, must follow older stores through DDR. A data hit can finish while its write is still queued.
 
 The [DDR request logic](../../rtl/memory/arty_cache_ddr.v) holds one command in an output register and tracks up to 16 outstanding beat replies in order. A line read issues four consecutive 128-bit requests. Only read replies write the selected bank. One refill owns that bank until the last beat is written and the completion toggle crosses back to the CPU. The CPU can continue posting stores during an instruction refill. Shared cold reset cancels queued work, clears both caches and restarts DDR calibration. The loader must reload the image.

@@ -175,7 +175,7 @@ module arty_a7_e1m1
     end
     wire halted, executing;
 `ifdef VERILATOR
-    wire unused_retire, unused_draw;
+    wire unused_retire, unused_draw, unused_load_wait;
     wire [31 : 0] unused_pc;
 `endif
     arty_e1m1_soc #(.ENABLE_TP1(ENABLE_TP1),
@@ -208,6 +208,7 @@ module arty_a7_e1m1
                        .retire_valid(unused_retire),
                        .retire_pc(unused_pc),
                        .sim_draw(unused_draw),
+                       .sim_load_wait(unused_load_wait),
 `endif
                        .rsp_valid(ack),
                        .rsp_data(rdata));
