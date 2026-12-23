@@ -52,10 +52,29 @@ class LoaderTests(unittest.TestCase):
         self.ready = self.start + b"E1M1\n"
         self.full = self.ready + self.metrics + self.frame + b"E1M1\n"
 
-    def run_host(self, replies, smoke=False):
+    def run_host(self, replies, smoke=False, bars=False):
         self.port = Port(replies)
         with patch.object(e1m1.time, "sleep"), redirect_stdout(StringIO()):
-            return e1m1.run(self.port, self.image, None if smoke else self.expected, self.out)
+            return e1m1.run(
+                self.port, self.image, None if smoke or bars else self.expected, self.out, bars=bars
+            )
+
+    def test_lcd_bars(self):
+        frame = bytes(
+            7 if x < 16 and y < 16 and not (4 <= x < 12 and 4 <= y < 12) else x // 40
+            for y in range(200)
+            for x in range(320)
+        )
+        ready = self.start + b"BARS\n" + self.metrics
+        with self.assertRaisesRegex(RuntimeError, "Guest"):
+            self.run_host(self.start + b"FAIL\n", bars=True)
+        with self.assertRaisesRegex(RuntimeError, r"Framebuffer mismatch at \(0, 0\)"):
+            self.run_host(ready + b"\0" + frame[1:] + b"BARS\n", bars=True)
+        self.assertFalse(self.out.exists())
+        report = self.run_host(ready + frame + b"BARS\n", bars=True)
+        self.assertEqual((report["lcd_mode"], report["lcd_speed"]), ("classic", "slow"))
+        self.assertEqual((self.out / "frame.idx").read_bytes(), frame)
+        self.assertEqual(self.port.sent[-3:], [b"m", b"r", b"?"])
 
     def test_game(self):
         report = self.run_host(self.full)

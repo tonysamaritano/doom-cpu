@@ -194,6 +194,8 @@ Run `python3 tools/arty/bringup.py e1m1-smoke` followed by `python3 tools/arty/b
 
 Run `python3 tools/arty/bringup.py demo1` to [verify the full 5,026-frame shareware DEMO1 on the Arty](docs/architecture/arty-a7-demo1.md). Add `--timed` for uninterrupted playback or select `demo1-cpu` for the software renderer.
 
+For the [Pico-LCD-1.3 display](docs/architecture/arty-a7-lcd.md), connect the Arduino headers and run `python3 tools/arty/bringup.py lcd-bars` to check the wiring. Use `python3 tools/arty/bringup.py demo1-lcd --timed` for uninterrupted playback with TP1 and hardware scaling.
+
 The `history` ladder rebuilds the RD32IMD core one optimization at a time, in the order the project added them. Every rung runs the same Doom ROM, retires the same 845,704.5 instructions per frame over frames 3–10 and matches native Doom's frame hashes. Only the clock count changes.
 
 ```sh

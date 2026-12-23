@@ -16,7 +16,11 @@ DDR_GUESTS = {
     "e1m1": "arty-e1m1-game-tp1",
     "demo1": "arty-demo1-game-tp1",
     "demo1-cpu": "arty-demo1-game",
+    "lcd-bars": "arty-lcd-bars",
+    "demo1-lcd": "arty-demo1-game-lcd",
 }
+DEMO1_MODES = ("demo1", "demo1-cpu", "demo1-lcd")
+LCD_GUESTS = ("lcd-bars", "demo1-lcd")
 IMAGES = {
     "lights": "arty-a7-100t-lights",
     "cpu": "arty-a7-100t",
@@ -25,6 +29,7 @@ IMAGES = {
     "tp1": "arty-a7-100t-tp1",
     "ddr3": "arty-a7-100t-ddr3",
     **dict.fromkeys(DDR_GUESTS, "arty-a7-100t-e1m1"),
+    **dict.fromkeys(LCD_GUESTS, "arty-a7-100t-lcd"),
 }
 
 
@@ -161,12 +166,12 @@ def run(args):
     extra = []
     expected = None
     if guest:
-        check = "check-arty-e1m1"
+        check = "check-arty-lcd" if args.mode in LCD_GUESTS else "check-arty-e1m1"
         extra.append(guest)
-        if args.mode in ("demo1", "demo1-cpu"):
+        if args.mode in DEMO1_MODES:
             extra.append("arty-demo1-reference")
             expected = ROOT / "build/targets/arty-demo1-reference"
-        elif args.mode != "e1m1-smoke":
+        elif args.mode not in ("e1m1-smoke", "lcd-bars"):
             extra.append("arty-e1m1-reference")
             expected = ROOT / "build/targets/arty-e1m1-reference/frame.idx"
     subprocess.run(
@@ -210,7 +215,7 @@ def run(args):
                 directory = ROOT / "build/targets" / guest
                 program = directory / f"{guest}.bin"
                 out = directory / "hardware"
-                if image in ("demo1", "demo1-cpu"):
+                if image in DEMO1_MODES:
                     import demo1
 
                     demo1.run(
@@ -220,11 +225,13 @@ def run(args):
                         out,
                         timed=args.timed,
                         frames=args.frames or demo1.TICS,
+                        lcd_mode=args.lcd_mode,
+                        lcd_speed=args.lcd_speed,
                     )
                 else:
                     import e1m1
 
-                    e1m1.run(port, program, expected, out)
+                    e1m1.run(port, program, expected, out, bars=image == "lcd-bars")
                 return
             if image in ("pixels", "tp1"):
                 import pixels
@@ -245,7 +252,9 @@ def run(args):
             time.sleep(3)
 
 
-if __name__ == "__main__":
+def parse_args(argv=None):
+    import demo1
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "mode",
@@ -254,7 +263,8 @@ if __name__ == "__main__":
         nargs="?",
         help="all runs lights and CPU. tp1 runs the 25 MHz RD32IMD and TP1 benchmark. "
         "ddr3, e1m1 and demo1 modes overwrite volatile DDR3L. e1m1 (TP1) and e1m1-cpu check the first "
-        "320x200 index buffer against DoomGeneric on the host. demo1 (TP1) and demo1-cpu play the recording.",
+        "320x200 index buffer against DoomGeneric on the host. demo1 (TP1) and demo1-cpu play the recording. "
+        "lcd-bars and demo1-lcd use DDR3L and the Pico-LCD-1.3 on shield pins IO8 through IO13.",
     )
     parser.add_argument("--serial", help="exact USB serial of a confirmed Arty A7-100T")
     parser.add_argument("--port", help="UART B device on the same USB serial")
@@ -267,12 +277,31 @@ if __name__ == "__main__":
     parser.add_argument(
         "--frames", type=int, choices=(40, 5026), help="DEMO1 length (default 5026)"
     )
-    args = parser.parse_args()
-    if (args.timed or args.frames) and args.mode not in ("demo1", "demo1-cpu"):
-        parser.error("--timed and --frames require demo1 or demo1-cpu")
+    parser.add_argument(
+        "--lcd-mode",
+        choices=demo1.LCD_MODES,
+        help="demo1-lcd uses 240x180 (default), 240x150, 160x120, or 240x200 unscaled",
+    )
+    parser.add_argument(
+        "--lcd-speed",
+        choices=demo1.LCD_SPEEDS,
+        help="demo1-lcd clocks SPI at 8.125, 16.25, or 32.5 MHz (default)",
+    )
+    args = parser.parse_args(argv)
+    if (args.timed or args.frames) and args.mode not in DEMO1_MODES:
+        parser.error("--timed and --frames require demo1, demo1-cpu or demo1-lcd")
+    if args.mode == "demo1-lcd":
+        args.lcd_mode = args.lcd_mode or "classic"
+        args.lcd_speed = args.lcd_speed or "fast"
+    elif args.lcd_mode or args.lcd_speed:
+        parser.error("--lcd-mode and --lcd-speed require demo1-lcd")
     if args.trials is not None and (args.mode not in ("pixels", "tp1", "ddr3") or args.trials < 1):
         parser.error("--trials requires pixels, tp1 or ddr3 mode and a positive integer")
+    return args
+
+
+if __name__ == "__main__":
     try:
-        run(args)
+        run(parse_args())
     except (OSError, ImportError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(f"Arty bring-up failed: {error}")

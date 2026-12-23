@@ -164,6 +164,14 @@ doom_cpu_add_xc7_synthesis(
 doom_cpu_add_fpga_rom(arty-e1m1-rom arty-e1m1-boot rd32imd-arty-boot)
 doom_cpu_add_simulation(arty-cache-sim DESIGN arty_cache CONFIG default)
 doom_cpu_add_simulation(arty-graphics-sim DESIGN arty_graphics CONFIG default)
+doom_cpu_add_simulation(arty-graphics-lcd-sim DESIGN arty_graphics CONFIG lcd)
+doom_cpu_add_simulation(
+    arty-lcd-game-sim
+    DESIGN arty_e1m1_soc
+    CONFIG lcd
+    APP sim/arty_e1m1
+    ROM arty-e1m1-rom
+)
 doom_cpu_add_simulation(
     arty-e1m1-sim
     DESIGN arty_e1m1_soc
@@ -186,7 +194,7 @@ doom_cpu_add_simulation(
     ROM arty-e1m1-rom
 )
 set_property(
-    TARGET arty-e1m1-sim arty-e1m1-game-sim arty-e1m1-small-sim
+    TARGET arty-e1m1-sim arty-e1m1-game-sim arty-e1m1-small-sim arty-lcd-game-sim
     PROPERTY EXCLUDE_FROM_ALL TRUE
 )
 doom_cpu_add_xc7_synthesis(
@@ -205,6 +213,15 @@ doom_cpu_add_xc7_synthesis(
     ABC9
     PARTITIONS arty_graphics xc7_ddr3
 )
+doom_cpu_add_xc7_synthesis(
+    arty-lcd-synth
+    DESIGN arty_a7_e1m1
+    CONFIG lcd
+    ROM arty-e1m1-rom
+    ABC9
+    PARTITIONS arty_graphics xc7_ddr3
+)
+add_dependencies(arty-lcd-synth uberddr3)
 add_dependencies(arty-e1m1-synth uberddr3)
 add_dependencies(arty-e1m1-diagnostic-synth uberddr3)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
@@ -287,6 +304,21 @@ block()
         83.333333
         CLOCKS clk=83.333333 cpu_clk=${ARTY_E1M1_MHZ} gfx_clk=25
         EXTRA_XDC cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
+        VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
+        SEED 1
+        TIMING_WEIGHT 40
+        CRITICALITY_EXPONENT 4
+        ALT_ROUTER_WEIGHTS
+    )
+    doom_cpu_add_xc7_bitstream(
+        arty-a7-100t-lcd
+        arty-lcd-synth
+        ${board}
+        83.333333
+        CLOCKS clk=83.333333 cpu_clk=${ARTY_E1M1_MHZ} gfx_clk=25
+        EXTRA_XDC
+            cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
+            cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc
         VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
         SEED 1
         TIMING_WEIGHT 40

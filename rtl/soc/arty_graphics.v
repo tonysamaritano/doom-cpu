@@ -2,14 +2,15 @@
 // carries both register operations and uncached graphics accesses. No CPU
 // grant, write snoop or SRAM response crosses the clock boundary directly.
 module arty_graphics
-    #(parameter integer ENABLE_TP1 = 1,
+    #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, CLOCK_HZ = 65000000,
       parameter [31 : 0] GRAPHICS_BASE = 32'h10040000,
                          GRAPHICS_MASK = 32'hfffc0000)
     (input wire clk, reset, gfx_clk, gfx_reset,
-     input wire req_valid, req_write, req_control,
+     input wire req_valid, req_write, req_control, req_lcd,
      input wire [31 : 0] req_addr, req_data,
      input wire [3 : 0] req_mask,
      output wire req_ready, rsp_valid,
+     output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
      output reg rsp_fault,
      output reg [31 : 0] rsp_data
 `ifdef VERILATOR
@@ -26,25 +27,42 @@ module arty_graphics
                                     .write(req_write),
                                     .mask(req_mask),
                                     .fault(control_fault));
-    wire reject = req_control && (ENABLE_TP1 == 0 || control_fault);
+    // LCD configuration and the staging palette live in the CPU domain.
+    // Only PRESENT needs to own the ordered graphics port. It is a read,
+    // so neither framebuffer nor palette writes can pass its snapshot.
+    wire [1 : 0] reg_id = req_addr[3 : 2];
+    wire bad_write = reg_id == 0   ? (|req_data[31 : 4] || &req_data[3 : 2])
+                     : reg_id == 1 ? |req_data[31 : 24]
+                                   : 1'b1;
+    wire lcd_fault = ENABLE_LCD == 0 || !(&req_mask) ||
+                     (req_write ? bad_write : reg_id == 1);
+    wire reject = req_lcd ? lcd_fault
+                          : req_control && (ENABLE_TP1 == 0 || control_fault);
+    wire present = req_lcd && reg_id == 2 && !reject;
+    wire local_access = req_lcd && !present;
+    wire idle, palette_ready;
+    wire [31 : 0] frames;
+    wire [31 : 0] local_data = reg_id == 0 ? {31'b0, idle} : frames;
 
     // A write completes when queued. A read blocks all subsequent CPU
     // requests until its own response has crossed back. The single read
     // owner keeps the reply payload stable through synchronization.
-    reg pending, returning, observed;
+    reg pending, returning, observed, presenting;
     reg completed;
     reg [32 : 0] reply;
     (* async_reg = "true" *) reg [1 : 0] reply_sync;
     wire space;
-    assign req_ready = !reset && !pending && space;
+    wire available = !pending && space && (!present || idle);
+    assign req_ready = !reset && available;
     assign rsp_valid = !reset && returning;
     wire accepted = req_valid && req_ready;
-    wire answer = pending && reply_sync[1] != observed;
+    wire answer = pending && reply_sync[1] != observed && palette_ready;
     always @(posedge clk)
     begin
         if (reset)
         begin
             pending <= 0;
+            presenting <= 0;
             observed <= 0;
             reply_sync <= 0;
             returning <= 0;
@@ -54,12 +72,14 @@ module arty_graphics
         else
         begin
             reply_sync <= {reply_sync[0], completed};
-            returning <= answer || (accepted && (req_write || reject));
+            returning <=
+                answer || (accepted && (req_write || reject || local_access));
             if (accepted)
             begin
-                pending <= !req_write && !reject;
+                pending <= !req_write && !reject && !local_access;
+                presenting <= present;
                 rsp_fault <= reject;
-                rsp_data <= 0;
+                rsp_data <= local_access ? local_data : 0;
             end
             if (answer)
             begin
@@ -71,22 +91,23 @@ module arty_graphics
     end
 
     wire valid, ready;
-    wire [69 : 0] command;
-    async_fifo #(.WIDTH(70),
+    wire [70 : 0] command;
+    async_fifo #(.WIDTH(71),
                  .ADDR_BITS(4))
         commands(.wr_clk(clk),
                  .wr_reset(reset),
-                 .wr_valid(req_valid && !pending && !reject),
+                 .wr_valid(req_valid && !pending && !reject && !local_access &&
+                           (!present || idle)),
                  .wr_ready(space),
-                 .wr_data(
-                     {req_control, req_write, req_addr, req_mask, req_data}),
+                 .wr_data({present, req_control, req_write, req_addr, req_mask,
+                           req_data}),
                  .rd_clk(gfx_clk),
                  .rd_reset(gfx_reset),
                  .rd_valid(valid),
                  .rd_ready(ready),
                  .rd_data(command));
 
-    reg active, reading, control, write;
+    reg active, reading, control, write, snapshot;
     reg [31 : 0] address, data;
     reg [3 : 0] mask;
     wire io_ready, io_response, io_fault;
@@ -94,7 +115,52 @@ module arty_graphics
     wire cpu_ready, cpu_response;
     wire [31 : 0] memory_data;
     wire offer = active && !reading;
-    wire take = offer && (control ? io_ready : cpu_ready);
+    wire take = offer && (snapshot || (control ? io_ready : cpu_ready));
+    wire copying, captured;
+    wire [13 : 0] source;
+    wire lcd_write = accepted && local_access && req_write && !reject;
+    generate
+        if (ENABLE_LCD != 0)
+        begin : with_lcd
+            arty_lcd #(.CLOCK_HZ(CLOCK_HZ))
+                display(.clk(clk),
+                        .reset(reset),
+                        .gfx_clk(gfx_clk),
+                        .gfx_reset(gfx_reset),
+                        .configure(lcd_write && reg_id == 0),
+                        .palette_write(lcd_write && reg_id == 1),
+                        .present(accepted && present),
+                        .launch(answer && presenting),
+                        .data(req_data[23 : 0]),
+                        .idle(idle),
+                        .palette_ready(palette_ready),
+                        .frames(frames),
+                        .capture(offer && snapshot),
+                        .copying(copying),
+                        .source(source),
+                        .source_data(memory_data),
+                        .source_valid(cpu_response),
+                        .captured(captured),
+                        .lcd_clk(lcd_clk),
+                        .lcd_din(lcd_din),
+                        .lcd_cs_n(lcd_cs_n),
+                        .lcd_dc(lcd_dc),
+                        .lcd_reset_n(lcd_reset_n),
+                        .lcd_bl(lcd_bl));
+        end
+        else
+        begin : no_lcd
+            wire unused_lcd = |{presenting, lcd_write};
+            assign idle = 1;
+            assign palette_ready = 1;
+            assign frames = 0;
+            assign copying = 0;
+            assign captured = 0;
+            assign source = 0;
+            assign {lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl} =
+                6'b001000;
+        end
+    endgenerate
 
     // Replace a write only on its acceptance edge. This holds a blocked GO
     // stable and puts staging writes ahead of the GO that consumes them.
@@ -115,13 +181,17 @@ module arty_graphics
             begin
                 active <= valid;
                 if (valid)
-                    {control, write, address, mask, data} <= command;
+                    {snapshot, control, write, address, mask, data} <= command;
             end
             if (take && !write)
                 reading <= 1;
-            if (reading && (control ? io_response : cpu_response))
+            if (reading && (snapshot  ? captured
+                            : control ? io_response
+                                      : cpu_response))
             begin
-                reply <= control ? {io_fault, io_data} : {1'b0, memory_data};
+                reply <= snapshot  ? 0
+                         : control ? {io_fault, io_data}
+                                   : {1'b0, memory_data};
                 completed <= !completed;
                 active <= 0;
                 reading <= 0;
@@ -190,12 +260,18 @@ module arty_graphics
 `ifdef VERILATOR
     assign sim_draw = tp_valid && tp_ready && tp_write;
 `endif
+    // While the blocking read owns the head, reuse the CPU SRAM slot.
+    // Requester zero always wins and has a one-cycle registered reply.
+    wire cpu_request = (offer && !control && !snapshot) || copying;
+    wire [31 : 0] cpu_address = copying
+                                    ? {GRAPHICS_BASE[31 : 16], source, 2'b00}
+                                    : address;
     sram_arbiter #(.REQUESTERS(2))
         arbiter(.clk(gfx_clk),
                 .reset(gfx_reset),
-                .req_valid({tp_valid, offer && !control}),
+                .req_valid({tp_valid, cpu_request}),
                 .req_write({tp_write, write}),
-                .req_addr({tp_addr, address}),
+                .req_addr({tp_addr, cpu_address}),
                 .req_data({tp_data, data}),
                 .req_mask({tp_mask, mask}),
                 .req_ready({tp_ready, cpu_ready}),

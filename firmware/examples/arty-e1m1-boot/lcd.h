@@ -1,0 +1,39 @@
+#ifndef DOOM_CPU_ARTY_LCD_H
+#define DOOM_CPU_ARTY_LCD_H
+
+#include "soc.h"
+#include <stdint.h>
+
+enum
+{
+    LCD_CONFIG = 0,
+    LCD_STATUS = 0,
+    LCD_PALETTE = 1,
+    LCD_PRESENT = 2,
+    LCD_FRAMES = 3,
+    LCD_IDLE = 1,
+    LCD_FAST = 2 << 2,
+};
+
+static volatile uint32_t *const lcd = (volatile uint32_t *)(uintptr_t)LCD_BASE;
+
+static inline void lcd_set_color(unsigned index, uint16_t rgb565)
+{
+    lcd[LCD_PALETTE] = (index << 16) | rgb565;
+}
+
+/* PRESENT holds the live framebuffer until the graphics engine has
+ * copied all indices and the palette. SPI can then overlap rendering. */
+static inline void lcd_present(void)
+{
+    (void)lcd[LCD_PRESENT];
+}
+
+static inline uint32_t lcd_wait(void)
+{
+    while (!(lcd[LCD_STATUS] & LCD_IDLE))
+        ;
+    return lcd[LCD_FRAMES];
+}
+
+#endif

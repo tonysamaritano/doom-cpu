@@ -9,6 +9,9 @@ doom_cpu_add_rtl_block(
 )
 doom_cpu_add_design(NAME arty_a7_e1m1 ROOT arty_a7_e1m1 TOP arty_a7_e1m1 HDL verilog-2005)
 function(_doom_cpu_arty_e1m1_board config cpu_mhz)
+    if(config STREQUAL "lcd")
+        list(APPEND arty_core_defines ARTY_LCD_PINS)
+    endif()
     doom_cpu_add_design_config(
         DESIGN arty_a7_e1m1
         NAME ${config}
@@ -24,3 +27,4 @@ function(_doom_cpu_arty_e1m1_board config cpu_mhz)
 endfunction()
 _doom_cpu_arty_e1m1_board(default ${ARTY_E1M1_MHZ})
 _doom_cpu_arty_e1m1_board(diagnostic 40)
+_doom_cpu_arty_e1m1_board(lcd ${ARTY_E1M1_MHZ})

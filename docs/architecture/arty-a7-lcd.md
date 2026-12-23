@@ -1,0 +1,87 @@
+# DEMO1 on the Pico-LCD-1.3
+
+The `arty-a7-100t-lcd` image adds a write-only [Waveshare Pico-LCD-1.3](https://www.waveshare.com/wiki/Pico-LCD-1.3) to the [Arty A7-100T system](arty-a7-e1m1.md). It runs the [DEMO1](arty-a7-demo1.md) guest at 65 MHz with TP1 at 25 MHz. The original `demo1` mode keeps the display pins unused and measures the renderer alone.
+
+## Connect and check the panel
+
+Use the bare display with passive headers and no Pico installed. Disconnect USB and any other power source before wiring. With the Arty USB connector at the top, use the Arduino digital row nearest the Pmods. IO8 is immediately above the gap. On the display, the physical numbers below refer to the [Pico connector](https://files.waveshare.com/upload/b/bf/Pico-LCD-1.3_SchDoc.pdf). Pin 1 is at the end marked USB on the underside. The [pin constraints](../../cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc) follow the [Arty rev D/E master XDC](https://github.com/Digilent/digilent-xdc/blob/master/Arty-A7-100-Master.xdc).
+
+| Arty header | FPGA pin | LCD signal | Pico label | Physical pin |
+|---|---|---|---|---:|
+| IO8 | N15 | Reset, active low | GP12 | 16 |
+| IO9 | M16 | Data / command | GP8 | 11 |
+| IO10 | V17 | Chip select, active low | GP9 | 12 |
+| IO11 | U18 | Serial data in | GP11 | 15 |
+| IO12 | R17 | Backlight enable | GP13 | 17 |
+| IO13 | P17 | Serial clock | GP10 | 14 |
+| GND | | Ground | GND | 38 |
+| G above IO13 | | Optional additional clock return | GND | 13 |
+| 5V0 | | Regulator input | VSYS | 39 |
+
+Use one supply. If the breadboard already has VSYS and ground links, check their continuity and polarity with power off. Only VSYS takes 5 V. Signals use 3.3 V. Leave VBUS, 3V3, buttons and joystick disconnected. Keep the clock and data jumpers short.
+
+```sh
+python3 tools/arty/bringup.py lcd-bars
+python3 tools/arty/bringup.py demo1-lcd --frames 40
+python3 tools/arty/bringup.py demo1-lcd
+python3 tools/arty/bringup.py demo1-lcd --timed
+```
+
+The loader checks and programs volatile FPGA SRAM, then uploads a guest to DDR. The first command sends eight bars at 8.125 MHz. Look for white, yellow, cyan, green, magenta, red, blue and black from left to right, a black square with a white center at top left, and 30 black rows above and below. The UART check compares all 64,000 source indices. The panel has no readback path. Visual inspection checks the actual wiring, orientation and colors.
+
+## Display controls
+
+`demo1-lcd` defaults to `--lcd-mode classic --lcd-speed fast`. Pixel speeds are `slow` (8.125 MHz), `medium` (16.25 MHz) and `fast` (32.5 MHz). Initialization, window commands and their parameters always use 8.125 MHz. The shifter latches its divider at the start of each byte, including the final RAMWR command before the pixel stream. If fast clocking is unreliable on jumpers, try `--lcd-mode small --lcd-speed medium`.
+
+| Mode | Window | Top left | Source sampling |
+|---|---|---|---|
+| `classic` | 240 × 180 | (0, 30) | Entire frame at 4:3 |
+| `native` | 240 × 150 | (0, 45) | Entire frame at 8:5 |
+| `small` | 160 × 120 | (40, 60) | Entire frame at 4:3 |
+| `crop` | 240 × 200 | (0, 20) | Unscaled columns 40–279 |
+
+Without `--timed`, the host checks every source frame digest and reads the full buffer at frames 1, 40 and the end. Expect short pauses during readback. With `--timed`, the guest runs without host pacing and the host checks the final buffer. The last frame stays on screen when the recording ends.
+
+The LCD guest accepts a configuration byte before the usual verification or timing request. It waits for the first and last transfers to finish before sending those UART markers. This excludes panel initialization from the mean and includes the final transmission. Intermediate markers indicate a completed snapshot. Each run saves receipts under `build/targets/arty-demo1-game-lcd/hardware/<mode>-<speed>/`.
+
+## Data path
+
+1. Doom draws into the persistent 320 × 200 indexed buffer at `0x10040000`. Firmware waits for TP1 with `tp_fence()` before reading PRESENT. This fence matters because accepting GO only queues the job.
+2. [The graphics bridge](../../rtl/soc/arty_graphics.v) waits for the previous transfer to finish and sends PRESENT through the same FIFO as graphics writes. The [snapshot engine](../../rtl/soc/arty_lcd.v) owns the CPU port of graphics SRAM for 16,000 consecutive word reads. The ideal copy time is 0.64 ms. The existing synchronized read reply transfers ownership after the final write to dual-clock RAM. In parallel, the display logic copies 256 palette entries in the CPU clock domain.
+3. After PRESENT returns, Doom can draw and change the staging palette while SPI reads the snapshot. The live buffer retains unchanged HUD pixels. The scaler selects the source index by integer nearest-neighbor steps, then looks up RGB565. The LCD guest restores `I_SetPalette` so PLAYPAL changes, including damage flashes, take effect at the next snapshot.
+4. [The controller](../../rtl/peripherals/spi/pico_lcd.v) initializes the ST7789VW on the first frame and clears unused pixels on startup and window changes. The shared SPI shifter sends the high byte first in mode 0. The backlight turns on after the first complete image. Snapshot isolation prevents mixing source frames. The header provides no tearing-effect signal to synchronize writes to panel refresh.
+
+The LCD window starts at `0x400000a0`. All accesses require an aligned full word. Unsupported directions, masks, speeds or set reserved bits fault before any side effect.
+
+| Offset | Read | Write |
+|---|---|---|
+| 0 | Bit 0 set when idle | Bits 1:0 select the mode in table order. Bits 3:2 select slow, medium or fast (0, 1 or 2). |
+| 4 | Fault | Bits 23:16 are the palette index. Bits 15:0 hold RGB565, red high. |
+| 8 | PRESENT blocks through snapshot and returns zero | Fault |
+| 12 | Completed transfers since reset, modulo 2³² | Fault |
+
+Shared reset cancels the copy and transmission, releases chip select, turns off the backlight and resets the panel. Initialize the palette entries in use before the first PRESENT. The demo loads all 256.
+
+## Simulate without hardware
+
+```sh
+cmake --build --preset default --target check-arty-lcd
+cmake --build --preset default --target check-arty-lcd-demo1
+cmake --build --preset default --target benchmark-arty-lcd-demo1
+```
+
+The short check includes board lint, the SPI receiver, reset and ordering tests, and the real bars image on the SoC. The DEMO1 check verifies three frame digests and compares every pixel sampled at the SPI pins on the first frame against the native indexed frame and IWAD palette. The raw 240 × 240 RGB565 capture is in `build/targets/arty-lcd-game-sim/frame-1.rgb565`, high byte first. The benchmark measures 40 frames in simulation. These tests cannot establish electrical timing through jumper wires.
+
+## Arty A7-100T results
+
+The board uses seed 1. All three placements of netlist `f047d7f55968` passed the clock and crossing checks. These are routed frequency estimates in MHz. The CPU, DDR controller and graphics clocks remain at 65, 83.33 and 25 MHz.
+
+| Seed | CPU | DDR controller | Graphics |
+|---:|---:|---:|---:|
+| 1 | 69.54 | 94.65 | 38.82 |
+| 2 | 71.81 | 84.16 | 38.76 |
+| 3 | 66.09 | 85.69 | 38.61 |
+
+Seed 1 uses 15,383 LUTs, 8 DSPs, 116 RAMB36 and 20 RAMB18. That leaves nine of 135 equivalent 36 Kb blocks. The snapshot and palette add 17 equivalents over the [headless build](arty-a7-demo1.md#early-scratch-and-ddr-loads).
+
+On the first prototype, clocking both commands and pixels at 32.5 MHz produced a black screen with the backlight still on while UART frame markers continued. The same board and wiring displayed the entire demo at 16.25 MHz. All 5,026 digests and all 64,000 bytes at frames 1, 40 and 5,026 matched the reference on that run. This is why the driver now separates command and pixel rates.

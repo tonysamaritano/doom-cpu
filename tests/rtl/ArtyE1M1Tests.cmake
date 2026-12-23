@@ -4,18 +4,25 @@ block()
     set(verilator "${INSTALL_DIR}/bin/verilator")
     ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(cells "${INSTALL_DIR}/share/yosys/xilinx")
-    set(lint "${PROJECT_BINARY_DIR}/targets/arty-e1m1-lint")
-    file(MAKE_DIRECTORY "${lint}")
-    doom_cpu_resolve_design(arty_a7_e1m1 default board)
-    doom_cpu_verilator_options(board options)
-    add_test(
-        NAME arty_e1m1.lint
-        COMMAND
-            "${verilator}" --lint-only --timescale 1ps/1ps --top-module "${board_TOP}" --Mdir
-            "${lint}" ${options} "${CMAKE_CURRENT_LIST_DIR}/ddr3_lint/third_party.vlt" -v
-            "${cells}/cells_sim.v" -v "${cells}/cells_xtra.v" ${board_SOURCES}
-        WORKING_DIRECTORY "${lint}"
-    )
+    foreach(config IN ITEMS default lcd)
+        if(config STREQUAL "lcd")
+            set(name arty_lcd)
+        else()
+            set(name arty_e1m1)
+        endif()
+        set(lint "${PROJECT_BINARY_DIR}/targets/${name}-lint")
+        file(MAKE_DIRECTORY "${lint}")
+        doom_cpu_resolve_design(arty_a7_e1m1 ${config} board)
+        doom_cpu_verilator_options(board options)
+        add_test(
+            NAME ${name}.lint
+            COMMAND
+                "${verilator}" --lint-only --timescale 1ps/1ps --top-module "${board_TOP}" --Mdir
+                "${lint}" ${options} "${CMAKE_CURRENT_LIST_DIR}/ddr3_lint/third_party.vlt" -v
+                "${cells}/cells_sim.v" -v "${cells}/cells_xtra.v" ${board_SOURCES}
+            WORKING_DIRECTORY "${lint}"
+        )
+    endforeach()
     set(rom_dir "${PROJECT_BINARY_DIR}/targets/arty-e1m1-rom")
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
     set(boot "${sim_dir}/arty-e1m1-sim/app/arty_e1m1_sim")
@@ -44,7 +51,7 @@ block()
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
             --no-tests=error -R
-            "^(arty_cache[.]|arty_graphics[.]|arty_e1m1[.]|arty_a7[.]packaging$)"
+            "^(arty_cache[.]|arty_graphics[.]regression$|arty_e1m1[.]|arty_a7[.]packaging$)"
         DEPENDS
             arty-e1m1-sim
             arty-e1m1-smoke
@@ -53,6 +60,34 @@ block()
             arty-cache-sim
             arty-graphics-sim
             arty-e1m1-synth
+            async-fifo-proof
+            risc-doom-core-${ARTY_E1M1_CPU}-proof
+            texel-pipeline-v1-proof
+        USES_TERMINAL
+        VERBATIM
+    )
+    get_target_property(bars arty-lcd-bars DOOM_CPU_FIRMWARE_ROM)
+    set(lcd_sim "${sim_dir}/arty-lcd-game-sim/app/arty_e1m1_sim")
+    add_test(
+        NAME arty_lcd.bars
+        COMMAND "${lcd_sim}" --lcd-bars "${bars}"
+        WORKING_DIRECTORY "${rom_dir}"
+    )
+    set_tests_properties(arty_lcd.bars PROPERTIES LABELS rtl-firmware TIMEOUT 180)
+    add_dependencies(rtl-firmware-test-inputs arty-lcd-bars arty-lcd-game-sim)
+    add_custom_target(
+        check-arty-lcd
+        COMMAND
+            "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+            --no-tests=error -R
+            "^(arty_lcd[.]|arty_graphics[.]lcd$|arty_cache[.]|arty_a7[.]packaging$|arty_demo1[.]host$|arty_e1m1[.]host$)"
+        DEPENDS
+            arty-lcd-bars
+            arty-lcd-game-sim
+            arty-e1m1-rom
+            arty-graphics-lcd-sim
+            arty-cache-sim
+            arty-lcd-synth
             async-fifo-proof
             risc-doom-core-${ARTY_E1M1_CPU}-proof
             texel-pipeline-v1-proof
@@ -123,6 +158,27 @@ block()
             COMMAND "${sim_dir}/arty-e1m1-game-sim/app/arty_e1m1_sim" --demo1-timed "${demo}"
             WORKING_DIRECTORY "${rom_dir}"
             DEPENDS arty-e1m1-game-sim arty-demo1-game-tp1 arty-e1m1-rom
+            USES_TERMINAL
+            VERBATIM
+        )
+        get_target_property(lcd_guest arty-demo1-game-lcd DOOM_CPU_FIRMWARE_ROM)
+        set(lcd_capture "${sim_dir}/arty-lcd-game-sim/frame-1.rgb565")
+        add_custom_target(
+            check-arty-lcd-demo1
+            COMMAND "${lcd_sim}" --demo1 "${lcd_guest}" "${demo_reference}" "${lcd_capture}"
+            COMMAND
+                "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_arty_lcd.py"
+                "${lcd_capture}" "${demo_reference}/frame-1.idx" "${doomgeneric_wad}"
+            WORKING_DIRECTORY "${rom_dir}"
+            DEPENDS check-arty-lcd arty-demo1-game-lcd arty-demo1-reference
+            USES_TERMINAL
+            VERBATIM
+        )
+        add_custom_target(
+            benchmark-arty-lcd-demo1
+            COMMAND "${lcd_sim}" --demo1-timed "${lcd_guest}"
+            WORKING_DIRECTORY "${rom_dir}"
+            DEPENDS arty-lcd-game-sim arty-demo1-game-lcd arty-e1m1-rom
             USES_TERMINAL
             VERBATIM
         )
