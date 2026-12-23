@@ -15,6 +15,17 @@ export const STAGE_NAMES = ["IF", "ID", "EX", "MEM", "WB", "RF"];
 export const OTHER = STAGE_NAMES.length;
 const [IF, ID, EX, MEM, WB, RF] = STAGE_NAMES.keys();
 
+// Older routed chips have the core directly under the SoC. The shared
+// processor boundary adds one instance to the flattened signal names.
+const CHIP_CORE = /^soc\.(?:processor\.)?core\./;
+export function chipCorePrefix(layout) {
+  for (const [name] of layout.nets) {
+    const match = name.match(CHIP_CORE);
+    if (match) return match[0];
+  }
+  return "";
+}
+
 // [register net name, stage of the flip-flop, stage of the logic feeding it]
 const REGISTERS = [
   [/^fetch\.buffered_instruction\[/, ID, IF],
@@ -33,7 +44,7 @@ export function pipelineStages(layout, graph = netlistGraph(layout, { packagePor
     REGISTERS,
     OTHER,
     new Map(),
-    (name) => name.replace(/^soc\.core\./, ""),
+    (name) => name.replace(CHIP_CORE, ""),
   );
   const counts = Object.fromEntries(
     [...STAGE_NAMES, "other"].map((name, s) => [

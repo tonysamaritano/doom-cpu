@@ -8,9 +8,11 @@
 #include <fstream>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 #include <vector>
 
 #define TP0(field) root.risc_doom_soc__DOT__with_tp0__DOT__tp0__DOT__##field
+#define SPAN_CORE(field) risc_doom_soc__DOT__processor__DOT__core__DOT__##field
 
 class SpanCapture
 {
@@ -25,6 +27,23 @@ class SpanCapture
     bool wall_open_ = false, engine_active_ = false, engine_column_ = false;
     std::set<uint32_t> texture_ids_;
     bool snapshot_ = false, wrote_tables_ = false;
+
+    // The pinned benchmark can be captured from either generation of the
+    // Verilated SoC. Prefer the shared CPU boundary when the model has it.
+    template <class Root,
+              class = decltype(Root::SPAN_CORE(memory__DOT__req_data))>
+    static auto core_signals(const Root &root, int)
+    {
+        return std::tie(root.SPAN_CORE(memory__DOT__req_data),
+                        root.SPAN_CORE(regfile__DOT__registers));
+    }
+
+    template <class Root> static auto core_signals(const Root &root, long)
+    {
+        return std::tie(
+            root.risc_doom_soc__DOT__core__DOT__memory__DOT__req_data,
+            root.risc_doom_soc__DOT__core__DOT__regfile__DOT__registers);
+    }
 
     uint8_t byte(uint32_t address) const
     {
@@ -268,6 +287,7 @@ class SpanCapture
         if (soc.reset)
             return;
 
+        const auto [go, registers] = core_signals(root, 0);
         const unsigned queued = TP0(queue_level);
         if (engine_active_ != bool(TP0(active)))
         {
@@ -286,8 +306,6 @@ class SpanCapture
                 event("column_scope", wall_open_ ? 1 : column_scope_);
             if (wall_open_ && TP0(column_go))
                 event("wall_go", wall_run_, word(rw_x), wall_tier_);
-            const uint32_t go =
-                root.risc_doom_soc__DOT__core__DOT__memory__DOT__req_data;
             event(TP0(column_go) ? "column_go" : "span_go", TP0(shadow_dest),
                   TP0(shadow_count), TP0(shadow_pos), TP0(shadow_step),
                   TP0(shadow_source), go & 0xffffff00, queued);
@@ -299,10 +317,9 @@ class SpanCapture
         if (!retiring)
             return;
 
-        const auto reg = [&](int i)
+        const auto reg = [&values = registers](int i)
         {
-            return root
-                .risc_doom_soc__DOT__core__DOT__regfile__DOT__registers[i - 1];
+            return values[i - 1];
         };
         if (wall_open_ && wall_next_ && pc == wall_next_)
         {
@@ -513,3 +530,4 @@ class SpanCapture
     }
 };
 #undef TP0
+#undef SPAN_CORE

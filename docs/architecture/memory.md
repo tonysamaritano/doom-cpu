@@ -2,6 +2,14 @@
 
 The [Arty DDR3L port](arty-a7-ddr3.md#reuse-the-controller) is a separate 128-bit burst interface. Its addresses count 16-byte bursts. Connecting it to these byte-addressed CPU ports requires an adapter. See [RD32IMD on the Arty](rd32imd-core.md) for the five-credit fetch and interlocked load timing used by the DDR builds.
 
+## CPU and adapter boundary
+
+The [system module](../../rtl/soc/risc_doom_system.v) connects the core to two ordered ports. It compares each enabled slot's base and mask against the live data address, an adapter-supplied fetch PC and an optional held data address. Slot zero occupies the low 32 bits of each packed address table. Decode is combinational. The adapter decides when to accept a request and records the owner of each later reply.
+
+Only a matching slot can certify that the live request cannot fault. It can make that promise for all accesses after the LSU alignment check, or for one operation after checking device permissions. An unmapped address never qualifies. A conservative classification leaves the final fault decision to the response.
+
+The [local memory adapter](../../rtl/soc/risc_doom_soc.v) presents the live PC and data address. Its ROM, SRAM, UART, SPI and DMA slots guarantee success. TP0 and TP1 use their permission decoder. Data loads have priority on the shared ROM port. A configuration with no ROM window retains the external instruction port for all fetch addresses.
+
 ## Instruction reads
 
 Fetch uses 32-bit byte addresses and reads one aligned, little-endian instruction word per transaction. The memory adapter places the byte at `req_addr` in `rsp_data[7:0]`. Instruction reads may be speculative, so the SoC must serve them from memory where reads have no side effects.
