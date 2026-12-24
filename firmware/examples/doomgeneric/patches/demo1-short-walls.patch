@@ -1,20 +1,367 @@
 --- a/r_segs.c
 +++ b/r_segs.c
-@@ -224,4 +224,15 @@
+@@ -215,6 +215,8 @@
+ }
+ 
+-static inline void R_DrawOpaqueWallTier(int lo, int hi, int texture, int column, fixed_t texturemid,
+-                                        enum tp1_wall_tier tier, int wall_setup)
++static inline void R_DrawOpaqueWallTier(int lo, int hi, int texture, int column,
++                                        fixed_t texturemid,
++                                        enum tp1_wall_tier tier, int wall_setup,
++                                        int x, fixed_t scale)
+ {
+     if (hi < lo)
+@@ -223,7 +225,18 @@
+     if (wall_setup)
      {
 -        const byte *src = arty_wall_column(R_GetColumn(texture, column),
 -                                            textureheight[texture] >> FRACBITS);
+-        tp1_submit_wall(rw_x, lo, hi, tier, 0, rw_scale, src);
 +        const byte *src;
 +        unsigned height = textureheight[texture] >> FRACBITS;
 +        if (height < 128)
 +        {
 +            // The last projected pixel can sample beyond the nominal
 +            // texture height. Stage exactly the indices used by Doom.
-+            uint32_t step = 0xffffffffu / (unsigned)rw_scale;
++            uint32_t step = 0xffffffffu / (unsigned)scale;
 +            uint32_t start = texturemid + (lo - centery) * step;
-+            src = arty_sprite_column(R_GetColumn(texture, column),
-+                                     hi - lo, start, step);
++            src = arty_sprite_column(R_GetColumn(texture, column), hi - lo,
++                                     start, step);
 +        }
 +        else
 +            src = demo1_wall_column(texture, column);
-         tp1_submit_wall(rw_x, lo, hi, tier, 0, rw_scale, src);
++        tp1_submit_wall(x, lo, hi, tier, 0, scale, src);
+         return;
+     }
+@@ -236,155 +249,190 @@
+ }
+ 
+-void R_RenderSegLoop (void)
++void R_RenderSegLoop(void)
+ {
+-    angle_t		angle;
+-    unsigned		index;
+-    int			yl;
+-    int			yh;
+-    int			mid;
+-    fixed_t		texturecolumn;
+-    int			top;
+-    int			bottom;
+-    int wall_setup = !detailshift && (midtexture || toptexture || bottomtexture);
++    angle_t angle;
++    unsigned index;
++    int yl;
++    int yh;
++    int mid;
++    fixed_t texturecolumn;
++    int top;
++    int bottom;
++    int wall_setup =
++        !detailshift && (midtexture || toptexture || bottomtexture);
+     if (wall_setup)
+         R_BeginWallSetup();
+     int need_column = segtextured;
+ 
+-    for ( ; rw_x < rw_stopx ; rw_x++)
+-    {
+-	// mark floor / ceiling areas
+-	yl = (topfrac+HEIGHTUNIT-1)>>HEIGHTBITS;
+-
+-	// no space above wall?
+-	if (yl < ceilingclip[rw_x]+1)
+-	    yl = ceilingclip[rw_x]+1;
+-	
+-	if (markceiling)
+-	{
+-	    top = ceilingclip[rw_x]+1;
+-	    bottom = yl-1;
+-
+-	    if (bottom >= floorclip[rw_x])
+-		bottom = floorclip[rw_x]-1;
+-
+-	    if (top <= bottom)
+-	    {
+-		ceilingplane->top[rw_x] = top;
+-		ceilingplane->bottom[rw_x] = bottom;
+-	    }
+-	}
+-		
+-	yh = bottomfrac>>HEIGHTBITS;
+-
+-	if (yh >= floorclip[rw_x])
+-	    yh = floorclip[rw_x]-1;
+-
+-	if (markfloor)
+-	{
+-	    top = yh+1;
+-	    bottom = floorclip[rw_x]-1;
+-	    if (top <= ceilingclip[rw_x])
+-		top = ceilingclip[rw_x]+1;
+-	    if (top <= bottom)
+-	    {
+-		floorplane->top[rw_x] = top;
+-		floorplane->bottom[rw_x] = bottom;
+-	    }
+-	}
+-	
++    // The segment owns these values until its last column. Byte writes
++    // to the plane edges would otherwise force the compiler to reload
++    // global projection state on each iteration.
++    int x = rw_x;
++    const int stop = rw_stopx;
++    fixed_t scale = rw_scale, top_frac = topfrac, bottom_frac = bottomfrac;
++    fixed_t high = pixhigh, low = pixlow;
++    const fixed_t scale_step = rw_scalestep, top_step = topstep,
++                  bottom_step = bottomstep;
++    const fixed_t high_step = pixhighstep, low_step = pixlowstep;
++    const int mark_ceiling = markceiling, mark_floor = markfloor;
++    const int middle_texture = midtexture;
++    const int top_texture = toptexture, bottom_texture = bottomtexture;
++    const int is_masked = maskedtexture;
++    short *const masked_columns = maskedtexturecol;
++    const angle_t center_angle = rw_centerangle;
++    const fixed_t offset = rw_offset, distance = rw_distance;
++    const int view_height = viewheight;
++    byte *const ceiling_top = mark_ceiling ? ceilingplane->top : 0;
++    byte *const ceiling_bottom = mark_ceiling ? ceilingplane->bottom : 0;
++    byte *const floor_top = mark_floor ? floorplane->top : 0;
++    byte *const floor_bottom = mark_floor ? floorplane->bottom : 0;
++
++    for (; x < stop; ++x)
++    {
++        // mark floor / ceiling areas
++        yl = (top_frac + HEIGHTUNIT - 1) >> HEIGHTBITS;
++
++        // no space above wall?
++        if (yl < ceilingclip[x] + 1)
++            yl = ceilingclip[x] + 1;
++
++        if (mark_ceiling)
++        {
++            top = ceilingclip[x] + 1;
++            bottom = yl - 1;
++
++            if (bottom >= floorclip[x])
++                bottom = floorclip[x] - 1;
++
++            if (top <= bottom)
++            {
++                ceiling_top[x] = top;
++                ceiling_bottom[x] = bottom;
++            }
++        }
++
++        yh = bottom_frac >> HEIGHTBITS;
++
++        if (yh >= floorclip[x])
++            yh = floorclip[x] - 1;
++
++        if (mark_floor)
++        {
++            top = yh + 1;
++            bottom = floorclip[x] - 1;
++            if (top <= ceilingclip[x])
++                top = ceilingclip[x] + 1;
++            if (top <= bottom)
++            {
++                floor_top[x] = top;
++                floor_bottom[x] = bottom;
++            }
++        }
++
+         texturecolumn = 0;
+         if (need_column)
+         {
+-            angle = (rw_centerangle + xtoviewangle[rw_x]) >> ANGLETOFINESHIFT;
+-            texturecolumn = (rw_offset - FixedMul(finetangent[angle], rw_distance)) >> FRACBITS;
++            angle = (center_angle + xtoviewangle[x]) >> ANGLETOFINESHIFT;
++            texturecolumn =
++                (offset - FixedMul(finetangent[angle], distance)) >> FRACBITS;
+         }
+ 
+-        if (!wall_setup && segtextured)
++        if (!wall_setup && need_column)
+         {
+-	    // calculate lighting
+-	    index = rw_scale>>LIGHTSCALESHIFT;
+-
+-	    if (index >=  MAXLIGHTSCALE )
+-		index = MAXLIGHTSCALE-1;
+-
+-	    dc_colormap = walllights[index];
+-	    dc_x = rw_x;
+-	    dc_iscale = 0xffffffffu / (unsigned)rw_scale;
+-	}
+-	
+-	// draw the wall tiers
+-	if (midtexture)
+-	{
+-	    // single sided line
+-            R_DrawOpaqueWallTier(yl, yh, midtexture, texturecolumn, rw_midtexturemid,
+-                                 TP1_WALL_SOLID, wall_setup);
+-	    ceilingclip[rw_x] = viewheight;
+-	    floorclip[rw_x] = -1;
+-	}
+-	else
+-	{
+-	    // two sided line
+-	    if (toptexture)
+-	    {
+-		// top wall
+-		mid = pixhigh>>HEIGHTBITS;
+-		pixhigh += pixhighstep;
+-
+-		if (mid >= floorclip[rw_x])
+-		    mid = floorclip[rw_x]-1;
+-
+-		if (mid >= yl)
+-		{
+-                    R_DrawOpaqueWallTier(yl, mid, toptexture, texturecolumn, rw_toptexturemid,
+-                                         TP1_WALL_UPPER, wall_setup);
+-		    ceilingclip[rw_x] = mid;
+-		}
+-		else
+-		    ceilingclip[rw_x] = yl-1;
+-	    }
+-	    else
+-	    {
+-		// no top wall
+-		if (markceiling)
+-		    ceilingclip[rw_x] = yl-1;
+-	    }
+-			
+-	    if (bottomtexture)
+-	    {
+-		// bottom wall
+-		mid = (pixlow+HEIGHTUNIT-1)>>HEIGHTBITS;
+-		pixlow += pixlowstep;
+-
+-		// no space above wall?
+-		if (mid <= ceilingclip[rw_x])
+-		    mid = ceilingclip[rw_x]+1;
+-		
+-		if (mid <= yh)
+-		{
+-                    R_DrawOpaqueWallTier(mid, yh, bottomtexture, texturecolumn, rw_bottomtexturemid,
+-                                         TP1_WALL_LOWER, wall_setup);
+-		    floorclip[rw_x] = mid;
+-		}
+-		else
+-		    floorclip[rw_x] = yh+1;
+-	    }
+-	    else
+-	    {
+-		// no bottom wall
+-		if (markfloor)
+-		    floorclip[rw_x] = yh+1;
+-	    }
+-			
+-	    if (maskedtexture)
+-	    {
+-		// save texturecol
+-		//  for backdrawing of masked mid texture
+-		maskedtexturecol[rw_x] = texturecolumn;
+-	    }
+-	}
+-		
+-	rw_scale += rw_scalestep;
+-	topfrac += topstep;
+-	bottomfrac += bottomstep;
+-    }
++            // calculate lighting
++            index = scale >> LIGHTSCALESHIFT;
++
++            if (index >= MAXLIGHTSCALE)
++                index = MAXLIGHTSCALE - 1;
++
++            dc_colormap = walllights[index];
++            dc_x = x;
++            dc_iscale = 0xffffffffu / (unsigned)scale;
++        }
++
++        // draw the wall tiers
++        if (middle_texture)
++        {
++            // single sided line
++            R_DrawOpaqueWallTier(yl, yh, middle_texture, texturecolumn,
++                                 rw_midtexturemid, TP1_WALL_SOLID, wall_setup,
++                                 x, scale);
++            ceilingclip[x] = view_height;
++            floorclip[x] = -1;
++        }
++        else
++        {
++            // two sided line
++            if (top_texture)
++            {
++                // top wall
++                mid = high >> HEIGHTBITS;
++                high += high_step;
++
++                if (mid >= floorclip[x])
++                    mid = floorclip[x] - 1;
++
++                if (mid >= yl)
++                {
++                    R_DrawOpaqueWallTier(yl, mid, top_texture, texturecolumn,
++                                         rw_toptexturemid, TP1_WALL_UPPER,
++                                         wall_setup, x, scale);
++                    ceilingclip[x] = mid;
++                }
++                else
++                    ceilingclip[x] = yl - 1;
++            }
++            else
++            {
++                // no top wall
++                if (mark_ceiling)
++                    ceilingclip[x] = yl - 1;
++            }
++
++            if (bottom_texture)
++            {
++                // bottom wall
++                mid = (low + HEIGHTUNIT - 1) >> HEIGHTBITS;
++                low += low_step;
++
++                // no space above wall?
++                if (mid <= ceilingclip[x])
++                    mid = ceilingclip[x] + 1;
++
++                if (mid <= yh)
++                {
++                    R_DrawOpaqueWallTier(mid, yh, bottom_texture, texturecolumn,
++                                         rw_bottomtexturemid, TP1_WALL_LOWER,
++                                         wall_setup, x, scale);
++                    floorclip[x] = mid;
++                }
++                else
++                    floorclip[x] = yh + 1;
++            }
++            else
++            {
++                // no bottom wall
++                if (mark_floor)
++                    floorclip[x] = yh + 1;
++            }
++
++            if (is_masked)
++            {
++                // save texturecol
++                //  for backdrawing of masked mid texture
++                masked_columns[x] = texturecolumn;
++            }
++        }
++
++        scale += scale_step;
++        top_frac += top_step;
++        bottom_frac += bottom_step;
++    }
++
++    rw_x = x;
++    rw_scale = scale;
++    topfrac = top_frac;
++    bottomfrac = bottom_frac;
++    pixhigh = high;
++    pixlow = low;
+ }
