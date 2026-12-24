@@ -12,6 +12,19 @@ enum
     ARTY_FRAC_BITS = 16
 };
 
+/* Match the source alignment without widening the sampled range. The
+ * extra word keeps adjacent slots aligned after a shift of 0..3 bytes. */
+struct arty_sample_slot
+{
+    _Alignas(4) uint8_t bytes[ARTY_COLUMN_BYTES + 4];
+};
+
+static inline uint8_t *arty_sample_data(struct arty_sample_slot *slot,
+                                        const uint8_t *source)
+{
+    return slot->bytes + ((uintptr_t)source & 3);
+}
+
 /* Count is the distance to the last pixel, so zero means one sample.
  * Only sampled bytes are safe to read from a short patch post. */
 static inline void arty_copy_samples(uint8_t *slot, const uint8_t *source,

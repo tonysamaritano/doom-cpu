@@ -28,7 +28,7 @@ module texel_pipeline_v1
     localparam [2 : 0] OP_SPAN = 0, OP_COLUMN = 1, OP_PLANE = 2, OP_WALL = 3,
                        OP_CLEAR = 4;
     localparam [31 : 0] SRAM_LAST = SRAM_BASE | ~SRAM_MASK;
-    localparam [3 : 0] QUEUE_DEPTH = 8;
+    localparam [3 : 0] QUEUE_DEPTH = `TEXEL_PIPELINE_V1_SETUP_QUEUE_DEPTH;
     localparam [3 : 0] CONTEXT_WORDS = `TEXEL_PIPELINE_V1_WALL_CONTEXT_WORDS;
 
     reg [31 : 0] shadow_dest, shadow_count, shadow_pos, shadow_step,

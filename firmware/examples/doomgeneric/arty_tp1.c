@@ -28,6 +28,9 @@ enum
     SETS = COLUMNS / WAYS,
     WALLS = 32,
     PLANES = 8,
+#ifdef ARTY_DEMO1
+    PLANE_SLOTS = 16,
+#endif
     EDGE_START = offsetof(visplane_t, pad1),
     EDGE_TOP = offsetof(visplane_t, top) - EDGE_START,
     EDGE_BOTTOM = offsetof(visplane_t, bottom) - EDGE_START,
@@ -44,7 +47,9 @@ struct local_plane
 {
     struct tp1_plane descriptor;
     _Alignas(4) byte edges[EDGE_BYTES];
+#ifndef ARTY_DEMO1
     byte flat[FLAT_BYTES];
+#endif
     uint32_t lights[128];
 };
 
@@ -56,9 +61,12 @@ struct graphics
     angle_t angles[SCREENWIDTH];
     byte columns[COLUMNS][COLUMN_BYTES];
     uint32_t wall_lights[WALLS][48];
-    struct local_plane planes[PLANES];
 #ifdef ARTY_DEMO1
-    byte samples[SAMPLES][COLUMN_BYTES];
+    struct local_plane planes[PLANE_SLOTS];
+    byte flats[PLANES][FLAT_BYTES];
+    struct arty_sample_slot samples[SAMPLES];
+#else
+    struct local_plane planes[PLANES];
 #endif
 };
 
@@ -167,7 +175,8 @@ const byte *arty_sprite_column(const byte *source, unsigned count,
                                uint32_t position, uint32_t step)
 {
 #ifdef ARTY_DEMO1
-    byte *slot = local->samples[reserve(&next_column, SAMPLES)];
+    byte *slot = arty_sample_data(
+        &local->samples[reserve(&next_column, SAMPLES)], source);
 #else
     byte *slot = local->columns[reserve(&next_column, COLUMNS)];
 #endif
@@ -187,7 +196,7 @@ static byte *replace_flat(unsigned key)
     if (flat_keys[slot])
         tp_fence();
     flat_keys[slot] = key;
-    return local->planes[slot].flat;
+    return local->flats[slot];
 }
 
 const byte *demo1_flat(int lump)
@@ -195,7 +204,7 @@ const byte *demo1_flat(int lump)
     unsigned key = (unsigned)lump + 1;
     for (unsigned i = 0; i < PLANES; ++i)
         if (flat_keys[i] == key)
-            return local->planes[i].flat;
+            return local->flats[i];
 
     byte *slot = replace_flat(key);
     memcpy(slot, W_CacheLumpNum(lump, PU_STATIC), FLAT_BYTES);
@@ -235,7 +244,19 @@ void arty_plane(const struct tp1_plane *plane, const visplane_t *visplane)
         view_copied = true;
     }
 
+#ifdef ARTY_DEMO1
+    /* Each slot issues one valid PLANE_GO. The Arty
+     * bridge orders later SRAM stores behind that GO and all intervening
+     * GOs. With eight queued and one active, setup has finished with this
+     * descriptor, its edges and its lights by the time the ring wraps.
+     * Pixels still use the flat and colormap. Keep those live separately. */
+    _Static_assert(PLANE_SLOTS > TEXEL_PIPELINE_V1_SETUP_QUEUE_DEPTH + 1,
+                   "plane ring must exceed setup capacity");
+    struct local_plane *slot = &local->planes[next_plane];
+    next_plane = (next_plane + 1) % PLANE_SLOTS;
+#else
     struct local_plane *slot = &local->planes[reserve(&next_plane, PLANES)];
+#endif
     const byte *edges = (const byte *)visplane + EDGE_START;
     arty_copy_edge(slot->edges, edges, EDGE_TOP, minx, maxx);
     arty_copy_edge(slot->edges, edges, EDGE_BOTTOM, minx, maxx);
