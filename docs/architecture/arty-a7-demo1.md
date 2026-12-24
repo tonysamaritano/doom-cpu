@@ -81,6 +81,29 @@ Run `ctest --preset default -V -R '^doom[.]arty_demo1[.]tp1$'` to see the mean C
 
 The focused Verilator run preloads DDR and checks three successive TP1 frames over the simulated UART, including DDR traffic, new TP1 writes for each frame and the final completion marker. The underlying E1M1 target checks the boot handshake, cache and board integration. The host tests cover short and full playback, missing markers, corrupt data and failure before acknowledgement.
 
+### Time TP1 frames in simulation
+
+Use the [Doom inputs](../../README.md#benchmark-doom-drawing-directly-to-sram) and the default preset. Each target runs the cached Arty SoC in Verilator. The full runs take considerably longer than the 40-frame benchmarks.
+
+```sh
+cmake --build --preset default --target benchmark-arty-demo1-tp1-short
+cmake --build --preset default --target benchmark-arty-demo1-tp1-full
+cmake --build --preset default --target benchmark-arty-lcd-demo1-short
+cmake --build --preset default --target benchmark-arty-lcd-demo1-full
+```
+
+Both lengths send the same timed request for 5,026 frames. The short run covers the opening section and stops the simulator after frame 256, including its SPI transfer on LCD. **Use the full run to judge an optimization.** It checks all 5,026 frames and the final `DONE` message and reports frames 4,001–4,100 separately. Replaying the preceding frames preserves the game, cache and device state going into that scene.
+
+The [simulator](../../sim/arty_game/main.cpp) checks each 320 × 200 index buffer against the [native reference](#how-the-reference-is-defined) without issuing a bus request or waiting for an acknowledgement. TP1 has finished drawing when the guest sends `F`. At the midpoint of its stop bit, the [UART](../../rtl/peripherals/uart/uart.v) can have at most one more byte queued. The guest still has to send the high frame-number byte before it can start the next frame.
+
+Each successful run writes `build/targets/<target>/frames.csv` with one row per frame. The [report](../../sim/arty_game/frame_times.py) subtracts successive cumulative samples, so frame 1 establishes the starting point. The 5,025 intervals in a full run include frames 2–5,026.
+
+* CPU clocks and retired instructions come from the third marker byte's stop bit. CPI is total clocks divided by total retirements.
+* Headless frame times use the same UART markers. LCD times use successive chip-select releases after complete SPI transfers. This separates the final display drain from the CPU timing.
+* The report uses nearest-rank p95 and p99. An interval exceeds the 28.57 ms budget when its clocks multiplied by 35 exceed the CPU frequency in Hz.
+
+The original `benchmark-arty-demo1-tp1` and `benchmark-arty-lcd-demo1` still request exactly 40 frames. A 40-frame guest finishes on frame 40, so its last interval can differ from frame 40 in a longer replay. Compare like runs against the [simulation baseline](../results/arty-games.md#full-demo1-frame-times).
+
 ## How the reference is defined
 
 The native renderer, software guest and TP1 guest all require E1M5, active demo playback and one new tic per frame. The digest starts at 2166136261. For each little-endian word of four indices, XOR it into the accumulator, then multiply by 16777619 modulo 2³². [CheckDemo1.cmake](../../firmware/examples/doomgeneric/CheckDemo1.cmake) pins the SHA-256 of the complete digest stream and each raw checkpoint. Per-frame digests can collide. The three raw comparisons are byte-exact.

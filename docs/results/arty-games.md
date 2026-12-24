@@ -216,6 +216,21 @@ Host probes extended the timed run from 40 to 5,026 frames. They checked the ind
 
 The [guest](../../firmware/examples/doomgeneric/benchmark_platform.c) waits for SPI completion at the first and last markers. Interior markers follow the snapshot. The final UART gap therefore includes the last transfer and reaches 53.224 ms. The [LCD completion counter](../../rtl/soc/arty_lcd.v) measured 30.616 ms between the last two transfers. The LCD completion intervals totaled 8,483,133,759 clocks, one more than the LCD UART intervals. The panel has no refresh feedback.
 
+### Unmodified TP1 simulation baseline
+
+The [tracked benchmarks](../architecture/arty-a7-demo1.md#time-tp1-frames-in-simulation) use the RTL and guest images from `d6938c1`. Both simulations matched all 5,026 native digests and every archived UART clock and retirement sample. Both 256-frame opening sections reproduced the first 256 rows of their full run byte for byte. At the LCD pins, chip select rose two CPU clocks before each archived completion sample. All 5,025 SPI intervals matched.
+
+| Simulation | UART clocks | Retired | CPI | Mean ms | p95 ms | p99 ms | Worst ms (frame) | Over budget |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Headless, 2–256 | 300,541,813 | 110,419,540 | 2.721817 | 18.132 | 29.333 | 31.624 | 32.554 (236) | 14 / 255 |
+| Headless, 2–5,026 | 7,311,446,688 | 2,749,797,522 | 2.658904 | 22.385 | 34.477 | 40.076 | 45.445 (4,054) | 970 / 5,025 |
+| Headless, 4,001–4,100 | 212,308,119 | 83,716,616 | 2.536033 | 32.663 | 44.558 | 45.244 | 45.445 (4,054) | 66 / 100 |
+| LCD, 2–256 | 395,644,639 | 110,456,422 | 3.581907 | 23.959 | 30.067 | 33.170 | 39.712 (2) | 16 / 255 |
+| LCD, 2–5,026 | 8,483,133,758 | 2,750,905,245 | 3.083761 | 25.972 | 35.151 | 40.720 | 46.106 (4,054) | 1,090 / 5,025 |
+| LCD, 4,001–4,100 | 221,117,644 | 83,732,973 | 2.640748 | 34.018 | 45.199 | 45.881 | 46.106 (4,054) | 67 / 100 |
+
+Clocks and CPI use the CPU samples at the UART markers. LCD frame times use SPI completions. The original headless 40-frame request still takes 39,427,143 clocks and retires 14,178,844 instructions between markers 1 and 40. The same span in the full replay takes the same clocks and retires 122 more instructions. The guest continues rendering while the UART finishes sending marker 40.
+
 ### Where time went
 
 * **Display.** PRESENT waited for acceptance in 2,753 intervals. All were within budget. On frame 4,054 it waited zero clocks. Copying the snapshot took 41,600 CPU clocks (0.640 ms) every frame.

@@ -16,6 +16,10 @@ add_test(
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_demo1.py"
 )
 add_test(
+    NAME arty_demo1.frame_times
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_frame_times.py"
+)
+add_test(
     NAME arty_game.host
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_game.py"
 )
