@@ -166,6 +166,7 @@ function(add_doomgeneric_image profile image)
             list(
                 APPEND source_headers
                 "${CMAKE_CURRENT_SOURCE_DIR}/arty_tp1.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/arty_edges.h"
                 "${CMAKE_CURRENT_SOURCE_DIR}/arty_samples.h"
             )
             list(APPEND image_options "-I${tp1_platform}" "-I${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}")

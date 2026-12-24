@@ -40,6 +40,8 @@ The Arty guest uses TP1's **direct column** mode even on a hit. The CPU looks up
 
 For sprites and short walls, [sample staging](../../firmware/examples/doomgeneric/arty_samples.h) copies only the indices the renderer visits. A step of at most one texel per pixel visits a contiguous range, often repeating the same texel many times. The CPU counts whole texel crossings through the last pixel, splits the copy at index 128 if needed and copies each byte once. A complete turn needs just one 128-byte copy. Larger steps can skip bytes, so those draws keep the original per-pixel loop. Bytes outside the sampled range can still hold data from the previous use of the slot.
 
+For each floor or ceiling plane, the CPU [copies the words](../../firmware/examples/doomgeneric/arty_edges.h) covering columns `minx` through `maxx` on each edge. The slot mirrors the four guard bytes in Doom's `visplane_t`. This places the top and bottom arrays at byte offsets 1 and 323 within the aligned edge storage, matching their alignment in DDR. The two copies can share one boundary word. Both read it from the same address. [TP1 setup](../../rtl/peripherals/texel/texel_setup.v) uses absolute column numbers and ignores stale columns outside the submitted range.
+
 ### Graphics SRAM layout
 
 The headless TP1 and LCD guests share this layout. The [staging code](../../firmware/examples/doomgeneric/arty_tp1.c) reserves the first 64 KiB and places `struct graphics` immediately after it. Offsets below are relative to `0x10040000`. They describe the current 32-bit firmware layout. Only the framebuffer location and dimensions are fixed by the [snapshot reader](../../rtl/soc/arty_lcd.v).
@@ -52,9 +54,9 @@ The headless TP1 and LCD guests share this layout. The [staging code](../../firm
 | `0x1c200` | 3,360 | Slopes, distance scales and view angles copied on the first plane. The demo keeps the view geometry fixed. |
 | `0x1cf20` | 65,536 | 128 sets of four opaque wall columns. Fence before replacing a populated way. |
 | `0x2cf20` | 6,144 | 32 wall lighting tables. Fence on wrap. |
-| `0x2e720` | 42,496 | Eight plane slots. Each holds a 64-byte descriptor, 640 bytes of vertical bounds, a 4,096-byte flat and 512 bytes of lighting pointers. Descriptor and flat reuse have independent cursors. |
-| `0x38d20` | 16,384 | Ring of 128 short wall and sprite columns. Populate only the sampled indices and fence on wrap. |
-| `0x3cd20` | 224 | Tail padding for 256-byte alignment. |
+| `0x2e720` | 42,528 | Eight plane slots. Each holds a 64-byte descriptor, 644 bytes of padded vertical bounds, a 4,096-byte flat and 512 bytes of lighting pointers. Descriptor and flat reuse have independent cursors. |
+| `0x38d40` | 16,384 | Ring of 128 short wall and sprite columns. Populate only the sampled indices and fence on wrap. |
+| `0x3cd40` | 192 | Tail padding for 256-byte alignment. |
 | `0x3ce00` | 12,800 | Unallocated by these guests. |
 
 The CPU and TP1 both write the live framebuffer. [Renderer fences](../../firmware/examples/doomgeneric/patches/texel-pipeline.patch) preserve painter order for CPU effects and the status bar. The [TP1 ownership rules](texel-pipeline.md#arty-submission-and-ownership) also apply before display capture. The LCD snapshot lives in separate block RAM. Its RGB565 palette converts the final indices to colors after TP1 lighting.

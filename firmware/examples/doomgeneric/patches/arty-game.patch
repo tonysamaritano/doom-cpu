@@ -53,7 +53,7 @@
 -            tp1_prepare_plane();
  	ds_source = W_CacheLumpNum(lumpnum, PU_STATIC);
  	
-@@ -436,6 +434,5 @@
+@@ -436,11 +434,6 @@
          if (!detailshift)
          {
 -            struct tp1_plane *plane = tp1_acquire_plane(lumpnum, ds_source);
@@ -61,7 +61,12 @@
 +            struct tp1_plane plane = {
                  .framebuffer = tp1_framebuffer(),
                  .source = (uintptr_t)ds_source,
-@@ -453,10 +450,10 @@
+-                .top = (uintptr_t)pl->top,
+-                .bottom = (uintptr_t)pl->bottom,
+-                .range = ((unsigned)pl->minx << TEXEL_PIPELINE_V1_PLANE_MINX_SHIFT)
+-                         | ((unsigned)pl->maxx << TEXEL_PIPELINE_V1_PLANE_MAXX_SHIFT),
+                 .height = planeheight,
+@@ -453,10 +446,10 @@
                  .distscale = (uintptr_t)distscale,
                  .xtoviewangle = (uintptr_t)xtoviewangle,
 -                .finesine = (uintptr_t)tp1_finesine,
@@ -70,7 +75,7 @@
                      : (uintptr_t)planezlight,
              };
 -            tp1_publish_plane(plane);
-+            arty_plane(&plane);
++            arty_plane(&plane, pl);
 +            W_ReleaseLumpNum(lumpnum);
              continue;
          }

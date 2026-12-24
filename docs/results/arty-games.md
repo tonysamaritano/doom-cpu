@@ -254,3 +254,22 @@ LCD frame times use SPI completions, totaling 8,417,538,712 clocks for the full 
 In a functional interpreter replay of frames 2–5,026, the 1,164,707 calls with steps up to one texel read and wrote each required byte exactly once. The other 694,476 calls kept the per-pixel loop. Removing 6,968,578 repeated bytes and using aligned word copies where possible cut sample stores from 38,159,819 to 26,226,607. Frame 4,029 alone went from 55,326 stores to 6,993. Its headless simulation time fell from 45.244 to 34.365 ms.
 
 The shared staging routine changed the TP1 guest SHA-256 prefixes to `6fcc4f649b56` (DEMO1 headless), `8ca1f6e5f9b7` (LCD) and `233d8db4be7d` (E1M1). The native digest stream stayed at `45559a1c5a3e`. RTL, clock settings and the CPU-only guest were unchanged.
+
+### Aligned plane edges
+
+[Copying only the words covering each plane](../architecture/arty-a7-demo1.md#texture-reuse) reduced mean simulated frame time by **3.90% headless and 2.08% on LCD** relative to [sprite sampling](#sprite-and-short-wall-sampling). Both simulations matched all 5,026 native digests and the first 256 rows of each replay matched the short run exactly. The change brought 199 headless and 201 LCD intervals within the 35 Hz budget. No previously on-time interval missed it.
+
+| Verilator at 65 MHz | UART clocks | Retired | CPI | FPS | Mean ms | p95 ms | p99 ms | Worst ms (frame) | Over budget |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Headless, 2–5,026 | 6,929,952,629 | 2,491,722,126 | 2.781190 | 47.13 | 21.217 | 32.197 | 36.233 | 42.934 (4,054) | 696 / 5,025 |
+| Headless, 4,001–4,100 | 179,911,204 | 65,751,849 | 2.736215 | 36.13 | 27.679 | 36.451 | 37.316 | 42.934 (4,054) | 57 / 100 |
+| LCD, 2–5,026 | 8,242,825,140 | 2,492,826,911 | 3.306618 | 39.63 | 25.236 | 32.909 | 36.925 | 43.585 (4,054) | 810 / 5,025 |
+| LCD, 4,001–4,100 | 194,192,948 | 65,767,870 | 2.952702 | 33.47 | 29.876 | 37.118 | 37.985 | 43.585 (4,054) | 59 / 100 |
+
+LCD frame times use SPI completions, totaling 8,242,825,141 clocks overall and 194,192,947 in the late scene. CPU clocks, retired instructions and CPI use UART markers. Headless retired 6.13% fewer instructions while CPI rose 2.38%. The separate headless 40-frame request took 38,350,517 clocks and retired 13,333,124 instructions.
+
+In frames 4,001–4,100, mean time fell 6.42% headless and 5.86% on LCD. **Frame 4,054 remained the worst** even after saving 2.535 ms headless and 2.551 ms on LCD. Its 24 planes required 1,156 aligned word stores in place of 15,360 byte stores.
+
+A functional interpreter trace of the headless guest counted 49,691 plane submissions over frames 2–5,026. Edge stores fell from 31,802,240 to 3,345,167 (89.48% fewer). Those word stores transferred 13,380,668 bytes for 13,048,424 active bytes. The difference includes alignment padding and one word copied twice on each of 11,684 full-width planes. The trace found no change to plane order, ranges or slots.
+
+The new edge layout and submission code changed the guest SHA-256 prefixes to `5be3c6612a6b` (DEMO1 headless), `4580dd4efc71` (LCD) and `8eb87a40d8a2` (E1M1 TP1). The native digests remained at `45559a1c5a3e`. RTL, clocks and the CPU-only guest stayed unchanged.
