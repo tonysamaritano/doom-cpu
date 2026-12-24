@@ -46,6 +46,14 @@ For sprites and short walls, [sample staging](../../firmware/examples/doomgeneri
 
 For each floor or ceiling plane, the CPU [copies the words](../../firmware/examples/doomgeneric/arty_edges.h) covering columns `minx` through `maxx` on each edge. The slot mirrors the four guard bytes in Doom's `visplane_t`. This places the top and bottom arrays at byte offsets 1 and 323 within the aligned edge storage, matching their alignment in DDR. The two copies can share one boundary word. Both read it from the same address. [TP1 setup](../../rtl/peripherals/texel/texel_setup.v) uses absolute column numbers and ignores stale columns outside the submitted range.
 
+### CPU work around TP1
+
+The DEMO1 [copy and fill routines](../../firmware/examples/doomgeneric/arty_memory.c) handle leading bytes until the destination is word aligned. Copies can do this when both pointers have the same offset within a word. They then transfer four words at a time, followed by single words and the remaining bytes. Different offsets use byte copies. Each 132-byte sample slot lets the CPU shift a 128-byte column by zero to three bytes to match its source. This keeps the reads inside the sampled range even for a short sprite post.
+
+The TP1 [wall loop](../../firmware/examples/doomgeneric/patches/demo1-short-walls.patch) keeps the current column, scale and projected bounds local to a segment and writes the final state back on exit. For short walls it copies from a resident lump immediately, before another allocation can reclaim it. Missing lumps and composite columns still use `R_GetColumn`.
+
+The CPU draws [fuzz columns](../../firmware/examples/doomgeneric/arty_fuzz.h) in place. After clipping the borders and waiting for TP1, it reads the first upper neighbor. Each new output becomes the upper neighbor for the next pixel. Lower neighbors still come from the live framebuffer. Every load of `COLORMAP` refreshes the CPU copy of row six, including reloads at the same address.
+
 ### Graphics SRAM layout
 
 The headless TP1 and LCD guests share this layout. The [staging code](../../firmware/examples/doomgeneric/arty_tp1.c) reserves the first 64 KiB and places `struct graphics` immediately after it. Offsets below are relative to `0x10040000`. They describe the current 32-bit firmware layout. Only the framebuffer location and dimensions are fixed by the [snapshot reader](../../rtl/soc/arty_lcd.v).
@@ -58,10 +66,11 @@ The headless TP1 and LCD guests share this layout. The [staging code](../../firm
 | `0x1c200` | 3,360 | Slopes, distance scales and view angles copied on the first plane. The demo keeps the view geometry fixed. |
 | `0x1cf20` | 65,536 | 128 sets of four opaque wall columns. Fence before replacing a populated way. |
 | `0x2cf20` | 6,144 | 32 wall lighting tables. Fence on wrap. |
-| `0x2e720` | 42,528 | Eight plane slots. Each holds a 64-byte descriptor, 644 bytes of padded vertical bounds, a 4,096-byte flat and 512 bytes of lighting pointers. Descriptor and flat reuse have independent cursors. |
-| `0x38d40` | 16,384 | Ring of 128 short wall and sprite columns. Populate only the sampled indices and fence on wrap. |
-| `0x3cd40` | 192 | Tail padding for 256-byte alignment. |
-| `0x3ce00` | 12,800 | Unallocated by these guests. |
+| `0x2e720` | 19,520 | 16 plane records. Each holds a 64-byte descriptor, 644 bytes of padded vertical bounds and 512 bytes of lighting pointers. Setup consumes all three. |
+| `0x33360` | 32,768 | Eight 4 KiB flats. Pixels can still read the flat after setup finishes. Fence before replacement. |
+| `0x3b360` | 16,896 | 128 short wall and sprite slots of 132 bytes each. Populate only the sampled indices and fence on wrap. |
+| `0x3f560` | 160 | Tail padding for 256-byte alignment. |
+| `0x3f600` | 2,560 | Unallocated by these guests. |
 
 The CPU and TP1 both write the live framebuffer. [Renderer fences](../../firmware/examples/doomgeneric/patches/texel-pipeline.patch) preserve painter order for CPU effects and the status bar. The [TP1 ownership rules](texel-pipeline.md#arty-submission-and-ownership) also apply before display capture. The LCD snapshot lives in separate block RAM. Its RGB565 palette converts the final indices to colors after TP1 lighting.
 
@@ -81,7 +90,7 @@ See the [stack traffic measurements](../results/arty-games.md#stack-placement) a
 cmake --build --preset default --target check-arty-demo1
 ```
 
-The target builds the native reference and both guest images. The two `doom.arty_demo1` tests run the full recording in the functional interpreter and compare every digest and all three raw checkpoints. The TP1 test also checks for register writes on every frame. Both tests stop before the last acknowledgement, which would read the board-only performance counters. Run `check-arty-demo1-firmware` to repeat just these comparisons. They also run in `check-project`.
+The target builds the native reference and all three guest images. `doom.arty_demo1.guests` checks the [SHA-256 pins](../../tests/firmware/check_arty_guests.cmake) for the unpadded CPU, TP1 and LCD binaries. The `cpu` and `tp1` tests run the full recording in the functional interpreter and compare every digest and all three raw checkpoints. The TP1 test also checks for register writes on every frame. Both tests stop before the last acknowledgement, which would read the board-only performance counters. Run `check-arty-demo1-firmware` to repeat just these comparisons. They also run in `check-project`.
 
 The [guest regression](../../tests/software/arty_demo1.cpp) fills scratch SRAM with a known pattern, checks the stack pointer and bottom guard at the greeting and each frame, then reports the deepest changed word. The [linker regression](../../tests/firmware/check_stack.cmake) checks shared and separate memory bounds, including a stack reservation that exceeds the dedicated region.
 
