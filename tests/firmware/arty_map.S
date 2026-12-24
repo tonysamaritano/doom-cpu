@@ -118,10 +118,13 @@ _start:
     fault sb, TP1, 7
     hole  0x4000007c
 
-    /* Counters start only on DDR retirement. The first read freezes them. */
+    /* Word zero snapshots the counters. Only DDR retirement starts them. */
     li    r6, PERF
     lw    r10, 0(r6)
+    lw    r12, 4(r6)
     lw    r11, 0x1c(r6)
+    lw    r13, 4(r6)
+    bne   r12, r13, .failed
     fault sw, PERF, 7
     fault sw, 0x4000009c, 7
     li    r6, 4
@@ -138,6 +141,12 @@ _start:
 .lcd:
     beq   r10, r0, .failed
     beq   r11, r0, .failed
+    beq   r12, r0, .failed
+    li    r6, PERF
+    lw    r13, 0(r6)
+    bgeu  r10, r13, .failed
+    lw    r13, 4(r6)
+    bgeu  r12, r13, .failed
     li    r6, LCD
     lw    r8, 0(r6)
     bne   r8, r9, .failed

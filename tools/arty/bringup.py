@@ -229,6 +229,7 @@ def run(args):
                         expected,
                         out,
                         timed=args.timed,
+                        frame_clocks=args.mode == "demo1" and args.timed,
                         frames=args.frames or demo1.TICS,
                         lcd_mode=args.lcd_mode,
                         lcd_speed=args.lcd_speed,

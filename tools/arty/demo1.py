@@ -11,6 +11,7 @@ import results
 
 
 TICS = 5026
+CPU_HZ = 65_000_000
 CHECKPOINTS = (1, 40)
 DONE = b"DONE\n"
 # The two low config bits select the window. The next two select SCLK.
@@ -47,7 +48,50 @@ def read_frame(port, out, number, expected, failure=None):
     return frame
 
 
-def playback(port, out, frames, timed, digests, snapshots, prefix):
+def read_frame_clocks(port, frames):
+    def read_samples():
+        game.send(port, b"t")
+        game.expect(port, b"CLK" + struct.pack("<H", frames), "Frame clock header")
+        return game.receive(port, frames * 4, "Frame clock samples")
+
+    raw = read_samples()
+    samples = struct.unpack(f"<{frames}I", raw)
+    # The counter wraps after 66 s. Each marker must arrive within the
+    # 30 s UART timeout, so successive samples can cross at most one wrap.
+    # At least one 8N1 byte must drain between samples on the single-byte TX queue.
+    intervals = []
+    for i in range(1, frames):
+        clocks = (samples[i] - samples[i - 1]) & 0xFFFFFFFF
+        if clocks * port.baudrate < 10 * CPU_HZ or clocks > port.timeout * CPU_HZ:
+            raise RuntimeError(f"Invalid frame {i + 1} interval of {clocks} clocks")
+        intervals.append(clocks)
+
+    # A flipped bit can move time between adjacent frames without changing
+    # elapsed time. Both reads come after the last marker.
+    if read_samples() != raw:
+        raise RuntimeError("Frame clock readbacks differ")
+
+    total = sum(intervals)
+    n = len(intervals)
+    ordered = sorted(intervals)
+    worst = ordered[-1]
+    ms = 1000 / CPU_HZ
+    # Nearest ranks, and frame 1 supplies the starting sample.
+    return raw, {
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "cpu_hz": CPU_HZ,
+        "total_clocks": total,
+        "fps": n * CPU_HZ / total,
+        "mean_ms": total * ms / n,
+        "p95_ms": ordered[(95 * n - 1) // 100] * ms,
+        "p99_ms": ordered[(99 * n - 1) // 100] * ms,
+        "worst_frame": intervals.index(worst) + 2,
+        "worst_ms": worst * ms,
+        "late_frames": sum(clocks * 35 > CPU_HZ for clocks in intervals),
+    }
+
+
+def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks):
     game.expect(port, b"DEMO1\n", "Guest")
     game.send(port, prefix + struct.pack("<cH", b"T" if timed else b"V", frames))
     checked = bytearray()
@@ -84,21 +128,28 @@ def playback(port, out, frames, timed, digests, snapshots, prefix):
             print(f"DEMO1 frame {number:,} of {frames:,}", flush=True)
 
     game.expect(port, DONE, "Playback completion")
+    files = {}
+    summary = {}
+    if frame_clocks:
+        files["frame_clocks.bin"], summary["frame_clocks"] = read_frame_clocks(port, frames)
     raw_frames[frames] = read_frame(port, out, frames, snapshots[frames])
     game.send(port, b"?")
     game.expect(port, DONE, "End of framebuffer")
 
-    summary = {
-        "frames": frames,
-        "verified_digests": len(checked) // 4,
-        "raw_frames": sorted(raw_frames),
-        "frame_sha256": hashlib.sha256(raw_frames[frames]).hexdigest(),
-    }
+    summary.update(
+        frames=frames,
+        verified_digests=len(checked) // 4,
+        raw_frames=sorted(raw_frames),
+        frame_sha256=hashlib.sha256(raw_frames[frames]).hexdigest(),
+    )
     if timed:
         summary.update(measured_intervals=frames - 1, elapsed_s=elapsed, fps=(frames - 1) / elapsed)
     else:
         summary["digests_sha256"] = hashlib.sha256(checked).hexdigest()
-    return summary, raw_frames
+    for number, raw in raw_frames.items():
+        name = "frame.idx" if number == frames else f"frame-{number}.idx"
+        files[name] = raw
+    return summary, files
 
 
 def run(
@@ -110,6 +161,7 @@ def run(
     hardware=None,
     ask_panel=False,
     timed=False,
+    frame_clocks=False,
     frames=TICS,
     lcd_mode=None,
     lcd_speed=None,
@@ -117,6 +169,8 @@ def run(
     """Upload the DDR guest and record one verified or timed DEMO1 run."""
     if frames not in (40, TICS):
         raise ValueError(f"DEMO1 supports 40 or {TICS} frames")
+    if frame_clocks and (not timed or lcd_mode is not None or lcd_speed is not None):
+        raise ValueError("Frame clocks require timed headless TP1 playback")
     prefix = b""
     if lcd_mode is not None or lcd_speed is not None:
         if lcd_mode not in LCD_MODES or lcd_speed not in LCD_SPEEDS:
@@ -145,10 +199,13 @@ def run(
             game.upload(port, payload, digest)
             load_seconds = time.monotonic() - start
             print(
-                f"DDR verified ({digest:08x}). Starting DEMO1 {mode}, {frames:,} frames", flush=True
+                f"DDR verified ({digest:08x}). Starting DEMO1 {mode}, {frames:,} frames",
+                flush=True,
             )
             port.timeout = 30
-            report, raw_frames = playback(port, run.path, frames, timed, digests, snapshots, prefix)
+            report, files = playback(
+                port, run.path, frames, timed, digests, snapshots, prefix, frame_clocks
+            )
         finally:
             port.timeout = old_timeout
 
@@ -165,14 +222,20 @@ def run(
         )
         if prefix:
             report.update(lcd_mode=lcd_mode, lcd_speed=lcd_speed)
-        files = {}
-        for number, raw in raw_frames.items():
-            name = "frame.idx" if number == frames else f"frame-{number}.idx"
-            files[name] = raw
         run.publish(report, files)
     receipt = run.path / "result.json"
     if timed:
-        print(f"{frames - 1:,} intervals in {report['elapsed_s']:.3f} s, {report['fps']:.3f} fps")
+        print(
+            f"Host {frames - 1:,} intervals in {report['elapsed_s']:.3f} s, {report['fps']:.3f} fps"
+        )
+        if frame_clocks:
+            stats = report["frame_clocks"]
+            print(
+                f"FPGA {stats['total_clocks']:,} clocks, {stats['fps']:.3f} fps, "
+                f"mean {stats['mean_ms']:.3f} ms, p95 {stats['p95_ms']:.3f} ms, "
+                f"p99 {stats['p99_ms']:.3f} ms, worst frame {stats['worst_frame']} "
+                f"at {stats['worst_ms']:.3f} ms, {stats['late_frames']} over the 35 Hz budget"
+            )
     else:
         print(f"Matched all {frames:,} native DEMO1 digests")
     print(f"Verified final frame. Saved {receipt}", flush=True)

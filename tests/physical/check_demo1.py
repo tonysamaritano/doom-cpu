@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 import hashlib
 from io import StringIO
+from itertools import accumulate
 import json
 from pathlib import Path
 import struct
@@ -34,7 +35,7 @@ class DemoTests(unittest.TestCase):
             struct.pack_into("<I", self.hashes, (i - 1) * 4, pixels.digest(frame))
         (self.reference / "hashes.bin").write_bytes(self.hashes)
 
-    def stream(self, frames, timed):
+    def stream(self, frames, timed, clocks=b""):
         data = bytearray(self.ready)
         for i in range(1, frames + 1):
             data.extend(struct.pack("<cH", b"F", i))
@@ -42,13 +43,13 @@ class DemoTests(unittest.TestCase):
                 data.extend(self.hashes[(i - 1) * 4 : i * 4])
                 if i in (1, 40):
                     data.extend(self.frames[i])
-        return bytes(data) + b"DONE\n" + self.frames[frames] + b"DONE\n"
+        return bytes(data) + b"DONE\n" + clocks + self.frames[frames] + b"DONE\n"
 
-    def run_host(self, data, *, frames=40, timed=False, **lcd):
+    def run_host(self, data, *, frames=40, timed=False, elapsed=3, **options):
         self.port = Port(data)
         with (
             patch.object(demo1.time, "sleep"),
-            patch.object(demo1.time, "monotonic", side_effect=[1, 101, 103, 106]),
+            patch.object(demo1.time, "monotonic", side_effect=[1, 101, 103, 103 + elapsed]),
             redirect_stdout(StringIO()),
         ):
             try:
@@ -59,7 +60,7 @@ class DemoTests(unittest.TestCase):
                     self.out,
                     timed=timed,
                     frames=frames,
-                    **lcd,
+                    **options,
                 )
             finally:
                 self.assertEqual(self.port.timeout, 1)
@@ -70,7 +71,10 @@ class DemoTests(unittest.TestCase):
                 with self.subTest(mode=mode, speed=speed):
                     timed = window % 2 == 1
                     report = self.run_host(
-                        self.stream(40, timed), timed=timed, lcd_mode=mode, lcd_speed=speed
+                        self.stream(40, timed),
+                        timed=timed,
+                        lcd_mode=mode,
+                        lcd_speed=speed,
                     )
                     request = struct.pack("<BcH", 4 * rate + window, b"T" if timed else b"V", 40)
                     self.assertEqual(self.port.sent[4], request)
@@ -105,17 +109,20 @@ class DemoTests(unittest.TestCase):
                     path = self.out / (mode if count == 5026 else f"{mode}-40")
                     self.assertEqual(report, json.loads((path / "receipt.json").read_text()))
                     self.assertEqual(report["frames"], count)
+                    self.assertNotIn("frame_clocks", report)
                     self.assertNotIn("lcd_mode", report)
                     self.assertNotIn("lcd_speed", report)
                     self.assertEqual(report["load_and_verify_s"], 100)
                     self.assertEqual(report["verified_digests"], 0 if timed else count)
                     self.assertEqual((path / "frame.idx").read_bytes(), self.frames[count])
                     self.assertEqual(
-                        report["frame_sha256"], hashlib.sha256(self.frames[count]).hexdigest()
+                        report["frame_sha256"],
+                        hashlib.sha256(self.frames[count]).hexdigest(),
                     )
                     self.assertEqual(self.port.sent[3], b"G")
                     self.assertEqual(
-                        self.port.sent[4], (b"T" if timed else b"V") + count.to_bytes(2, "little")
+                        self.port.sent[4],
+                        (b"T" if timed else b"V") + count.to_bytes(2, "little"),
                     )
                     self.assertEqual(self.port.sent[-2:], [b"r", b"?"])
                     self.assertEqual(self.port.stream.read(), b"")
@@ -135,6 +142,105 @@ class DemoTests(unittest.TestCase):
                             self.port.sent[5:-2],
                             [b"r"] + [b"."] * 39 + [b"r"] + [b"."] * (count - 39),
                         )
+
+    def test_timed_frame_clocks(self):
+        # At 65 MHz, 1,857,142 ticks are on time and one more tick is late.
+        for count, intervals, worst, late in [
+            (40, [1_300_000] * 37 + [1_857_142, 1_857_143], 40, 1),
+            (
+                5026,
+                [2_600_000]
+                + [1_000_000] * 4773
+                + [1_857_142] * 201
+                + [1_857_143] * 49
+                + [2_600_000],
+                2,
+                51,
+            ),
+        ]:
+            with self.subTest(frames=count):
+                # The first interval crosses zero. The full sum also exceeds 32 bits.
+                samples = accumulate(intervals, initial=0xFFFFFF00)
+                raw = struct.pack(f"<{count}I", *(v & 0xFFFFFFFF for v in samples))
+                response = b"CLK" + struct.pack("<H", count) + raw
+                host_duration = sum(intervals) / 65_000_000 + 0.002
+                report = self.run_host(
+                    self.stream(count, True, response * 2),
+                    frames=count,
+                    timed=True,
+                    frame_clocks=True,
+                    elapsed=host_duration,
+                )
+                self.assertEqual(
+                    self.port.sent[4:],
+                    [struct.pack("<cH", b"T", count), b"t", b"t", b"r", b"?"],
+                )
+                self.assertEqual(self.port.stream.read(), b"")
+                path = self.out / ("timed-40" if count == 40 else "timed")
+                self.assertEqual((path / "frame_clocks.bin").read_bytes(), raw)
+                self.assertEqual((path / "frame.idx").read_bytes(), self.frames[count])
+                self.assertEqual(report, json.loads((path / "receipt.json").read_text()))
+                self.assertAlmostEqual(report["fps"], (count - 1) / host_duration)
+                metrics = report["frame_clocks"]
+                self.assertEqual(metrics["sha256"], hashlib.sha256(raw).hexdigest())
+                self.assertEqual(metrics["cpu_hz"], 65_000_000)
+                self.assertEqual(metrics["total_clocks"], sum(intervals))
+                self.assertAlmostEqual(metrics["fps"], 65_000_000 * (count - 1) / sum(intervals))
+                self.assertAlmostEqual(metrics["mean_ms"], sum(intervals) / (count - 1) / 65000)
+                self.assertAlmostEqual(metrics["p95_ms"], 1_857_142 / 65000)
+                self.assertAlmostEqual(metrics["p99_ms"], 1_857_143 / 65000)
+                self.assertEqual(metrics["worst_frame"], worst)
+                self.assertAlmostEqual(metrics["worst_ms"], max(intervals) / 65000)
+                self.assertEqual(metrics["late_frames"], late)
+
+    def test_bad_frame_clocks(self):
+        prefix = self.stream(40, True)[:-64005]
+        header = b"CLK\x28\x00"
+        samples = struct.pack("<40I", *(i * 650_000 for i in range(40)))
+        for reply, error in [
+            (b"ERR\x28\x00", "clock header"),
+            (b"CLK\x28", "clock header"),
+            (b"CLK\x00\x28" + samples, "clock header"),
+            (header + samples[:-1], "clock samples"),
+            (header + samples[:4] + samples[:-4], "frame 2 interval"),
+            (
+                header + samples[:4] + struct.pack("<I", 1) + samples[8:],
+                "frame 2 interval",
+            ),
+            (header + samples[:-4] + bytes(4), "frame 40 interval"),
+        ]:
+            with self.subTest(error=error):
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.run_host(prefix + reply, timed=True, frame_clocks=True)
+                self.assertEqual(self.port.sent[5:], [b"t"])
+        changed = bytearray(samples)
+        changed[6] ^= 1
+        with self.assertRaisesRegex(RuntimeError, "clock readbacks differ"):
+            self.run_host(
+                prefix + header + samples + header + changed,
+                timed=True,
+                frame_clocks=True,
+            )
+        self.assertEqual(self.port.sent[5:], [b"t", b"t"])
+        with self.assertRaisesRegex(RuntimeError, "Frame 40 mismatch"):
+            self.run_host(
+                self.stream(40, True, (header + samples) * 2 + b"!"),
+                timed=True,
+                frame_clocks=True,
+            )
+        with self.assertRaisesRegex(RuntimeError, "Playback completion"):
+            self.run_host(prefix[:-5] + b"FAIL\n", timed=True, frame_clocks=True)
+        self.assertEqual(self.port.sent[5:], [])
+        with self.assertRaisesRegex(RuntimeError, "Nonpositive"):
+            self.run_host(prefix, timed=True, frame_clocks=True, elapsed=0)
+        self.assertEqual(self.port.sent[5:], [])
+        self.assertFalse(list(self.out.rglob("receipt.json")))
+
+    def test_frame_clocks_require_timed_headless_playback(self):
+        for args in [{}, {"timed": True, "lcd_mode": "classic", "lcd_speed": "fast"}]:
+            with self.assertRaisesRegex(ValueError, "timed headless"):
+                self.run_host(b"", frame_clocks=True, **args)
+            self.assertFalse(self.port.sent)
 
     def test_mismatch_stops_before_ack_and_dumps_failing_frame(self):
         data = self.ready + b"F\x01\x00" + self.hashes[:4] + self.frames[1]

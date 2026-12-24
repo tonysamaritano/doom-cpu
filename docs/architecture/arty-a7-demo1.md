@@ -29,6 +29,10 @@ After the [loader](arty-a7-e1m1.md) transfers control, the [guest](../../firmwar
 
 The guest sends ASCII `F` and a little-endian 16-bit frame number starting at 1. In verification mode it appends the little-endian 32-bit digest and holds the frame until the host sends `.`. While waiting, `r` requests the raw buffer. In timing mode the next frame can start immediately. After the last frame the guest [serves](../../firmware/examples/arty-game-boot/readback.h) `DONE\n`, answers `r` with the final buffer and repeats the marker on `?`. A guest benchmark failure reports `FAIL\n` and waits for a restart.
 
+In timed headless TP1 playback, the guest also reads the [clock counter](arty-a7-e1m1.md) between the two frame-number bytes. It saves one 32-bit sample per frame in a 20,104-byte DDR array while the UART shifts the marker. The measured interval includes this instrumentation. The LCD and CPU-only guests do not collect samples.
+
+After `DONE`, the host requests the log twice with `t`. Each reply contains `CLK`, a little-endian 16-bit frame count and that many little-endian 32-bit samples. The host requires identical replies, saves the sample payload in `frame_clocks.bin` and records its SHA-256 and statistics under `frame_clocks` in the receipt. Top-level FPS still measures the host interval. The FPGA distribution uses successive differences modulo 2³² and a 65 MHz clock. The first sample starts the interval for frame 2. Percentiles use nearest ranks, and a frame is late when its clocks multiplied by 35 exceed 65,000,000. See the [measurement cost](../results/arty-frame-counters.md).
+
 ## Texture reuse
 
 Both renderers keep Doom's draw order. A wall segment often uses one texture for many columns, but successive columns can sample different parts of that texture. The guests reuse the source data across segments and frames.
@@ -102,7 +106,7 @@ The [simulator](../../sim/arty_game/main.cpp) checks each 320 × 200 index buffe
 
 Each successful run writes `build/targets/<target>/frames.csv` with one row per frame. The [report](../../sim/arty_game/frame_times.py) subtracts successive cumulative samples, so frame 1 establishes the starting point. The 5,025 intervals in a full run include frames 2–5,026.
 
-* CPU clocks and retired instructions come from the third marker byte's stop bit. CPI is total clocks divided by total retirements.
+* CPU clocks and retired instructions come from the third marker byte's stop bit. CPI is total clocks divided by total retirements. After a completed headless run the simulator also retrieves the guest samples and checks each interval against the independently timed markers. The 256-frame prefix ends before readback.
 * Headless frame times use the same UART markers. LCD times use successive chip-select releases after complete SPI transfers. This separates the final display drain from the CPU timing.
 * The report uses nearest-rank p95 and p99. An interval exceeds the 28.57 ms budget when its clocks multiplied by 35 exceed the CPU frequency in Hz.
 

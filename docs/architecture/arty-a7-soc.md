@@ -40,7 +40,7 @@ The [decode proof](../../tests/rtl/arty_decode/decode_properties.svh) checks eve
 | ↳ `0x22000000` | `0x227fffff` | 8 MiB | Guest writable data, BSS and heap. The E1M1 guest also places its stack here. |
 | `0x40000000` | `0x40000007` | 8 B | [UART](../../rtl/peripherals/uart/README.md). Low byte of DATA and STATUS. |
 | `0x40000040` | `0x4000007f` | 64 B | [TP1](texel-pipeline.md#tp1-wall-and-visplane-setup). Command submission and status. |
-| `0x40000080` | `0x4000009f` | 32 B | [Performance counters](../../rtl/soc/arty_perf.v). Eight read-only words. First active read freezes the group. |
+| `0x40000080` | `0x4000009f` | 32 B | [Performance counters](arty-a7-e1m1.md). Reading word zero snapshots all eight read-only words. Counting continues. |
 | `0x400000a0` | `0x400000af` | 16 B | [LCD build only](arty-a7-lcd.md#register-contract). Configuration, palette, PRESENT and completed transfers. |
 
 Only ROM and DDR supply instructions. Other fetches return an illegal zero word. Unmapped data accesses fault. The LSU checks alignment. Only legal scratch, graphics SRAM and DDR data requests carry the [no-fault guarantee](memory.md#data-reads-and-writes). That guarantee lets the CPU issue younger work and requires the decoder to keep all potentially faulting devices outside these ranges.

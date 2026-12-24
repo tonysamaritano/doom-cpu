@@ -258,6 +258,7 @@ string(
     "^("
     "soc[.]lint[.]|arty_cache[.]regression$|arty_graphics[.](regression|lcd)$|"
     "arty_cache[.]((bank|ddr)[.])?proof$|arty_graphics[.]proof$|arty_decode[.]proof$|"
+    "arty_perf[.]proof$|"
     "risc_doom[.]core[.](rd32imd[.])?(programs|random)$|"
     "risc_doom[.]core[.](${arty_core_pattern})[.](programs|random|coverage|proof)$|"
     "async_fifo[.]proof$|risc_doom[.]fetch[.](btb-)?depth-5[.]proof$)"
@@ -281,6 +282,7 @@ add_custom_target(
         arty-cache-proof
         arty-decode-proof
         arty-graphics-proof
+        arty-perf-proof
         risc-doom-fetch-depth-5-proof
         risc-doom-fetch-btb-depth-5-proof
     USES_TERMINAL

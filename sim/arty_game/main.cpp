@@ -555,6 +555,36 @@ class Board
         }
         if (!prefix)
             expect("DONE\n");
+        if (!prefix && !verify && !simulate_lcd)
+        {
+            // The guest samples inside the three-byte marker. Compare
+            // modulo-2^32 intervals with independently timed stop bits.
+            send('t');
+            expect("CLK");
+            unsigned count = receive();
+            count |= unsigned(receive()) << 8;
+            if (count != limit)
+                fail("Wrong number of DEMO1 counter samples");
+            uint32_t previous = receive_word();
+            uint64_t max_error = 0;
+            for (unsigned i = 1; i < count; ++i)
+            {
+                const uint32_t now = receive_word();
+                const uint32_t interval = now - previous;
+                const auto uart = markers[i].clocks - markers[i - 1].clocks;
+                const auto error =
+                    uart > interval ? uart - interval : interval - uart;
+                if (!interval || error > 30 * bit)
+                    fail("DEMO1 counter interval outside the UART marker");
+                max_error = std::max(max_error, error);
+                previous = now;
+            }
+            send('?');
+            expect("DONE\n");
+            std::printf("Checked %u counter intervals, largest difference "
+                        "from UART %" PRIu64 " clocks\n",
+                        count - 1, max_error);
+        }
         progress();
         if (verify)
         {
@@ -625,6 +655,10 @@ class Board
         if (!counters[0] || !counters[1] || !counters[2] ||
             counters[1] > counters[0])
             fail("Invalid execution counters");
+        send('m');
+        for (auto value : counters)
+            if (receive_word() != value)
+                fail("Reading counters again changed the guest snapshot");
         std::fprintf(stderr,
                      "Guest clocks %u, retired %u, I requests/refills/wait "
                      "%u/%u/%u, D requests/refills/wait %u/%u/%u\n",
