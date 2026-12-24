@@ -313,7 +313,7 @@ block()
         CLOCKS clk=83.333333 cpu_clk=${ARTY_GAME_MHZ} gfx_clk=25
         EXTRA_XDC cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
         VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
-        SEED 3
+        SEED 1
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS
@@ -328,7 +328,7 @@ block()
             cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
             cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc
         VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
-        SEED 2
+        SEED 1
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS
