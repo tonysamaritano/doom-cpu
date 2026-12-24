@@ -40,6 +40,7 @@ function(doom_cpu_generate_texel_pipeline_v1_registers output)
             STATUS_QUEUE_LEVEL_SHIFT=1
             STATUS_ERROR=256
             CONTROL_ROW_CACHE_CLEAR=1
+            SETUP_QUEUE_DEPTH=8
             STRIDE=320
             WIDTH=320
             HEIGHT=200

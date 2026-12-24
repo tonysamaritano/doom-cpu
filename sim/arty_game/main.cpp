@@ -2,6 +2,7 @@
 #include "Varty_game_soc___024root.h"
 #include "pico_lcd.h"
 #include "rom_image.h"
+#include "tp1_profile.h"
 #include <algorithm>
 #include <array>
 #include <cinttypes>
@@ -150,6 +151,7 @@ class Board
     PicoLcd panel;
     std::vector<uint64_t> spi_clocks;
     const std::vector<unsigned> edges = clock_schedule();
+    Tp1Profile *observer = nullptr;
     size_t index = 0;
     uint64_t cycles = 0, retired = 0, draws = 0;
     uint32_t last_pc = 0;
@@ -183,7 +185,13 @@ class Board
             if (rising & memory)
                 ddr.prepare(soc);
             if (rising & graphics)
+            {
                 draws += soc.sim_draw;
+                if (observer)
+                    observer->sample(soc);
+            }
+            if ((rising & cpu) && observer)
+                observer->sample_cpu(soc, cycles);
             if ((rising & cpu) && soc.retire_valid)
             {
                 ++retired;
@@ -464,7 +472,7 @@ class Board
     }
 
     void check_demo1(const char *reference, const char *capture,
-                     std::ofstream *trace, bool prefix)
+                     std::ofstream *trace, bool prefix, std::ofstream *metrics)
     {
         // V waits for an ACK after each digest. T streams only frame markers.
         constexpr unsigned demo_frames = 5026;
@@ -480,6 +488,7 @@ class Board
             uint32_t digest;
         };
         std::vector<Marker> markers(limit);
+        Tp1Profile profile;
         if (reference)
         {
             expected.resize(demo_frames);
@@ -514,6 +523,11 @@ class Board
             unsigned number = receive();
             number |= unsigned(receive()) << 8;
             markers[frame - 1] = {cycles, retired, digest};
+            if (metrics)
+            {
+                profile.mark(cycles, retired);
+                observer = frame < limit ? &profile : nullptr;
+            }
             if (number != frame)
                 fail("Unexpected DEMO1 frame number");
             check_execution();
@@ -618,6 +632,13 @@ class Board
             out.close();
             if (!out)
                 fail("Cannot save DEMO1 frame times");
+            if (metrics)
+            {
+                profile.write(*metrics);
+                metrics->close();
+                if (!*metrics)
+                    fail("Cannot save TP1 counters");
+            }
             std::printf("Verified %u TP1 DEMO1 digests in timed simulation\n",
                         limit);
             return;
@@ -703,9 +724,14 @@ int main(int argc, char **argv)
         simulate_lcd && argc == 3 && std::string_view(argv[1]) == "--lcd-bars";
     const bool demo1 = (argc == 4 || (simulate_lcd && argc == 5)) &&
                        std::string_view(argv[1]) == "--demo1";
-    const bool prefix = argc == 6 && std::string_view(argv[5]) == "--short";
-    const bool timed = (argc == 3 || argc == 5 || prefix) &&
-                       std::string_view(argv[1]) == "--demo1-timed";
+    const bool profile = (argc == 6 || argc == 7) &&
+                         std::string_view(argv[1]) == "--demo1-profile";
+    const bool prefix = argc == (profile ? 7 : 6) &&
+                        std::string_view(argv[argc - 1]) == "--short";
+    const bool timed = profile
+                           ? (argc == 6 || prefix)
+                           : (argc == 3 || argc == 5 || prefix) &&
+                                 std::string_view(argv[1]) == "--demo1-timed";
     if (!map && !((smoke || data_port) && RESET_PC == 0) &&
         !((game || demo1 || timed || bars) && RESET_PC == DDR_BASE))
     {
@@ -717,7 +743,8 @@ int main(int argc, char **argv)
                 : "--game image.bin frame.idx [--require-tp1] | "
                   "--demo1 image.bin reference_dir | "
                   "--demo1-timed image.bin [reference_dir frames.csv "
-                  "[--short]]");
+                  "[--short]] | --demo1-profile image.bin reference_dir "
+                  "frames.csv metrics.csv [--short]");
         if (simulate_lcd)
             std::fprintf(stderr, "LCD options: --map image.bin | "
                                  "--lcd-bars image.bin | --demo1 "
@@ -725,13 +752,22 @@ int main(int argc, char **argv)
         return 1;
     }
     // A failed replay must never leave a previous run looking current.
-    std::ofstream trace;
+    std::ofstream trace, metrics;
     if (timed && argc >= 5)
     {
         trace.open(argv[4]);
         if (!trace)
         {
             std::fprintf(stderr, "Cannot open DEMO1 trace %s\n", argv[4]);
+            return 1;
+        }
+    }
+    if (profile)
+    {
+        metrics.open(argv[5]);
+        if (!metrics)
+        {
+            std::fprintf(stderr, "Cannot open TP1 metrics %s\n", argv[5]);
             return 1;
         }
     }
@@ -780,7 +816,8 @@ int main(int argc, char **argv)
     else if (demo1 || timed)
         board.check_demo1(argc >= 4 ? argv[3] : nullptr,
                           demo1 && argc == 5 ? argv[4] : nullptr,
-                          trace.is_open() ? &trace : nullptr, prefix);
+                          trace.is_open() ? &trace : nullptr, prefix,
+                          profile ? &metrics : nullptr);
     else if (game || (smoke && !handshake_only))
         board.check(expected, smoke, require_tp1);
     soc.final();

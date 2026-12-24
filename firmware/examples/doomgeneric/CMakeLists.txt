@@ -183,6 +183,8 @@ function(add_doomgeneric_image profile image)
                 list(APPEND options -DARTY_LCD=1)
             endif()
             list(APPEND options -DARTY_DEMO1=1)
+            list(APPEND source_headers "${CMAKE_CURRENT_SOURCE_DIR}/arty_fuzz.h")
+            list(TRANSFORM sources REPLACE "^.*/r_draw[.]c$" "${demo1_dir}/tp1/r_draw.c")
             list(
                 REMOVE_ITEM sources
                 "${e1m1_prepared}/r_data.c"

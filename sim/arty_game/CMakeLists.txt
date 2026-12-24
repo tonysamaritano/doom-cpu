@@ -1,7 +1,9 @@
 add_executable(arty_game_sim main.cpp)
 target_link_libraries(arty_game_sim PRIVATE ${model_target})
-target_include_directories(arty_game_sim PRIVATE ../common)
+target_include_directories(arty_game_sim PRIVATE ../common "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}")
 set(simulate_lcd 0)
+get_property(tp1_base GLOBAL PROPERTY DOOM_CPU_MMIO.tp1.FIRST)
+get_property(graphics_base GLOBAL PROPERTY DOOM_CPU_MMIO.graphics.FIRST)
 if("ENABLE_LCD=1" IN_LIST design_PARAMETERS)
     set(simulate_lcd 1)
 endif()
@@ -12,6 +14,8 @@ target_compile_definitions(
         "CPU_MHZ=${ARTY_GAME_MHZ}"
         "GFX_DIVIDE=${ARTY_GAME_GFX_DIVIDE}"
         "IMAGE_SIZE=${ARTY_GAME_IMAGE_SIZE}"
+        "TP1_BASE=${tp1_base}"
+        "GRAPHICS_BASE=${graphics_base}"
         "DDR_BASE=${ARTY_GAME_DDR_BASE}"
 )
 foreach(parameter IN LISTS design_PARAMETERS)

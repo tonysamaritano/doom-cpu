@@ -105,18 +105,24 @@ doom_cpu_add_firmware_image(
     ASM_INCLUDES report_ok.inc
 )
 
-doom_cpu_add_firmware_image(
-    arty-game-memory-rom
-    PROFILE rd32imd-base
-    STARTUP CRT0
-    CONSOLE UART_STDIO
-    SOURCES arty_game_memory.c "${PROJECT_SOURCE_DIR}/firmware/examples/doomgeneric/arty_memory.c"
-    LIBRARIES libc builtins
-    C_HEADERS stdio.h string.h
-    C_OPTIONS -fno-builtin-memcpy -fno-builtin-memset
-    TEST_CASE firmware.arty-game-memory
-    EXPECTED_LINE "Memory OK"
-)
+function(add_arty_memory_test name)
+    doom_cpu_add_firmware_image(
+        ${name}-rom
+        PROFILE rd32imd-base
+        STARTUP CRT0
+        CONSOLE UART_STDIO
+        SOURCES
+            arty_game_memory.c
+            "${PROJECT_SOURCE_DIR}/firmware/examples/doomgeneric/arty_memory.c"
+        LIBRARIES libc builtins
+        C_HEADERS stdio.h string.h
+        C_OPTIONS -fno-builtin-memcpy -fno-builtin-memset ${ARGN}
+        TEST_CASE firmware.${name}
+        EXPECTED_LINE "Memory OK"
+    )
+endfunction()
+add_arty_memory_test(arty-game-memory -DARTY_DEMO1=1)
+add_arty_memory_test(arty-e1m1-memory)
 
 doom_cpu_add_firmware_image(
     llvm-add-rom

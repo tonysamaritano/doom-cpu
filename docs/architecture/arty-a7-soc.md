@@ -90,7 +90,7 @@ The estimate excludes the PHY, board clocks and external DDR. An ASIC implementa
 
 The [board ledger](../results/arty.md) separates timed playback from verification and records whether anyone saw the panel. Rendering and SPI overlap. A mean below the 28.57 ms budget at 35 FPS cannot establish a deadline for every frame. See the [headless comparison](../results/arty-games.md#cpu-only-comparison) and [LCD measurements](../results/arty-games.md#lcd-playback) for historical results.
 
-The LCD route uses 116 RAMB36 and 20 RAMB18 primitives, equivalent to 126 of 135 full blocks. The nine remaining block equivalents are FPGA capacity. The [12,800 unused bytes in graphics SRAM](arty-a7-demo1.md#graphics-sram-layout) are already allocated in hardware. The LCD snapshot has its own RAM and no CPU address.
+The LCD route uses 116 RAMB36 and 20 RAMB18 primitives, equivalent to 126 of 135 full blocks. The nine remaining block equivalents are FPGA capacity. The [2,560 bytes left in graphics SRAM by DEMO1](arty-a7-demo1.md#graphics-sram-layout) are already allocated in hardware. The LCD snapshot has its own RAM and no CPU address.
 
 Use the smallest test that exercises the boundary you changed.
 

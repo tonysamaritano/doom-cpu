@@ -46,6 +46,14 @@ For sprites and short walls, [sample staging](../../firmware/examples/doomgeneri
 
 For each floor or ceiling plane, the CPU [copies the words](../../firmware/examples/doomgeneric/arty_edges.h) covering columns `minx` through `maxx` on each edge. The slot mirrors the four guard bytes in Doom's `visplane_t`. This places the top and bottom arrays at byte offsets 1 and 323 within the aligned edge storage, matching their alignment in DDR. The two copies can share one boundary word. Both read it from the same address. [TP1 setup](../../rtl/peripherals/texel/texel_setup.v) uses absolute column numbers and ignores stale columns outside the submitted range.
 
+### CPU work around TP1
+
+The DEMO1 [copy and fill routines](../../firmware/examples/doomgeneric/arty_memory.c) handle leading bytes until the destination is word aligned. Copies can do this when both pointers have the same offset within a word. They then transfer four words at a time, followed by single words and the remaining bytes. Different offsets use byte copies. Each 132-byte sample slot lets the CPU shift a 128-byte column by zero to three bytes to match its source. This keeps the reads inside the sampled range even for a short sprite post.
+
+The TP1 [wall loop](../../firmware/examples/doomgeneric/patches/demo1-short-walls.patch) keeps the current column, scale and projected bounds local to a segment and writes the final state back on exit. For short walls it copies from a resident lump immediately, before another allocation can reclaim it. Missing lumps and composite columns still use `R_GetColumn`.
+
+The CPU draws [fuzz columns](../../firmware/examples/doomgeneric/arty_fuzz.h) in place. After clipping the borders and waiting for TP1, it reads the first upper neighbor. Each new output becomes the upper neighbor for the next pixel. Lower neighbors still come from the live framebuffer. Every load of `COLORMAP` refreshes the CPU copy of row six, including reloads at the same address.
+
 ### Graphics SRAM layout
 
 The headless TP1 and LCD guests share this layout. The [staging code](../../firmware/examples/doomgeneric/arty_tp1.c) reserves the first 64 KiB and places `struct graphics` immediately after it. Offsets below are relative to `0x10040000`. They describe the current 32-bit firmware layout. Only the framebuffer location and dimensions are fixed by the [snapshot reader](../../rtl/soc/arty_lcd.v).
@@ -58,10 +66,11 @@ The headless TP1 and LCD guests share this layout. The [staging code](../../firm
 | `0x1c200` | 3,360 | Slopes, distance scales and view angles copied on the first plane. The demo keeps the view geometry fixed. |
 | `0x1cf20` | 65,536 | 128 sets of four opaque wall columns. Fence before replacing a populated way. |
 | `0x2cf20` | 6,144 | 32 wall lighting tables. Fence on wrap. |
-| `0x2e720` | 42,528 | Eight plane slots. Each holds a 64-byte descriptor, 644 bytes of padded vertical bounds, a 4,096-byte flat and 512 bytes of lighting pointers. Descriptor and flat reuse have independent cursors. |
-| `0x38d40` | 16,384 | Ring of 128 short wall and sprite columns. Populate only the sampled indices and fence on wrap. |
-| `0x3cd40` | 192 | Tail padding for 256-byte alignment. |
-| `0x3ce00` | 12,800 | Unallocated by these guests. |
+| `0x2e720` | 19,520 | 16 plane records. Each holds a 64-byte descriptor, 644 bytes of padded vertical bounds and 512 bytes of lighting pointers. Setup consumes all three. |
+| `0x33360` | 32,768 | Eight 4 KiB flats. Pixels can still read the flat after setup finishes. Fence before replacement. |
+| `0x3b360` | 16,896 | 128 short wall and sprite slots of 132 bytes each. Populate only the sampled indices and fence on wrap. |
+| `0x3f560` | 160 | Tail padding for 256-byte alignment. |
+| `0x3f600` | 2,560 | Unallocated by these guests. |
 
 The CPU and TP1 both write the live framebuffer. [Renderer fences](../../firmware/examples/doomgeneric/patches/texel-pipeline.patch) preserve painter order for CPU effects and the status bar. The [TP1 ownership rules](texel-pipeline.md#arty-submission-and-ownership) also apply before display capture. The LCD snapshot lives in separate block RAM. Its RGB565 palette converts the final indices to colors after TP1 lighting.
 
@@ -81,7 +90,7 @@ See the [stack traffic measurements](../results/arty-games.md#stack-placement) a
 cmake --build --preset default --target check-arty-demo1
 ```
 
-The target builds the native reference and both guest images. The two `doom.arty_demo1` tests run the full recording in the functional interpreter and compare every digest and all three raw checkpoints. The TP1 test also checks for register writes on every frame. Both tests stop before the last acknowledgement, which would read the board-only performance counters. Run `check-arty-demo1-firmware` to repeat just these comparisons. They also run in `check-project`.
+The target builds the native reference and all three guest images. `doom.arty_demo1.guests` checks the [SHA-256 pins](../../tests/firmware/check_arty_guests.cmake) for the unpadded CPU, TP1 and LCD binaries. The `cpu` and `tp1` tests run the full recording in the functional interpreter and compare every digest and all three raw checkpoints. The TP1 test also checks for register writes on every frame. Both tests stop before the last acknowledgement, which would read the board-only performance counters. Run `check-arty-demo1-firmware` to repeat just these comparisons. They also run in `check-project`.
 
 The [guest regression](../../tests/software/arty_demo1.cpp) fills scratch SRAM with a known pattern, checks the stack pointer and bottom guard at the greeting and each frame, then reports the deepest changed word. The [linker regression](../../tests/firmware/check_stack.cmake) checks shared and separate memory bounds, including a stack reservation that exceeds the dedicated region.
 
@@ -91,7 +100,7 @@ The focused Verilator run preloads DDR and checks three successive TP1 frames ov
 
 ### Time TP1 frames in simulation
 
-The [frame-time comparison](../results/arty-frame-time.md) tracks the original and selected guests, FPGA placements and board measurements.
+See the [TP1 software results](../results/arty-demo1-software.md) for the latest headless and LCD simulations. The earlier [frame-time comparison](../results/arty-frame-time.md) tracks the original and selected guests, FPGA placements and board measurements.
 
 Use the [Doom inputs](../../README.md#benchmark-doom-drawing-directly-to-sram) and the default preset. Each target runs the cached Arty SoC in Verilator. The baseline full replays took about 48 minutes headless and 60 minutes with LCD on the development Mac. Host speed affects the wait, while the reported frame times use simulated clocks.
 
@@ -113,6 +122,23 @@ Each successful run writes `build/targets/<target>/frames.csv` with one row per 
 * The report uses nearest-rank p95 and p99. An interval exceeds the 28.57 ms budget when its clocks multiplied by 35 exceed the CPU frequency in Hz.
 
 The original `benchmark-arty-demo1-tp1` and `benchmark-arty-lcd-demo1` still request exactly 40 frames. A 40-frame guest finishes on frame 40, so its last interval can differ from frame 40 in a longer replay. Compare like runs against the [simulation baseline](../results/arty-games.md#full-demo1-frame-times).
+
+### Profile TP1 in simulation
+
+Use the same inputs as the [timed runs](#time-tp1-frames-in-simulation). Replace `-full` with `-short` to inspect the opening 256 frames. Both profiles keep the 65 MHz CPU, 25 MHz graphics clock and native digest checks.
+
+```sh
+cmake --build --preset default --target profile-arty-demo1-tp1-full
+cmake --build --preset default --target profile-arty-lcd-demo1-full
+```
+
+The [observer](../../sim/arty_game/tp1_profile.h) samples signals immediately before each relevant rising edge. It writes cumulative counters to `build/targets/<target>/metrics.csv` beside `frames.csv`. The [report](../../sim/arty_game/tp1_profile.py) pairs rows by frame number, CPU clocks and retired instructions. It checks clock ratios, SRAM grants, completed commands and pixel counts between every pair of UART markers.
+
+* **TP1 activity** counts graphics edges with queued or active setup or pixel work. Simultaneous work counts once toward busy time. A command waiting in the upstream bridge has yet to enter TP1.
+* **SRAM traffic** counts one grant per transfer. Enabled byte lanes give the number of pixels written. The report separates setup reads blocked by pixel work from TP1 requests displaced by CPU or LCD traffic.
+* **CPU waits** include graphics FIFO backpressure and polling from the first accepted STATUS read returning busy through the first idle reply. An idle probe alone contributes nothing. The FIFO count excludes polling intervals. LCD results separate delays before PRESENT acceptance from time pending during the snapshot.
+
+For headless runs the report also counts intervals that would still exceed the 35 Hz budget after subtracting the measured waits. This calculation holds all other work fixed. It includes polling instructions and protocol overhead in the amount subtracted, so the result is optimistic. LCD frame cadence uses SPI completions, while all activity counters use UART markers.
 
 ## How the reference is defined
 

@@ -1,0 +1,92 @@
+--- a/r_draw.c
++++ b/r_draw.c
+@@ -37,4 +37,7 @@
+ #include "doomstat.h"
+ #include "arty_tp1.h"
++#include "arty_fuzz.h"
++
++uint8_t arty_fuzz_row[256];
+ 
+ _Static_assert(SCREENWIDTH == TEXEL_PIPELINE_V1_STRIDE && FRACBITS == 16 &&
+@@ -278,24 +281,9 @@
+ //  i.e. spectres and invisible players.
+ //
+-void R_DrawFuzzColumn (void) 
+-{ 
+-    int			count; 
+-    byte*		dest; 
+-    fixed_t		frac;
+-    fixed_t		fracstep;	 
+-
+-    // Adjust borders. Low... 
+-    if (!dc_yl) 
+-	dc_yl = 1;
+-
+-    // .. and high.
+-    if (dc_yh == viewheight-1) 
+-	dc_yh = viewheight - 2; 
+-		 
+-    count = dc_yh - dc_yl; 
+-
+-    // Zero length.
+-    if (count < 0) 
+-	return; 
++void R_DrawFuzzColumn(void)
++{
++    arty_clip_fuzz(&dc_yl, &dc_yh, viewheight);
++    if (dc_yh < dc_yl)
++        return;
+ 
+ #ifdef RANGECHECK 
+@@ -307,34 +295,9 @@
+     }
+ #endif
+-    
+-    dest = ylookup[dc_yl] + columnofs[dc_x];
+-
+-    // Looks familiar.
+-    fracstep = dc_iscale; 
+-    frac = dc_texturemid + (dc_yl-centery)*fracstep; 
+-
+-    // The fuzz loop reads pixels written by earlier draw commands.
++
++    byte *dest = ylookup[dc_yl] + columnofs[dc_x];
+     tp_fence();
+-
+-    // Looks like an attempt at dithering,
+-    //  using the colormap #6 (of 0-31, a bit
+-    //  brighter than average).
+-    do 
+-    {
+-	// Lookup framebuffer, and retrieve
+-	//  a pixel that is either one column
+-	//  left or right of the current one.
+-	// Add index from colormap to index.
+-	*dest = colormaps[6*256+dest[fuzzoffset[fuzzpos]]]; 
+-
+-	// Clamp table lookup index.
+-	if (++fuzzpos == FUZZTABLE) 
+-	    fuzzpos = 0;
+-	
+-	dest += SCREENWIDTH;
+-
+-	frac += fracstep; 
+-    } while (count--); 
+-} 
++    fuzzpos = arty_draw_fuzz(dest, dc_yh - dc_yl, fuzzoffset, FUZZTABLE, fuzzpos);
++}
+ 
+ // low detail mode version
+--- a/r_data.c
++++ b/r_data.c
+@@ -40,4 +40,5 @@
+ #include "r_data.h"
+ #include "arty_tp1.h"
++#include "arty_fuzz.h"
+ 
+ //
+@@ -807,3 +808,4 @@
+     colormaps = arty_colormaps(W_LumpLength(lump));
+     W_ReadLump(lump, colormaps);
++    arty_init_fuzz(colormaps);
+ }
