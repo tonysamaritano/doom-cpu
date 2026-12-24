@@ -8,7 +8,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from check_cached_estimate import TOP, verify
+from check_cached_estimate import BTB, TOP, verify
 
 
 def module(name):
@@ -16,9 +16,24 @@ def module(name):
 
 
 class CachedEstimateTest(unittest.TestCase):
-    def reject(self, message):
+    def reject(self, message, entries=None):
         with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, message):
-            verify("lcd-boot", modules, stats)
+            verify("lcd-boot", modules, stats, btb_entries if entries is None else entries)
+
+    def test_btb(self):
+        if not btb_entries:
+            self.reject(f"{BTB} expected 1 instances, got 0", 64)
+            return
+        self.reject(f"Unexpected {BTB}", 0)
+        self.reject(r"predictor\.bank expected 1 x", 256 if btb_entries == 64 else 64)
+        bank = module(BTB)
+        cells = bank["cells"]
+        read = next(cell for cell in cells.values() if cell["type"].startswith("$memrd"))
+        with patch.dict(cells, extra_read=read):
+            self.reject(f"{BTB} expected 1R1W")
+        kind = next(name for name, mod in modules.items() if mod is bank)
+        with patch.dict(stats["design"]["num_cells_by_type"], {kind: 0}):
+            self.reject("expected 1 black boxes, got 0")
 
     def test_undeclared_ram(self):
         # A live 256 x 32 RAM in the top adds 8,192 flops but no post-synth memories.
@@ -56,7 +71,8 @@ class CachedEstimateTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    hierarchy, synthesis = map(Path, sys.argv[1:])
+    hierarchy, synthesis = map(Path, sys.argv[1:3])
+    btb_entries = int(sys.argv[3])
     modules = json.loads(hierarchy.read_text())["modules"]
     stats = json.loads(synthesis.read_text())
     unittest.main(argv=sys.argv[:1])

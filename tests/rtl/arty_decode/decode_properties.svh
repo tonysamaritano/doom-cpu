@@ -30,6 +30,7 @@ wire [7 : 0] f_pc = f_windows(pc);
 wire [7 : 0] f_retire = f_windows(retire_pc);
 wire f_invalid = !(|f_held) || (f_held[6] && write);
 wire f_display = f_held[2] || f_held[5] || f_held[7];
+wire f_bad_fetch = fetching && !f_pc[0] && !f_pc[3];
 always @*
 begin
     assert (live == f_live && held == f_held && instruction_map == f_pc);
@@ -70,6 +71,17 @@ begin
     assert (f_boot == (literal || take_boot));
     if (f_boot)
         assert (f_word == (literal ? address[13 : 2] : pc[13 : 2]));
+
+    // A stale target can point at any device. Only a concurrent data
+    // transaction may reach that device. The instruction side drains
+    // older DDR replies and shares the boot port with literal loads.
+    if (f_bad_fetch)
+    begin
+        assert (!f_fetch && !i_accepted);
+        if (!offered)
+            assert (!f_uart && !f_video && !f_perf);
+        assert (fetch_ready == (!reset && !literal && filling == 0));
+    end
 end
 
 // Check the live-to-held handoff and registered replies. Arbitrary endpoint
@@ -93,9 +105,21 @@ begin
             assert (fault == $past(f_invalid || (gfx_response && gfx_fault)));
         if ($past(fetch_ready && fetch))
             assert (fetching && pc == $past(fetch_address));
+        if ($past(f_bad_fetch && !take_boot))
+        begin
+            assert (f_bad_fetch && pc == $past(pc));
+            if ($past(filling != 0))
+                assert (filling == $past(filling - i_response));
+        end
         if ($past(take_boot && !f_pc[0]))
             assert (boot_response && !boot_mapped);
         if ($past(boot_response && !boot_mapped && !i_response))
+            assert (instruction_valid && instruction == 0);
+        // Check the complete path from a granted invalid PC to the
+        // illegal instruction. No assumptions about address alignment,
+        // decode readiness or the contents of boot memory.
+        if ($past(f_past && !i_response) &&
+            $past(!reset && f_bad_fetch && !literal && filling == 0, 2))
             assert (instruction_valid && instruction == 0);
     end
 end

@@ -8,6 +8,7 @@ import re
 
 
 TOP = "arty_game_soc"
+BTB = "risc_doom_btb_bank"
 
 # texel_setup.starts is the largest array intentionally mapped to logic.
 MAX_LOGIC_ARRAY_BITS = 200 * 9
@@ -42,11 +43,26 @@ def instances(modules, name=TOP, prefix=""):
             yield from instances(modules, kind, path + ".")
 
 
-def verify(config, modules, stats):
+def verify_btb_ports(module, depth, width):
+    # After proc, each read or write port is a separate Yosys memory cell.
+    ports = Counter()
+    for cell in module["cells"].values():
+        if cell["type"].startswith("$mem"):
+            params = cell["parameters"]
+            kind = cell["type"].removesuffix("_v2")
+            port_depth = 1 << int(params["ABITS"], 2)
+            ports[kind, port_depth, int(params["WIDTH"], 2)] += 1
+    if ports != {("$memrd", depth, width): 1, ("$memwr", depth, width): 1}:
+        raise ValueError(f"{BTB} expected 1R1W at {depth} x {width}, got {ports}")
+
+
+def verify(config, modules, stats, btb_entries):
     params = modules[TOP]["parameter_default_values"]
     if int(params["RESET_PC"], 2) != 0 or int(params["ENABLE_LCD"], 2) != (config == "lcd-boot"):
         raise ValueError(f"Expected the {config} hardware configuration")
-    macros = {row[1] for row in COMMON + LCD}
+    if btb_entries not in (0, 64, 256):
+        raise ValueError(f"Unsupported branch_target_buffer={btb_entries}")
+    macros = {row[1] for row in COMMON + LCD} | {BTB}
     for name, module in modules.items():
         attrs = module["attributes"]
         if "blackbox" in attrs or "whitebox" in attrs:
@@ -66,6 +82,11 @@ def verify(config, modules, stats):
                 )
 
     expected = COMMON + LCD if config == "lcd-boot" else COMMON
+    if btb_entries:
+        # Word PC tag, one direction bit and a word target.
+        index_bits = btb_entries.bit_length() - 1
+        width = 30 - index_bits + 1 + 30
+        expected += (("processor.core.with_btb.predictor.bank", BTB, 1, 1, btb_entries, width),)
     observed = Counter()
     types = Counter()
     bits = 0
@@ -80,6 +101,8 @@ def verify(config, modules, stats):
             if label == macro and matches:
                 if arrays != [(depth, width)] * banks:
                     raise ValueError(f"{path} expected {banks} x {depth} x {width}, got {arrays}")
+                if macro == BTB:
+                    verify_btb_ports(module, depth, width)
                 observed[prefix, macro] += 1
                 types[kind] += 1
                 bits += sum(size * width for size, width in arrays)
@@ -118,10 +141,12 @@ def main():
     parser.add_argument("config", choices=("boot", "lcd-boot"))
     parser.add_argument("hierarchy", type=Path)
     parser.add_argument("stats", type=Path)
+    parser.add_argument("btb_entries", type=int)
     args = parser.parse_args()
     try:
         hierarchy = json.loads(args.hierarchy.read_text())
-        verify(args.config, hierarchy["modules"], json.loads(args.stats.read_text()))
+        stats = json.loads(args.stats.read_text())
+        verify(args.config, hierarchy["modules"], stats, args.btb_entries)
     except (KeyError, ValueError) as error:
         parser.error(str(error))
 

@@ -260,6 +260,8 @@ class CoreTest
         double_fault();
         resets();
         interrupts();
+        if (TEST_UARCH_BRANCH_TARGET_BUFFER && !TEST_UARCH_ICACHE_INDEX_BITS)
+            dynamic_predictions();
         if (TEST_UARCH_ICACHE_INDEX_BITS)
         {
             boot("upper half of the cache holds independent lines",
@@ -1403,6 +1405,181 @@ class CoreTest
         finish();
     }
 
+    // Observe the successor requested on the instruction bus. A correct
+    // retirement trace alone would also pass with the predictor disabled.
+    void expect_successor(uint32_t pc, uint32_t successor) const
+    {
+        for (auto i = fetches.size(); i > 1; --i)
+            if (fetches[i - 2] == pc)
+            {
+                expect_value(fetches[i - 1], successor,
+                             "predicted successor fetch");
+                return;
+            }
+        expect(false, "missing fetch or successor");
+    }
+
+    void dynamic_predictions()
+    {
+        fast_fetch = true;
+        fast_data = true;
+        // The second trip looks up the JAL after its first retirement.
+        // A hit issues the target with no prediction bubble.
+        boot("trained direct JAL keeps the link and streams its target",
+             {addi(1, 0, 1), addi(2, 1, 1), addi(3, 2, 1), addi(4, 3, 1),
+              jal(5, -16)},
+             {{0, 1, 1},
+              {4, 2, 2},
+              {8, 3, 3},
+              {12, 4, 4},
+              {16, 5, 20},
+              {0, 1, 1},
+              {4, 2, 2},
+              {8, 3, 3},
+              {12, 4, 4},
+              {16, 5, 20},
+              {0, 1, 1}});
+        finish();
+        expect_successor(16, 0);
+        expect_value(retire_cycles[10] - retire_cycles[9], 1,
+                     "trained JAL target retirement interval");
+
+        // Re-enter through two sequential words so that the synchronous
+        // lookup has advanced beyond the cold start of the new stream.
+        boot("trained not-taken backward branch changes direction",
+             {addi(1, 0, 2), addi(1, 1, -1), addi(0, 0, 0), branch(0, 1, 0, -8),
+              jal(0, -12)},
+             {{0, 1, 2},
+              {4, 1, 1},
+              {8},
+              {12},
+              {16},
+              {4, 1, 0},
+              {8},
+              {12},
+              {4, 1, 0xffffffffu},
+              {8}});
+        wait_for_wb(16);
+        program(16, {store(2, 0, 0, 0), 0});
+        finish();
+        // A static backward guess would have fetched the target from EX.
+        expect_value(retire_cycles[8] - retire_cycles[7],
+                     4 + !TEST_UARCH_REDIRECT_OFFER,
+                     "trained not-taken branch repairs at WB");
+
+        for (bool jump : {true, false})
+        {
+            const unsigned next = jump ? 80 : 16;
+            const unsigned value = jump ? 16 : 41;
+            boot(jump ? "stale JAL target repairs before a younger store"
+                      : "stale JAL entry on an ALU instruction",
+                 {lui(1, io_word), addi(2, 0, 7), addi(0, 0, 0), jal(3, 52)},
+                 {{0, 1, io_word},
+                  {4, 2, 7},
+                  {8},
+                  {12, 3, 16},
+                  {64},
+                  {0, 1, io_word},
+                  {4, 2, 7},
+                  {8},
+                  {12, 3, value},
+                  {next, 5, value + 1},
+                  {next + 4}});
+            program(64, {jal(0, -64)});
+            program(next, {addi(5, 3, 1), jal(0, 0)});
+            // Only future reads see these replacements. The two original
+            // jumps have each reached WB before their own word changes.
+            wait_for_wb(12);
+            program(12, {jump ? jal(3, 68) : addi(3, 0, 41)});
+            wait_for_wb(64);
+            program(64, {store(2, 1, 2, 0), 0});
+            finish();
+            expect_successor(12, 64);
+            expect_value(retire_cycles[4] - retire_cycles[3],
+                         2 + !TEST_UARCH_REDIRECT_OFFER,
+                         "cold direct JAL predicts in EX");
+        }
+
+        delayed_branch();
+        fast_fetch = false;
+        fast_data = false;
+    }
+
+    void delayed_branch()
+    {
+        enum Recovery
+        {
+            resume,
+            interrupt,
+            restart
+        };
+        ram_data = 42;
+        for (auto action : {resume, interrupt, restart})
+        {
+            // First visit trains 24 -> 64. The return path clears r2 and
+            // issues a slow load before the same branch falls through.
+            block_data_response = true;
+            boot("trained forward branch exits behind a delayed load",
+                 {lui(1, sram_word), addi(2, 0, 1), csrw(interrupt_enable, 2),
+                  jal(0, 12), addi(2, 0, 0), load(2, 3, 1, 0),
+                  branch(1, 2, 0, 40), addi(4, 3, 1), jal(0, 0)},
+                 {{0, 1, sram_word},
+                  {4, 2, 1},
+                  {8},
+                  {12},
+                  {24},
+                  {64},
+                  {16, 2, 0},
+                  {20, 3, 42},
+                  {24}},
+                 {{20, false, 15, 0, sram_word}});
+            program(64, {jal(0, -48)});
+            wait_for_wb(64);
+            // The trained target now contains a forbidden store and an
+            // illegal instruction. Neither may escape the branch barrier.
+            program(64, {store(2, 1, 2, 0), 0});
+            if (action == restart)
+                blocked_instruction = 64;
+            wait_until(
+                [this]
+                {
+                    return !data_responses.empty();
+                },
+                "waiting for the older SRAM load");
+            for (unsigned i = 0; i < 8; ++i)
+                tick();
+            expect_value(retired, 7, "retirements with the load held");
+            block_data_response = false;
+            if (action == restart)
+            {
+                expect(held_instruction == 64, "missing held BTB target");
+                blocked_instruction.reset();
+                boot("reset discards a live prediction and outstanding load",
+                     {jal(0, 16)}, {{0}, {16}, {20}, {24, 3, 9}, {28}});
+                program(16, {addi(0, 0, 0), addi(0, 0, 0), addi(3, 0, 9),
+                             jal(0, 0)});
+                finish();
+                expect_successor(24, 28);
+                continue;
+            }
+            expect_successor(24, 64);
+            if (action == interrupt)
+            {
+                program(0x100, {csrr(6, trap_pc), csrr(7, trap_cause), tret});
+                retirements.insert(
+                    retirements.end(),
+                    {{0x100, 6, 28}, {0x104, 7, external_interrupt}, {0x108}});
+                wait_for_wb(24);
+                irq_external = true;
+                tick();
+                irq_external = false;
+            }
+            retirements.insert(retirements.end(), {{28, 4, 43}, {32}});
+            finish();
+            expect_value(ram_data, 42, "wrong-path store changed SRAM");
+        }
+    }
+
     void successive_traps()
     {
         boot("TRET clears active trap state", {0, 0, jal(0, 0)},
@@ -1545,6 +1722,7 @@ class CoreTest
     {
         scenario = name;
         reset_address_reads = 0;
+        fetches.clear();
         instructions.clear();
         program(0, words);
         retirements = trace;
@@ -1652,6 +1830,8 @@ class CoreTest
         expect((address & 3u) == 0, "misaligned instruction request");
         if (dut.imem_req_ready)
         {
+            if (TEST_UARCH_BRANCH_TARGET_BUFFER)
+                fetches.push_back(address);
             reset_address_reads += address == 0;
             const auto it = instructions.find(address);
             constexpr unsigned credits =
@@ -1806,6 +1986,7 @@ class CoreTest
     std::deque<Response> data_responses;
     std::vector<unsigned> data_accept_cycles;
     std::vector<unsigned> retire_cycles;
+    std::vector<uint32_t> fetches;
     uint32_t io_data = 0;
     uint32_t ram_data = 0;
     bool block_data_response = false;

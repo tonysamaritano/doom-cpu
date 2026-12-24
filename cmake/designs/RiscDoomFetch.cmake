@@ -13,6 +13,13 @@ set(RISC_DOOM_EXTENDED_FETCH_DEPTHS 3 4 5)
 foreach(depth IN LISTS RISC_DOOM_EXTENDED_FETCH_DEPTHS)
     doom_cpu_add_design_config(DESIGN risc_doom_fetch NAME depth-${depth} PARAMETERS DEPTH=${depth})
 endforeach()
+foreach(depth IN ITEMS 2 5)
+    doom_cpu_add_design_config(
+        DESIGN risc_doom_fetch
+        NAME btb-depth-${depth}
+        PARAMETERS DEPTH=${depth} PREDICTION=1
+    )
+endforeach()
 doom_cpu_add_design_config(
     DESIGN risc_doom_fetch
     NAME redirect-next-cycle

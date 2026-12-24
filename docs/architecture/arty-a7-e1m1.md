@@ -60,7 +60,7 @@ The two DDR regions are linker allocations inside a single 256 MiB hardware wind
 
 ### Instruction fetch
 
-The [`rd32imd-arty-ddr` profile](../../cmake/designs/RiscDoomCore.cmake) keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. The [SoC](../../rtl/soc/arty_game_soc.v) counts accepted instruction-cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to the boot port. See the [fetch window sweep](../results/arty-games.md#increasing-the-fetch-window) for the effect of varying that credit count. A data access to boot ROM wins over a simultaneous fetch. Instruction fetches outside ROM and DDR return zero, an illegal instruction.
+The [`rd32imd-arty-ddr-btb64` profile](../../cmake/designs/RiscDoomCore.cmake) keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. Its [branch target buffer](rd32imd-core.md#optional-branch-target-buffer) can steer fetch before the branch reaches decode. The [SoC](../../rtl/soc/arty_game_soc.v) counts accepted instruction-cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to the boot port. See the [fetch window sweep](../results/arty-games.md#increasing-the-fetch-window) for the effect of varying that credit count. A data access to boot ROM wins over a simultaneous fetch. Instruction fetches outside ROM and DDR return zero, an illegal instruction.
 
 ### CPU data accesses
 

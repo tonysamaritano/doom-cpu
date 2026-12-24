@@ -3,10 +3,15 @@
 // including any unaccepted offer that must stay stable on the address bus.
 module risc_doom_fetch
     #(parameter [31 : 0] RESET_PC = 32'h0000_0000,
-      parameter integer REDIRECT_OFFER = 1, PIPELINED = 1, DEPTH = 2)
+      parameter integer REDIRECT_OFFER = 1, PIPELINED = 1, DEPTH = 2,
+      parameter PREDICTION = 0)
     (input wire clk, reset,
      input wire redirect_valid,
      input wire [31 : 0] redirect_pc,
+     input wire lookup_hit, lookup_taken,
+     input wire [31 : 2] lookup_target,
+     output wire [31 : 2] lookup_pc,
+     output wire lookup_advance,
      output wire req_valid,
      input wire req_ready,
      output wire [31 : 0] req_addr,
@@ -14,7 +19,8 @@ module risc_doom_fetch
      input wire [31 : 0] rsp_data,
      output wire out_valid,
      input wire out_ready,
-     output wire [31 : 0] out_pc, out_instruction);
+     output wire out_hit, out_taken,
+     output wire [31 : 0] out_pc, out_instruction, out_next);
 
     reg [31 : 0] next_pc, delivery_pc, held_pc;
     reg held_offer, stale_offer;
@@ -45,6 +51,52 @@ module risc_doom_fetch
     assign out_pc = delivery_pc;
     wire consume = out_valid && out_ready;
     wire pop = buffered != 0 && consume;
+
+    // A lookup describes next_pc, never a same-edge redirect. Freeze its
+    // successor at request acceptance. A later update cannot change the PC
+    // stream while memory or decode is stalled.
+    assign lookup_pc = next_pc[31 : 2];
+    assign lookup_advance = accepted && !discard_offer;
+    wire prediction_hit, prediction_taken;
+    wire [31 : 0] predicted_next;
+    generate
+        if (PREDICTION != 0)
+        begin : with_btb
+            assign prediction_hit = !redirect_valid && lookup_hit;
+            assign prediction_taken = prediction_hit && lookup_taken;
+            assign predicted_next =
+                       prediction_taken ? {lookup_target, 2'b00} : req_addr + 4;
+            // Metadata covers outstanding and buffered words together.
+            // Stale responses have no slot and never advance head.
+            // The successor is always word aligned.
+            reg [31 : 0] predictions[0 : (1 << PTR_BITS) - 1];
+            reg [PTR_BITS - 1 : 0] prediction_tail;
+            wire [PTR_BITS - 1 : 0] slot = redirect_valid ? 0 : prediction_tail;
+            assign {out_hit, out_taken, out_next} = {predictions[head], 2'b00};
+            always @(posedge clk)
+            begin
+                if (reset)
+                    prediction_tail <= 0;
+                else if (lookup_advance)
+                begin
+                    predictions[slot] <= {prediction_hit, prediction_taken,
+                                          predicted_next[31 : 2]};
+                    prediction_tail <= slot + 1'b1;
+                end
+                else if (redirect_valid)
+                    prediction_tail <= 0;
+            end
+        end
+        else
+        begin : sequential
+            assign prediction_hit = 0;
+            assign prediction_taken = 0;
+            assign predicted_next = req_addr + 4;
+            assign out_hit = 0;
+            assign out_taken = 0;
+            assign out_next = delivery_pc + 4;
+        end
+    endgenerate
 
     generate
         if (PIPELINED == 0)
@@ -89,13 +141,13 @@ module risc_doom_fetch
         else
         begin
             if (accepted && !discard_offer)
-                next_pc <= req_addr + 4;
+                next_pc <= predicted_next;
             else if (redirect_valid)
                 next_pc <= redirect_pc;
             if (redirect_valid)
                 delivery_pc <= redirect_pc;
             else if (consume)
-                delivery_pc <= delivery_pc + 4;
+                delivery_pc <= out_next;
 
             held_offer <= req_valid && !req_ready;
             if (req_valid && !req_ready)

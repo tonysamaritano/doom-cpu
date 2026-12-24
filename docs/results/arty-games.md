@@ -257,7 +257,7 @@ The shared staging routine changed the TP1 guest SHA-256 prefixes to `6fcc4f649b
 
 ### Aligned plane edges
 
-[Copying only the words covering each plane](../architecture/arty-a7-demo1.md#texture-reuse) reduced mean simulated frame time by **3.90% headless and 2.08% on LCD** relative to [sprite sampling](#sprite-and-short-wall-sampling). Both simulations matched all 5,026 native digests and the first 256 rows of each replay matched the short run exactly. The change brought 199 headless and 201 LCD intervals within the 35 Hz budget. No previously on-time interval missed it.
+[Copying only the words covering each plane](../architecture/arty-a7-demo1.md#texture-reuse) reduced mean simulated frame time by **3.90% headless and 2.08% on LCD** relative to [sprite sampling](#sprite-and-short-wall-sampling). Both simulations matched all 5,026 native digests and the first 256 rows of each replay matched the short run exactly. The change brought 199 headless and 201 LCD intervals within the 35 Hz budget. No previously on-time interval missed it. Every headless interval improved. On LCD, 2,848 intervals improved, 1,526 were unchanged and 651 took one extra 65 MHz clock each.
 
 | Verilator at 65 MHz | UART clocks | Retired | CPI | FPS | Mean ms | p95 ms | p99 ms | Worst ms (frame) | Over budget |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -273,3 +273,7 @@ In frames 4,001–4,100, mean time fell 6.42% headless and 5.86% on LCD. **Frame
 A functional interpreter trace of the headless guest counted 49,691 plane submissions over frames 2–5,026. Edge stores fell from 31,802,240 to 3,345,167 (89.48% fewer). Those word stores transferred 13,380,668 bytes for 13,048,424 active bytes. The difference includes alignment padding and one word copied twice on each of 11,684 full-width planes. The trace found no change to plane order, ranges or slots.
 
 The new edge layout and submission code changed the guest SHA-256 prefixes to `5be3c6612a6b` (DEMO1 headless), `4580dd4efc71` (LCD) and `8eb87a40d8a2` (E1M1 TP1). The native digests remained at `45559a1c5a3e`. RTL, clocks and the CPU-only guest stayed unchanged.
+
+### Branch target buffer
+
+The [predictor comparison](arty-branch-prediction.md) covers both table sizes, the training policies and all 42 placement attempts. With 64 entries the 65 MHz simulations reached **51.92 FPS headless and 41.11 FPS on LCD**. The headless run missed the 35 Hz deadline 295 times, down from 696. The LCD run missed it 363 times, down from 810.

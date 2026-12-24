@@ -88,6 +88,7 @@ The sections above describe the default selection of every `RISC_DOOM_UARCH_*` k
 | `divider=pipe19` | A 19-stage radix-4 pipeline accepts independent divides on successive clocks. Dependencies wait for the earlier destination, and other instruction classes wait for the divide burst to drain. Backpressure holds operands and instruction metadata together. A flush discards younger results. |
 | `data_outstanding=1` | The LSU and completion queue hold one data access. The next access waits for its completion. |
 | `branch_predict=none` | Backward branches resolve at WB like every other taken transfer. |
+| `branch_target_buffer=64,256` | [Predict direct transfers during fetch](rd32imd-core.md#optional-branch-target-buffer) and predict aligned direct jumps on a miss in decode. Requires pipelined fetch and the backward rule. The default is zero entries. |
 
 ## Executing code written to RAM
 

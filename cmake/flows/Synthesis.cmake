@@ -203,11 +203,10 @@ function(doom_cpu_add_synthesis_estimate target)
         string(APPEND macro_commands "proc\nwrite_json hierarchy.json\n")
     endif()
     foreach(macro IN LISTS macros)
-        string(
-            APPEND macro_commands
-            "select -assert-min 1 =$paramod\\${macro}\\* =${macro} %u\n"
-            "blackbox =$paramod\\${macro}\\* =${macro} %u\n"
-        )
+        # Parameterized names may contain a digest. Select by the original
+        # HDL name, with an exact match for unparameterized modules.
+        set(selection "=A:hdlname=${macro} =N:${macro} %u")
+        string(APPEND macro_commands "select -assert-min 1 ${selection}\nblackbox ${selection}\n")
     endforeach()
     set(log "${output_dir}/synthesis.log")
     set(script "${output_dir}/estimate.ys")

@@ -25,7 +25,15 @@ module risc_doom_commit
     wire illegal = invalid_opcode || (returning && !trap_active);
     wire [31 : 0] target = returning ? trap_pc : value;
     wire transfer = taken || returning;
-    wire prediction = unit_class == `RD_CLASS_BRANCH && predicted;
+    // Decode validates the BTB instruction class and target before
+    // forwarding this bit to writeback.
+    wire prediction;
+    generate
+        if (`RISC_DOOM_UARCH_BRANCH_TARGET_BUFFER != 0)
+            assign prediction = predicted;
+        else
+            assign prediction = unit_class == `RD_CLASS_BRANCH && predicted;
+    endgenerate
     wire repair = returning || (taken != prediction);
     wire [31 : 0] repair_pc = prediction && !taken ? sequential_pc : target;
     wire bad_target = transfer && target[1 : 0] != 0;

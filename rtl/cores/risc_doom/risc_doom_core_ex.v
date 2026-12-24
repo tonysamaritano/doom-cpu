@@ -5,7 +5,7 @@
 // transfer this is the target, for memory the effective address, for CSRW
 // the new CSR value, and for an illegal word the trap detail.
 module risc_doom_core_ex
-    #(parameter ENABLE_DSPOT = 0, ENABLE_DLBUX = 0)
+    #(parameter ENABLE_DSPOT = 0, ENABLE_DLBUX = 0, JAL_TARGET = 0)
     (input wire [3 : 0] unit_class, operation,
      input wire [31 : 0] pc, lhs, rhs, immediate,
      output wire [31 : 0] value,
@@ -20,7 +20,12 @@ module risc_doom_core_ex
                       .result(result),
                       .supported());
 
+    wire [31 : 0] jal_base;
     generate
+        if (JAL_TARGET != 0)
+            assign jal_base = 0;
+        else
+            assign jal_base = pc;
         if (ENABLE_DLBUX != 0)
         begin : with_indexed_load
             assign offset = (unit_class == `RD_CLASS_LOAD &&
@@ -59,7 +64,7 @@ module risc_doom_core_ex
             `RD_CLASS_UPPER:
                 a = operation == `RD_OP_LUI ? 32'b0 : pc;
             `RD_CLASS_JUMP:
-                a = operation == `RD_OP_JAL ? pc : lhs;
+                a = operation == `RD_OP_JAL ? jal_base : lhs;
             `RD_CLASS_BRANCH: begin
                 b = rhs;
                 case (operation)

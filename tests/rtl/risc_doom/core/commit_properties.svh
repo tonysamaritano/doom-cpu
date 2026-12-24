@@ -21,10 +21,23 @@ begin
             assert (!fetch_redirect);
         if (retire_valid && prediction && !irq_take)
         begin
-            assert (flush == !taken);
+            // Standalone WB also sees impossible input combinations.
+            // TRET must flush even with both prediction and taken asserted.
+            assert (flush == (returning || !taken));
             if (!taken && !deferred_redirect)
                 assert (fetch_redirect && fetch_target == sequential_pc);
         end
+        if (retire_valid && !returning && !irq_take)
+        begin
+            assert (flush == (taken != prediction));
+            if (flush)
+                assert (redirect_valid &&
+                        redirect_pc == (taken ? value : pc + 4));
+        end
+        if (retire_valid && unit_class == `RD_CLASS_JUMP)
+            assert (wb_data == pc + 4);
+        if (live && fault && !trap_active)
+            assert (flush && redirect_valid && redirect_pc == trap_vector);
         if ($past(reset))
             assert (!halted && !trap_active && !interrupt_enable);
         if ($past(halted && !reset))

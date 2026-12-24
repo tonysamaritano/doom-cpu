@@ -250,8 +250,8 @@ string(
     "soc[.]lint[.]|arty_cache[.]regression$|arty_graphics[.](regression|lcd)$|"
     "arty_cache[.]((bank|ddr)[.])?proof$|arty_graphics[.]proof$|arty_decode[.]proof$|"
     "risc_doom[.]core[.](rd32imd[.])?(programs|random)$|"
-    "risc_doom[.]core[.]rd32imd-arty-ddr[.](programs|random|coverage|proof)$|"
-    "async_fifo[.]proof$|risc_doom[.]fetch[.]depth-5[.]proof$)"
+    "risc_doom[.]core[.]rd32imd-arty-ddr(-btb(64|256))?[.](programs|random|coverage|proof)$|"
+    "async_fifo[.]proof$|risc_doom[.]fetch[.](btb-)?depth-5[.]proof$)"
 )
 add_custom_target(
     check-rtl-ci
@@ -266,6 +266,8 @@ add_custom_target(
         risc-doom-core-sim
         risc-doom-core-rd32imd-sim
         risc-doom-core-rd32imd-arty-ddr-sim
+        risc-doom-core-rd32imd-arty-ddr-btb64-sim
+        risc-doom-core-rd32imd-arty-ddr-btb256-sim
         async-fifo-proof
         arty-cache-bank-proof
         arty-cache-ddr-proof
@@ -273,13 +275,22 @@ add_custom_target(
         arty-decode-proof
         arty-graphics-proof
         risc-doom-fetch-depth-5-proof
+        risc-doom-fetch-btb-depth-5-proof
         risc-doom-core-rd32imd-arty-ddr-proof
+        risc-doom-core-rd32imd-arty-ddr-btb64-proof
+        risc-doom-core-rd32imd-arty-ddr-btb256-proof
     USES_TERMINAL
     VERBATIM
 )
 
 block()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    get_property(btb GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_GAME_CPU}.MICROARCH")
+    list(FILTER btb INCLUDE REGEX "^branch_target_buffer=")
+    if(NOT btb MATCHES "^branch_target_buffer=([0-9]+)$")
+        message(FATAL_ERROR "Missing or invalid branch_target_buffer for ${ARTY_GAME_CPU}")
+    endif()
+    set(btb_entries "${CMAKE_MATCH_1}")
     foreach(config IN ITEMS boot lcd-boot)
         set(target "arty-${config}-logic-estimate")
         add_test(
@@ -288,7 +299,7 @@ block()
                 "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_LIST_DIR}/cmake/check_cached_estimate.py" "${config}"
                 "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_HIERARCHY>"
-                "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_STATS>"
+                "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_STATS>" "${btb_entries}"
         )
         add_dependencies(check-project "${target}")
     endforeach()
@@ -298,6 +309,7 @@ block()
             "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_cached_mutations.py"
             "$<TARGET_PROPERTY:arty-lcd-boot-logic-estimate,DOOM_CPU_ESTIMATE_HIERARCHY>"
             "$<TARGET_PROPERTY:arty-lcd-boot-logic-estimate,DOOM_CPU_ESTIMATE_STATS>"
+            "${btb_entries}"
     )
     get_property(base GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.BASE)
     get_property(final GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.FINAL)
