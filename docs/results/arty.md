@@ -1,5 +1,27 @@
 # Arty A7-100T board results
 
+## DEMO1 on 2026-12-24
+
+### TP1 sprite and plane staging at `6470bfe`
+
+The Arty reached **47.24 FPS headless and 39.67 FPS with LCD output** over 5,025 uninterrupted intervals. The [same FPGA images on December 23](#demo1-on-2026-12-23) measured 44.77 and 38.54 FPS before both firmware changes. Only the combined change was measured on the board. Each output had one verification pass and one timed pass. No one observed the panel.
+
+| Output | FPGA target | Seed | Bitstream | Configuration | Guest | Simulation FPS | Board FPS |
+|---|---|---:|---|---|---|---:|---:|
+| Headless | `arty-a7-100t-game` | 4 | `8e7ce28b723f` | `260dd3a576e6` | `5be3c6612a6b` | 47.13 | 47.24 |
+| LCD classic, fast | `arty-a7-100t-lcd` | 3 | `4a7b193d35ab` | `e0dc59702060` | `4580dd4efc71` | 39.63 | 39.67 |
+
+The [receipts](#read-a-new-run) identify clean tracked sources at packaging (`114a1ec`) and playback (`6470bfe`). Hashes are SHA-256 prefixes. Both images passed the DDR I/O, clock, crossing and configuration frame checks again. The board rates from UART markers were 0.24% and 0.10% above the [simulated rates](arty-games.md#aligned-plane-edges). Only simulation measured individual frame times and deadline misses.
+
+| UTC | Receipt | Output | Mode | Digests checked | Frame numbers read back | Seconds | FPS | Panel |
+|---|---|---|---|---:|---|---:|---:|---|
+| 06:00:45 | `4be066a8eb84` | Headless | Verify | 5,026 | 1, 40, 5026 | 211.360 | 23.77 | — |
+| 06:04:38 | `8fa1f8e61c3c` | Headless | Timed | 0 | 5026 | 106.364 | 47.24 | — |
+| 06:10:39 | `c571774f798e` | LCD | Verify | 5,026 | 1, 40, 5026 | 213.937 | 23.49 | Unknown |
+| 06:15:11 | `b93efe4449a1` | LCD | Timed | 0 | 5026 | 126.684 | 39.67 | Unknown |
+
+Both verification runs matched the native digest stream `45559a1c5a3e` and all three 64,000-byte buffers. Their elapsed times include host checks, two readbacks and acknowledgments between the first and last markers. All four runs matched the final buffer `0d12be0dfcb4`.
+
 ## DEMO1 on 2026-12-23
 
 ### TP1 at `114a1ec`
