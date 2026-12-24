@@ -271,7 +271,7 @@ endforeach()
 string(
     CONCAT rtl_ci_tests
     "^("
-    "soc[.]lint[.]|arty_cache[.]regression$|arty_graphics[.](regression|lcd)$|"
+    "soc[.]lint[.]|arty_cache[.]regression$|arty_graphics[.](regression|plane_lifetime|lcd)$|"
     "arty_cache[.]((bank|ddr)[.])?proof$|arty_graphics[.]proof$|arty_decode[.]proof$|"
     "arty_perf[.]proof$|"
     "risc_doom[.]core[.](rd32imd[.])?(programs|random)$|"

@@ -1,6 +1,8 @@
 #include "../peripheral_test.h"
 #include "Varty_graphics.h"
+#include "Varty_graphics___024root.h"
 #include "texel_pipeline_v1_regs.h"
+#include <array>
 
 namespace
 {
@@ -12,6 +14,7 @@ constexpr unsigned busy = TEXEL_PIPELINE_V1_STATUS_BUSY;
 constexpr unsigned error = TEXEL_PIPELINE_V1_STATUS_ERROR;
 constexpr unsigned span = tp + TEXEL_PIPELINE_V1_REG_SPAN_GO;
 constexpr unsigned column = tp + TEXEL_PIPELINE_V1_REG_COLUMN_GO;
+constexpr unsigned plane = tp + TEXEL_PIPELINE_V1_REG_PLANE_GO;
 
 enum class Reply
 {
@@ -28,11 +31,49 @@ class Graphics
     unsigned cpu_period, gfx_period, cpu_edge = 0, gfx_edge = 1;
     unsigned draws = 0, result = 0;
     Reply pending = Reply::None;
+    unsigned ring = 0, submitted = 0, completed = 0, reused = 0;
+    bool blocked = false, early = false;
+
+    // End each slot's lifetime at setup completion. Pixel commands still
+    // refer to the flat and map, which remain immutable throughout the test.
+    static constexpr unsigned maps = frame + 65536, sine = maps + 34 * 256,
+                              slopes = sine + 10240 * 4, scales = slopes + 800,
+                              angles = scales + 1280, records = angles + 1280,
+                              stride = 64 + 644 + 512,
+                              flats = records + 16 * stride;
+
+    void observe_planes()
+    {
+        const auto &r = *dut.rootp;
+        const auto address = r.arty_graphics__DOT__address;
+        if (r.arty_graphics__DOT__offer && address == plane &&
+            !r.arty_graphics__DOT__take)
+        {
+            check(r.arty_graphics__DOT__with_tp1__DOT__tp1__DOT__queue_level ==
+                      TEXEL_PIPELINE_V1_SETUP_QUEUE_DEPTH,
+                  "plane GO stalled without a full setup queue");
+            blocked = true;
+        }
+        // The first edge word is the first store to each reused record.
+        // Observe acceptance in the graphics domain, after the async FIFO.
+        if (r.arty_graphics__DOT__take && r.arty_graphics__DOT__write &&
+            address >= records && address < flats &&
+            (address - records) % stride == 64 && submitted >= ring)
+        {
+            ++reused;
+            early |= completed <= submitted - ring;
+        }
+        submitted += r.arty_graphics__DOT__with_tp1__DOT__tp1__DOT__enqueue;
+        completed +=
+            r.arty_graphics__DOT__with_tp1__DOT__tp1__DOT__setup__DOT__done;
+    }
 
     void rise(bool cpu, bool gfx)
     {
         if (gfx)
         {
+            if (ring && !dut.gfx_reset)
+                observe_planes();
             draws += dut.sim_draw;
             gfx_edge += gfx_period;
         }
@@ -47,7 +88,8 @@ class Graphics
     // rising edges coincide. A posted reply can overlap the next request.
     bool cycle(bool fault = false)
     {
-        check(cpu_edge < 2'000'000, "graphics test timeout");
+        check(cpu_edge < (ring ? 10'000'000u : 2'000'000u),
+              "graphics test timeout");
         dut.eval();
         while (gfx_edge < cpu_edge)
             rise(false, true);
@@ -278,6 +320,95 @@ class Graphics
     {
     }
 
+    void planes(unsigned count, bool expect_early)
+    {
+        reset();
+        ring = count;
+        constexpr unsigned jobs = 48, rows = 4, words = rows * 320 / 4;
+        static_assert(flats + 8 * 4096 <= frame + 256 * 1024);
+        auto repeat = [](unsigned byte)
+        {
+            return byte * 0x01010101u;
+        };
+        auto texture = [](unsigned job)
+        {
+            return (job + job / 16) % 8;
+        };
+        for (unsigned i = 0; i < 16000; ++i)
+            write(frame + i * 4, repeat(0xcc));
+        for (unsigned map = 0; map < 34; ++map)
+            for (unsigned i = 0; i < 256; i += 4)
+                write(maps + 256 * map + i,
+                      repeat(1 + map * 8 + i % 8) + 0x03020100u);
+        for (unsigned i = 0; i < 10240; ++i)
+            write(sine + i * 4, 0);
+        for (unsigned i = 0; i < 320; ++i)
+        {
+            if (i < 200)
+                write(slopes + 4 * i, 65536);
+            write(scales + 4 * i, 65536);
+            write(angles + 4 * i, 0);
+        }
+        for (unsigned i = 0; i < 8 * 4096; i += 4)
+            write(flats + i, repeat(i / 4096));
+
+        // Each plane covers four different rows. Post the entire stream
+        // without draining setup, as arty_plane does across ring wraps.
+        for (unsigned j = 0; j < jobs; ++j)
+        {
+            const unsigned slot = records + (j % ring) * stride;
+            const unsigned edges = slot + 64, lights = edges + 644;
+            std::array<uint8_t, 644> limits;
+            limits.fill(0xff);
+            for (unsigned x = 0; x < 320; ++x)
+            {
+                limits[1 + x] = j * rows;
+                limits[323 + x] = j * rows + rows - 1;
+            }
+            for (unsigned i = 0; i < limits.size(); i += 4)
+            {
+                unsigned data = 0;
+                for (unsigned lane = 0; lane < 4; ++lane)
+                    data |= unsigned(limits[i + lane]) << (lane * 8);
+                write(edges + i, data);
+            }
+            for (unsigned i = 0; i < 128; ++i)
+                write(lights + 4 * i, maps + 256 * (j % 24));
+            std::array<unsigned, TEXEL_PIPELINE_V1_PLANE_WORDS> descriptor{};
+            descriptor[TEXEL_PIPELINE_V1_PLANE_FRAMEBUFFER] = frame;
+            descriptor[TEXEL_PIPELINE_V1_PLANE_SOURCE] =
+                flats + 4096 * texture(j);
+            descriptor[TEXEL_PIPELINE_V1_PLANE_TOP] = edges + 1;
+            descriptor[TEXEL_PIPELINE_V1_PLANE_BOTTOM] = edges + 323;
+            descriptor[TEXEL_PIPELINE_V1_PLANE_RANGE] =
+                319u << TEXEL_PIPELINE_V1_PLANE_MAXX_SHIFT;
+            descriptor[TEXEL_PIPELINE_V1_PLANE_HEIGHT] = (j + 1) << 20;
+            descriptor[TEXEL_PIPELINE_V1_PLANE_YSLOPE] = slopes;
+            descriptor[TEXEL_PIPELINE_V1_PLANE_DISTSCALE] = scales;
+            descriptor[TEXEL_PIPELINE_V1_PLANE_XTOVIEWANGLE] = angles;
+            descriptor[TEXEL_PIPELINE_V1_PLANE_FINESINE] = sine;
+            descriptor[TEXEL_PIPELINE_V1_PLANE_LIGHT] = lights;
+            for (unsigned i = 0; i < descriptor.size(); ++i)
+                write(slot + 4 * i, descriptor[i]);
+            write(plane, slot);
+        }
+        fence();
+        check(blocked && submitted == jobs && completed == jobs &&
+                  reused == jobs - ring && draws == jobs * words,
+              "plane stream failed to exercise backpressure and reuse");
+        unsigned wrong = 0;
+        for (unsigned i = 0; i < 16000; ++i)
+        {
+            const unsigned j = i / words;
+            const unsigned color =
+                j < jobs ? 1 + (j % 24) * 8 + texture(j) : 0xcc;
+            wrong += read(frame + 4 * i) != repeat(color);
+        }
+        check(early == expect_early && (wrong != 0) == expect_early,
+              "unexpected plane reuse or framebuffer mismatch");
+        dut.final();
+    }
+
     void run()
     {
         reset();
@@ -291,8 +422,19 @@ class Graphics
 };
 } // namespace
 
-int main()
+int main(int argc, char **argv)
 {
+    if (argc == 2 && std::string_view(argv[1]) == "planes")
+    {
+        constexpr unsigned capacity = TEXEL_PIPELINE_V1_SETUP_QUEUE_DEPTH + 1;
+        Graphics(5, 13).planes(16, false);
+        Graphics(5, 13).planes(capacity + 1, false);
+        // A ring as small as the queue plus the active job must expose
+        // a premature overwrite and an incorrect image in this stream.
+        Graphics(5, 13).planes(capacity, true);
+        return 0;
+    }
+    check(argc == 1, "unknown graphics test");
     Graphics(5, 13).run(); // 65 MHz CPU, 25 MHz graphics.
     Graphics(11, 3).run();
 }
