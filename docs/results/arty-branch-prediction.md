@@ -2,6 +2,8 @@
 
 **The game images use 64 entries.** At 65 MHz the change reduced mean frame time in simulation by 9.22% headless and 3.62% with LCD output. The 256-entry predictor saved another 0.29 ms headless and 0.12 ms on LCD in simulation. It needed one more RAMB36 per image and missed 65 MHz on all four headless placements. The core knob defaults to zero.
 
+The [Arty runs](arty.md#tp1-branch-prediction-at-daac590) measured 52.06 FPS headless and 41.15 FPS with LCD output. Both verification passes matched all 5,026 native frame digests.
+
 ## Full DEMO1 simulation
 
 Each replay checked all 5,026 native digests. The final parallel target check and the earlier decode sum produced byte-identical per-frame CSVs at both sizes for each output. The 64-entry short runs reproduced the first 256 records exactly. Measurements exclude startup and frame 1. UART clocks and retired instructions determine CPI. Headless frame times come from UART markers. LCD frame times come from SPI completions. A late interval exceeds 1/35 second. The intervals for frames 4,001–4,100 come from the same continuous run.
@@ -63,7 +65,7 @@ The separate 40-frame headless simulation measures 39 UART intervals. Every run 
 | 256 | Hit or taken | Last outcome | 34,754,548 | 13,424,805 | 2.588831 | 13.710 |
 | 256 | Hit or taken | Two-bit saturating | 34,648,463 | 13,424,928 | 2.580905 | 13.668 |
 
-The 64-entry table saved 8.52% of clocks. The 256-entry table saved 10.03%. At fixed cycle counts the corresponding break-even CPU rates are 59.47 and 58.48 MHz against the 65 MHz baseline. This calculation describes the opening scene only. Changing a physical clock would also change peripheral stalls. All routes still had to meet 65 MHz.
+The 64-entry table saved 8.51% of clocks. The 256-entry table saved 10.03%. At fixed cycle counts the corresponding break-even CPU rates are 59.47 and 58.48 MHz against the 65 MHz baseline. This calculation describes the opening scene only. Changing a physical clock would also change peripheral stalls. All routes still had to meet 65 MHz.
 
 Allocating only on a hit or a taken transfer increased the number of conditional direction mistakes from 197,248 to 235,198 at 64 entries. A two-bit counter initialized weakly taken on allocation reduced that to 222,079. At 256 entries the corresponding counts were 134,582, 179,609 and 162,417. The simplest policy won at both sizes.
 

@@ -2,6 +2,26 @@
 
 ## DEMO1 on 2026-12-24
 
+### TP1 branch prediction at `daac590`
+
+The 64-entry predictor reached **52.06 FPS headless and 41.15 FPS with LCD output** on the Arty. Compared with the [same guests without the predictor](#tp1-sprite-and-plane-staging-at-6470bfe), the 5,025 uninterrupted intervals took 9.84 seconds less headless (9.25%) and 4.56 seconds less with LCD output (3.60%). The CPU ran at 65 MHz in both builds.
+
+| Output | FPGA target | Seed | Bitstream | Configuration | Guest | Simulation FPS | Board FPS |
+|---|---|---:|---|---|---|---:|---:|
+| Headless | `arty-a7-100t-game` | 3 | `e2581fbb1d60` | `a1d011c9797e` | `5be3c6612a6b` | 51.92 | 52.06 |
+| LCD classic, fast | `arty-a7-100t-lcd` | 2 | `c99f4e1af988` | `f21e65ec8bab` | `4580dd4efc71` | 41.11 | 41.15 |
+
+Both images passed the DDR I/O, clock, crossing and configuration frame checks. The [predictor comparison](arty-branch-prediction.md) lists all 42 placements, including misses. The [receipts](#read-a-new-run) identify clean tracked sources at packaging and playback. Hashes are SHA-256 prefixes. The board rates use UART markers from one timed pass per image. Only simulation measured individual frame times and deadline misses.
+
+| UTC | Receipt | Output | Mode | Digests checked | Frame numbers read back | Seconds | FPS | Panel |
+|---|---|---|---|---:|---|---:|---:|---|
+| 08:59:47 | `726200fca768` | Headless | Verify | 5,026 | 1, 40, 5026 | 196.674 | 25.55 | — |
+| 09:05:01 | `09bdaa2ffced` | Headless | Timed | 0 | 5026 | 96.525 | 52.06 | — |
+| 09:10:47 | `d758d3ba4a49` | LCD | Verify | 5,026 | 1, 40, 5026 | 199.569 | 25.18 | Unknown |
+| 09:15:15 | `a02daf43e583` | LCD | Timed | 0 | 5026 | 122.124 | 41.15 | Unknown |
+
+Both verification passes matched the native digest stream `45559a1c5a3e` and all three 64,000-byte buffers. Their timings include the host checks and readbacks between markers. All four passes matched the final buffer `0d12be0dfcb4`. No one observed the panel.
+
 ### TP1 sprite and plane staging at `6470bfe`
 
 The Arty reached **47.24 FPS headless and 39.67 FPS with LCD output** over 5,025 uninterrupted intervals. The [same FPGA images on December 23](#demo1-on-2026-12-23) measured 44.77 and 38.54 FPS before both firmware changes. Only the combined change was measured on the board. Each output had one verification pass and one timed pass. No one observed the panel.
