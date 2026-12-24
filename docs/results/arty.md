@@ -2,6 +2,37 @@
 
 ## DEMO1 on 2026-12-24
 
+### TP1 frame counters at `ac574a6`
+
+**The Arty measured 52.075 FPS headless, with 293 of 5,025 intervals over the 35 Hz budget.** The guest sampled the CPU clock counter inside each frame marker. It did no hashing or host round trips during timed playback. This table compares those samples with the independently timed UART stop bits in the [matching Verilator run](arty-frame-counters.md#full-tp1-simulation).
+
+| Headless measurement | Clocks | FPS | Mean ms | p95 ms | p99 ms | Worst ms (frame) | Late |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Arty counter | 6,272,218,628 | 52.075 | 19.203 | 29.111 | 32.932 | 38.124 (4,054) | 293 |
+| Simulation | 6,287,535,200 | 51.948 | 19.250 | 29.178 | 33.032 | 38.215 (4,054) | 299 |
+
+All 293 frames that missed the deadline on hardware also missed in simulation. Six others missed only in simulation. The largest absolute difference for any frame was 0.122 ms at frame 4,246. Frames 4,001–4,100 averaged 24.715 ms on hardware, with 30 misses. Both measurements identified the same five slowest frames in the same order.
+
+The two post-playback reads of the 20,104-byte counter log matched. The log SHA-256 starts with `ba265812043b`. The counter wrapped once. Subtracting each adjacent pair modulo 2³² and summing in a wider accumulator gives 96.495671 seconds. The host timer measured 96.492099 seconds, including USB timing uncertainty.
+
+#### Image and run identities
+
+Both FPGA packages and guests came from a clean `ac574a6` tree. Each image uses the [64-entry predictor and iterative multiplier](arty-frame-counters.md#placement-with-counter-snapshots). Hashes are SHA-256 prefixes. Host FPS uses completed UART markers. The LCD simulation measures completed SPI transfers. The board has no per-frame scanout log, and panel visibility was unobserved.
+
+| Output | FPGA target | Seed | Bitstream | Configuration | Guest | Simulation FPS | Host FPS |
+|---|---|---:|---|---|---|---:|---:|
+| Headless | `arty-a7-100t-game` | 1 | `ed7922b0a754` | `eff3246c5f5d` | `7cdcdd1c6466` | 51.95 | 52.077 |
+| LCD classic, fast | `arty-a7-100t-lcd` | 1 | `f89960d4a768` | `247615d5153e` | `c48825023700` | 41.11 | 41.147 |
+
+Both verification passes matched the native digest stream `45559a1c5a3e` and the three 64,000-byte checkpoints. Their elapsed times include hashing, acknowledgements and readback. Both timed passes checked every marker and the final raw buffer. Receipt times are UTC on December 24.
+
+| UTC | Receipt | Output | Mode | Digests checked | Frame numbers read back | Seconds | Host FPS | Panel |
+|---|---|---|---|---:|---|---:|---:|---|
+| 14:38:50 | `a419c393b15d` | Headless | Verify | 5,026 | 1, 40, 5026 | 194.833 | 25.791 | — |
+| 14:42:40 | `94917ee5be6a` | Headless | Timed | 0 | 5026 | 96.492 | 52.077 | — |
+| 14:48:27 | `707e56dc6542` | LCD | Verify | 5,026 | 1, 40, 5026 | 198.368 | 25.332 | Unknown |
+| 14:52:58 | `59f6d05bb416` | LCD | Timed | 0 | 5026 | 122.124 | 41.147 | Unknown |
+
 ### TP1 branch prediction at `daac590`
 
 The 64-entry predictor reached **52.06 FPS headless and 41.15 FPS with LCD output** on the Arty. Compared with the [same guests without the predictor](#tp1-sprite-and-plane-staging-at-6470bfe), the 5,025 uninterrupted intervals took 9.84 seconds less headless (9.25%) and 4.56 seconds less with LCD output (3.60%). The CPU ran at 65 MHz in both builds.
