@@ -91,6 +91,8 @@ The focused Verilator run preloads DDR and checks three successive TP1 frames ov
 
 ### Time TP1 frames in simulation
 
+The [frame-time comparison](../results/arty-frame-time.md) tracks the original and selected guests, FPGA placements and board measurements.
+
 Use the [Doom inputs](../../README.md#benchmark-doom-drawing-directly-to-sram) and the default preset. Each target runs the cached Arty SoC in Verilator. The baseline full replays took about 48 minutes headless and 60 minutes with LCD on the development Mac. Host speed affects the wait, while the reported frame times use simulated clocks.
 
 ```sh

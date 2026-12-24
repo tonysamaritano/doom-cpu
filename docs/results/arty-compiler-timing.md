@@ -1,6 +1,8 @@
 # Scheduling for the Arty core
 
-**Test an Arty-only tuning model with a load latency of five and a misprediction penalty of six.** This saved 39,630,490 clocks (0.63%) and brought 15 more frames under budget in headless DEMO1 simulation. Keep the one-cycle-memory profiles on the generic model. Before adopting it, repeat both full TP1 replays, compare a second workload and verify the generic guest binaries remain byte-identical.
+**Test a separate Arty scheduling model.** Raising load latency to three, four or five with a six-clock branch penalty saved 0.41–0.63% in headless DEMO1 simulation. No trial introduced a new late frame. Five saved the most clocks here, but four was slower than three overall and slower than the control in 35 intervals. Three and five improved every interval. Each binary also moved code and data. [Layout alone can affect timing](arty-frame-counters.md#what-the-measurement-costs).
+
+Compare all three settings on a second workload and repeat both full TP1 replays before choosing one. Keep the one-cycle-memory profiles on the generic model and verify their binaries remain byte-identical.
 
 ## What a dependent instruction costs
 

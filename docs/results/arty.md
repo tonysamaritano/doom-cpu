@@ -1,5 +1,7 @@
 # Arty A7-100T board results
 
+See the [frame-time comparison](arty-frame-time.md) for the full simulation results, rejected designs and links to all Arty measurements.
+
 ## DEMO1 on 2026-12-24
 
 ### TP1 frame counters at `ac574a6`
