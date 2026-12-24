@@ -169,6 +169,8 @@ With the same cache sizes, simulated TP1 frames 2–40 took 39,427,143 clocks an
 
 ### CPU-only comparison
 
+These board timings are historical. The current CPU-only guest (`4e5c0ca15910`) shares the revised DEMO1 copy and fill routines. It passed the full functional replay. Its board frame rate remains unmeasured.
+
 The same early-load bitstream (`f9fe60fee00c`) ran the scratch-stack software guest (`3a538ebdcd5d`) with TP1 idle. All 5,026 native digests and all bytes at frames 1, 40 and 5,026 matched. The separate timed run took 172.041 s over 5,025 intervals, or 34.24 ms per frame and **29.21 FPS**. With TP1, the board delivered **44.77 FPS**, a 53.3% throughput gain that saved 11.90 ms per frame. These averages include rendering and game logic. They do not measure how often an individual frame exceeds the 28.57 ms budget.
 
 ## LCD playback

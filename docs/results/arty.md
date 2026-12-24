@@ -1,6 +1,6 @@
 # Arty A7-100T board results
 
-See the [frame-time comparison](arty-frame-time.md) for the full simulation results, rejected designs and links to all Arty measurements.
+The [TP1 software comparison](arty-demo1-software.md) reports newer simulations with the same synthesized hardware. The board measurements below belong to the guest versions listed in each entry. See the [frame-time comparison](arty-frame-time.md) for earlier design choices and measurements.
 
 ## DEMO1 on 2026-12-24
 
