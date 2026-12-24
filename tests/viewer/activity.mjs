@@ -27,7 +27,8 @@ assert.ok(Math.abs((front.poly[0][0] + front.poly[0][2]) / 2 - 0.34) < 1e-9);
 // Stage partition: a register belongs to the stage it feeds, and logic to the
 // stage whose register it computes. A gate shared at equal depth stays neutral.
 {
-  const { pipelineStages, pipelineOccupancy, OTHER } = await import("../../tools/film/stages.mjs");
+  const { chipCorePrefix, pipelineStages, pipelineOccupancy, OTHER } =
+    await import("../../tools/film/stages.mjs");
   const cells = [
     ["f0", "DFF_X1"],
     ["g1", "NAND2_X1"],
@@ -67,6 +68,17 @@ assert.ok(Math.abs((front.poly[0][0] + front.poly[0][2]) / 2 - 0.34) < 1e-9);
   // g1 feeds ID/EX, so it is decode logic; g2 feeds EX/MEM and, through g1, ID/EX.
   assert.deepEqual([...stages.cells], [1, 1, 2, 2, 3]);
   assert.deepEqual([...stages.nets], [1, 1, 2, 2, 3]);
+  for (const prefix of ["soc.core.", "soc.processor.core."]) {
+    const chip = {
+      cells,
+      nets: nets.map(([name, ...rest]) => [prefix + name, ...rest]),
+      terminals: new Map([...terminals].map(([name, ends]) => [prefix + name, ends])),
+    };
+    assert.equal(chipCorePrefix(chip), prefix);
+    const grouped = pipelineStages(chip);
+    assert.deepEqual(grouped.cells, stages.cells);
+    assert.deepEqual(grouped.nets, stages.nets);
+  }
   const sharedCells = [...cells, ["g3", "INV_X1", 5, 0, 1, 1.4]];
   const sharedNets = [...nets, ["_3_", false, [], []]];
   const sharedTerminals = new Map([

@@ -58,6 +58,27 @@ Build `pong-sim` before running `ctest --preset default -R pong`. The suite cove
 
 For physical changes, build `pong-nangate45`. Check `openroad-verify.log` and `drc.rpt` in its target directory. The build requires complete routing, zero detailed-router violations, valid placement, and connected supply grids. The viewer ZIP contains one DEF and two LEFs.
 
+## Arty A7-100T and xc7
+
+Start with the [SoC map and clock domains](docs/architecture/arty-a7-soc.md). The default preset supports these checks without a board.
+
+| Target | What it checks |
+|---|---|
+| `check-rtl-ci` | Base and Arty CPU regressions, cache and graphics simulation, SoC and chip lint, FIFO, cache, graphics, address decode, fetch and core proofs. No submodules or Docker. |
+| `check-arty-ci` | Both board lints, boot handshake, data accesses, headless and LCD address boundaries, LCD bars, both reset controls and both generic memory checks. Requires the LLVM fork and the pinned DDR sources. |
+| `check-host` | UART and receipt handling using host fixtures, alongside the other host suites. |
+| `arty-boot-logic-estimate`, `arty-lcd-boot-logic-estimate` | Generic Yosys logic around the [cached system memories](docs/architecture/arty-a7-soc.md#portable-memory-boundary). Run `ctest --preset default -R '^synthesis[.]cached[.]'` after building both. These use the linked boot ROM and require LLVM. |
+| `benchmark-arty-demo1-tp1` | TP1 clocks and retirement for frames 2–40. Compare both totals before drawing conclusions from a frequency change. |
+| `check-arty-lcd-demo1` | Three DEMO1 digests and all 57,600 first-frame pixels decoded at SPI pins. Both game targets need the [Doom inputs](docs/architecture/arty-a7-demo1.md#reproduce-without-hardware). |
+
+The [cached hardware map](cmake/designs/ArtyGameMap.cmake) and [port definitions](cmake/designs/CachedWindows.cmake) generate `cached_windows.vh`. Register cached hardware with `doom_cpu_add_soc_hardware` and attach firmware with `doom_cpu_add_soc_view` in the [SoC manifest](cmake/designs/ArtyGameSoc.cmake). Use a slice for a linker allocation and an alias for a different name for the same bytes. The generic interpreter only accepts local memory systems.
+
+The root [bitstream declarations](CMakeLists.txt) select placement seeds and clocks per image. `arty-game-synth` and `arty-lcd-synth` produce the two game netlists. Build `arty-a7-100t-game` for headless or `arty-a7-100t-lcd` for the panel. Bring-up targets include `arty-a7-100t-lights`, `arty-a7-100t`, `arty-a7-100t-pixels`, `arty-a7-100t-tp1` and `arty-a7-100t-ddr3`. The [xc7 flow](cmake/flows/Xc7.cmake) runs Yosys and openXC7, combines the [base, DDR and optional LCD constraints](cmake/platforms/arty-a7/), checks DDR I/O placement, then verifies timing, crossings and decoded configuration frames. Keep platform primitives out of portable IP.
+
+For game images require CPU 65, DDR controller 83⅓ and graphics 25 MHz. Inspect `route.json` and `route.log` under the target directory. Change `SEED` on the specific bitstream declaration to compare placements of the same netlist. Record misses as well as passes. Keep clock requirements and crossing checks intact. An xc7 area estimate cannot establish routed timing.
+
+Consult the [board results ledger](docs/results/arty.md) before comparing runs. Match the configuration digest, guest digest and mode. Preserve hardware archives before replacing old builds. The [loader](tools/arty/bringup.py) programs volatile FPGA SRAM and can overwrite DDR. Run it only with the operator's approval. Use `--ask-panel` for a human observation. A UART verification cannot establish panel visibility.
+
 ## Offline inputs and Docker
 
 The Nangate45 targets verify cached assets on demand. To seed the cache from a local mirror, configure with `-DDOOM_CPU_NANGATE45_SOURCE_DIR=/path/to/nangate45`; use the upstream `lib/` and `lef/` layout.
@@ -84,6 +105,8 @@ Target programs live in `firmware/examples/`, and test-only programs and UART ex
 Build `rd32-interpreter` for the functional runner and a firmware target such as `hello-world-c` for its ELF and raw ROM. The interpreter derives its board map and M gate from the resolved SoC profiles. `check-firmware` builds and runs the fast suite. `ctest --preset default -L '^firmware$'` replays its prebuilt ROMs. `check-rtl-firmware` exercises the Verilator runners and hardware timing. Declare public images in [firmware/Images.cmake](firmware/Images.cmake) and test images in [tests/firmware/Images.cmake](tests/firmware/Images.cmake) with `doom_cpu_add_firmware_image`. Each declaration owns the profile, startup, sources, link libraries and optional UART expectation. Keep application images independent of the simulator and of regression images. Keep public libc calls in integration tests compiled with the relevant builtin disabled when checking the linked implementation.
 
 ## SoC composition
+
+The [CPU boundary](rtl/soc/risc_doom_system.v) owns the system core binding, address comparisons and early fault classification. Its port list stays fixed. The [local adapter](rtl/soc/risc_doom_soc.v) and [cached adapter](rtl/soc/arty_game_soc.v) own acceptance, response ordering and devices. Keep board clocks, PHY and pins outside this boundary.
 
 The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile with memory and peripheral instances. `rd32i-base` selects the RD32I core, 16 KiB of data SRAM at `0x10000000`, and `uart0` at `0x40000000` (eight bytes). Board pins belong to the board wrapper. Process assets belong to the physical platform.
 

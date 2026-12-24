@@ -102,7 +102,7 @@ add_custom_target(
     VERBATIM
 )
 
-include("${CMAKE_CURRENT_LIST_DIR}/rtl/ArtyE1M1Tests.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/rtl/ArtyGameTests.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/Ddr3Tests.cmake")
 add_custom_target(
     check-arty-a7-ddr3
@@ -221,8 +221,63 @@ set_tests_properties(
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 
+# The ordinary SoC lint tests use the register headers generated at configure
+# time. Neither a guest toolchain nor a physical platform is needed here.
+string(
+    CONCAT rtl_ci_tests
+    "^("
+    "soc[.]lint[.]|arty_cache[.]regression$|arty_graphics[.](regression|lcd)$|"
+    "arty_cache[.]((bank|ddr)[.])?proof$|arty_graphics[.]proof$|arty_decode[.]proof$|"
+    "risc_doom[.]core[.](rd32imd[.])?(programs|random)$|"
+    "risc_doom[.]core[.]rd32imd-arty-ddr[.](programs|random|coverage|proof)$|"
+    "async_fifo[.]proof$|risc_doom[.]fetch[.]depth-5[.]proof$)"
+)
+add_custom_target(
+    check-rtl-ci
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -R "${rtl_ci_tests}"
+    DEPENDS
+        verilator
+        arty-cache-sim
+        arty-graphics-sim
+        arty-graphics-lcd-sim
+        risc-doom-core-sim
+        risc-doom-core-rd32imd-sim
+        risc-doom-core-rd32imd-arty-ddr-sim
+        async-fifo-proof
+        arty-cache-bank-proof
+        arty-cache-ddr-proof
+        arty-cache-proof
+        arty-decode-proof
+        arty-graphics-proof
+        risc-doom-fetch-depth-5-proof
+        risc-doom-core-rd32imd-arty-ddr-proof
+    USES_TERMINAL
+    VERBATIM
+)
+
 block()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    foreach(config IN ITEMS boot lcd-boot)
+        set(target "arty-${config}-logic-estimate")
+        add_test(
+            NAME synthesis.cached.${config}
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_LIST_DIR}/cmake/check_cached_estimate.py" "${config}"
+                "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_HIERARCHY>"
+                "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_STATS>"
+        )
+        add_dependencies(check-project "${target}")
+    endforeach()
+    add_test(
+        NAME synthesis.cached.reject
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_cached_mutations.py"
+            "$<TARGET_PROPERTY:arty-lcd-boot-logic-estimate,DOOM_CPU_ESTIMATE_HIERARCHY>"
+            "$<TARGET_PROPERTY:arty-lcd-boot-logic-estimate,DOOM_CPU_ESTIMATE_STATS>"
+    )
     get_property(base GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.BASE)
     get_property(final GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.FINAL)
     set(reference "risc-doom-core-${base}-xc7-estimate-synth")
@@ -270,7 +325,7 @@ string(
     CONCAT host_tests
     "^("
     "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
-    "arty_a7[.](rom|packaging|pixels_host)$|arty_(e1m1|demo1)[.]host$|ddr3_host[.]|texel_pipeline[.]register_map|"
+    "arty_a7[.](rom|packaging|pixels_host|results)$|arty_(game|demo1)[.]host$|ddr3_host[.]|texel_pipeline[.]register_map|"
     "synthesis[.]memory_macro[.]|"
     "physical[.]|toolchain[.]configure-recovery|viewer[.])"
 )

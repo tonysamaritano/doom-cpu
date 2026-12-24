@@ -196,21 +196,32 @@ list(REMOVE_ITEM doomgeneric_tp1_sources ${tp1_inputs})
 list(APPEND doomgeneric_tp1_sources ${tp1_outputs} "${CMAKE_CURRENT_LIST_DIR}/doom_tp1.c")
 
 # Arty runs the engine in DDR. Only the graphics aperture is visible to TP1.
-set(e1m1_inputs
+# This is the final renderer for E1M1. Its r_data.c path appears in the
+# guest image. DEMO1 patches this source again in its own directory.
+set(e1m1_prepared "${prepared}/arty-e1m1")
+set(arty_game_inputs
     "${tp1_prepared}/r_data.c"
     "${tp1_prepared}/r_draw.c"
     "${tp1_prepared}/r_plane.c"
     "${tp1_prepared}/r_segs.c"
 )
 doomgeneric_patch_renderer(
-    e1m1_outputs
-    "${prepared}/arty-e1m1"
-    "${patches}/arty-e1m1.patch"
-    ${e1m1_inputs}
+    arty_game_outputs
+    "${e1m1_prepared}"
+    "${patches}/arty-game.patch"
+    ${arty_game_inputs}
 )
-set(doomgeneric_e1m1_sources ${doomgeneric_tp1_sources})
-list(REMOVE_ITEM doomgeneric_e1m1_sources ${e1m1_inputs} "${CMAKE_CURRENT_LIST_DIR}/doom_tp1.c")
-list(APPEND doomgeneric_e1m1_sources ${e1m1_outputs} "${CMAKE_CURRENT_LIST_DIR}/e1m1_tp1.c")
+set(doomgeneric_arty_game_sources ${doomgeneric_tp1_sources})
+list(
+    REMOVE_ITEM doomgeneric_arty_game_sources
+    ${arty_game_inputs}
+    "${CMAKE_CURRENT_LIST_DIR}/doom_tp1.c"
+)
+list(
+    APPEND doomgeneric_arty_game_sources
+    ${arty_game_outputs}
+    "${CMAKE_CURRENT_LIST_DIR}/arty_tp1.c"
+)
 
 # Keep the 40-frame benchmarks and E1M1 on their original source sets.
 # Full DEMO1 reaches sprite and composite edges beyond that prefix.
@@ -236,17 +247,17 @@ doomgeneric_patch_renderer(
     "${demo1_dir}/r_things.c"
 )
 doomgeneric_patch_source(
-    "${prepared}/arty-e1m1/r_data.c"
+    "${e1m1_prepared}/r_data.c"
     "${patches}/demo1-composite.patch"
     "${demo1_dir}/tp1/r_data.c"
 )
 doomgeneric_patch_source(
-    "${prepared}/arty-e1m1/r_plane.c"
+    "${e1m1_prepared}/r_plane.c"
     "${patches}/demo1-planes.patch"
     "${demo1_dir}/tp1/r_plane.c"
 )
 doomgeneric_patch_source(
-    "${prepared}/arty-e1m1/r_segs.c"
+    "${e1m1_prepared}/r_segs.c"
     "${patches}/demo1-short-walls.patch"
     "${demo1_dir}/tp1/r_segs.c"
 )

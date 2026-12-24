@@ -2,12 +2,12 @@
 
 from datetime import datetime, timezone
 import hashlib
-import json
 import struct
 import time
 
-import e1m1
+import game
 import pixels
+import results
 
 
 TICS = 5026
@@ -33,8 +33,8 @@ def references(directory, frames):
 
 
 def read_frame(port, out, number, expected, failure=None):
-    e1m1.send(port, b"r")
-    frame = e1m1.receive(port, pixels.PIXELS, f"Frame {number} readback")
+    game.send(port, b"r")
+    frame = game.receive(port, pixels.PIXELS, f"Frame {number} readback")
     if expected is not None and frame != expected:
         offset = next(i for i, (a, b) in enumerate(zip(frame, expected)) if a != b)
         y, x = divmod(offset, pixels.WIDTH)
@@ -48,12 +48,12 @@ def read_frame(port, out, number, expected, failure=None):
 
 
 def playback(port, out, frames, timed, digests, snapshots, prefix):
-    e1m1.expect(port, b"DEMO1\n", "Guest")
-    e1m1.send(port, prefix + struct.pack("<cH", b"T" if timed else b"V", frames))
+    game.expect(port, b"DEMO1\n", "Guest")
+    game.send(port, prefix + struct.pack("<cH", b"T" if timed else b"V", frames))
     checked = bytearray()
     raw_frames = {}
     for number in range(1, frames + 1):
-        e1m1.expect(port, struct.pack("<cH", b"F", number), f"Frame {number}")
+        game.expect(port, struct.pack("<cH", b"F", number), f"Frame {number}")
         if timed:
             # Measure complete marker to complete marker. Only the guest
             # transmits during these intervals. There is no host pacing.
@@ -64,7 +64,7 @@ def playback(port, out, frames, timed, digests, snapshots, prefix):
                 if elapsed <= 0:
                     raise RuntimeError("Nonpositive DEMO1 playback interval")
         else:
-            raw = e1m1.receive(port, 4, f"Frame {number} digest")
+            raw = game.receive(port, 4, f"Frame {number} digest")
             actual = int.from_bytes(raw, "little")
             expected = digests[number - 1]
             if actual != expected:
@@ -79,14 +79,14 @@ def playback(port, out, frames, timed, digests, snapshots, prefix):
             checked.extend(raw)
             if number in CHECKPOINTS:
                 raw_frames[number] = read_frame(port, out, number, snapshots[number])
-            e1m1.send(port, b".")
+            game.send(port, b".")
         if number % 250 == 0:
             print(f"DEMO1 frame {number:,} of {frames:,}", flush=True)
 
-    e1m1.expect(port, DONE, "Playback completion")
+    game.expect(port, DONE, "Playback completion")
     raw_frames[frames] = read_frame(port, out, frames, snapshots[frames])
-    e1m1.send(port, b"?")
-    e1m1.expect(port, DONE, "End of framebuffer")
+    game.send(port, b"?")
+    game.expect(port, DONE, "End of framebuffer")
 
     summary = {
         "frames": frames,
@@ -101,7 +101,19 @@ def playback(port, out, frames, timed, digests, snapshots, prefix):
     return summary, raw_frames
 
 
-def run(port, image, reference, out, *, timed=False, frames=TICS, lcd_mode=None, lcd_speed=None):
+def run(
+    port,
+    image,
+    reference,
+    out,
+    *,
+    hardware=None,
+    ask_panel=False,
+    timed=False,
+    frames=TICS,
+    lcd_mode=None,
+    lcd_speed=None,
+):
     """Upload the DDR guest and record one verified or timed DEMO1 run."""
     if frames not in (40, TICS):
         raise ValueError(f"DEMO1 supports 40 or {TICS} frames")
@@ -114,51 +126,51 @@ def run(port, image, reference, out, *, timed=False, frames=TICS, lcd_mode=None,
         print(f"LCD window {lcd_mode}, SPI speed {lcd_speed}", flush=True)
     digests, snapshots = references(reference, frames)
     data = image.read_bytes()
-    if not 0 < len(data) <= e1m1.MAX_BYTES:
-        raise ValueError(f"Image size must be 1 to {e1m1.MAX_BYTES} bytes")
+    if not 0 < len(data) <= game.MAX_BYTES:
+        raise ValueError(f"Image size must be 1 to {game.MAX_BYTES} bytes")
     payload = data + bytes(-len(data) % 4)
     digest = pixels.digest(payload)
     mode = "timed" if timed else "verify"
     out = out / (mode if frames == TICS else f"{mode}-{frames}")
-    old_timeout = port.timeout
-    try:
-        time.sleep(0.25)
-        port.reset_input_buffer()
-        e1m1.wait_for_boot(port)
-        port.timeout = 5
-        print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
-        start = time.monotonic()
-        e1m1.upload(port, payload, digest)
-        load_seconds = time.monotonic() - start
-        print(f"DDR verified ({digest:08x}). Starting DEMO1 {mode}, {frames:,} frames", flush=True)
-        port.timeout = 30
-        report, raw_frames = playback(port, out, frames, timed, digests, snapshots, prefix)
-    finally:
-        port.timeout = old_timeout
+    with results.Run(out, hardware, ask_panel=ask_panel) as run:
+        run.metadata.update(image=image.name, image_sha256=hashlib.sha256(data).hexdigest())
+        old_timeout = port.timeout
+        try:
+            time.sleep(0.25)
+            port.reset_input_buffer()
+            game.wait_for_boot(port)
+            port.timeout = 5
+            print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
+            start = time.monotonic()
+            game.upload(port, payload, digest)
+            load_seconds = time.monotonic() - start
+            print(
+                f"DDR verified ({digest:08x}). Starting DEMO1 {mode}, {frames:,} frames", flush=True
+            )
+            port.timeout = 30
+            report, raw_frames = playback(port, run.path, frames, timed, digests, snapshots, prefix)
+        finally:
+            port.timeout = old_timeout
 
-    report.update(
-        utc=datetime.now(timezone.utc).isoformat(),
-        uart=port.name,
-        baud=port.baudrate,
-        mode=mode,
-        image=image.name,
-        image_bytes=len(data),
-        image_sha256=hashlib.sha256(data).hexdigest(),
-        padded_word_digest=f"{digest:08x}",
-        load_and_verify_s=load_seconds,
-        width=pixels.WIDTH,
-        height=pixels.HEIGHT,
-    )
-    if prefix:
-        report.update(lcd_mode=lcd_mode, lcd_speed=lcd_speed)
-    out.mkdir(parents=True, exist_ok=True)
-    for number, raw in raw_frames.items():
-        name = "frame.idx" if number == frames else f"frame-{number}.idx"
-        (out / name).write_bytes(raw)
-    receipt = out / "receipt.json"
-    temp = receipt.with_suffix(".tmp")
-    temp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    temp.replace(receipt)
+        report.update(
+            utc=datetime.now(timezone.utc).isoformat(),
+            uart=port.name,
+            baud=port.baudrate,
+            mode=mode,
+            image_bytes=len(data),
+            padded_word_digest=f"{digest:08x}",
+            load_and_verify_s=load_seconds,
+            width=pixels.WIDTH,
+            height=pixels.HEIGHT,
+        )
+        if prefix:
+            report.update(lcd_mode=lcd_mode, lcd_speed=lcd_speed)
+        files = {}
+        for number, raw in raw_frames.items():
+            name = "frame.idx" if number == frames else f"frame-{number}.idx"
+            files[name] = raw
+        run.publish(report, files)
+    receipt = run.path / "result.json"
     if timed:
         print(f"{frames - 1:,} intervals in {report['elapsed_s']:.3f} s, {report['fps']:.3f} fps")
     else:

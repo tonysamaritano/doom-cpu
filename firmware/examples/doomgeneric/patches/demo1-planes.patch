@@ -12,6 +12,6 @@
 +                .source = (uintptr_t)demo1_flat(lumpnum),
                  .top = (uintptr_t)pl->top,
 @@ -456,3 +457,2 @@
-             e1m1_plane(&plane);
+             arty_plane(&plane);
 -            W_ReleaseLumpNum(lumpnum);
              continue;

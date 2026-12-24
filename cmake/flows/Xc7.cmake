@@ -29,25 +29,7 @@ function(doom_cpu_add_xc7_synthesis target)
     endif()
     doom_cpu_resolve_design("${SYNTH_DESIGN}" "${SYNTH_CONFIG}" design)
     set(out "${PROJECT_BINARY_DIR}/targets/${target}")
-    doom_cpu_prepare_yosys_sources("${out}" design)
-    if(SYNTH_ROM)
-        get_target_property(profile ${SYNTH_ROM} DOOM_CPU_CONFIG)
-        if(NOT profile STREQUAL design_ROM_PROFILE)
-            message(FATAL_ERROR "${SYNTH_ROM} targets ${profile}, expected ${design_ROM_PROFILE}")
-        endif()
-        get_target_property(mem ${SYNTH_ROM} DOOM_CPU_MEM)
-        list(
-            APPEND prepare_inputs
-            COMMAND
-            "${CMAKE_COMMAND}"
-            -E
-            copy_if_different
-            "${mem}"
-            boot.mem
-        )
-        list(APPEND config_inputs ${SYNTH_ROM} "${mem}")
-        set(rom_output BYPRODUCTS "${out}/boot.mem")
-    endif()
+    doom_cpu_prepare_yosys_sources("${out}" design "${SYNTH_ROM}")
     if(SYNTH_ABC9)
         set(mapping " -abc9")
     endif()
@@ -113,6 +95,7 @@ function(
     ExternalProject_Get_Property(openxc7 SOURCE_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(verify "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/xc7/verify.py")
+    set(package "${PROJECT_SOURCE_DIR}/tools/arty/bitstream.py")
     set(bin "${SOURCE_DIR}/bin")
     set(db "${SOURCE_DIR}/share/nextpnr/external/prjxray-db/artix7")
     set(out "${PROJECT_BINARY_DIR}/targets/${target}")
@@ -132,6 +115,8 @@ function(
     set(placement "")
     if(DEFINED ROUTE_SEED)
         list(APPEND placement --seed "${ROUTE_SEED}")
+    else()
+        set(ROUTE_SEED default)
     endif()
     if(DEFINED ROUTE_TIMING_WEIGHT)
         list(APPEND placement --placer-heap-timingweight "${ROUTE_TIMING_WEIGHT}")
@@ -182,7 +167,7 @@ function(
         VERBATIM
     )
     add_custom_command(
-        OUTPUT "${out}/${target}.bit"
+        OUTPUT "${out}/${target}.bit" "${out}/image.json"
         BYPRODUCTS "${out}/design.frames" "${out}/decoded.frames" ${verify_io}
         COMMAND "${bin}/fasm2frames" --part "${part}" --db-root "${db}" design.fasm design.frames
         COMMAND
@@ -192,6 +177,9 @@ function(
             "${bin}/bitread" --part_file "${db}/${part}/part.yaml" -o decoded.frames
             "${target}.tmp.bit"
         COMMAND "${Python3_EXECUTABLE}" -B "${verify}" ${clock_args}
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${package}" "${target}.tmp.bit" "${target}" "${part}"
+            "${ROUTE_SEED}" "${netlist}"
         COMMAND "${CMAKE_COMMAND}" -E rename "${target}.tmp.bit" "${target}.bit"
         WORKING_DIRECTORY "${out}"
         DEPENDS
@@ -199,9 +187,10 @@ function(
             "${out}/design.fasm"
             "${out}/route.json"
             "${verify}"
+            "${package}"
             ${ROUTE_VERIFY_IO}
             "${SOURCE_DIR}/BUILD-INFO.json"
         VERBATIM
     )
-    add_custom_target(${target} DEPENDS "${out}/${target}.bit")
+    add_custom_target(${target} DEPENDS "${out}/${target}.bit" "${out}/image.json")
 endfunction()

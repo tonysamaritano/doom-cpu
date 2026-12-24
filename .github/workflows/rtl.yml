@@ -1,4 +1,4 @@
-name: CPU regressions
+name: RTL regressions
 
 on:
   workflow_dispatch:
@@ -10,8 +10,13 @@ on:
       - "CMakePresets.json"
       - "cmake/**"
       - "rtl/**"
-      - "tests/Project.cmake"
-      - "tests/rtl/**"
+      - "sim/**"
+      - "tests/**"
+      - "firmware/**"
+      - "src/**"
+      - "tools/**"
+      - ".gitmodules"
+      - "toolchain/llvm-project"
   pull_request:
     branches: [main]
     paths: *inputs
@@ -24,11 +29,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  core:
+  rtl:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 180
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 4
+      CTEST_PARALLEL_LEVEL: 4
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -36,9 +42,57 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bison clang clang-tools ninja-build
-      - run: cmake --preset default
-      - name: Build both CPU profiles with the pinned Verilator
-        run: cmake --build --preset default --target risc-doom-core-sim risc-doom-core-rd32imd-sim
-      - name: Run directed and randomized programs
-        run: ctest --preset default -R '^risc_doom[.]core[.](rd32imd[.])?(programs|random)$'
+          sudo apt-get install -y bison clang clang-tools m4 make ninja-build patch python3
+      - name: Restore pinned Verilator and Yosys installations
+        id: rtl-tools
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with: &rtl-cache
+          path: |
+            build/toolchain/verilator/install
+            build/toolchain/yosys/install
+          key: rtl-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ hashFiles('cmake/Verilator.cmake', 'cmake/Yosys.cmake', 'cmake/Bison.cmake', 'cmake/Flex.cmake', 'cmake/Autoconf.cmake', 'cmake/bison-headers.mk', '.github/workflows/rtl.yml') }}
+      - name: Configure
+        run: |
+          args=()
+          if [[ "${{ steps.rtl-tools.outputs.cache-hit }}" == true ]]; then
+            args+=("-DDOOM_CPU_CACHED_RTL_TOOLS=$PWD/build/toolchain")
+          fi
+          cmake --preset default "${args[@]}"
+      - name: Build pinned RTL tools
+        if: steps.rtl-tools.outputs.cache-hit != 'true'
+        run: cmake --build --preset default --target verilator yosys
+      - name: Save RTL tools before running the regressions
+        if: steps.rtl-tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with: *rtl-cache
+      - run: cmake --build --preset default --target check-rtl-ci
+      - name: Identify guest compiler inputs
+        id: guest
+        run: |
+          echo "llvm=$(git rev-parse HEAD:toolchain/llvm-project)" >> "$GITHUB_OUTPUT"
+          echo "host=$(clang++ --version | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore the RD32I compiler, assembler and linker
+        id: guest-tools
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with: &guest-cache
+          path: |
+            build/toolchain/llvm/bin/clang
+            build/toolchain/llvm/bin/clang-[0-9]*
+            build/toolchain/llvm/bin/llvm-mc
+            build/toolchain/llvm/bin/llvm-objcopy
+            build/toolchain/llvm/bin/lld
+            build/toolchain/llvm/lib/clang
+          key: rd32i-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.guest.outputs.host }}-${{ steps.guest.outputs.llvm }}-${{ hashFiles('cmake/LLVM.cmake', 'CMakePresets.json') }}
+      - name: Build the pinned guest tools
+        if: steps.guest-tools.outputs.cache-hit != 'true'
+        run: |
+          git submodule update --init --depth 1 -- toolchain/llvm-project
+          cmake --build --preset default --target llvm-mc clang llvm-objcopy lld
+      - name: Save guest tools before running the board regressions
+        if: steps.guest-tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with: *guest-cache
+      - name: Run the board regressions
+        run: |
+          cmake --preset default -DDOOM_CPU_CACHED_GUEST_TOOLS=ON
+          cmake --build --preset default --target check-arty-ci

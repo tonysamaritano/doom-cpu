@@ -8,8 +8,12 @@ project(doom_cpu LANGUAGES C CXX)
 set(DOOM_CPU_DOWNLOAD_DIR "${PROJECT_BINARY_DIR}/downloads")
 set(DOOM_CPU_TOOLCHAIN_DIR "${PROJECT_BINARY_DIR}/toolchain")
 
-include(cmake/Verilator.cmake)
-include(cmake/Yosys.cmake)
+if(DOOM_CPU_CACHED_RTL_TOOLS)
+    include(cmake/CachedRtlTools.cmake)
+else()
+    include(cmake/Verilator.cmake)
+    include(cmake/Yosys.cmake)
+endif()
 include(cmake/OpenXC7.cmake)
 include(cmake/LLVM.cmake)
 include(cmake/RD32ILibc.cmake)
@@ -33,11 +37,14 @@ include(cmake/designs/RiscDoomCore.cmake)
 include(cmake/designs/RiscDoomSoc.cmake)
 include(cmake/designs/RiscDoomChip.cmake)
 include(cmake/designs/ArtyA7.cmake)
-include(cmake/designs/ArtyE1M1.cmake)
+include(cmake/designs/ArtyGame.cmake)
 include(cmake/designs/ArtyA7Lights.cmake)
 include(cmake/designs/ArtyA7Ddr3.cmake)
 include(cmake/flows/Simulation.cmake)
 include(tests/rtl/async_fifo/Proof.cmake)
+include(tests/rtl/arty_cache/Proof.cmake)
+include(tests/rtl/arty_decode/Proof.cmake)
+include(tests/rtl/arty_graphics/formal/Proof.cmake)
 include(tests/rtl/risc_doom/core/Proof.cmake)
 include(tests/rtl/risc_doom/fetch/Proof.cmake)
 include(tests/rtl/risc_doom/muldiv/Proof.cmake)
@@ -161,69 +168,69 @@ doom_cpu_add_xc7_synthesis(
     CONFIG rd32imd-arty
     ROM arty-a7-pixels-rom
 )
-doom_cpu_add_fpga_rom(arty-e1m1-rom arty-e1m1-boot rd32imd-arty-boot)
+doom_cpu_add_fpga_rom(arty-game-rom arty-game-boot rd32imd-arty-boot)
 doom_cpu_add_simulation(arty-cache-sim DESIGN arty_cache CONFIG default)
 doom_cpu_add_simulation(arty-graphics-sim DESIGN arty_graphics CONFIG default)
 doom_cpu_add_simulation(arty-graphics-lcd-sim DESIGN arty_graphics CONFIG lcd)
 doom_cpu_add_simulation(
     arty-lcd-game-sim
-    DESIGN arty_e1m1_soc
+    DESIGN arty_game_soc
     CONFIG lcd
-    APP sim/arty_e1m1
-    ROM arty-e1m1-rom
+    APP sim/arty_game
+    ROM arty-game-rom
 )
 doom_cpu_add_simulation(
-    arty-e1m1-sim
-    DESIGN arty_e1m1_soc
+    arty-game-boot-sim
+    DESIGN arty_game_soc
     CONFIG boot
-    APP sim/arty_e1m1
-    ROM arty-e1m1-rom
+    APP sim/arty_game
+    ROM arty-game-rom
 )
 doom_cpu_add_simulation(
-    arty-e1m1-game-sim
-    DESIGN arty_e1m1_soc
+    arty-game-sim
+    DESIGN arty_game_soc
     CONFIG game
-    APP sim/arty_e1m1
-    ROM arty-e1m1-rom
+    APP sim/arty_game
+    ROM arty-game-rom
 )
 doom_cpu_add_simulation(
-    arty-e1m1-small-sim
-    DESIGN arty_e1m1_soc
+    arty-game-small-sim
+    DESIGN arty_game_soc
     CONFIG small
-    APP sim/arty_e1m1
-    ROM arty-e1m1-rom
+    APP sim/arty_game
+    ROM arty-game-rom
 )
 set_property(
-    TARGET arty-e1m1-sim arty-e1m1-game-sim arty-e1m1-small-sim arty-lcd-game-sim
+    TARGET arty-game-boot-sim arty-game-sim arty-game-small-sim arty-lcd-game-sim
     PROPERTY EXCLUDE_FROM_ALL TRUE
 )
 doom_cpu_add_xc7_synthesis(
-    arty-e1m1-synth
-    DESIGN arty_a7_e1m1
+    arty-game-synth
+    DESIGN arty_a7_game
     CONFIG default
-    ROM arty-e1m1-rom
+    ROM arty-game-rom
     ABC9
     PARTITIONS arty_graphics xc7_ddr3
 )
 doom_cpu_add_xc7_synthesis(
-    arty-e1m1-diagnostic-synth
-    DESIGN arty_a7_e1m1
+    arty-game-diagnostic-synth
+    DESIGN arty_a7_game
     CONFIG diagnostic
-    ROM arty-e1m1-rom
+    ROM arty-game-rom
     ABC9
     PARTITIONS arty_graphics xc7_ddr3
 )
 doom_cpu_add_xc7_synthesis(
     arty-lcd-synth
-    DESIGN arty_a7_e1m1
+    DESIGN arty_a7_game
     CONFIG lcd
-    ROM arty-e1m1-rom
+    ROM arty-game-rom
     ABC9
     PARTITIONS arty_graphics xc7_ddr3
 )
 add_dependencies(arty-lcd-synth uberddr3)
-add_dependencies(arty-e1m1-synth uberddr3)
-add_dependencies(arty-e1m1-diagnostic-synth uberddr3)
+add_dependencies(arty-game-synth uberddr3)
+add_dependencies(arty-game-diagnostic-synth uberddr3)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
 doom_cpu_add_simulation(arty-a7-tp1-sim DESIGN arty_a7 CONFIG rd32imd-arty-tp1 ROM arty-a7-tp1-rom)
 doom_cpu_add_xc7_synthesis(
@@ -298,14 +305,14 @@ block()
         ALT_ROUTER_WEIGHTS
     )
     doom_cpu_add_xc7_bitstream(
-        arty-a7-100t-e1m1
-        arty-e1m1-synth
+        arty-a7-100t-game
+        arty-game-synth
         ${board}
         83.333333
-        CLOCKS clk=83.333333 cpu_clk=${ARTY_E1M1_MHZ} gfx_clk=25
+        CLOCKS clk=83.333333 cpu_clk=${ARTY_GAME_MHZ} gfx_clk=25
         EXTRA_XDC cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
         VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
-        SEED 3
+        SEED 4
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS
@@ -315,12 +322,12 @@ block()
         arty-lcd-synth
         ${board}
         83.333333
-        CLOCKS clk=83.333333 cpu_clk=${ARTY_E1M1_MHZ} gfx_clk=25
+        CLOCKS clk=83.333333 cpu_clk=${ARTY_GAME_MHZ} gfx_clk=25
         EXTRA_XDC
             cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
             cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc
         VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
-        SEED 1
+        SEED 3
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS
@@ -342,6 +349,14 @@ include(sim/doom-index-bench/Launch.cmake)
 include(tests/firmware/IndexBenchmark.cmake)
 if(BUILD_TESTING)
     include(tests/firmware/Images.cmake)
+    include(cmake/designs/ArtyResetTest.cmake)
+    doom_cpu_add_simulation(
+        arty-reset-sim
+        DESIGN arty_reset_test
+        CONFIG default
+        APP tests/rtl/arty_reset
+        ROM arty-game-rom
+    )
 endif()
 
 get_property(legacy_images GLOBAL PROPERTY DOOM_CPU_BOOT_COMPAT_IMAGES)
@@ -456,6 +471,18 @@ doom_cpu_add_synthesis(
     CONFIG rd32im-icache
     PLATFORM nangate45
 )
+doom_cpu_add_platform(logic-estimate cmake/platforms/logic-estimate/synth.ys ESTIMATE_ONLY)
+foreach(config IN ITEMS boot lcd-boot)
+    doom_cpu_add_synthesis_estimate(
+        arty-${config}-logic-estimate
+        DESIGN arty_game_soc
+        CONFIG ${config}
+        PLATFORM logic-estimate
+        ROM arty-game-rom
+        HIERARCHY
+    )
+endforeach()
+
 doom_cpu_add_platform(xc7-estimate cmake/platforms/xc7-estimate/synth.ys ESTIMATE_ONLY)
 doom_cpu_add_synthesis_estimate(
     texel-pipeline-v1-xc7-estimate-synth

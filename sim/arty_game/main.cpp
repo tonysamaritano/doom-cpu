@@ -1,0 +1,663 @@
+#include "Varty_game_soc.h"
+#include "pico_lcd.h"
+#include "rom_image.h"
+#include <algorithm>
+#include <array>
+#include <cinttypes>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <numeric>
+#include <string_view>
+#include <vector>
+
+namespace
+{
+constexpr bool simulate_lcd = SIMULATE_LCD;
+constexpr unsigned width = 320, height = 200;
+using Frame = std::array<uint8_t, width * height>;
+using Image = std::vector<uint32_t>;
+using Soc = Varty_game_soc;
+
+// A calibrated controller port with an 11-edge latency and occasional
+// backpressure. Both reads and masked writes retire in acceptance order.
+class Ddr
+{
+    struct Reply
+    {
+        bool valid = false;
+        std::array<uint32_t, 4> data{};
+    };
+    std::array<Reply, 11> pending{};
+    unsigned tail = 0, phase = 0;
+    Image memory = Image(1u << 26);
+
+  public:
+    uint64_t reads = 0, writes = 0;
+
+    void preload(const Image &image)
+    {
+        std::copy(image.begin(), image.end(), memory.begin());
+    }
+
+    bool matches(const Image &image) const
+    {
+        return std::equal(image.begin(), image.end(), memory.begin());
+    }
+
+    bool map_endpoints(uint32_t first) const
+    {
+        return memory.front() == first && memory.back() == 0x2ffffffc;
+    }
+
+    // Sample the registered request and present due replies before mem_clk.
+    void prepare(Soc &soc)
+    {
+        if (soc.mem_reset)
+            pending = {};
+        auto &reply = pending[tail];
+        tail = (tail + 1) % pending.size();
+        soc.rsp_valid = reply.valid;
+        if (reply.valid)
+            for (unsigned i = 0; i < 4; ++i)
+                soc.rsp_data[i] = reply.data[i];
+        soc.req_ready = !soc.mem_reset && (++phase & 31) != 0;
+        reply.valid = soc.req_valid && soc.req_ready;
+        if (!reply.valid)
+            return;
+
+        // The bus address counts 16-byte bursts in a 256 MiB aperture.
+        auto *words = memory.data() + 4 * soc.req_addr;
+        if (!soc.req_write)
+        {
+            std::copy_n(words, 4, reply.data.begin());
+            ++reads;
+        }
+        else
+        {
+            ++writes;
+            for (unsigned lane = 0; lane < 16; ++lane)
+                if ((soc.req_mask >> lane) & 1)
+                {
+                    const uint32_t mask = 0xffu << ((lane % 4) * 8);
+                    auto &word = words[lane / 4];
+                    word = (word & ~mask) | (soc.req_data[lane / 4] & mask);
+                }
+        }
+    }
+};
+
+enum Clock
+{
+    cpu = 1,
+    graphics = 2,
+    memory = 4,
+};
+
+// Time units are 1/CPU_MHZ ns. At 65 MHz one period of this schedule has
+// 39 CPU, 15 graphics and 50 memory edges. Preserve coincident rising edges.
+// Only rising edges clock logic here. A falling edge may share an eval
+// with the next domain unless the same clock must rise twice in a row.
+std::vector<unsigned> clock_schedule()
+{
+    constexpr unsigned c = 1000, g = GFX_DIVIDE * CPU_MHZ, m = 12 * CPU_MHZ;
+    constexpr unsigned repeat = std::lcm(std::lcm(c, g), m);
+    std::vector<unsigned> result;
+    for (unsigned t = 0; t < repeat; ++t)
+    {
+        unsigned edges = (t % c == 0 ? cpu : 0) | (t % g == 0 ? graphics : 0) |
+                         (t % m == 0 ? memory : 0);
+        if (!edges)
+            continue;
+        if (!result.empty() && (edges & result.back()))
+            result.push_back(0);
+        result.push_back(edges);
+    }
+    result.push_back(0);
+    return result;
+}
+
+class Board
+{
+    Soc &soc;
+    PicoLcd panel;
+    const std::vector<unsigned> edges = clock_schedule();
+    size_t index = 0;
+    uint64_t cycles = 0, retired = 0, draws = 0;
+    uint32_t last_pc = 0;
+    bool allow_halt = false;
+    static constexpr unsigned bit = UART_CLKS_PER_BIT;
+
+    void progress() const
+    {
+        std::fprintf(stderr,
+                     "CPU clocks %" PRIu64
+                     ", last PC 0x%08x, DDR reads %" PRIu64 ", writes %" PRIu64
+                     ", TP1 writes %" PRIu64 "\n",
+                     cycles, last_pc, ddr.reads, ddr.writes, draws);
+    }
+
+    [[noreturn]] void fail(const char *reason) const
+    {
+        std::fprintf(stderr, "%s\n", reason);
+        progress();
+        std::exit(1);
+    }
+
+    void tick()
+    {
+        unsigned rising;
+        do
+        {
+            rising = edges[index++];
+            if (index == edges.size())
+                index = 0;
+            if (rising & memory)
+                ddr.prepare(soc);
+            if (rising & graphics)
+                draws += soc.sim_draw;
+            if ((rising & cpu) && soc.retire_valid)
+            {
+                ++retired;
+                last_pc = soc.retire_pc;
+            }
+            soc.clk = (rising & cpu) != 0;
+            soc.gfx_clk = (rising & graphics) != 0;
+            soc.mem_clk = (rising & memory) != 0;
+            soc.eval();
+            if (simulate_lcd && (rising & cpu))
+                if (const char *error =
+                        panel.sample(soc.lcd_cs_n, soc.lcd_clk, soc.lcd_dc,
+                                     soc.lcd_din, soc.lcd_reset_n, soc.lcd_bl))
+                    fail(error);
+        } while (!(rising & cpu));
+        if (soc.halted && !soc.reset && !allow_halt)
+            fail("CPU halted");
+        if (++cycles % 20'000'000 == 0)
+            progress();
+    }
+
+    void run(unsigned count)
+    {
+        while (count--)
+            tick();
+    }
+
+    // End at the midpoint of the stop bit. The receiver may respond
+    // immediately, before a whole stop bit has elapsed.
+    void send(uint8_t value)
+    {
+        run(bit - bit / 2);
+        soc.rx = 0;
+        run(bit);
+        for (unsigned i = 0; i < 8; ++i)
+        {
+            soc.rx = (value >> i) & 1;
+            run(bit);
+        }
+        soc.rx = 1;
+        run(bit / 2);
+    }
+
+    void send_word(uint32_t word)
+    {
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            send(word >> shift);
+    }
+
+    uint8_t receive(unsigned timeout = 2'000'000)
+    {
+        while (soc.tx && timeout)
+        {
+            tick();
+            --timeout;
+        }
+        if (soc.tx)
+            fail("UART timeout");
+        run(bit / 2);
+        if (soc.tx)
+            fail("Short UART start bit");
+        unsigned value = 0;
+        for (unsigned i = 0; i < 8; ++i)
+        {
+            run(bit);
+            value |= soc.tx << i;
+        }
+        run(bit);
+        if (!soc.tx)
+            fail("Missing UART stop bit");
+        return value;
+    }
+
+    uint32_t receive_word()
+    {
+        uint32_t word = 0;
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            word |= uint32_t(receive()) << shift;
+        return word;
+    }
+
+    void expect(std::string_view text, unsigned timeout = 2'000'000)
+    {
+        for (unsigned char expected : text)
+        {
+            auto actual = receive(timeout);
+            if (actual != expected)
+            {
+                std::fprintf(stderr, "Expected UART 0x%02x, got 0x%02x\n",
+                             expected, actual);
+                fail("Unexpected UART response");
+            }
+            timeout = 2'000'000;
+        }
+    }
+
+    void upload(const Image &image, bool corrupt)
+    {
+        uint32_t digest = 2166136261u;
+        for (uint32_t word : image)
+            digest = (digest ^ word) * 16777619u;
+        send('L');
+        send_word(image.size() * 4);
+        send_word(digest ^ uint32_t(corrupt));
+        expect("<");
+        for (size_t i = 0; i < image.size(); ++i)
+        {
+            send_word(image[i]);
+            if ((i + 1) % 1024 == 0 || i + 1 == image.size())
+                expect(".");
+        }
+        expect("V");
+        if (receive_word() != digest || !ddr.matches(image))
+            fail("DDR readback mismatch");
+    }
+
+    void reset()
+    {
+        soc.reset = soc.gfx_reset = soc.mem_reset = 1;
+        soc.rx = 1;
+        soc.req_ready = soc.rsp_valid = 0;
+        soc.eval();
+        run(24);
+        soc.reset = soc.gfx_reset = soc.mem_reset = 0;
+    }
+
+    void expect_boot()
+    {
+        send('?');
+        expect("BOOT\n");
+        send('G');
+        expect("!");
+    }
+
+    void check_trap_reset()
+    {
+        // The image passes readback but its first instruction is illegal.
+        // The CPU can halt while the UART is still shifting out the ACK.
+        upload({0}, false);
+        const auto reads = ddr.reads;
+        allow_halt = true;
+        send('G');
+        expect("+");
+        run(256);
+        if (!soc.halted || soc.executing || ddr.reads == reads)
+            fail("Expected a fatal trap before the first DDR retirement");
+        allow_halt = false;
+        reset();
+        expect_boot();
+    }
+
+    void check_execution() const
+    {
+        if (!soc.executing || !ddr.reads || !ddr.writes)
+            fail("Missing DDR execution or data traffic");
+    }
+
+  public:
+    Ddr ddr;
+
+    explicit Board(Soc &model) : soc(model)
+    {
+        soc.clk = soc.gfx_clk = soc.mem_clk = 0;
+        reset();
+    }
+
+    void check_map(const Image &image)
+    {
+        // The LCD model resets in DDR. Its first instruction jumps into
+        // boot ROM, where the two models share the same map probes.
+        if (simulate_lcd)
+            ddr.preload(image);
+        expect(simulate_lcd ? "L" : "H", 20000);
+        // Check physical delivery as well as the guest's cached readback.
+        if (ddr.writes != 8 || !ddr.map_endpoints(image.front()))
+            fail("Unexpected DDR writes during the address map test");
+    }
+
+    void check_data_port()
+    {
+        // Interrupt the first line fill before its 11-edge DDR reply.
+        // A stale response after reboot would return the wrong first word.
+        ddr.preload({0xdeadbeef});
+        for (unsigned i = 0; !ddr.reads && i < 2048; ++i)
+            tick();
+        if (!ddr.reads)
+            fail("Missing initial DDR read");
+        const auto interrupted = ddr.reads;
+        reset();
+        ddr.preload({0x10203040});
+
+        // The test ROM places adjacent scratch and warm DDR loads at
+        // 0x100..0x10c. Count accepted loads parked during tag clear and
+        // during the masked hit store's extra cache update cycle.
+        std::array<uint64_t, 4> burst{};
+        bool clear_wait = false, update_wait = false;
+        for (unsigned i = 0; !burst.back() && i < 4096; ++i)
+        {
+            if (soc.sim_load_wait)
+            {
+                if (ddr.reads == interrupted)
+                    clear_wait = true;
+                else
+                    update_wait = true;
+            }
+            if (soc.retire_valid && soc.retire_pc >= 0x100 &&
+                soc.retire_pc <= 0x10c)
+                burst[(soc.retire_pc - 0x100) / 4] = cycles;
+            tick();
+        }
+        if (!clear_wait || !update_wait)
+            fail("Missing load during D-cache clear or hit update");
+        if (!burst[0] || burst[1] != burst[0] + 1)
+            fail("Expected consecutive scratch load retirements");
+        if (!burst[2] || burst[3] != burst[2] + 2)
+            fail("Expected warm DDR loads two clocks apart");
+        expect("OK\n", 20000);
+        if (ddr.reads != interrupted + 4 || ddr.writes != 2)
+            fail("Expected one complete refill and two stores after reset");
+        std::puts("Verified data port timing, ordering, reset and traps");
+    }
+
+    void boot(const Image &image, bool handshake_only)
+    {
+        expect_boot();
+        for (unsigned size : {0u, 3u, IMAGE_SIZE + 4u})
+        {
+            send('L');
+            send_word(size);
+            send_word(0);
+            expect("!");
+        }
+        // The long test also covers a full packet followed by a short one.
+        Image bad(handshake_only ? 1 : 1025);
+        std::iota(bad.begin(), bad.end(), 0x12340000u);
+        upload(bad, true);
+        send('G');
+        expect("!");
+        check_trap_reset();
+        upload(image, false);
+        if (handshake_only)
+        {
+            std::puts(
+                "Verified boot handshake, fatal trap, reset and DDR readback");
+            return;
+        }
+        send('G');
+        expect("+");
+    }
+
+    void check_bars()
+    {
+        expect("BARS\n", 80'000'000);
+        // This ROM uses the scratch stack and writes only graphics SRAM.
+        if (!soc.executing || !ddr.reads)
+            fail("Missing DDR instruction fetches");
+        if (panel.frame_count() != 1 || panel.clear_count() != 1 ||
+            panel.half_period() != 4 || !soc.lcd_bl)
+            fail("Incomplete LCD smoke test");
+        // The 320x200 source has eight 40-pixel bars and a 16x16
+        // corner mark. Check the scaled output directly at the pins.
+        constexpr uint16_t bars[] = {0xffff, 0xffe0, 0x07ff, 0x07e0,
+                                     0xf81f, 0xf800, 0x001f, 0};
+        for (unsigned y = 0; y < 240; ++y)
+            for (unsigned x = 0; x < 240; ++x)
+            {
+                uint16_t color = y < 30 || y >= 210 ? 0 : bars[x / 30];
+                if (x < 12 && y >= 30 && y < 45)
+                    color = x >= 3 && x < 9 && y >= 34 && y < 41 ? 0xffff : 0;
+                if (panel.pixel(x, y) != color)
+                    fail("LCD color bar or border mismatch");
+            }
+        std::puts("Verified 240x240 color bars over SPI at 8.125 MHz");
+    }
+
+    void check_demo1(const char *reference, const char *capture)
+    {
+        // V waits for an ACK after each digest. T streams only frame markers.
+        std::array<uint32_t, 3> expected{};
+        struct Marker
+        {
+            uint64_t clocks, instructions;
+        };
+        std::array<Marker, 40> markers{};
+        const unsigned limit = reference ? expected.size() : markers.size();
+        if (reference)
+        {
+            std::ifstream hashes(std::filesystem::path(reference) /
+                                     "hashes.bin",
+                                 std::ios::binary);
+            for (auto &hash : expected)
+            {
+                std::array<uint8_t, 4> bytes;
+                if (!hashes.read(reinterpret_cast<char *>(bytes.data()),
+                                 bytes.size()))
+                    fail("Missing or truncated DEMO1 hashes.bin");
+                for (unsigned i = 0; i < bytes.size(); ++i)
+                    hash |= uint32_t(bytes[i]) << (8 * i);
+            }
+        }
+
+        expect("DEMO1\n", 1'500'000'000);
+        send(reference ? 'V' : 'T');
+        send(limit & 0xff);
+        send(limit >> 8);
+        uint64_t previous_draws = 0;
+        for (unsigned frame = 1; frame <= limit; ++frame)
+        {
+            expect("F", 1'500'000'000);
+            unsigned number = receive();
+            number |= unsigned(receive()) << 8;
+            markers[frame - 1] = {cycles, retired};
+            if (number != frame)
+                fail("Unexpected DEMO1 frame number");
+            check_execution();
+            if (simulate_lcd && (frame == 1 || frame == limit))
+            {
+                if (panel.frame_count() != frame || panel.clear_count() != 1 ||
+                    panel.half_period() != 1 || !soc.lcd_bl)
+                    fail("Incomplete DEMO1 LCD transfer");
+                if (frame == 1 && capture)
+                {
+                    std::ofstream out(capture, std::ios::binary);
+                    for (unsigned y = 0; y < 240; ++y)
+                        for (unsigned x = 0; x < 240; ++x)
+                        {
+                            auto rgb = panel.pixel(x, y);
+                            out.put(rgb >> 8);
+                            out.put(rgb & 255);
+                        }
+                    out.close();
+                    if (!out)
+                        fail("Cannot save LCD capture");
+                }
+            }
+            if (draws == previous_draws)
+                fail("No TP1 writes for DEMO1 frame");
+            previous_draws = draws;
+            if (reference)
+            {
+                const auto digest = receive_word();
+                if (digest != expected[frame - 1])
+                {
+                    std::fprintf(stderr, "Frame %u expected %08x, got %08x\n",
+                                 frame, expected[frame - 1], digest);
+                    fail("DEMO1 frame mismatch");
+                }
+                send('.');
+            }
+        }
+        expect("DONE\n");
+        progress();
+        if (reference)
+        {
+            std::printf("Verified %u TP1 DEMO1 frame digests over UART\n",
+                        limit);
+            return;
+        }
+
+        // Subtract matching UART stop-bit samples to exclude startup and
+        // the fixed serial latency of the frame marker.
+        for (unsigned last : {12u, limit})
+        {
+            const auto elapsed =
+                markers[last - 1].clocks - markers.front().clocks;
+            const auto count =
+                markers[last - 1].instructions - markers.front().instructions;
+            if (!count)
+                fail("No retirement between frame markers");
+            std::printf("TP1 DEMO1 frames 2-%u, %" PRIu64
+                        " CPU clocks over %u frames, %.3f clocks/frame, "
+                        "%" PRIu64 " retired, %.6f CPI\n",
+                        last, elapsed, last - 1, double(elapsed) / (last - 1),
+                        count, double(elapsed) / count);
+        }
+    }
+
+    void check(const Frame &expected, bool smoke, bool require_tp1)
+    {
+        const char *marker = smoke ? "SMOK\n" : "E1M1\n";
+        expect(marker, 1'500'000'000);
+        check_execution();
+        if (require_tp1 && !draws)
+            fail("No writes by TP1");
+        send('m');
+        std::array<uint32_t, 8> counters;
+        for (auto &value : counters)
+            value = receive_word();
+        if (!counters[0] || !counters[1] || !counters[2] ||
+            counters[1] > counters[0])
+            fail("Invalid execution counters");
+        std::fprintf(stderr,
+                     "Guest clocks %u, retired %u, I requests/refills/wait "
+                     "%u/%u/%u, D requests/refills/wait %u/%u/%u\n",
+                     counters[0], counters[1], counters[2], counters[3],
+                     counters[4], counters[5], counters[6], counters[7]);
+        send('r');
+        for (unsigned i = 0; i < expected.size(); ++i)
+        {
+            const auto actual = receive();
+            if (actual != expected[i])
+            {
+                std::fprintf(stderr, "Pixel (%u, %u) expected %u, got %u\n",
+                             i % width, i / width, expected[i], actual);
+                fail("Frame mismatch");
+            }
+        }
+        send('?');
+        expect(marker);
+        progress();
+        std::printf("Verified %zu indexed bytes over UART\n", expected.size());
+    }
+};
+} // namespace
+
+int main(int argc, char **argv)
+{
+    const bool data_port =
+        argc == 2 && std::string_view(argv[1]) == "--data-port";
+    const bool map = (RESET_PC == 0 || simulate_lcd) && argc == 3 &&
+                     std::string_view(argv[1]) == "--map";
+    const bool handshake_only = argc == 4 &&
+                                std::string_view(argv[1]) == "--boot-smoke" &&
+                                std::string_view(argv[3]) == "--handshake-only";
+    const bool smoke =
+        handshake_only ||
+        (argc == 3 && std::string_view(argv[1]) == "--boot-smoke");
+    const bool require_tp1 =
+        argc == 5 && std::string_view(argv[4]) == "--require-tp1";
+    const bool game =
+        (argc == 4 || require_tp1) && std::string_view(argv[1]) == "--game";
+    const bool bars =
+        simulate_lcd && argc == 3 && std::string_view(argv[1]) == "--lcd-bars";
+    const bool demo1 = (argc == 4 || (simulate_lcd && argc == 5)) &&
+                       std::string_view(argv[1]) == "--demo1";
+    const bool timed =
+        argc == 3 && std::string_view(argv[1]) == "--demo1-timed";
+    if (!map && !((smoke || data_port) && RESET_PC == 0) &&
+        !((game || demo1 || timed || bars) && RESET_PC == DDR_BASE))
+    {
+        std::fprintf(
+            stderr, "Usage: %s %s\n", argv[0],
+            RESET_PC == 0
+                ? "--boot-smoke image.bin [--handshake-only] | --data-port | "
+                  "--map image.bin"
+                : "--game image.bin frame.idx [--require-tp1] | "
+                  "--demo1 image.bin reference_dir | "
+                  "--demo1-timed image.bin");
+        if (simulate_lcd)
+            std::fprintf(stderr, "LCD options: --map image.bin | "
+                                 "--lcd-bars image.bin | --demo1 "
+                                 "image.bin reference_dir frame1.rgb565\n");
+        return 1;
+    }
+    auto image = data_port ? Image{} : load_rom(argv[2], IMAGE_SIZE);
+    if ((!data_port && image.empty()) || !std::ifstream("boot.mem"))
+    {
+        std::fprintf(stderr, "Missing boot.mem or required game image\n");
+        return 1;
+    }
+    Frame expected;
+    if (smoke)
+    {
+        for (unsigned i = 0; i < expected.size(); ++i)
+        {
+            const auto x = i % width;
+            expected[i] = x + (x >> 8) + 17 * (i / width);
+        }
+    }
+    else if (game)
+    {
+        std::ifstream input(argv[3], std::ios::binary);
+        if (!input.read(reinterpret_cast<char *>(expected.data()),
+                        expected.size()) ||
+            input.peek() != EOF)
+        {
+            std::fprintf(stderr, "Expected exactly %zu bytes in %s\n",
+                         expected.size(), argv[3]);
+            return 1;
+        }
+    }
+
+    VerilatedContext context;
+    context.threads(1);
+    Soc soc(&context);
+    Board board(soc);
+    if (map)
+        board.check_map(image);
+    else if (data_port)
+        board.check_data_port();
+    else if (smoke)
+        board.boot(image, handshake_only);
+    else
+        board.ddr.preload(image);
+    if (bars)
+        board.check_bars();
+    else if (demo1 || timed)
+        board.check_demo1(demo1 ? argv[3] : nullptr,
+                          argc == 5 ? argv[4] : nullptr);
+    else if (game || (smoke && !handshake_only))
+        board.check(expected, smoke, require_tp1);
+    soc.final();
+}

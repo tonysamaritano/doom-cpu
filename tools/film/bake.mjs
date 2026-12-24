@@ -9,7 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import viewer from "../viewer/node.cjs";
 const { readBundle, digest, parseLayout, netlistGraph, clockTreeDepth } = viewer;
 import { scanVcd } from "../activity/trace.mjs";
-import { STAGE_NAMES, pipelineStages, pipelineOccupancy } from "./stages.mjs";
+import { STAGE_NAMES, chipCorePrefix, pipelineStages, pipelineOccupancy } from "./stages.mjs";
 
 const [bundle, vcd, output, fromText, toText, scope = "TOP.risc_doom_core", receiptFile] =
   process.argv.slice(2);
@@ -282,16 +282,17 @@ function tp1Readouts(bankCount) {
   }
 }
 if (chip) {
-  routedReadout("fetch_accepted", "soc.core.fetch.accepted");
-  routedReadout("imem_rsp_valid", "soc.core.fetch.rsp_valid");
+  const core = chipCorePrefix(layout);
+  routedReadout("fetch_accepted", core + "fetch.accepted");
+  routedReadout("imem_rsp_valid", core + "fetch.rsp_valid");
   const romPins = Array.from({ length: 21 }, (_, i) => readouts.get(`rom_address[${i + 2}]`));
   const rom = combineReadouts(romPins, (bits) =>
     bits.reduce((sum, bit, i) => sum + bit * 2 ** (i + 2), 0),
   );
   if (rom) readouts.set("rom_byte_offset", rom);
   else routedReadout("rom_byte_offset", "rom_address", 12, 2);
-  routedReadout("commit_valid", "soc.core.commit.valid");
-  routedReadout("commit_pc", "soc.core.commit.pc", 32);
+  routedReadout("commit_valid", core + "commit.valid");
+  routedReadout("commit_pc", core + "commit.pc", 32);
   // The generic data-port handshake has been optimized away. Each SRAM bank
   // retains an active-high chip enable, so these are observed SRAM requests.
   const banks = [];
@@ -323,7 +324,7 @@ if (chip) {
     ["fetch_pending", "fetch.pending", 2],
     ["fetch_stale", "fetch.stale", 2],
   ])
-    routedReadout(display, "soc.core." + net, width);
+    routedReadout(display, core + net, width);
   tp1Readouts(dataBanks);
 }
 

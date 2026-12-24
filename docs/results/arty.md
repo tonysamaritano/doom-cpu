@@ -1,0 +1,172 @@
+# Arty A7-100T board results
+
+## DEMO1 on 2026-12-23
+
+### TP1 at `114a1ec`
+
+Uninterrupted playback reached **44.77 FPS headless** and **38.54 FPS on the LCD**. The earlier seed 1 runs with the same guest binaries measured 44.77 and 38.55 FPS. The LCD took 0.017 seconds longer over 5,025 intervals. One timing pass per build cannot establish a change in performance or a worst-case frame time.
+
+| Output | FPGA target | Seed | Bitstream | Configuration | Guest |
+|---|---|---:|---|---|---|
+| Headless | `arty-a7-100t-game` | 4 | `8e7ce28b723f` | `260dd3a576e6` | `3efa1d4a696b` |
+| LCD classic, fast | `arty-a7-100t-lcd` | 3 | `4a7b193d35ab` | `e0dc59702060` | `2c0ab7596dba` |
+
+The four [receipts](#read-a-new-run) identify clean tracked sources at packaging and playback. Hashes here are SHA-256 prefixes. Both images reproduce the [selected placements](#placement-with-portable-memory-leaves). The LCD displayed 240 × 180 pixels with 32.5 MHz pixel transfers and 8.125 MHz commands. An observer watched both LCD runs and reported lag during verification and smooth timed playback.
+
+| UTC | Receipt | Output | Mode | Digests checked | Frame numbers read back | Seconds | FPS | Panel |
+|---|---|---|---|---:|---|---:|---:|---|
+| 22:10:59 | `cca57bc905a4` | Headless | Verify | 5,026 | 1, 40, 5026 | 219.249 | 22.92 | — |
+| 22:14:57 | `ddb077d5d307` | Headless | Timed | 0 | 5026 | 112.236 | 44.77 | — |
+| 22:20:57 | `923bb578477a` | LCD | Verify | 5,026 | 1, 40, 5026 | 223.345 | 22.50 | Pass |
+| 22:26:03 | `bfbbedfb5dc8` | LCD | Timed | 0 | 5026 | 130.379 | 38.54 | Pass |
+
+Both verification runs matched the native digest stream `45559a1c5a3e`. All four matched the final 64,000-byte index buffer `0d12be0dfcb4`. Each interval measurement starts at the first complete UART frame marker and ends at the last. Verification rates come from the host logs and include digest checks, two buffer transfers and per-frame acknowledgments. Only the timed receipts measure [uninterrupted playback](../architecture/arty-a7-demo1.md).
+
+### Earlier runs
+
+The original 44.77 FPS result belongs to the seed 1 headless image. There is no recorded board run for the intervening seed 3 headless build. The revised seed 1 LCD image delivered 38.55 FPS with the picture visible through the last frame. The prototype reached the same rounded rate while its screen went black.
+
+Each row identifies one historical `receipt.json` by UTC time and SHA-256 prefix. Verification compared all 5,026 native digests and all 64,000 indices at frames 1, 40 and 5,026. Timing measured 5,025 intervals between UART markers and checked only the final index buffer. Panel observations come from the [LCD test notes](arty-games.md#lcd-playback). UART success alone cannot establish visibility.
+
+| UTC | Receipt | Output | Guest SHA-256 | Bitstream SHA-256 | Check | Seconds | FPS | Panel |
+|---|---|---|---|---|---|---:|---:|---|
+| 17:58:12 | `3cd656a6d6be` | Headless TP1 | `3efa1d4a696b` | `f9fe60fee00c` | Verify | — | — | Unknown |
+| 18:02:02 | `79e6231f444f` | Headless TP1 | `3efa1d4a696b` | `f9fe60fee00c` | Timed | 112.242 | 44.77 | Unknown |
+| 18:08:49 | `06b22e3ea9bd` | Headless CPU | `3a538ebdcd5d` | `f9fe60fee00c` | Verify | — | — | Unknown |
+| 18:13:39 | `0f89ba113a38` | Headless CPU | `3a538ebdcd5d` | `f9fe60fee00c` | Timed | 172.041 | 29.21 | Unknown |
+| 18:44:22 | `1903dbf242a3` | LCD classic, fast prototype | `2c0ab7596dba` | Unknown | Timed | 130.347 | 38.55 | Fail |
+| 18:50:59 | `71a43ef9d5fc` | LCD classic, medium | `2c0ab7596dba` | Unknown | Verify | — | — | Pass |
+| 18:55:25 | `80c1a1b4efa3` | LCD classic, fast revised | `2c0ab7596dba` | `c0bb8a2e9e85` | Timed | 130.363 | 38.55 | Pass |
+
+### Hardware evidence
+
+The original receipts recorded the guest hash but omitted hardware identity. The [headless measurements](arty-games.md#tp1-hardware-results) and [LCD measurements](arty-games.md#lcd-playback) at `6d2ead0` identify the following builds. Frequencies are routed estimates. The configured CPU, DDR controller and graphics clocks were 65, 83.33 and 25 MHz.
+
+| FPGA target at the time | Bitstream SHA-256 prefix | Seed | CPU MHz | DDR MHz | Graphics MHz |
+|---|---|---:|---:|---:|---:|
+| `arty-a7-100t-e1m1` | `f9fe60fee00c` | 1 | 70.59 | 91.89 | 40.47 |
+| `arty-a7-100t-lcd` | `c0bb8a2e9e85` | 1 | 69.54 | 94.65 | 38.82 |
+
+The SHA-256 of the configuration payload (field `e` of the Series 7 bitstream) identifies hardware across repacks. Headless file `f9fe60fee00c` has payload `da6ff47997e1ed73dd4e54e4659960c16c7c9009e882a865d486099edf5520e2`. LCD file `c0bb8a2e9e85` and its repack `41d66a969463` have the same payload `3bf4374332db61d4676147f3b38ae0df5492abfd29294a3d75398ffa71f794d4`. Their headers differ only in the time of generation.
+
+The source commit and dirty state of each run are unknown. The prototype and medium runs also lack a documented bitstream prefix, seed and route estimates. The medium verification ran at 16.25 MHz. The revised timing run used 8.125 MHz commands and 32.5 MHz pixels. No full digest pass is recorded for that revised image.
+
+All seven receipts match the native final buffer SHA-256 prefix `0d12be0dfcb4`. The three verification receipts match the native digest stream prefix `45559a1c5a3e`.
+
+## Read a new run
+
+The [bring-up tool](../../tools/arty/bringup.py) checks the packaged `image.json` against both the bitstream and the route report before loading a copy named by its SHA-256. The manifest records the target, part, seed, per-clock constraints and routed estimates in MHz, netlist and boot memory hashes, and Git revision and dirty flag at packaging. A seed of `default` means no explicit nextpnr seed was supplied. The [packager](../../tools/arty/bitstream.py) records both the complete file hash for the loader and the configuration hash for hardware comparisons. The receipt also records the checkout at run time. In both records, `git_dirty` covers staged and unstaged tracked changes. Review `git_untracked` for additional source files. A UART-only upload to an already programmed FPGA leaves its hardware identity unknown.
+
+Each mode keeps `runs/<UTC>-<id>/result.json` and its frame files in the existing output directory. A successful run advances `latest`. The original `receipt.json` and frame paths follow it. The standalone DDR test keeps its `hardware-ddr3.json` alias. A failed hardware check records `failure.json` and leaves the previous result selected.
+
+For an observed LCD run, add `--ask-panel` and enter `pass`, `fail` or `unknown` after playback. A failure keeps the previous successful receipt. Without an observation the panel field stays unknown, even when every pixel matches.
+
+## Placement after reset qualification
+
+The reset sequencer at `d3dced6` qualifies calibration before it crosses clock domains. These nextpnr results include every placement tried on that change. Frequencies are routed estimates in MHz. A pass requires CPU ≥ 65, DDR controller ≥ 83⅓ and graphics ≥ 25, plus the interdomain delay checks. No board measurement is implied.
+
+| Image | Seed | CPU | DDR | Graphics | Result |
+|---|---:|---:|---:|---:|---|
+| Headless | 1 | 57.53 | 96.33 | 41.49 | CPU miss |
+| Headless | 2 | 68.06 | 94.36 | 42.25 | Pass |
+| Headless | 3 | 60.44 | 81.13 | 38.68 | CPU and DDR miss |
+| Headless | 4 | 61.92 | 89.99 | 42.40 | CPU miss |
+| LCD | 1 | 62.30 | 86.84 | 37.12 | CPU miss |
+| LCD | 2 | 60.82 | 92.21 | 35.62 | CPU miss |
+| LCD | 3 | 64.94 | 85.53 | 39.17 | CPU miss |
+| LCD | 4 | 66.23 | 80.46 | 37.15 | DDR miss |
+| LCD | 5 | 67.07 | 93.83 | 38.99 | Pass |
+| LCD | 6 | 65.57 | 88.77 | 40.15 | Pass |
+| LCD | 7 | 64.03 | 88.22 | 39.14 | CPU miss |
+
+For the common seeds 1–4, headless passed 1/4 with median CPU 61.18 MHz. LCD passed 0/4 with median CPU 63.62 MHz. The extra LCD attempts passed 2/3. These results show sensitivity to placement. They do not isolate the reset change from other differences in the netlist.
+
+The headless and LCD netlist SHA-256 prefixes were `9c3b4c7ce0d8` and `91a97a0b1542`. At `89336d9` the explicit LCD clock parameter left all mapped cells and connections unchanged. The normal targets reproduced the selected routes and configuration payload hashes, headless seed 2 `8487d08ea950` and LCD seed 5 `55cfeec298e1`.
+
+## Generated address decode
+
+After `021f1da`, the physical map supplies the bases, masks and early-access policy. These are the complete placements for netlists `5c9696963fc9` (headless) and `729419b7c040` (LCD). The firmware-view separation in `0c9e7fc` produced byte-identical FPGA netlists.
+
+| Image | Seed | CPU MHz | DDR MHz | Graphics MHz | Result |
+|---|---:|---:|---:|---:|---|
+| Headless | 1 | 63.00 | 94.12 | 41.30 | CPU miss |
+| Headless | 2 | 72.32 | 87.03 | 42.59 | Pass |
+| Headless | 3 | 66.70 | 88.78 | 39.25 | Pass |
+| Headless | 4 | 67.87 | 89.02 | 38.46 | Pass |
+| LCD | 1 | 70.55 | 92.58 | 39.07 | Pass |
+| LCD | 2 | 60.05 | 96.81 | 41.78 | CPU miss |
+| LCD | 3 | 69.52 | 89.81 | 39.82 | Pass |
+| LCD | 4 | 72.97 | 93.21 | 40.71 | Pass |
+| LCD | 5 | 68.22 | 86.96 | 39.21 | Pass |
+
+For seeds 1–4, headless went from 1/4 to 3/4 passes and median CPU from 61.18 to 67.28 MHz. LCD went from 0/4 to 3/4 and 63.62 to 70.03 MHz. The extra LCD seed 5 also passed. Medians use unrounded route reports. The selected placements passed the crossing and DDR I/O checks and all 9,448 configuration frames. The hashes below identify the packaged files in this sweep. These are build results only.
+
+| Image | Seed | Bitstream SHA-256 prefix | Configuration SHA-256 prefix |
+|---|---:|---|---|
+| Headless | 2 | `df580ca22a11` | `36dc225787c3` |
+| LCD | 1 | `9d0a3489f0d0` | `740acbabf587` |
+
+## Placement with the shared CPU binding
+
+At `32c22eb` the headless netlist is `a698b1a76c16` and the LCD netlist is `e7290137cfe2`. The comparison with the preceding change includes all four placements per image, including failed routes. Frequencies are nextpnr estimates in MHz.
+
+| Image | Passes before | Passes after | Median CPU before | Median CPU after |
+|---|---:|---:|---:|---:|
+| Headless | 3/4 | 2/4 | 67.28 | 65.37 |
+| LCD | 3/4 | 1/4 | 70.03 | 62.75 |
+
+| Image | Seed | CPU MHz | DDR MHz | Graphics MHz | Result |
+|---|---:|---:|---:|---:|---|
+| Headless | 1 | 57.24 | 88.34 | 36.12 | CPU miss |
+| Headless | 2 | 74.55 | 92.36 | 41.28 | Pass |
+| Headless | 3 | 70.31 | 83.80 | 38.46 | Pass |
+| Headless | 4 | 60.43 | 90.82 | 36.43 | CPU miss |
+| LCD | 1 | 65.39 | 95.03 | 39.13 | Pass |
+| LCD | 2 | 63.26 | 92.20 | 34.65 | CPU miss |
+| LCD | 3 | 60.20 | 92.31 | 40.13 | CPU miss |
+| LCD | 4 | 62.25 | 93.15 | 36.77 | CPU miss |
+
+Both selected images passed the clock, crossing, DDR I/O and 9,448-frame configuration checks. These hashes identify the build products. Board playback remains unmeasured for these images.
+
+| Image | Seed | Bitstream SHA-256 prefix | Configuration SHA-256 prefix |
+|---|---:|---|---|
+| Headless | 2 | `f30aa76391aa` | `be28f6675701` |
+| LCD | 1 | `011c228657bc` | `c4ea9e9bfcd3` |
+
+The selected seeds still meet the original constraints. Placement became less reliable in this sweep. Only one LCD placement cleared 65 MHz and its CPU margin is 0.39 MHz. The shared binding preserved the TP1 reference interval of 39,427,143 clocks and 14,178,844 retired instructions over frames 2–40.
+
+## Placement with portable memory leaves
+
+At `18f1b63` the headless netlist is `1b1d2960dcf2` and the LCD netlist is `7feb1e5e1b14`. The comparison with the preceding change includes all four placements per image, including failed routes. Frequencies are nextpnr estimates in MHz.
+
+| Image | Passes before | Passes after | Median CPU before | Median CPU after |
+|---|---:|---:|---:|---:|
+| Headless | 2/4 | 1/4 | 65.37 | 63.50 |
+| LCD | 1/4 | 3/4 | 62.75 | 67.05 |
+
+| Image | Seed | CPU MHz | DDR MHz | Graphics MHz | Result |
+|---|---:|---:|---:|---:|---|
+| Headless | 1 | 62.75 | 81.37 | 38.23 | CPU, DDR miss |
+| Headless | 2 | 63.20 | 96.40 | 38.21 | CPU miss |
+| Headless | 3 | 63.80 | 90.82 | 41.85 | CPU miss |
+| Headless | 4 | 66.15 | 92.43 | 43.05 | Pass |
+| LCD | 1 | 62.15 | 95.95 | 41.41 | CPU miss |
+| LCD | 2 | 65.79 | 97.19 | 39.12 | Pass |
+| LCD | 3 | 69.57 | 99.75 | 35.10 | Pass |
+| LCD | 4 | 68.31 | 96.54 | 40.04 | Pass |
+
+Both selected images passed the clock, crossing, DDR I/O and 9,448-frame configuration checks. The [board runs at `114a1ec`](#tp1-at-114a1ec) used repackaged images with matching configuration hashes. The full file hashes below identify the earlier packages.
+
+| Image | Seed | Bitstream SHA-256 prefix | Configuration SHA-256 prefix |
+|---|---:|---|---|
+| Headless | 4 | `1066f771897b` | `260dd3a576e6` |
+| LCD | 3 | `b400b65cc872` | `e0dc59702060` |
+
+Each image now uses the passing seed with the most CPU margin among seeds 1–4. Headless has 1.15 MHz of margin and stays sensitive to placement. LCD has 4.57 MHz. The FPGA RAM counts were unchanged. The TP1 reference interval still measured 39,427,143 clocks and 14,178,844 retired. The SPI simulation matched three digests and 57,600 pixels.
+
+| Image | RAMB36 | RAMB18 | Generic logic cells | Memory macros | Bits in macros |
+|---|---:|---:|---:|---:|---:|
+| Headless | 100 | 18 | 61,412 | 51 | 3,588,096 |
+| LCD | 116 | 20 | 63,189 | 53 | 4,120,576 |
+
+The RAM columns count routed FPGA primitives in the full design. The last three columns come from a separate [portable estimate](../architecture/arty-a7-soc.md#portable-memory-boundary) of the cached SoC with boot PC zero, excluding the board wrapper. Generic cells count Yosys gates and registers after flattening, with the memory instances and scope metadata excluded.

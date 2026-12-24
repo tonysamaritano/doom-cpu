@@ -772,12 +772,12 @@ int main(int argc, char **argv)
         return 2;
     VerilatedContext context;
     context.threads(1);
+    // Verilator reads pointers to each model's counters during write().
+    // Keep every model alive at a stable address until then.
+    std::deque<DifferentialTest> tests;
     for (const uint32_t seed :
          {0xa8c715u, 0x9e3779b9u, 0x740ce12au, 0x1836e77bu})
         for (bool interrupts : {false, true})
-        {
-            DifferentialTest test(context, seed, interrupts);
-            test.run();
-        }
+            tests.emplace_back(context, seed, interrupts).run();
     context.coveragep()->write(argv[1]);
 }

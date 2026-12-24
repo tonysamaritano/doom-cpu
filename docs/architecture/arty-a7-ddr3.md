@@ -1,6 +1,6 @@
 # Benchmark the Arty A7-100T's external memory
 
-Use this after the [lights and CPU checks](arty-a7.md). The earlier firmware only touched two words of on-chip SRAM. This separate FPGA image drives the 256 MiB DDR3L chip through the [xc7_ddr3 controller wrapper](../../rtl/memory/xc7_ddr3.v). A small circuit generates traffic, verifies every returned burst and counts clocks. There is no processor, cache, firmware or operating system in the measurement.
+Use this after the [lights and CPU checks](arty-a7.md). The standalone FPGA image drives the entire 256 MiB DDR3L chip through the same [controller wrapper](../../rtl/memory/xc7_ddr3.v) as the [Arty game SoC](arty-a7-soc.md). A hardware traffic generator replaces the CPU and caches. It verifies returned data and counts controller clocks. The results measure the DDR port in isolation.
 
 ## Follow a run
 
@@ -26,27 +26,29 @@ Writing the whole chip before reading it back catches address aliasing. If two d
 
 ## Reuse the controller
 
-Declare a dependency on the `xc7_ddr3` block in [Xc7Ddr3.cmake](../../cmake/designs/Xc7Ddr3.cmake). The [board wrapper](../../rtl/boards/arty_a7_ddr3.v) supplies the pins, 83⅓ MHz user clock, 333⅓ MHz memory clock and its 90° phase, and the 200 MHz delay reference. The memory block configures [UberDDR3](https://github.com/AngeloJacobo/UberDDR3) for one 2 Gbit x16 device with 14 row bits, eight banks and 10 column bits. The external IP owns training, command scheduling, refresh and the physical interface. ECC and the built-in traffic generator are disabled.
+Declare a dependency on the `xc7_ddr3` block in [Xc7Ddr3.cmake](../../cmake/designs/Xc7Ddr3.cmake). The [benchmark wrapper](../../rtl/boards/arty_a7_ddr3.v) and [game wrapper](../../rtl/boards/arty_a7_game.v) each supply the pins, 83⅓ MHz user clock, 333⅓ MHz memory clock and its 90° phase, and the 200 MHz delay reference. The memory block configures [UberDDR3](https://github.com/AngeloJacobo/UberDDR3/tree/8421f916c76f165d271704ad088f4a0ca7e4e3ca) for one 2 Gbit x16 device with 14 row bits, eight banks and 10 column bits. The external IP owns training, command scheduling, refresh and the physical interface. ECC and the built-in traffic generator are disabled.
 
 | Signal | Contract on the rising edge of `clk` |
 |---|---|
-| `reset`, `calibrated` | Assert active-high reset at startup. Reset cancels outstanding work and starts a new training sequence. Discard the old memory contents. The port suppresses acceptance and replies until calibrated. |
+| `reset`, `calibrated` | Assert active-high reset at startup and reset the client's request and reply tracking with the controller. Reset cancels pending work. Treat old data as unspecified. The wrapper waits for the old training indication to clear before accepting a new calibration. |
 | `req_valid`, `req_ready` | Both high accept one burst. Hold valid, address and payload stable through stalls. Multiple requests can be in flight. |
 | `req_addr[23:0]` | A **burst index**. For a 16-byte-aligned offset, use bits 27 through 4. The last index, `0xffffff`, addresses the last 16 bytes starting at `0x0ffffff0`. |
 | `req_write`, `req_data`, `req_mask` | A high write bit selects a store. Mask bit 0 enables data bits 7 through 0, the lowest byte. Use `16'hffff` for full writes and reads. |
 | `rsp_valid`, `rsp_data` | Each accepted read or write receives one ordered reply unless reset cancels it. Consume every valid cycle. Only read replies carry meaningful data. |
 
-For example, to change byte offset `0x23`, send a write to index 2 with mask `0x0008` and the byte in bits 31 through 24. Track the operation for each pending reply. The [Arty game SoC](arty-a7-e1m1.md#memory-and-clock-ownership) provides this tracking, width conversion and clock crossing for CPU accesses.
+For example, CPU byte address `0x20000023` is DDR offset `0x23`. A store goes to burst index 2 with mask `0x0008` and the byte in bits 31 through 24. A cache miss for that address fetches the entire 64-byte line at burst indices 0 through 3. The [game cache adapter](arty-a7-e1m1.md#ddr-ordering) implements width conversion, reply tracking and the clock crossing.
+
+The wrapper holds the upstream Wishbone cycle active and gates requests and replies with `calibrated`. There is no reply backpressure or error channel at this boundary. The standalone benchmark detects a missing reply with a watchdog. The game adapter assumes progress and ordered replies while calibrated. A missing reply can stall a refill until reset. See [game reset sequencing](arty-a7-e1m1.md#clock-crossings).
 
 ### Refresh timing
 
 The [Micron 2 Gbit DDR3L specification](https://file.hstatic.net/1000180878/file/mt41k128m16_ddr3l_sdram.pdf#page=1) calls for 8,192 refreshes in 64 ms up to 85 °C. This profile targets at most 7.8 µs between periodic refresh commands in normal operation. Higher temperatures require a different refresh policy.
 
-The pinned controller counts 7.8 µs of idle time in its refresh sequencer, then spends additional clocks draining requests, precharging and refreshing. The pin test observed gaps up to 8.196 µs. The [one-line adjustment](../../cmake/designs/xc7-ddr3-refresh.patch) reserves 50 user clocks (600 ns) for that overhead. CMake applies it to a build copy for lint, simulation and synthesis. The regression measures actual REF commands under load. The Micron simulation model alone does not check the average refresh rate.
+The pinned controller counts 7.8 µs of idle time in its refresh sequencer, then spends additional clocks draining requests, precharging and refreshing. The [pin-test results](../results/arty-bringup.md#ddr3l-refresh-and-throughput) show how this overhead extends the interval. The [one-line adjustment](../../cmake/designs/xc7-ddr3-refresh.patch) reserves 50 user clocks (600 ns) for that overhead. CMake applies it to a build copy for lint, simulation and synthesis. The regression measures actual REF commands under load. The Micron simulation model alone does not check the average refresh rate.
 
 ## Read the numbers
 
-[Digilent specifies](https://digilent.com/shop/arty-a7-100t-artix-7-fpga-development-board/) a 16-bit bus clocked at about 333 MHz. DDR moves data on both edges, giving two bytes per edge times two edges per clock, or **1,333.33 MB/s** at 333⅓ MHz. Reads and writes share those pins. Measure each direction separately.
+[Digilent specifies](https://digilent.com/shop/arty-a7-100t-artix-7-fpga-development-board/) a 16-bit bus clocked at about 333 MHz. DDR moves data on both edges. At 333⅓ MHz that gives **666⅔ MT/s** per pin and **1,333.33 MB/s** of peak bandwidth across all 16 data pins. Reads and writes share those pins. Measure each direction separately.
 
 The [board wrapper](../../rtl/boards/arty_a7_ddr3.v) derives a 333⅓ MHz memory clock and an 83⅓ MHz controller clock from 100 MHz. Eight 16-bit transfers form a 16-byte burst. The controller can accept at most one burst per 12 ns clock. The counters include stalls and refresh, from the first offered request through the last acknowledgment, inclusive. USB polling and calibration are outside these intervals.
 
@@ -55,9 +57,11 @@ The [board wrapper](../../rtl/boards/arty_a7_ddr3.v) derives a 333⅓ MHz memory
 | Sequential write or read | 536,870,912 bytes × 1,000 ÷ (direction clocks × 12) | Decimal MB/s for the two complete sweeps in that direction. Multiple requests can overlap. |
 | Scattered read | Sample clocks × 12 ÷ 65,536 | Mean nanoseconds per isolated 16-byte read, including the request cycle. Reversing the burst index bits samples one burst per 4 KiB region in a deterministic order. |
 
-The [host](../../tools/arty/ddr3.py) reports median sequential rates and the mean scattered-read time across trials. It requires a new run ID and two identical final snapshots. After every trial passes, it atomically replaces `build/targets/arty-a7-100t-ddr3/hardware-ddr3.json` with the UTC time, image hash, serial port, cycle counts and results. A failed run leaves any previous successful file intact. Check the timestamp.
+The [host](../../tools/arty/ddr3.py) reports median sequential rates and the mean scattered-read time across trials. It requires a new run ID and two identical final snapshots. Each run has a directory under `build/targets/arty-a7-100t-ddr3/hardware-ddr3/runs/`. After all trials pass, `hardware-ddr3/latest` selects that run and `build/targets/arty-a7-100t-ddr3/hardware-ddr3.json` follows its result. Check the UTC time, image hash, serial port and cycle counts. A failure leaves the previous success selected.
 
-In one A7-100T trial, 35,063,324 write clocks at 12 ns took 0.42076 s. Moving 512 MiB in that time gave 1,275.96 MB/s, about 95.7% of peak. In the same trial, 745,909 clocks for 65,536 scattered reads gave 136.58 ns per read. The streaming test overlaps requests. The scattered test pays the wait for each read individually. CPU cache misses will also pay for the memory adapter, arbitration and any clock crossing.
+The [worked example](../results/arty-bringup.md#ddr3l-refresh-and-throughput) converts the counters from a board trial into throughput and latency.
+
+The streaming test overlaps requests. The scattered test pays the wait for each read individually. A CPU cache miss also pays for the memory adapter, arbitration, clock crossings and the remaining beats of the line.
 
 ## Diagnose a failure
 
@@ -87,4 +91,4 @@ The optional `check-ddr3-startup` runs one boot with hardware power-up delays. I
 
 Only the bitstream target requires openXC7. The [pin map](../../cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc) comes from [Digilent's A7-100 project](https://github.com/Digilent/vivado-boards/blob/d8d43ed9f3f7e367ee3de82782ed601d88305677/new/board_files/arty-a7-100/E.0/1.1/mig.prj). The [build check](../../cmake/platforms/arty-a7/verify_ddr3.py) inspects the emitted bank and clock settings. CMake never programs the board.
 
-The router estimates controller timing. The bench demonstrates operation on the connected board. Electrical margins across temperature, voltage and devices, long-term retention and CPU performance remain unmeasured.
+The router estimates controller timing. The bench demonstrates operation on the connected board. It cannot establish electrical margins across temperature, voltage and devices or long-term retention. For CPU and renderer measurements, see the [first E1M1 frame](../results/arty-games.md#e1m1-first-frame), [DEMO1 playback](../results/arty-games.md#measured-playback) and [game hardware ledger](../results/arty.md).

@@ -19,9 +19,9 @@ static FILE *hashes;
 #else
 extern const uint8_t __doom_wad_start[], __doom_wad_end[];
 #ifdef ARTY_DEMO1
-#include "../arty-e1m1-boot/readback.h"
+#include "../arty-game-boot/readback.h"
 #ifdef LCD_BASE
-#include "../arty-e1m1-boot/lcd.h"
+#include "../arty-game-boot/lcd.h"
 #endif
 #ifdef TP1_BASE
 #include "doom_tp1.h"

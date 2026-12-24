@@ -13,6 +13,7 @@ block()
         DOWNLOAD_DIR "${DOOM_CPU_DOWNLOAD_DIR}"
         URL "https://ftp.gnu.org/gnu/bison/bison-${bison_version}.tar.xz"
         URL_HASH SHA256=9bba0214ccf7f1079c5d59210045227bcf619519840ebfa80cd3849cff5a5bf2
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         INSTALL_DIR "${bison_prefix}/install"
         CONFIGURE_COMMAND
             <SOURCE_DIR>/configure "--prefix=<INSTALL_DIR>" --disable-nls ${autoconf_compiler}

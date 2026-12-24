@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import viewer from "../../tools/viewer/node.cjs";
 import { scanVcd } from "../../tools/activity/trace.mjs";
+import { chipCorePrefix } from "../../tools/film/stages.mjs";
 
 const [bundlePath, vcdPath, bakedPath, scope, kind = "sram"] = process.argv.slice(2);
 const { def, libraries } = viewer.readBundle(bundlePath);
@@ -20,7 +21,8 @@ const banks = layout.cells
   .map(([name]) => unescape(name));
 assert.ok(banks.length >= 4);
 const full = JSON.parse(readFileSync(bakedPath, "utf8"));
-const prefix = "soc.core.";
+const prefix = chipCorePrefix(layout);
+assert.ok(prefix, "Missing routed CPU signals");
 const buses = {
   rom: ["rom_address", 12, 2],
   decode: [prefix + "d_pc", 32],

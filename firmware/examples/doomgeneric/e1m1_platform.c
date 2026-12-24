@@ -14,7 +14,7 @@
 #include <stdlib.h>
 uint8_t doom_framebuffer[SCREENWIDTH * SCREENHEIGHT];
 #else
-#include "../arty-e1m1-boot/readback.h"
+#include "../arty-game-boot/readback.h"
 #ifdef TP1_BASE
 #include "doom_tp1.h"
 #endif

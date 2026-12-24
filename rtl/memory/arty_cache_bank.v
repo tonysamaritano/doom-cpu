@@ -49,18 +49,18 @@ module arty_cache_bank
     wire [INDEX_BITS - 1 : 0] read_index = lookup_addr[INDEX_BITS + 5 : 6];
     wire install = state == WAIT_FILL && finish;
     wire [TAG_BITS - 1 : 0] tag = address[27 : INDEX_BITS + 6];
-    reg [TAG_BITS : 0] tags[0 : (1 << INDEX_BITS) - 1];
-    reg [TAG_BITS : 0] entry;
+    wire clearing = state == CLEAR;
+    wire [TAG_BITS : 0] entry;
     wire hit = entry == {1'b1, tag};
-    always @(posedge clk)
-    begin
-        if (state == CLEAR)
-            tags[clear_index] <= 0;
-        else if (install)
-            tags[index] <= {1'b1, tag};
-        else if (lookup)
-            entry <= tags[read_index];
-    end
+    arty_cache_tags #(.INDEX_BITS(INDEX_BITS))
+        tags(.clk(clk),
+             .read(lookup),
+             .write(clearing || install),
+             .addr(clearing  ? clear_index
+                   : install ? index
+                             : read_index),
+             .data(clearing ? {(TAG_BITS + 1){1'b0}} : {1'b1, tag}),
+             .value(entry));
 
     // One byte-enable per lane for write-through stores hitting the D bank.
     // Both clocks touch only the RAM itself. Handshakes protect ownership.
@@ -72,24 +72,19 @@ module arty_cache_bank
     generate
         for (lane = 0; lane < 16; lane = lane + 1)
         begin : bytes
-            // True dual-port RAM. UPDATE excludes WAIT_FILL, and finish
-            // crosses to clk only after the final mem_clk write.
-            /* verilator lint_off MULTIDRIVEN */
-            reg [7 : 0] data[0 : (1 << (INDEX_BITS + 2)) - 1];
-            /* verilator lint_on MULTIDRIVEN */
-            reg [7 : 0] value;
-            always @(posedge mem_clk)
-                if (fill)
-                    data[write_beat] <= fill_data[lane * 8 +: 8];
-            always @(posedge clk)
-                if (update)
-                begin
-                    if (address[3 : 2] == lane[3 : 2] && store_mask[lane % 4])
-                        data[cpu_beat] <= store_data[(lane % 4) * 8 +: 8];
-                end
-                else if (lookup)
-                    value <= data[cpu_beat];
-            assign beat[lane * 8 +: 8] = value;
+            wire selected =
+                     address[3 : 2] == lane[3 : 2] && store_mask[lane % 4];
+            arty_cache_lane #(.INDEX_BITS(INDEX_BITS))
+                ram(.clk(clk),
+                    .read(lookup),
+                    .write(update && selected),
+                    .addr(cpu_beat),
+                    .data(store_data[(lane % 4) * 8 +: 8]),
+                    .value(beat[lane * 8 +: 8]),
+                    .mem_clk(mem_clk),
+                    .fill(fill),
+                    .fill_addr(write_beat),
+                    .fill_data(fill_data[lane * 8 +: 8]));
         end
     endgenerate
 

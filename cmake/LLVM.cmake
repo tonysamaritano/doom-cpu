@@ -23,6 +23,14 @@ block()
         IN
         ITEMS llvm-mc llvm-objcopy llvm-readobj llvm-objdump lld llc clang
     )
+        # Board CI restores only the guest tools, never a Ninja build tree.
+        if(DOOM_CPU_CACHED_GUEST_TOOLS AND tool MATCHES "^(llvm-mc|llvm-objcopy|lld|clang)$")
+            if(NOT EXISTS "${binary_dir}/bin/${tool}")
+                message(FATAL_ERROR "Incomplete guest tool cache, missing ${tool}")
+            endif()
+            add_custom_target(${tool} DEPENDS "${binary_dir}/bin/${tool}")
+            continue()
+        endif()
         add_custom_target(
             ${tool}
             COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --target ${tool} --parallel 4

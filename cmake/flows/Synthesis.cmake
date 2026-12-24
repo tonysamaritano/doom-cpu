@@ -1,7 +1,7 @@
 include_guard(GLOBAL)
 include(ExternalProject)
 
-function(doom_cpu_prepare_yosys_sources output_dir design)
+function(doom_cpu_prepare_yosys_sources output_dir design rom)
     set(verilog_arguments "")
     set(prepare_inputs "")
     set(include_index 0)
@@ -48,7 +48,31 @@ function(doom_cpu_prepare_yosys_sources output_dir design)
         string(APPEND parameter_arguments "${parameter_argument}")
     endforeach()
 
-    foreach(field IN ITEMS prepare_inputs verilog_arguments parameter_arguments config_inputs)
+    set(rom_output "")
+    if(rom)
+        get_target_property(profile ${rom} DOOM_CPU_CONFIG)
+        if(NOT profile STREQUAL ${design}_ROM_PROFILE)
+            message(FATAL_ERROR "${rom} targets ${profile}, expected ${${design}_ROM_PROFILE}")
+        endif()
+        get_target_property(mem ${rom} DOOM_CPU_MEM)
+        list(
+            APPEND prepare_inputs
+            COMMAND
+            "${CMAKE_COMMAND}"
+            -E
+            copy_if_different
+            "${mem}"
+            boot.mem
+        )
+        list(APPEND config_inputs ${rom} "${mem}")
+        set(rom_output BYPRODUCTS "${output_dir}/boot.mem")
+    endif()
+
+    foreach(
+        field
+        IN
+        ITEMS prepare_inputs verilog_arguments parameter_arguments config_inputs rom_output
+    )
         set(${field} "${${field}}" PARENT_SCOPE)
     endforeach()
 endfunction()
@@ -90,7 +114,7 @@ function(doom_cpu_add_mapped_netlist target)
     set(log "${output_dir}/synthesis.log")
     set(stats "${output_dir}/synthesis.stat")
 
-    doom_cpu_prepare_yosys_sources("${output_dir}" design)
+    doom_cpu_prepare_yosys_sources("${output_dir}" design "")
 
     set(stat_libraries "-liberty \"${liberty}\"")
     set(read_macro "")
@@ -153,7 +177,7 @@ function(doom_cpu_add_mapped_netlist target)
 endfunction()
 
 function(doom_cpu_add_synthesis_estimate target)
-    cmake_parse_arguments(PARSE_ARGV 1 ESTIMATE "" "DESIGN;CONFIG;PLATFORM" "")
+    cmake_parse_arguments(PARSE_ARGV 1 ESTIMATE "HIERARCHY" "DESIGN;CONFIG;PLATFORM;ROM" "")
     if(DEFINED ESTIMATE_UNPARSED_ARGUMENTS OR DEFINED ESTIMATE_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid synthesis estimate declaration for '${target}'")
     endif()
@@ -172,6 +196,12 @@ function(doom_cpu_add_synthesis_estimate target)
     # Count logic around hard RAMs, not a behavioural array mapped to flops.
     doom_cpu_design_memory_macros("${ESTIMATE_DESIGN}" "${ESTIMATE_CONFIG}" macros)
     set(macro_commands "")
+    set(hierarchy "")
+    if(ESTIMATE_HIERARCHY)
+        # Retain actual instances and array geometry before blackboxing.
+        set(hierarchy "${output_dir}/hierarchy.json")
+        string(APPEND macro_commands "proc\nwrite_json hierarchy.json\n")
+    endif()
     foreach(macro IN LISTS macros)
         string(
             APPEND macro_commands
@@ -182,14 +212,14 @@ function(doom_cpu_add_synthesis_estimate target)
     set(log "${output_dir}/synthesis.log")
     set(script "${output_dir}/estimate.ys")
     set(platform_script "${output_dir}/platform-estimate.ys")
-    doom_cpu_prepare_yosys_sources("${output_dir}" design)
+    doom_cpu_prepare_yosys_sources("${output_dir}" design "${ESTIMATE_ROM}")
     configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/synthesis/estimate.ys.in" "${script}" @ONLY)
     configure_file("${recipe}" "${platform_script}" COPYONLY)
 
     ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(yosys_bin "${INSTALL_DIR}/bin/yosys")
     add_custom_command(
-        OUTPUT "${stats}" "${memories}" "${log}" ${prepare_inputs}
+        OUTPUT "${stats}" "${memories}" "${log}" ${hierarchy} ${rom_output} ${prepare_inputs}
         COMMAND "${CMAKE_COMMAND}" -E rm -f estimate.tmp.json memories.tmp.json
         COMMAND "${yosys_bin}" -Q -q -l "${log}" -s "${script}"
         COMMAND "${CMAKE_COMMAND}" -E rename memories.tmp.json "${memories}"
@@ -215,6 +245,7 @@ function(doom_cpu_add_synthesis_estimate target)
         PROPERTIES
             DOOM_CPU_ESTIMATE_STATS "${stats}"
             DOOM_CPU_ESTIMATE_MEMORIES "${memories}"
+            DOOM_CPU_ESTIMATE_HIERARCHY "${hierarchy}"
             DOOM_CPU_ESTIMATE_MACROS "${macros}"
             DOOM_CPU_TOP "${design_TOP}"
     )

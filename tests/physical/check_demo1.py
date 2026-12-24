@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from check_e1m1 import Port
+from check_game import Port
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/arty"))
 import demo1
@@ -81,6 +81,20 @@ class DemoTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "LCD mode and speed"):
             self.run_host(b"", lcd_mode="invalid", lcd_speed="fast")
         self.assertFalse(self.port.sent)
+
+    def test_hardware_history_survives_failed_upload(self):
+        out = self.out / "verify-40"
+        for bit in ("1" * 64, "2" * 64):
+            report = self.run_host(self.stream(40, False), hardware={"bit_sha256": bit})
+            self.assertEqual(report["bit_sha256"], bit)
+            self.assertEqual(report["image_sha256"], hashlib.sha256(b"abc").hexdigest())
+        good = (out / "latest").resolve(strict=True)
+        with self.assertRaisesRegex(RuntimeError, "Guest"):
+            self.run_host(self.ready[:-6] + b"FAIL\n", hardware={"bit_sha256": "3" * 64})
+        self.assertEqual((out / "latest").resolve(strict=True), good)
+        self.assertEqual(len(list(out.glob("runs/*/result.json"))), 2)
+        (failure,) = out.glob("runs/*/failure.json")
+        self.assertEqual(json.loads(failure.read_text())["bit_sha256"], "3" * 64)
 
     def test_verified_and_timed(self):
         for count in (40, 5026):

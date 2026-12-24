@@ -36,15 +36,11 @@ module risc_doom_soc
     wire request, ready, write, uart_ready, uart_response;
     wire [31 : 0] address, store_data, uart_data;
     wire [3 : 0] mask;
-    wire uart_selected =
-             ENABLE_UART0 != 0 && (address & UART0_MASK) == UART0_BASE;
-    wire sram_selected =
-             ENABLE_SRAM0 != 0 && (address & SRAM0_MASK) == SRAM0_BASE;
-    wire spi_selected = ENABLE_SPI0 != 0 && (address & SPI0_MASK) == SPI0_BASE;
-    wire dma_selected = ENABLE_DMA0 != 0 && (address & DMA0_MASK) == DMA0_BASE;
-    wire texel_selected =
-             (ENABLE_TP0 != 0 && (address & TP0_MASK) == TP0_BASE) ||
-             (ENABLE_TP1 != 0 && (address & TP1_MASK) == TP1_BASE);
+    wire rom_selected, uart_selected, sram_selected, spi_selected, dma_selected;
+    wire tp0_selected, tp1_selected;
+    wire texel_selected = tp0_selected || tp1_selected;
+    wire fetch_rom;
+    wire [5 : 0] unused_fetch;
     wire cpu_io = uart_selected || spi_selected;
     wire spi_ready, spi_response, dma_ready, dma_response, dma_irq;
     wire [31 : 0] spi_data, dma_data;
@@ -90,7 +86,6 @@ module risc_doom_soc
 `endif
     wire [31 : 0] sram_data;
     wire [31 : 0] fetch_address;
-    wire rom_selected = ENABLE_ROM0 != 0 && (address & ROM0_MASK) == ROM0_BASE;
     wire mapped = rom_selected || sram_selected || cpu_io || dma_selected ||
                   texel_selected;
     wire read_rom = !reset && request && rom_selected && !write;
@@ -104,10 +99,7 @@ module risc_doom_soc
     begin
         fetched <= fetch_ready && fetch;
         if (fetch_ready && fetch)
-            instruction <=
-                (ENABLE_ROM0 == 0 || (fetch_address & ROM0_MASK) == ROM0_BASE)
-                    ? rom_data
-                    : 0;
+            instruction <= (ENABLE_ROM0 == 0 || fetch_rom) ? rom_data : 0;
         rom_response <= read_rom;
         if (read_rom)
             rom_read_data <= rom_data;
@@ -120,41 +112,55 @@ module risc_doom_soc
         rom_store_response <= request && ready && rom_selected && write;
         fault_response <= request && ready && !mapped;
     end
-    risc_doom_core #(.RESET_PC(CORE_RESET_PC),
-                     .RESET_TRAP_VECTOR(CORE_RESET_TRAP_VECTOR))
-        core(.clk(clk),
-             .reset(reset),
-             .irq_external(dma_irq),
-             .imem_req_valid(fetch),
-             .imem_req_ready(fetch_ready),
-             .imem_req_addr(fetch_address),
-             .imem_rsp_valid(fetched),
-             .imem_rsp_data(instruction),
-             .dmem_req_valid(request),
-             .dmem_req_write(write),
-             .dmem_req_addr(address),
-             .dmem_req_mask(mask),
-             .dmem_req_data(store_data),
-             .dmem_req_ready(ready),
-             .dmem_req_can_fault(!mapped || (texel_selected && tp0_can_fault)),
-             .dmem_rsp_valid(!reset &&
-                             (io_cpu_response || dma_response || tp0_response ||
-                              sram_response || rom_response ||
-                              rom_store_response || fault_response)),
-             .dmem_rsp_fault(fault_response || (tp0_response && tp0_fault)),
-             .dmem_rsp_data(io_cpu_response
-                                ? (uart_response ? uart_data : spi_data)
-                            : dma_response  ? dma_data
-                            : tp0_response  ? tp0_data
-                            : rom_response  ? rom_read_data
-                            : sram_response ? sram_data
-                                            : 32'b0),
-             .retire_valid(retire_valid),
-             .retire_pc(retire_pc),
-             .wb_write(),
-             .wb_rd(),
-             .wb_data(),
-             .halted(halted));
+    // First five slots always acknowledge a legal LSU request. TP0/TP1
+    // qualify the current operation with their own permission decoder.
+    risc_doom_system #(.RESET_PC(CORE_RESET_PC),
+                       .RESET_TRAP_VECTOR(CORE_RESET_TRAP_VECTOR),
+                       .SLOTS(7),
+                       .BASES({TP1_BASE, TP0_BASE, DMA0_BASE, SPI0_BASE,
+                               UART0_BASE, SRAM0_BASE, ROM0_BASE}),
+                       .MASKS({TP1_MASK, TP0_MASK, DMA0_MASK, SPI0_MASK,
+                               UART0_MASK, SRAM0_MASK, ROM0_MASK}),
+                       .ENABLED({ENABLE_TP1 != 0, ENABLE_TP0 != 0,
+                                 ENABLE_DMA0 != 0, ENABLE_SPI0 != 0,
+                                 ENABLE_UART0 != 0, ENABLE_SRAM0 != 0,
+                                 ENABLE_ROM0 != 0}),
+                       .NO_FAULT(7'b0011111))
+        processor(.clk(clk),
+                  .reset(reset),
+                  .irq(dma_irq),
+                  .pc(fetch_address),
+                  .held_address(32'b0),
+                  .code({unused_fetch, fetch_rom}),
+                  .live({tp1_selected, tp0_selected, dma_selected, spi_selected,
+                         uart_selected, sram_selected, rom_selected}),
+                  .held(),
+                  .permitted({{2{!tp0_can_fault}}, 5'b0}),
+                  .fetch(fetch),
+                  .fetch_ready(fetch_ready),
+                  .fetch_address(fetch_address),
+                  .instruction_valid(fetched),
+                  .instruction(instruction),
+                  .request(request),
+                  .store(write),
+                  .data_address(address),
+                  .store_mask(mask),
+                  .store_data(store_data),
+                  .ready(ready),
+                  .response(!reset &&
+                            (io_cpu_response || dma_response || tp0_response ||
+                             sram_response || rom_response ||
+                             rom_store_response || fault_response)),
+                  .fault(fault_response || (tp0_response && tp0_fault)),
+                  .load(io_cpu_response ? (uart_response ? uart_data : spi_data)
+                        : dma_response  ? dma_data
+                        : tp0_response  ? tp0_data
+                        : rom_response  ? rom_read_data
+                        : sram_response ? sram_data
+                                        : 32'b0),
+                  .retire_valid(retire_valid),
+                  .retire_pc(retire_pc),
+                  .halted(halted));
     generate
         if (ENABLE_DMA0 != 0)
         begin : with_dma0

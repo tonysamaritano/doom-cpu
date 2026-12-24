@@ -1,0 +1,104 @@
+block()
+    set(dir "${PROJECT_BINARY_DIR}/targets/arty-graphics-proof")
+    set(properties "${CMAKE_CURRENT_LIST_DIR}/graphics_properties.svh")
+    set(models "${CMAKE_CURRENT_LIST_DIR}/endpoints.sv")
+    get_property(graphics GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_graphics.SOURCES)
+    get_property(tp1 GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.texel_pipeline_v1.SOURCES)
+    get_property(arbiter GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.sram_arbiter.SOURCES)
+    list(FILTER graphics INCLUDE REGEX "/arty_graphics[.]v$")
+    list(FILTER tp1 INCLUDE REGEX "/texel_pipeline_v1_access[.]v$")
+    set(registers "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}/texel_pipeline_v1_regs.vh")
+    file(RELATIVE_PATH headers "${PROJECT_SOURCE_DIR}" "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}")
+
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${graphics}")
+    file(READ "${graphics}" rtl)
+    string(REGEX REPLACE "\nendmodule[ \t\r\n]*$" "" body "${rtl}")
+    if(body STREQUAL rtl OR body MATCHES "endmodule")
+        message(FATAL_ERROR "Expected a single arty_graphics module ending in endmodule")
+    endif()
+    file(
+        CONFIGURE
+        OUTPUT "${dir}/arty_graphics.sv"
+        CONTENT
+            "@body@
+`include \"graphics_properties.svh\"
+endmodule
+"
+        @ONLY
+    )
+
+    set(checks "")
+    foreach(lcd IN ITEMS 0 1)
+        set(display "")
+        if(lcd)
+            set(display
+                "connect -nomap -nounset -set f_configure with_lcd.display.configure
+connect -nomap -nounset -set f_palette with_lcd.display.palette_write
+connect -nomap -nounset -set f_present with_lcd.display.present
+connect -nomap -nounset -set f_launch with_lcd.display.launch
+connect -nomap -nounset -set f_capture with_lcd.display.capture
+connect -nomap -nounset -set f_busy with_lcd.display.busy
+connect -nomap -nounset -set f_lcd_data with_lcd.display.data"
+            )
+        endif()
+        string(
+            APPEND checks
+            "design -load bridge
+chparam -set ENABLE_LCD ${lcd} arty_graphics
+hierarchy -top arty_graphics
+proc
+flatten
+cd arty_graphics
+connect -nomap -nounset -set f_wr_valid commands.wr_valid
+connect -nomap -nounset -set f_wr_data commands.wr_data
+connect -nomap -nounset -set f_rd_ready commands.rd_ready
+connect -nomap -nounset -set f_waiting commands.waiting
+connect -nomap -nounset -set f_depth commands.depth
+connect -nomap -nounset -set f_tag commands.tag
+connect -nomap -nounset -set f_saved commands.saved
+connect -nomap -nounset -set f_ram_valid ram.req_valid
+connect -nomap -nounset -set f_ram_payload ram.payload
+connect -nomap -nounset -set f_pushes commands.pushes
+connect -nomap -nounset -set f_pops commands.pops
+connect -nomap -nounset -set f_read_in commands.read_in
+connect -nomap -nounset -set f_read_out commands.read_out
+connect -nomap -nounset -set f_barrier commands.barrier
+connect -nomap -nounset -set f_tp_valid with_tp1.tp1.mmio_req_valid
+connect -nomap -nounset -set f_tp_fault with_tp1.tp1.mmio_req_can_fault
+connect -nomap -nounset -set f_tp_payload with_tp1.tp1.payload
+${display}
+cd
+opt
+clk2fflogic
+opt
+check -assert
+select -assert-any t:\$assert
+sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 8 -timeout 45
+"
+        )
+    endforeach()
+    file(
+        CONFIGURE
+        OUTPUT "${dir}/run.ys"
+        CONTENT
+            "read_verilog -formal -sv -Itests/rtl/arty_graphics/formal -I@headers@ \"@tp1@\" \"@arbiter@\" \"@models@\" \"@dir@/arty_graphics.sv\"
+design -save bridge
+@checks@"
+        @ONLY
+    )
+    doom_cpu_add_yosys_proof(
+        arty-graphics-proof
+        arty_graphics.proof
+        "${dir}/run.ys"
+        DEPENDS
+            "${graphics}"
+            "${dir}/arty_graphics.sv"
+            "${properties}"
+            "${models}"
+            "${tp1}"
+            "${arbiter}"
+            "${registers}"
+            async-fifo-proof
+        COMMENT "Proving ordered graphics requests and cross-clock completions"
+    )
+endblock()

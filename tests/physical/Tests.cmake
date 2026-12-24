@@ -1,5 +1,9 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(
+    NAME arty_a7.results
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_results.py"
+)
+add_test(
     NAME arty_a7.packaging
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_arty.py"
 )
@@ -12,8 +16,8 @@ add_test(
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_demo1.py"
 )
 add_test(
-    NAME arty_e1m1.host
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_e1m1.py"
+    NAME arty_game.host
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_game.py"
 )
 add_test(
     NAME ddr3_host.protocol
