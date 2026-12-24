@@ -54,6 +54,8 @@ An adapter can accept a new request and deliver a previous response on the same 
 
 Shared synchronous active-high reset suppresses handshakes. At its edge the core and adapter cancel pending replies and clear their transaction bookkeeping. Memory must preserve a store already performed and suppress its canceled acknowledgement. Device state resets according to each peripheral's reset contract.
 
+The cached adapter can keep `dmem_req_ready` high during reset. The core holds `dmem_req_valid` low, so no request transfers. The graphics bridge exposes its registered return slot through `rsp_available` for this capacity check. Only `rsp_valid` delivers a reply, and reset clears the return slot.
+
 ## Pipeline ordering
 
 Decode reads the register file and registers the absolute conditional branch target. EX compares branch operands and computes arithmetic results, jump targets and effective byte addresses. Memory instructions leave MEM after LSU acceptance. An in-order queue holds their architectural state until the matching completion can enter WB. Younger non-memory results queue behind older work even if their values are ready. WB retires successful instructions and resolves redirects, CSRs, synchronous faults and external interrupts.
@@ -88,6 +90,7 @@ The sections above describe the default selection of every `RISC_DOOM_UARCH_*` k
 | `divider=pipe19` | A 19-stage radix-4 pipeline accepts independent divides on successive clocks. Dependencies wait for the earlier destination, and other instruction classes wait for the divide burst to drain. Backpressure holds operands and instruction metadata together. A flush discards younger results. |
 | `data_outstanding=1` | The LSU and completion queue hold one data access. The next access waits for its completion. |
 | `branch_predict=none` | Backward branches resolve at WB like every other taken transfer. |
+| `branch_target_buffer=64,256` | [Predict direct transfers during fetch](rd32imd-core.md#optional-branch-target-buffer) and predict aligned direct jumps on a miss in decode. Requires pipelined fetch and the backward rule. The default is zero entries. |
 
 ## Executing code written to RAM
 

@@ -187,6 +187,9 @@ begin
         assert (response_slot == f_slot(f_count - $countones(f_waiting)));
         assert (serializing == (|f_serial));
         assert (busy == (f_count != 0));
+        assert (issue_available ==
+                (f_count < OUTSTANDING && !(|f_serial) &&
+                 (f_local ? f_count == 0 : f_offer_ready && req_ready)));
         assert (issue_ready == f_issue_ready);
         assert (req_valid == (f_bus_candidate && f_offer_ready));
         if (req_valid)

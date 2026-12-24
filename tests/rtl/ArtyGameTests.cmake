@@ -201,14 +201,42 @@ block()
             USES_TERMINAL
             VERBATIM
         )
-        add_custom_target(
-            benchmark-arty-demo1-tp1
-            COMMAND "${sim_dir}/arty-game-sim/app/arty_game_sim" --demo1-timed "${demo}"
-            WORKING_DIRECTORY "${rom_dir}"
-            DEPENDS arty-game-sim arty-demo1-game-tp1 arty-game-rom
-            USES_TERMINAL
-            VERBATIM
-        )
+        function(add_arty_demo1_benchmarks name simulator firmware)
+            get_target_property(guest "${firmware}" DOOM_CPU_FIRMWARE_ROM)
+            set(runner "${sim_dir}/${simulator}/app/arty_game_sim")
+            add_custom_target(
+                ${name}
+                COMMAND "${runner}" --demo1-timed "${guest}"
+                WORKING_DIRECTORY "${rom_dir}"
+                DEPENDS ${simulator} ${firmware} arty-game-rom
+                USES_TERMINAL
+                VERBATIM
+            )
+            foreach(length IN ITEMS full short)
+                set(output "${sim_dir}/${name}-${length}")
+                set(trace "${output}/frames.csv")
+                set(options "")
+                if(length STREQUAL "short")
+                    set(options --short)
+                endif()
+                add_custom_target(
+                    ${name}-${length}
+                    COMMAND "${CMAKE_COMMAND}" -E make_directory "${output}"
+                    COMMAND
+                        "${runner}" --demo1-timed "${guest}" "${demo_reference}" "${trace}"
+                        ${options}
+                    COMMAND
+                        "${Python3_EXECUTABLE}" -B
+                        "${PROJECT_SOURCE_DIR}/sim/arty_game/frame_times.py" "${trace}"
+                    WORKING_DIRECTORY "${rom_dir}"
+                    DEPENDS ${simulator} ${firmware} arty-game-rom arty-demo1-reference
+                    BYPRODUCTS "${trace}"
+                    USES_TERMINAL
+                    VERBATIM
+                )
+            endforeach()
+        endfunction()
+        add_arty_demo1_benchmarks(benchmark-arty-demo1-tp1 arty-game-sim arty-demo1-game-tp1)
         get_target_property(lcd_guest arty-demo1-game-lcd DOOM_CPU_FIRMWARE_ROM)
         set(lcd_capture "${sim_dir}/arty-lcd-game-sim/frame-1.rgb565")
         add_custom_target(
@@ -222,14 +250,7 @@ block()
             USES_TERMINAL
             VERBATIM
         )
-        add_custom_target(
-            benchmark-arty-lcd-demo1
-            COMMAND "${lcd_sim}" --demo1-timed "${lcd_guest}"
-            WORKING_DIRECTORY "${rom_dir}"
-            DEPENDS arty-lcd-game-sim arty-demo1-game-lcd arty-game-rom
-            USES_TERMINAL
-            VERBATIM
-        )
+        add_arty_demo1_benchmarks(benchmark-arty-lcd-demo1 arty-lcd-game-sim arty-demo1-game-lcd)
         get_target_property(cpu_game arty-e1m1-game DOOM_CPU_FIRMWARE_ROM)
         get_target_property(game arty-e1m1-game-tp1 DOOM_CPU_FIRMWARE_ROM)
         set(reference "${sim_dir}/arty-e1m1-reference/frame.idx")

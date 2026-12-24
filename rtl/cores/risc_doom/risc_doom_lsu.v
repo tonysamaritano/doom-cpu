@@ -9,7 +9,7 @@ module risc_doom_lsu
      input wire issue_valid, issue_store, issue_can_fault,
      input wire [3 : 0] issue_operation,
      input wire [31 : 0] issue_addr, issue_data,
-     output wire issue_ready,
+     output wire issue_ready, issue_available,
      output wire busy,
 
      output wire req_valid,
@@ -76,8 +76,8 @@ module risc_doom_lsu
     // request can follow guaranteed accesses, then blocks all further issue
     // until its own completion transfers.
     assign busy = |pending;
-    wire can_issue = !reset && !(&pending) && !serializing;
-    wire bus_candidate = can_issue && issue_valid && !issue_fault;
+    wire can_issue = !(&pending) && !serializing;
+    wire bus_candidate = !reset && can_issue && issue_valid && !issue_fault;
     wire [29 : 0] aligned_word = issue_addr[31 : 2];
     wire [3 : 0] shifted_mask = access_mask << issue_addr[1 : 0];
     wire [31 : 0] shifted_data = issue_data << {issue_addr[1 : 0], 3'b000};
@@ -117,9 +117,10 @@ module risc_doom_lsu
         end
     endgenerate
 
-    // Issue acknowledgement still coincides with bus acceptance. Until
-    // the offer is visible, the core can withdraw issue_valid for an IRQ.
-    assign issue_ready = can_issue && (issue_fault ? !busy : bus_ready);
+    // The pipeline may check capacity during reset. Only issue_ready can
+    // acknowledge a transfer, and it stays low until reset is released.
+    assign issue_available = can_issue && (issue_fault ? !busy : bus_ready);
+    assign issue_ready = !reset && issue_available;
 
     wire push = issue_valid && issue_ready;
     wire response_arrived = !reset && rsp_valid && waiting[response_slot];

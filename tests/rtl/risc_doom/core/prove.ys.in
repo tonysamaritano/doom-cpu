@@ -8,9 +8,27 @@ design -load input
 hierarchy -top risc_doom_core
 proc
 flatten
+# Check both redirect inputs and WB control before abstracting decode.
+# This one-edge property has no assumptions, even on predictor metadata.
+design -push-copy
+cd risc_doom_core
+connect -nomap -nounset -set f_stream_valid fetch.redirect_valid
+connect -nomap -nounset -set f_stream_pc fetch.redirect_pc
+connect -nomap -nounset -set f_irq_input commit.irq_external
+connect -nomap -nounset -set f_irq_defer commit.irq_defer
+connect -nomap -nounset -set f_commit_taken commit.taken
+connect -nomap -nounset -set f_commit_predicted commit.predicted
+cd
+async2sync
+chformal -lower
+memory_map
+opt_clean
+sat -verify -prove f_bad_redirect 0 -seq 1 -timeout 45
+design -pop
 # Allow back-to-back arbitrary decode packets and arbitrary operand data.
 # The full fetch, register file and instruction semantics run in Verilator.
 cutpoint risc_doom_core/w:d_valid risc_doom_core/w:d_pc risc_doom_core/w:d_instruction risc_doom_core/w:d_lhs risc_doom_core/w:d_rhs
+@cut_prediction@
 # The controller properties do not observe the external instruction requests.
 # Keep cache RAM out of the SAT model once decode is already unconstrained.
 cutpoint risc_doom_core/w:imem_req_valid risc_doom_core/w:imem_req_addr

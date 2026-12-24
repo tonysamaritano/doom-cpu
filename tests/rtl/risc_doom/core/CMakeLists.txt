@@ -44,6 +44,10 @@ add_test(NAME ${test_prefix}.random COMMAND risc_doom_core_random_test "${covera
 # well, including bits constrained by instruction alignment and the test ROM.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_property(core_sources GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_core.SOURCES)
+if(NOT "RISC_DOOM_UARCH_BRANCH_TARGET_BUFFER=0" IN_LIST design_DEFINES)
+    get_property(btb_sources GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_btb.SOURCES)
+    list(APPEND core_sources ${btb_sources})
+endif()
 set(controller ${core_sources})
 list(FILTER controller INCLUDE REGEX "/risc_doom_core[.]v$")
 set(commit ${core_sources})
@@ -132,7 +136,7 @@ if("RISC_DOOM_UARCH_DATA_OUTSTANDING=1" IN_LIST design_DEFINES)
         "cond_else"
         --unreachable-point
         "${controller}"
-        "wire issue_valid ="
+        "!q_blocks_issue"
         expr
         "(q_blocks_issue==1) => 0"
         --unreachable-point
@@ -292,7 +296,7 @@ if("RISC_DOOM_UARCH_BRANCH_PREDICT=0" IN_LIST design_DEFINES)
         APPEND unreachable_points
         --unreachable-point
         "${commit}"
-        "wire prediction ="
+        "assign prediction = unit_class"
         expr
         "((unit_class == 4'h6)==1 && predicted==1) => 1"
         --unreachable-point
@@ -317,22 +321,22 @@ if("RISC_DOOM_UARCH_BRANCH_PREDICT=0" IN_LIST design_DEFINES)
         "cond_then"
         --unreachable-point
         "${controller}"
-        "assign predict_backward ="
+        "assign prediction_redirect ="
         expr
         "(x_prediction_sent==1) => 0"
         --unreachable-point
         "${controller}"
-        "assign predict_backward ="
+        "assign prediction_redirect ="
         expr
-        "(x_valid==1 && x_predict==1 && x_prediction_sent==0) => 1"
+        "(x_valid==1 && x_redirect==1 && x_prediction_sent==0) => 1"
         --unreachable-point
         "${controller}"
-        "!x_ready && (x_prediction_sent || predict_backward)"
+        "!x_ready && (x_prediction_sent || prediction_redirect)"
         expr
-        "(x_ready==0 && predict_backward==1) => 1"
+        "(x_ready==0 && prediction_redirect==1) => 1"
         --unreachable-point
         "${controller}"
-        "!x_ready && (x_prediction_sent || predict_backward)"
+        "!x_ready && (x_prediction_sent || prediction_redirect)"
         expr
         "(x_ready==0 && x_prediction_sent==1) => 1"
         --unreachable-point

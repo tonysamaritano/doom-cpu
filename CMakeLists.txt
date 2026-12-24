@@ -45,6 +45,7 @@ include(tests/rtl/async_fifo/Proof.cmake)
 include(tests/rtl/arty_cache/Proof.cmake)
 include(tests/rtl/arty_decode/Proof.cmake)
 include(tests/rtl/arty_graphics/formal/Proof.cmake)
+include(tests/rtl/arty_perf/Proof.cmake)
 include(tests/rtl/risc_doom/core/Proof.cmake)
 include(tests/rtl/risc_doom/fetch/Proof.cmake)
 include(tests/rtl/risc_doom/muldiv/Proof.cmake)
@@ -71,7 +72,7 @@ foreach(depth IN LISTS RISC_DOOM_EXTENDED_FETCH_DEPTHS)
         CONFIG depth-${depth}
     )
 endforeach()
-foreach(config IN ITEMS serial serial-next-cycle)
+foreach(config IN ITEMS serial serial-next-cycle btb-depth-2 btb-depth-5)
     doom_cpu_add_simulation(risc-doom-fetch-${config}-sim DESIGN risc_doom_fetch CONFIG ${config})
 endforeach()
 doom_cpu_add_simulation(risc-doom-regfile-sim DESIGN risc_doom_regfile CONFIG default)
@@ -312,7 +313,7 @@ block()
         CLOCKS clk=83.333333 cpu_clk=${ARTY_GAME_MHZ} gfx_clk=25
         EXTRA_XDC cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
         VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
-        SEED 4
+        SEED 1
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS
@@ -327,7 +328,7 @@ block()
             cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
             cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc
         VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
-        SEED 3
+        SEED 1
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS

@@ -22,6 +22,7 @@ module risc_doom_core
      output wire [4 : 0] wb_rd);
     localparam integer ICACHE_INDEX_BITS = `RISC_DOOM_UARCH_ICACHE_INDEX_BITS;
     localparam integer DATA_OUTSTANDING = `RISC_DOOM_UARCH_DATA_OUTSTANDING;
+    localparam integer BTB_ENTRIES = `RISC_DOOM_UARCH_BRANCH_TARGET_BUFFER;
 `ifdef RISC_DOOM_ENABLE_MULDIV
     localparam ENABLE_MULDIV = 1;
 `else
@@ -45,12 +46,16 @@ module risc_doom_core
     localparam ENABLE_MULTICYCLE = ENABLE_MULDIV || ENABLE_DFIX;
 
     wire flush, redirect_valid, irq_waiting;
-    wire fetch_redirect, predict_backward;
+    wire flush_pending, irq_pending;
+    wire fetch_redirect, prediction_redirect;
     wire [31 : 0] prediction_target;
     wire [31 : 0] redirect_pc, fetch_target;
 
     // The fetch unit's held packet is the IF/ID register.
     wire d_valid, d_ready;
+    wire lookup_hit, lookup_taken, lookup_advance, d_hit, d_taken;
+    wire [31 : 2] lookup_pc, lookup_target;
+    wire [31 : 0] d_next;
     wire [31 : 0] d_pc, d_instruction, d_immediate;
     wire fetch_req, fetch_ready, fetch_response;
     wire [31 : 0] fetch_addr, fetch_data;
@@ -83,13 +88,22 @@ module risc_doom_core
     localparam PIPELINED_FETCH = `RISC_DOOM_UARCH_FETCH;
     localparam REDIRECT_OFFER = `RISC_DOOM_UARCH_REDIRECT_OFFER;
     risc_doom_fetch #(.RESET_PC(RESET_PC),
+                      .PREDICTION(BTB_ENTRIES != 0),
                       .DEPTH(`RISC_DOOM_UARCH_FETCH_DEPTH),
                       .PIPELINED(PIPELINED_FETCH),
                       .REDIRECT_OFFER(REDIRECT_OFFER))
         fetch(.clk(clk),
               .reset(reset),
-              .redirect_valid(fetch_redirect || predict_backward),
+              .redirect_valid(fetch_redirect || prediction_redirect),
               .redirect_pc(fetch_redirect ? fetch_target : prediction_target),
+              .lookup_hit(lookup_hit),
+              .lookup_taken(lookup_taken),
+              .lookup_target(lookup_target),
+              .lookup_pc(lookup_pc),
+              .lookup_advance(lookup_advance),
+              .out_hit(d_hit),
+              .out_taken(d_taken),
+              .out_next(d_next),
               .req_valid(fetch_req),
               .req_ready(fetch_ready),
               .req_addr(fetch_addr),
@@ -153,6 +167,7 @@ module risc_doom_core
     wire [31 : 0] x_value, x_operand_a, x_operand_b;
     wire x_taken;
     risc_doom_core_ex #(.ENABLE_DSPOT(ENABLE_DSPOT),
+                        .JAL_TARGET(BTB_ENTRIES != 0),
                         .ENABLE_DLBUX(ENABLE_DLBUX))
         execute(.unit_class(x_class),
                 .operation(x_op),
@@ -169,32 +184,69 @@ module risc_doom_core
     // The registered decode decision can steer fetch even if EX waits for
     // an operand. A stalled EX packet redirects once.
     localparam BRANCH_PREDICT = `RISC_DOOM_UARCH_BRANCH_PREDICT;
-    wire d_predict;
+    wire d_predict, d_absolute, x_redirect;
+    wire [31 : 0] d_target = d_pc + d_immediate;
+    reg x_predict, x_prediction_sent;
+    assign prediction_redirect = x_valid && x_redirect && !x_prediction_sent;
     generate
-        if (BRANCH_PREDICT != 0)
-        begin : with_prediction
-            assign d_predict = d_class == `RD_CLASS_BRANCH && d_immediate[31] &&
+        if (BTB_ENTRIES != 0)
+        begin : check_prediction
+            wire jal = d_class == `RD_CLASS_JUMP && d_op == `RD_OP_JAL;
+            assign d_absolute = d_class == `RD_CLASS_BRANCH || jal;
+            assign d_predict = (jal || (d_class == `RD_CLASS_BRANCH &&
+                                        (d_hit ? d_taken : d_immediate[31]))) &&
                                d_immediate[1 : 0] == 0;
+
+            // Validate the successor for every instruction, including a
+            // non-branch at a previously trained PC. Register the repair so
+            // the target comparison is off the fetch control path.
+            // For A+B=C, A^B^C gives each bit's required carry-in.
+            // Check against the preceding bit's carry-out in parallel.
+            wire [31 : 0] carry_in = d_pc ^ d_immediate ^ d_next;
+            wire [31 : 0] carry_out = (d_pc & d_immediate) |
+                                      ((d_pc | d_immediate) & ~d_next);
+            wire target_match = carry_in == (carry_out << 1);
+            reg repair;
+            reg [31 : 0] successor;
+            always @(posedge clk)
+                if (x_ready && d_valid)
+                begin
+                    repair <=
+                        (d_predict != d_taken) || (d_predict && !target_match);
+                    successor <= d_predict ? d_target : d_pc + 4;
+                end
+            assign x_redirect = repair;
+            assign prediction_target = successor;
         end
         else
-        begin : without_prediction
-            assign d_predict = 1'b0;
+        begin : static_prediction
+            assign d_absolute = d_class == `RD_CLASS_BRANCH;
+            assign x_redirect = x_predict;
+            assign prediction_target = x_immediate;
+            if (BRANCH_PREDICT != 0)
+            begin : with_prediction
+                assign d_predict = d_class == `RD_CLASS_BRANCH &&
+                                   d_immediate[31] && d_immediate[1 : 0] == 0;
+            end
+            else
+            begin : without_prediction
+                assign d_predict = 1'b0;
+            end
         end
     endgenerate
-    reg x_predict, x_prediction_sent;
-    assign predict_backward = x_valid && x_predict && !x_prediction_sent;
-    assign prediction_target = x_immediate;
     reg m_predicted, w_predicted;
     reg m_taken, m_issued, m_offer_held;
     wire m_store = m_class == `RD_CLASS_STORE;
     wire m_memory = m_store || m_class == `RD_CLASS_LOAD;
+    wire active = !halted && !flush_pending;
     wire live = !reset && !halted && !flush;
+    wire issue_available;
     wire issue_ready, lsu_busy, lsu_done, lsu_misaligned, lsu_access_fault;
     wire [31 : 0] load_result, lsu_addr;
     wire [31 : 0] q_memory_value = (lsu_misaligned || lsu_access_fault)
                                        ? lsu_addr
                                        : load_result;
-    wire m_can_issue = live && m_valid && !m_issued;
+    wire m_can_issue = active && m_valid && !m_issued;
     // MEM offers registered addresses. The retirement queue preserves
     // instruction order while the LSU is waiting for an in-order response.
     localparam QUEUE_BITS = DATA_OUTSTANDING > 1 ? $clog2(DATA_OUTSTANDING) : 1;
@@ -226,8 +278,9 @@ module risc_doom_core
     // Barriers keep any unresolved control transfer or CSR write older than
     // a bus offer. An enabled interrupt stops new offers and drains those
     // already visible to memory.
-    wire issue_valid = m_can_issue && m_memory && !q_full && !q_blocks_issue &&
-                       (!irq_waiting || m_offer_held);
+    wire offer = m_can_issue && m_memory && !q_full && !q_blocks_issue;
+    wire issue_candidate = offer && (!irq_pending || m_offer_held);
+    wire issue_valid = !reset && offer && (!irq_waiting || m_offer_held);
     localparam LOAD_BYPASS = `RISC_DOOM_UARCH_LOAD_BYPASS;
     localparam LSU_OFFER = `RISC_DOOM_UARCH_LSU_OFFER;
     risc_doom_lsu #(.OUTSTANDING(DATA_OUTSTANDING),
@@ -237,6 +290,7 @@ module risc_doom_core
                .reset(reset),
                .issue_valid(issue_valid),
                .issue_ready(issue_ready),
+               .issue_available(issue_available),
                .issue_store(m_store),
                .issue_can_fault(dmem_req_can_fault),
                .issue_operation(m_op),
@@ -376,7 +430,8 @@ module risc_doom_core
                 end
                 assign m_integer_value =
                            m_extension ? ext_result : bypass_value;
-                assign ext_valid = m_can_issue && m_extension && !q_busy;
+                assign ext_valid =
+                           !reset && m_can_issue && m_extension && !q_busy;
             end
             risc_doom_muldiv #(.ENABLE_DFIX(ENABLE_DFIX),
                                .MULTIPLIER(MULTIPLIER),
@@ -390,7 +445,9 @@ module risc_doom_core
                        .rhs(m_store_data),
                        .done(ext_done),
                        .result(ext_result),
-                       .multiply_advance(live && x_valid && x_ready &&
+                       // Reset kills m_valid. The next multiply replaces
+                       // both product rows and the operation on entry to MEM.
+                       .multiply_advance(active && x_valid && x_ready &&
                                          x_extension && !x_op[2]),
                        .multiply_op(x_op),
                        .multiply_lhs(x_operand_a),
@@ -424,7 +481,10 @@ module risc_doom_core
                                        : !q_full && (!m_extension || ext_done));
     wire q_push = live && m_done && (m_memory || q_busy);
     wire direct_w = live && m_done && !m_memory && !q_busy;
-    wire m_ready = !m_valid || m_done;
+    // Capacity can propagate to EX independently of reset. Only a live
+    // instruction can use the slot or acknowledge the memory operation.
+    wire m_ready = !m_valid ||
+                   (m_memory ? issue_candidate && issue_available : m_done);
     // The ALU and upper-immediate classes produce their final value in EX.
     // A dependent load operand can bypass the head completion. The latch
     // into EX isolates that path from every new bus offer.
@@ -666,12 +726,40 @@ module risc_doom_core
     assign wb_rd = w_rd;
     assign retire_pc = w_pc;
     wire [31 : 0] sequential_pc;
+    generate
+        if (BTB_ENTRIES != 0)
+        begin : with_btb
+            wire direct = w_class == `RD_CLASS_BRANCH ||
+                          (w_class == `RD_CLASS_JUMP && w_op == `RD_OP_JAL);
+            risc_doom_btb #(.ENTRIES(BTB_ENTRIES))
+                predictor(.clk(clk),
+                          .reset(reset),
+                          .advance(lookup_advance),
+                          .redirect(fetch_redirect || prediction_redirect),
+                          .pc(lookup_pc),
+                          .hit(lookup_hit),
+                          .predict_taken(lookup_taken),
+                          .target(lookup_target),
+                          .train(retire_valid && direct),
+                          .taken(w_taken),
+                          .train_pc(w_pc[31 : 2]),
+                          .train_target(w_value[31 : 2]));
+        end
+        else
+        begin : without_btb
+            assign lookup_hit = 0;
+            assign lookup_taken = 0;
+            assign lookup_target = 0;
+        end
+    endgenerate
     risc_doom_commit #(.RESET_TRAP_VECTOR(RESET_TRAP_VECTOR))
         commit(.clk(clk),
                .reset(reset),
                .irq_external(irq_external),
                .irq_defer(m_issued || m_offer_held || lsu_busy),
                .irq_waiting(irq_waiting),
+               .irq_pending(irq_pending),
+               .flush_pending(flush_pending),
                .fetch_redirect(fetch_redirect),
                .fetch_target(fetch_target),
                .valid(w_valid),
@@ -719,7 +807,7 @@ module risc_doom_core
         begin
             m_offer_held <= dmem_req_valid && !dmem_req_ready;
             x_prediction_sent <=
-                !x_ready && (x_prediction_sent || predict_backward);
+                !x_ready && (x_prediction_sent || prediction_redirect);
             if (x_ready)
             begin
                 // A hazard inserts a bubble. Only validity needs the interlock
@@ -735,11 +823,8 @@ module risc_doom_core
                     x_op <= d_op;
                     x_lhs <= d_needs_word ? d_instruction : lhs[31 : 0];
                     x_rhs <= rhs[31 : 0];
-                    // For a branch, register its absolute target before it can
-                    // steer fetch.
-                    x_immediate <= d_class == `RD_CLASS_BRANCH
-                                       ? d_pc + d_immediate
-                                       : d_immediate;
+                    // Branches and early JAL carry absolute targets.
+                    x_immediate <= d_absolute ? d_target : d_immediate;
                     x_defer_a <= lhs[33];
                     x_defer_b <= rhs[33];
                     x_load_slot <= q_tail;

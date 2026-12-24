@@ -10,8 +10,8 @@
                  .framebuffer = tp1_framebuffer(),
 -                .source = (uintptr_t)ds_source,
 +                .source = (uintptr_t)demo1_flat(lumpnum),
-                 .top = (uintptr_t)pl->top,
-@@ -456,3 +457,2 @@
-             arty_plane(&plane);
+                 .height = planeheight,
+@@ -452,3 +453,2 @@
+             arty_plane(&plane, pl);
 -            W_ReleaseLumpNum(lumpnum);
              continue;

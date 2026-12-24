@@ -25,6 +25,32 @@ wire fifo_push = DEEP_SLOTS ? live && m_ready && m_input_valid : push;
 wire [31 : 0] fifo_pc =
                   DEEP_SLOTS ? m_input_packet[PACKET_BITS - 1 -: 32] : d_pc;
 wire f_iterative_idle;
+// The separate one-edge proof connects these to the real fetch inputs
+// before the pipeline induction replaces the decode packet.
+wire f_stream_valid, f_irq_input, f_irq_defer;
+wire f_commit_taken, f_commit_predicted;
+wire [31 : 0] f_stream_pc;
+(* keep *)
+    wire f_bad_redirect =
+             (f_irq_input != irq_external) ||
+             (f_irq_defer != (m_issued || m_offer_held || lsu_busy)) ||
+             (f_commit_taken != w_taken || f_commit_predicted != w_predicted) ||
+             (f_stream_valid != (prediction_redirect || fetch_redirect)) ||
+             ((prediction_redirect || fetch_redirect) &&
+              (d_valid || f_stream_pc != (fetch_redirect ? fetch_target
+                                                         : prediction_target)));
+
+// A prediction that reaches MEM is always for a decoded direct transfer.
+// JALR depends on a register and cannot inherit a stale direct target.
+function f_predictable;
+    input [3 : 0] cls, op;
+    begin
+        f_predictable =
+            BRANCH_PREDICT != 0 &&
+            (cls == `RD_CLASS_BRANCH ||
+             (BTB_ENTRIES != 0 && cls == `RD_CLASS_JUMP && op == `RD_OP_JAL));
+    end
+endfunction
 
 wire mem_word = m_op == `RISC_DOOM_LSU_WORD;
 wire mem_half =
@@ -72,7 +98,9 @@ begin : queue_order
             begin
                 assert (f_pcs[i + w_valid] == (q_pc[slot] == watched_pc));
                 if (q_predicted[slot])
-                    assert (BRANCH_PREDICT != 0 &&
+                    assert (f_predictable(q_class[slot], q_op[slot]));
+                if (q_taken[slot])
+                    assert (q_class[slot] == `RD_CLASS_JUMP ||
                             q_class[slot] == `RD_CLASS_BRANCH);
                 assert (q_memory[slot] == (q_class[slot] == `RD_CLASS_LOAD ||
                                            q_class[slot] == `RD_CLASS_STORE));
@@ -93,6 +121,85 @@ begin : queue_order
                     assert (f_faultable[slot]);
             end
         end
+end
+
+if (BTB_ENTRIES != 0)
+begin : verify_successor
+    // The controller proof makes the fetched metadata arbitrary. Track the
+    // actual instruction alongside it, independently of the table contents.
+    reg expected_taken, speculated;
+    reg [31 : 0] expected_target, guessed_target;
+    wire direct = d_class == `RD_CLASS_JUMP && d_op == `RD_OP_JAL;
+    wire backward = d_class == `RD_CLASS_BRANCH && d_immediate[31];
+    wire on_path = d_class == `RD_CLASS_BRANCH && d_taken;
+    always @(posedge clk)
+    begin
+        if (push)
+        begin
+            expected_taken <= (direct || (d_hit ? on_path : backward)) &&
+                              d_immediate[1 : 0] == 0;
+            expected_target <= d_pc + d_immediate;
+            speculated <= d_taken;
+            guessed_target <= d_next;
+        end
+        if (past_valid && x_valid)
+        begin
+            assert (x_predict == expected_taken);
+            if (f_predictable(x_class, x_op))
+                assert (x_value == expected_target);
+            if (x_class == `RD_CLASS_JUMP && x_op == `RD_OP_JAL)
+                assert (x_taken);
+            if (x_prediction_sent)
+                assert (!prediction_redirect);
+            else if (expected_taken)
+            begin
+                assert (prediction_target == expected_target);
+                assert (prediction_redirect ==
+                        (!speculated || guessed_target != expected_target));
+            end
+            else
+            begin
+                assert (prediction_redirect == speculated);
+                if (speculated)
+                    assert (prediction_target == x_pc + 4);
+            end
+        end
+    end
+
+    // Two visits to the same PC can have different contents. Follow the
+    // illegal-word bit separately so a squashed fault cannot reappear at WB.
+    reg [STAGES - 1 : 0] illegal;
+    wire incoming = DEEP_SLOTS ? !deep_active && x_class == `RD_CLASS_ILLEGAL
+                               : d_class == `RD_CLASS_ILLEGAL;
+    always @(posedge clk)
+    begin
+        if (reset || flush || halted)
+            illegal <= 0;
+        else
+            illegal <=
+                (w_valid ? illegal >> 1 : illegal) |
+                ({{STAGES - 1{1'b0}}, fifo_push && incoming} << after_pop);
+        if (past_valid)
+        begin
+            assert ((illegal >> f_count) == 0);
+            if (w_valid)
+                assert (illegal[0] == (w_class == `RD_CLASS_ILLEGAL));
+            if (m_valid)
+                assert (illegal[q_count + w_valid] ==
+                        (m_class == `RD_CLASS_ILLEGAL));
+            if (DEEP_SLOTS == 0 && x_valid)
+                assert (illegal[q_count + w_valid + m_valid] ==
+                        (x_class == `RD_CLASS_ILLEGAL));
+        end
+    end
+    for (genvar j = 0; j < DATA_OUTSTANDING; j = j + 1)
+    begin : check_fault
+        wire [QUEUE_BITS - 1 : 0] slot = q_order[j];
+        always @(posedge clk)
+            if (past_valid && q_pending[slot])
+                assert (illegal[j + w_valid] ==
+                        (q_class[slot] == `RD_CLASS_ILLEGAL));
+    end
 end
 
 // Prove the optional divide lane one edge at a time. An ordinary packet
@@ -270,6 +377,8 @@ begin
 
         if (reset || halted || flush)
             assert (!push && !issue_valid && !ext_valid && !dmem_req_valid);
+        if (!reset)
+            assert (m_ready == (!m_valid || m_done));
         if (reset || halted)
             assert (!wb_write && !retire_valid);
         if (wb_write)
@@ -278,6 +387,49 @@ begin
             assert (!lsu_busy && !m_offer_held && !m_issued);
         if (wb_barrier)
             assert (!lsu_busy && !m_offer_held && !m_issued);
+        if (wb_barrier || q_blocks_issue)
+            assert (!issue_valid && !dmem_req_valid);
+        if (w_valid && !reset && !halted && w_taken != w_predicted)
+            assert (flush && !q_push && !q_pop && !direct_w);
+        // Carry the resolved direction and the *verified* prediction
+        // together, whether the transfer bypasses or enters the queue.
+        if ($past(live && m_ready && m_input_valid))
+        begin
+            assert (m_valid);
+            if ($past(deep_active))
+                assert (!m_predicted && !m_taken);
+            else
+            begin
+                assert ({m_taken, m_predicted} == $past({x_taken, x_predict}));
+                if ($past(x_taken || x_predict))
+                    assert (m_value == $past(x_value));
+            end
+        end
+        if ($past(live && m_valid && !m_ready))
+            assert ({m_taken, m_predicted, m_value} ==
+                    $past({m_taken, m_predicted, m_value}));
+        if ($past(q_push))
+        begin
+            assert ({q_taken[$past(q_tail)], q_predicted[$past(q_tail)]} ==
+                    $past({m_taken, m_predicted}));
+            if ($past(m_taken || m_predicted))
+                assert (q_value[$past(q_tail)] == $past(m_value));
+        end
+        if ($past(q_pop))
+        begin
+            assert ({w_taken, w_predicted} ==
+                    $past({q_taken[q_head], q_predicted[q_head]}));
+            if ($past(q_taken[q_head] || q_predicted[q_head]))
+                assert (w_value == $past(q_value[q_head]));
+        end
+        if ($past(direct_w))
+        begin
+            assert ({w_taken, w_predicted} == $past({m_taken, m_predicted}));
+            if ($past(m_taken || m_predicted))
+                assert (w_value == $past(m_value));
+        end
+        if ($past(flush))
+            assert (!x_valid && !m_valid && !q_busy && !w_valid && !lsu_busy);
         if (dmem_req_valid)
         begin
             assert (live && m_valid && m_memory && !mem_fault &&
@@ -349,7 +501,7 @@ begin
         // and repair state never become valid in any downstream stage.
         if (BRANCH_PREDICT == 0)
         begin
-            assert (!predict_backward && !x_prediction_sent);
+            assert (!prediction_redirect && !x_prediction_sent);
             if (x_valid)
                 assert (!x_predict);
             if (m_valid)
@@ -361,14 +513,18 @@ begin
         end
 
         if (x_valid && x_predict)
-            assert (x_class == `RD_CLASS_BRANCH &&
+            assert (f_predictable(x_class, x_op) &&
                     prediction_target[1 : 0] == x_pc[1 : 0]);
-        if ($past(live && x_valid && !x_ready && predict_backward))
+        if ($past(live && x_valid && !x_ready && prediction_redirect))
             assert (x_prediction_sent);
         if (m_valid && m_predicted)
-            assert (m_class == `RD_CLASS_BRANCH);
+            assert (f_predictable(m_class, m_op));
+        if (m_valid && m_taken)
+            assert (m_class == `RD_CLASS_JUMP || m_class == `RD_CLASS_BRANCH);
         if (w_valid && w_predicted)
-            assert (w_class == `RD_CLASS_BRANCH);
+            assert (f_predictable(w_class, w_op));
+        if (w_valid && w_taken)
+            assert (w_class == `RD_CLASS_JUMP || w_class == `RD_CLASS_BRANCH);
         if (x_valid && x_class == `RD_CLASS_LOAD)
             assert (x_op < 5 || x_indexed_load);
         if (x_valid && x_class == `RD_CLASS_STORE)

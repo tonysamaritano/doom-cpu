@@ -5,7 +5,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/CachedWindows.cmake")
 
 # Two link views share one hardware map. The bootloader programs the DDR
 # image through GAME. The application executes it as its read-only segment.
-set(ARTY_GAME_CPU rd32imd-arty-ddr)
+set(ARTY_GAME_CPU rd32imd-arty-ddr-btb64)
 doom_cpu_add_mmio_instance(ddr arty_cache 0x20000000 268435456)
 get_property(ARTY_GAME_DDR_BASE GLOBAL PROPERTY DOOM_CPU_MMIO.ddr.FIRST)
 set(ARTY_GAME_IMAGE_SIZE 8388608)

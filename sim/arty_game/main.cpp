@@ -1,4 +1,5 @@
 #include "Varty_game_soc.h"
+#include "Varty_game_soc___024root.h"
 #include "pico_lcd.h"
 #include "rom_image.h"
 #include <algorithm>
@@ -20,6 +21,30 @@ constexpr unsigned width = 320, height = 200;
 using Frame = std::array<uint8_t, width * height>;
 using Image = std::vector<uint32_t>;
 using Soc = Varty_game_soc;
+
+// A read-only view of the four SRAM byte lanes in the Verilated model.
+// The framebuffer starts at word zero. Match the native little-endian
+// word digest without a bus request, a guest readback or a clock edge.
+uint32_t frame_digest(const Soc &soc)
+{
+    const auto &ram = *soc.rootp;
+    const auto &lo =
+        ram.arty_game_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__0__KET____DOT__mem;
+    const auto &b1 =
+        ram.arty_game_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__1__KET____DOT__mem;
+    const auto &b2 =
+        ram.arty_game_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__2__KET____DOT__mem;
+    const auto &hi =
+        ram.arty_game_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__3__KET____DOT__mem;
+    uint32_t hash = 2166136261u;
+    for (unsigned i = 0; i < width * height / 4; ++i)
+    {
+        uint32_t word = lo[i] | (uint32_t(b1[i]) << 8) |
+                        (uint32_t(b2[i]) << 16) | (uint32_t(hi[i]) << 24);
+        hash = (hash ^ word) * 16777619u;
+    }
+    return hash;
+}
 
 // A calibrated controller port with an 11-edge latency and occasional
 // backpressure. Both reads and masked writes retire in acceptance order.
@@ -123,6 +148,7 @@ class Board
 {
     Soc &soc;
     PicoLcd panel;
+    std::vector<uint64_t> spi_clocks;
     const std::vector<unsigned> edges = clock_schedule();
     size_t index = 0;
     uint64_t cycles = 0, retired = 0, draws = 0;
@@ -168,10 +194,14 @@ class Board
             soc.mem_clk = (rising & memory) != 0;
             soc.eval();
             if (simulate_lcd && (rising & cpu))
+            {
                 if (const char *error =
                         panel.sample(soc.lcd_cs_n, soc.lcd_clk, soc.lcd_dc,
                                      soc.lcd_din, soc.lcd_reset_n, soc.lcd_bl))
                     fail(error);
+                if (panel.frame_count() != spi_clocks.size())
+                    spi_clocks.push_back(cycles + 1);
+            }
         } while (!(rising & cpu));
         if (soc.halted && !soc.reset && !allow_halt)
             fail("CPU halted");
@@ -433,18 +463,26 @@ class Board
         std::puts("Verified 240x240 color bars over SPI at 8.125 MHz");
     }
 
-    void check_demo1(const char *reference, const char *capture)
+    void check_demo1(const char *reference, const char *capture,
+                     std::ofstream *trace, bool prefix)
     {
         // V waits for an ACK after each digest. T streams only frame markers.
-        std::array<uint32_t, 3> expected{};
+        constexpr unsigned demo_frames = 5026;
+        const bool verify = reference && !trace;
+        const unsigned request = verify ? 3 : trace ? demo_frames : 40;
+        // A shorter guest request would change the last frame's execution,
+        // including the wait for the last LCD transfer. Stop the host only.
+        const unsigned limit = prefix ? 256 : request;
+        std::vector<uint32_t> expected;
         struct Marker
         {
             uint64_t clocks, instructions;
+            uint32_t digest;
         };
-        std::array<Marker, 40> markers{};
-        const unsigned limit = reference ? expected.size() : markers.size();
+        std::vector<Marker> markers(limit);
         if (reference)
         {
+            expected.resize(demo_frames);
             std::ifstream hashes(std::filesystem::path(reference) /
                                      "hashes.bin",
                                  std::ios::binary);
@@ -457,23 +495,29 @@ class Board
                 for (unsigned i = 0; i < bytes.size(); ++i)
                     hash |= uint32_t(bytes[i]) << (8 * i);
             }
+            if (hashes.peek() != EOF)
+                fail("Extra DEMO1 hashes");
         }
 
         expect("DEMO1\n", 1'500'000'000);
-        send(reference ? 'V' : 'T');
-        send(limit & 0xff);
-        send(limit >> 8);
+        send(verify ? 'V' : 'T');
+        send(request & 0xff);
+        send(request >> 8);
         uint64_t previous_draws = 0;
         for (unsigned frame = 1; frame <= limit; ++frame)
         {
             expect("F", 1'500'000'000);
+            // TP1 is fenced. At the first stop bit the UART's one-byte
+            // queue cannot have accepted both number bytes, so the next
+            // frame cannot be drawing yet. Keep timing at the third byte.
+            const auto digest = trace ? frame_digest(soc) : 0;
             unsigned number = receive();
             number |= unsigned(receive()) << 8;
-            markers[frame - 1] = {cycles, retired};
+            markers[frame - 1] = {cycles, retired, digest};
             if (number != frame)
                 fail("Unexpected DEMO1 frame number");
             check_execution();
-            if (simulate_lcd && (frame == 1 || frame == limit))
+            if (simulate_lcd && (frame == 1 || frame == request))
             {
                 if (panel.frame_count() != frame || panel.clear_count() != 1 ||
                     panel.half_period() != 1 || !soc.lcd_bl)
@@ -498,21 +542,83 @@ class Board
             previous_draws = draws;
             if (reference)
             {
-                const auto digest = receive_word();
-                if (digest != expected[frame - 1])
+                const auto actual = verify ? receive_word() : digest;
+                if (actual != expected[frame - 1])
                 {
                     std::fprintf(stderr, "Frame %u expected %08x, got %08x\n",
-                                 frame, expected[frame - 1], digest);
+                                 frame, expected[frame - 1], actual);
                     fail("DEMO1 frame mismatch");
                 }
-                send('.');
+                if (verify)
+                    send('.');
             }
         }
-        expect("DONE\n");
+        if (!prefix)
+            expect("DONE\n");
+        if (!prefix && !verify && !simulate_lcd)
+        {
+            // The guest samples inside the three-byte marker. Compare
+            // modulo-2^32 intervals with independently timed stop bits.
+            send('t');
+            expect("CLK");
+            unsigned count = receive();
+            count |= unsigned(receive()) << 8;
+            if (count != limit)
+                fail("Wrong number of DEMO1 counter samples");
+            uint32_t previous = receive_word();
+            uint64_t max_error = 0;
+            for (unsigned i = 1; i < count; ++i)
+            {
+                const uint32_t now = receive_word();
+                const uint32_t interval = now - previous;
+                const auto uart = markers[i].clocks - markers[i - 1].clocks;
+                const auto error =
+                    uart > interval ? uart - interval : interval - uart;
+                if (!interval || error > 30 * bit)
+                    fail("DEMO1 counter interval outside the UART marker");
+                max_error = std::max(max_error, error);
+                previous = now;
+            }
+            send('?');
+            expect("DONE\n");
+            std::printf("Checked %u counter intervals, largest difference "
+                        "from UART %" PRIu64 " clocks\n",
+                        count - 1, max_error);
+        }
         progress();
-        if (reference)
+        if (verify)
         {
             std::printf("Verified %u TP1 DEMO1 frame digests over UART\n",
+                        limit);
+            return;
+        }
+        if (trace)
+        {
+            // Interior markers overlap scanout. Observe the last sampled
+            // transfer without requesting a drain from the guest.
+            if (simulate_lcd && prefix)
+                for (unsigned i = 0; i < 2'000'000 && spi_clocks.size() < limit;
+                     ++i)
+                    tick();
+            if (simulate_lcd && spi_clocks.size() != limit)
+                fail("Missing DEMO1 LCD transfer");
+            auto &out = *trace;
+            out << "frame,cpu_hz,digest,uart_clocks,retired,spi_clocks\n";
+            for (unsigned i = 0; i < limit; ++i)
+            {
+                const auto &m = markers[i];
+                char hash[9];
+                std::snprintf(hash, sizeof(hash), "%08x", m.digest);
+                out << i + 1 << ',' << CPU_MHZ * 1'000'000 << ',' << hash << ','
+                    << m.clocks << ',' << m.instructions << ',';
+                if (simulate_lcd)
+                    out << spi_clocks[i];
+                out << '\n';
+            }
+            out.close();
+            if (!out)
+                fail("Cannot save DEMO1 frame times");
+            std::printf("Verified %u TP1 DEMO1 digests in timed simulation\n",
                         limit);
             return;
         }
@@ -549,6 +655,10 @@ class Board
         if (!counters[0] || !counters[1] || !counters[2] ||
             counters[1] > counters[0])
             fail("Invalid execution counters");
+        send('m');
+        for (auto value : counters)
+            if (receive_word() != value)
+                fail("Reading counters again changed the guest snapshot");
         std::fprintf(stderr,
                      "Guest clocks %u, retired %u, I requests/refills/wait "
                      "%u/%u/%u, D requests/refills/wait %u/%u/%u\n",
@@ -593,8 +703,9 @@ int main(int argc, char **argv)
         simulate_lcd && argc == 3 && std::string_view(argv[1]) == "--lcd-bars";
     const bool demo1 = (argc == 4 || (simulate_lcd && argc == 5)) &&
                        std::string_view(argv[1]) == "--demo1";
-    const bool timed =
-        argc == 3 && std::string_view(argv[1]) == "--demo1-timed";
+    const bool prefix = argc == 6 && std::string_view(argv[5]) == "--short";
+    const bool timed = (argc == 3 || argc == 5 || prefix) &&
+                       std::string_view(argv[1]) == "--demo1-timed";
     if (!map && !((smoke || data_port) && RESET_PC == 0) &&
         !((game || demo1 || timed || bars) && RESET_PC == DDR_BASE))
     {
@@ -605,12 +716,24 @@ int main(int argc, char **argv)
                   "--map image.bin"
                 : "--game image.bin frame.idx [--require-tp1] | "
                   "--demo1 image.bin reference_dir | "
-                  "--demo1-timed image.bin");
+                  "--demo1-timed image.bin [reference_dir frames.csv "
+                  "[--short]]");
         if (simulate_lcd)
             std::fprintf(stderr, "LCD options: --map image.bin | "
                                  "--lcd-bars image.bin | --demo1 "
                                  "image.bin reference_dir frame1.rgb565\n");
         return 1;
+    }
+    // A failed replay must never leave a previous run looking current.
+    std::ofstream trace;
+    if (timed && argc >= 5)
+    {
+        trace.open(argv[4]);
+        if (!trace)
+        {
+            std::fprintf(stderr, "Cannot open DEMO1 trace %s\n", argv[4]);
+            return 1;
+        }
     }
     auto image = data_port ? Image{} : load_rom(argv[2], IMAGE_SIZE);
     if ((!data_port && image.empty()) || !std::ifstream("boot.mem"))
@@ -655,8 +778,9 @@ int main(int argc, char **argv)
     if (bars)
         board.check_bars();
     else if (demo1 || timed)
-        board.check_demo1(demo1 ? argv[3] : nullptr,
-                          argc == 5 ? argv[4] : nullptr);
+        board.check_demo1(argc >= 4 ? argv[3] : nullptr,
+                          demo1 && argc == 5 ? argv[4] : nullptr,
+                          trace.is_open() ? &trace : nullptr, prefix);
     else if (game || (smoke && !handshake_only))
         board.check(expected, smoke, require_tp1);
     soc.final();

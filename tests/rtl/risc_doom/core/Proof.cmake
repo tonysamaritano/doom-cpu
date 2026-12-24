@@ -11,6 +11,7 @@ function(doom_cpu_add_core_proof target config)
     set(options "")
     set(lsu_parameters "")
     set(cut_array_results "")
+    set(cut_prediction "")
     set(connect_divider_valid "")
     set(connect_iterative_idle "")
     if(
@@ -54,6 +55,10 @@ function(doom_cpu_add_core_proof target config)
         string(APPEND options " -D${define}")
         if(define MATCHES "^RISC_DOOM_UARCH_DATA_OUTSTANDING=([0-9]+)$")
             set(data_outstanding "${CMAKE_MATCH_1}")
+        elseif(define MATCHES "^RISC_DOOM_UARCH_BRANCH_TARGET_BUFFER=[1-9][0-9]*$")
+            set(cut_prediction
+                "cutpoint risc_doom_core/w:d_hit risc_doom_core/w:d_taken risc_doom_core/w:d_next"
+            )
         elseif(define MATCHES "^RISC_DOOM_UARCH_(LOAD_BYPASS|LSU_OFFER)=([0-9]+)$")
             string(APPEND lsu_parameters " -set ${CMAKE_MATCH_1} ${CMAKE_MATCH_2}")
         endif()

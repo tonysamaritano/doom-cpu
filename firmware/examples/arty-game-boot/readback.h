@@ -3,13 +3,23 @@
 
 #include "console.h"
 
-/* Both DDR guests finish before serving the immutable 320x200 frame. */
-static _Noreturn void serve_frame(const char *marker,
-                                  const volatile uint8_t *frame)
+static const volatile uint32_t *const perf =
+    (const volatile uint32_t *)(uintptr_t)PERF_BASE;
+
+static void send_word(uint32_t value)
 {
-    const volatile uint32_t *perf =
-        (const volatile uint32_t *)(uintptr_t)PERF_BASE;
-    (void)perf[0]; /* Freeze counters before any UART traffic. */
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        send_byte(value >> shift);
+}
+
+/* The guest finishes before serving the immutable 320x200 frame. */
+static _Noreturn void serve_frame_with_clocks(const char *marker,
+                                              const volatile uint8_t *frame,
+                                              const uint32_t *samples,
+                                              unsigned count)
+{
+    /* Only word zero takes a snapshot. Preserve it across host requests. */
+    uint32_t clocks = perf[0];
     send_line(marker);
     for (;;)
     {
@@ -17,16 +27,31 @@ static _Noreturn void serve_frame(const char *marker,
         if (command == '?')
             send_line(marker);
         else if (command == 'm')
-            for (unsigned i = 0; i < 8; ++i)
-            {
-                uint32_t value = perf[i];
-                for (unsigned shift = 0; shift < 32; shift += 8)
-                    send_byte(value >> shift);
-            }
+        {
+            send_word(clocks);
+            for (unsigned i = 1; i < 8; ++i)
+                send_word(perf[i]);
+        }
+        else if (command == 't' && samples)
+        {
+            send_byte('C');
+            send_byte('L');
+            send_byte('K');
+            send_byte(count);
+            send_byte(count >> 8);
+            for (unsigned i = 0; i < count; ++i)
+                send_word(samples[i]);
+        }
         else if (command == 'r')
             for (unsigned i = 0; i < 64000; ++i)
                 send_byte(frame[i]);
     }
+}
+
+static inline _Noreturn void serve_frame(const char *marker,
+                                         const volatile uint8_t *frame)
+{
+    serve_frame_with_clocks(marker, frame, 0, 0);
 }
 
 #endif

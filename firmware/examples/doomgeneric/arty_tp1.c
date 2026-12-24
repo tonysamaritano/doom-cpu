@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "arty_tp1.h"
 
+#include "arty_edges.h"
+#include "arty_samples.h"
 #include "doomdef.h"
 #include "i_system.h"
 #include "i_video.h"
@@ -9,6 +11,7 @@
 #include "w_wad.h"
 #include "z_zone.h"
 #endif
+#include <stddef.h>
 #include <string.h>
 
 /* The game and its zone allocator live in DDR3. TP1 only sees graphics SRAM,
@@ -17,20 +20,30 @@
 enum
 {
     FRAME_REGION = 65536,
-    COLUMN_BYTES = 1 << TEXEL_PIPELINE_V1_COLUMN_WRAP_BITS,
+    COLUMN_BYTES = ARTY_COLUMN_BYTES,
     FLAT_BYTES = 1 << (2 * TEXEL_PIPELINE_V1_SPAN_TILE_BITS),
     COLUMNS = 512,
     SAMPLES = 128,
     WAYS = 4,
     SETS = COLUMNS / WAYS,
     WALLS = 32,
-    PLANES = 8
+    PLANES = 8,
+    EDGE_START = offsetof(visplane_t, pad1),
+    EDGE_TOP = offsetof(visplane_t, top) - EDGE_START,
+    EDGE_BOTTOM = offsetof(visplane_t, bottom) - EDGE_START,
+    EDGE_BYTES = sizeof(visplane_t) - EDGE_START
 };
+
+/* Mirror Doom's four guard bytes. The last word of top and first word of
+ * bottom can overlap, but both copies read the same word of the visplane. */
+_Static_assert(_Alignof(visplane_t) >= 4 && EDGE_START % 4 == 0 &&
+                   EDGE_BYTES % 4 == 0,
+               "visplane edge storage must cover complete words");
 
 struct local_plane
 {
     struct tp1_plane descriptor;
-    byte top[SCREENWIDTH], bottom[SCREENWIDTH];
+    _Alignas(4) byte edges[EDGE_BYTES];
     byte flat[FLAT_BYTES];
     uint32_t lights[128];
 };
@@ -49,6 +62,9 @@ struct graphics
 #endif
 };
 
+_Static_assert(FRACBITS == ARTY_FRAC_BITS &&
+                   SCREENHEIGHT <= (UINT32_MAX >> FRACBITS),
+               "TP1 sample positions must fit in 16.16");
 _Static_assert(FRAME_REGION >= SCREENWIDTH * SCREENHEIGHT,
                "frame region too small");
 _Static_assert((GRAPHICS_BASE + FRAME_REGION) % _Alignof(struct graphics) == 0,
@@ -150,19 +166,12 @@ const byte *arty_wall_column(const byte *source, unsigned height)
 const byte *arty_sprite_column(const byte *source, unsigned count,
                                uint32_t position, uint32_t step)
 {
-    /* Masked sprite posts can be shorter than a full wall column. Copy only
-     * the samples that the original loop would read, including its last one. */
 #ifdef ARTY_DEMO1
     byte *slot = local->samples[reserve(&next_column, SAMPLES)];
 #else
     byte *slot = local->columns[reserve(&next_column, COLUMNS)];
 #endif
-    do
-    {
-        unsigned index = (position >> FRACBITS) & (COLUMN_BYTES - 1);
-        slot[index] = source[index];
-        position += step;
-    } while (count--);
+    arty_copy_samples(slot, source, count, position, step);
     return slot;
 }
 
@@ -207,8 +216,12 @@ const byte *arty_flat(const byte *source)
     return slot;
 }
 
-void arty_plane(const struct tp1_plane *plane)
+void arty_plane(const struct tp1_plane *plane, const visplane_t *visplane)
 {
+    unsigned minx = visplane->minx, maxx = visplane->maxx;
+    if (minx > maxx || maxx >= SCREENWIDTH)
+        I_Error("TP1: invalid plane bounds");
+
     /* View geometry stays fixed for this one frame. The engine initializes
      * these tables after R_InitPlanes, before submitting the first plane. */
     if (!view_copied)
@@ -223,12 +236,14 @@ void arty_plane(const struct tp1_plane *plane)
     }
 
     struct local_plane *slot = &local->planes[reserve(&next_plane, PLANES)];
-    memcpy(slot->top, (const void *)(uintptr_t)plane->top, sizeof(slot->top));
-    memcpy(slot->bottom, (const void *)(uintptr_t)plane->bottom,
-           sizeof(slot->bottom));
+    const byte *edges = (const byte *)visplane + EDGE_START;
+    arty_copy_edge(slot->edges, edges, EDGE_TOP, minx, maxx);
+    arty_copy_edge(slot->edges, edges, EDGE_BOTTOM, minx, maxx);
     struct tp1_plane command = *plane;
-    command.top = (uintptr_t)slot->top;
-    command.bottom = (uintptr_t)slot->bottom;
+    command.top = (uintptr_t)(slot->edges + EDGE_TOP);
+    command.bottom = (uintptr_t)(slot->edges + EDGE_BOTTOM);
+    command.range = (minx << TEXEL_PIPELINE_V1_PLANE_MINX_SHIFT) |
+                    (maxx << TEXEL_PIPELINE_V1_PLANE_MAXX_SHIFT);
 #ifndef ARTY_DEMO1
     memcpy(slot->flat, (const void *)(uintptr_t)plane->source,
            sizeof(slot->flat));

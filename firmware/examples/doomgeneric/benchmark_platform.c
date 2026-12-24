@@ -42,6 +42,11 @@ enum
     demo_tics = 5026,
 };
 static unsigned frame_count = demo_tics;
+#if !defined(DOOMGENERIC_BENCH_NATIVE) && defined(TP1_BASE) &&                 \
+    !defined(LCD_BASE)
+/* One word per frame in DDR BSS. Leave the scratch stack to the game. */
+static uint32_t frame_clocks[demo_tics];
+#endif
 #else
 enum
 {
@@ -178,6 +183,12 @@ static void benchmark_frame_ready(void)
 #endif
     send_byte('F');
     send_byte(captured_frames);
+#if defined(TP1_BASE) && !defined(LCD_BASE)
+    /* Sample while the UART shifts the marker. No host round trip and no
+     * additional serial bytes until the last frame has finished. */
+    if (!verify)
+        frame_clocks[captured_frames - 1] = perf[0];
+#endif
     send_byte(captured_frames >> 8);
     if (!verify)
         return;
@@ -321,7 +332,12 @@ void main(void)
 #endif
     run_demo();
 #ifdef ARTY_DEMO1
+#if defined(TP1_BASE) && !defined(LCD_BASE)
+    serve_frame_with_clocks("DONE", doom_framebuffer, verify ? 0 : frame_clocks,
+                            frame_count);
+#else
     serve_frame("DONE", doom_framebuffer);
+#endif
 #else
     benchmark_complete();
 #endif

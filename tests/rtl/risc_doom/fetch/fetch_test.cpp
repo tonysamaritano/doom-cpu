@@ -8,12 +8,20 @@
 #include <random>
 #include <string_view>
 
+struct Lookup
+{
+    bool hit = false;
+    bool taken = false;
+    uint32_t target = 0;
+};
+
 struct Inputs
 {
     bool req_ready = false;
     bool out_ready = false;
     std::optional<uint32_t> redirect;
     std::optional<uint32_t> response;
+    Lookup lookup{};
     bool reset = false;
     uint32_t inactive_pc = 0;
     uint32_t inactive_data = 0;
@@ -23,11 +31,14 @@ struct Request
 {
     uint32_t pc;
     bool stale;
+    bool hit = false;
+    bool taken = false;
+    uint32_t next = 0;
 };
 
 struct Packet
 {
-    uint32_t pc;
+    Request request;
     uint32_t instruction;
 };
 
@@ -44,9 +55,12 @@ class FetchTest
             pipelined_protocol();
         else
             serial_protocol();
+        if (TEST_PREDICTION)
+            prediction_protocol();
 
         scenario = "seeded memory delays, redirects, resets, and backpressure";
         std::mt19937 rng(0x5eed);
+        std::mt19937 lookups(0x1ced);
         for (unsigned i = 0; i < 4096; ++i)
         {
             Inputs inputs;
@@ -59,6 +73,9 @@ class FetchTest
             inputs.reset = (rng() % 61) == 0;
             inputs.inactive_pc = rng();
             inputs.inactive_data = rng();
+            // A predictor may change even while the address is held.
+            inputs.lookup = {bool(lookups() & 1), bool(lookups() & 1),
+                             uint32_t(lookups()) & ~3u};
             tick(inputs);
         }
 
@@ -195,6 +212,56 @@ class FetchTest
         tick({false, true});
     }
 
+    void prediction_protocol()
+    {
+        constexpr Lookup device{true, true, 0x40000000u};
+        constexpr Lookup fallthrough{true, false, 0xfffffffcu};
+        scenario = "acceptance samples the lookup and redirects override it";
+        reset({});
+        tick({false, false, {}, {}, fallthrough});
+        tick({true, false, {}, {}, device});
+        wait_for_request(device.target);
+        tick({true, true, {}, 0x11u, fallthrough});
+        // The device read is outstanding. A redirect starts a new stream
+        // without taking the old PC's hit. Zero is the unmapped fetch reply.
+        tick({true, false, 0x100u, {}, device});
+        tick({false, true, {}, 0});
+        tick({false, true, {}, 0x22u});
+        wait_for_request(0x104u);
+
+        scenario = "held wrong-path request drains without metadata";
+        reset({});
+        tick({true, true, {}, {}, device});
+        tick({false, true, {}, 0x33u});
+        tick({true, true, 0x200u, {}, device});
+        tick({true, false, {}, 0, fallthrough});
+        tick({false, false, {}, 0x44u, device});
+        wait_for_output(0x200u, 0x44u);
+        tick({false, false, {}, {}, device});
+        tick({false, true});
+        wait_for_request(0x204u);
+
+        scenario = "buffered fault is discarded on a same-PC redirect";
+        reset({});
+        tick({true, true, {}, {}, device});
+        tick({true, true, {}, 0x55u, device});
+        tick({false, false, {}, 0, device});
+        wait_for_output(device.target, 0);
+        tick({true, true, device.target, {}, device});
+        tick({true, true, {}, 0, fallthrough});
+        tick({false, true, {}, 0x66u});
+
+        scenario = "successors wrap the metadata ring independently of PCs";
+        reset({});
+        take_request(0);
+        for (Lookup lookup : {Lookup{true, true, 0xfffffffcu},
+                              Lookup{true, true, 0}, Lookup{false, true, 4}})
+            for (unsigned i = 0; i < 2 * capacity; ++i)
+                tick({true, true, {}, 0x100u + i, lookup});
+        reset({true, true, 0x100u, 0, device});
+        take_request(0);
+    }
+
     void serial_protocol()
     {
         scenario =
@@ -267,6 +334,9 @@ class FetchTest
         dut.reset = inputs.reset;
         dut.redirect_valid = inputs.redirect.has_value();
         dut.redirect_pc = inputs.redirect.value_or(inputs.inactive_pc);
+        dut.lookup_hit = inputs.lookup.hit;
+        dut.lookup_taken = inputs.lookup.taken;
+        dut.lookup_target = inputs.lookup.target >> 2;
         dut.req_ready = inputs.req_ready;
         dut.rsp_valid = inputs.response.has_value();
         dut.rsp_data = inputs.response.value_or(inputs.inactive_data);
@@ -280,8 +350,8 @@ class FetchTest
         const bool request_visible = dut.req_valid;
         if (inputs.reset)
         {
-            expect(!dut.req_valid && !dut.out_valid,
-                   "reset left a request or output valid");
+            expect(!dut.req_valid && !dut.out_valid && !dut.lookup_advance,
+                   "reset left a request, output or lookup active");
             next_pc = 0;
             held_request.reset();
             outstanding.clear();
@@ -300,6 +370,12 @@ class FetchTest
 
     void check_transactions(const Inputs &inputs)
     {
+        expect_value(dut.lookup_pc << 2, next_pc, "lookup PC");
+        const bool stale =
+            held_request && (held_request->stale || inputs.redirect);
+        expect(bool(dut.lookup_advance) ==
+                   (dut.req_valid && inputs.req_ready && !stale),
+               "lookup advanced without a live acceptance or missed one");
         if (TEST_PIPELINED)
         {
             const auto used =
@@ -333,20 +409,25 @@ class FetchTest
             expect(!outstanding.empty(),
                    "test supplied an unsolicited response");
             if (!outstanding.front().stale)
-                returned.push_back({outstanding.front().pc, *inputs.response});
+                returned.push_back({outstanding.front(), *inputs.response});
             outstanding.pop_front();
         }
 
         if (dut.req_valid)
         {
-            Request request{dut.req_addr,
-                            held_request && (held_request->stale ||
-                                             inputs.redirect.has_value())};
+            Request request{dut.req_addr, stale};
             if (inputs.req_ready)
             {
-                outstanding.push_back(request);
                 if (!request.stale)
-                    next_pc = request.pc + 4u;
+                {
+                    request.hit = TEST_PREDICTION && !inputs.redirect &&
+                                  inputs.lookup.hit;
+                    request.taken = request.hit && inputs.lookup.taken;
+                    request.next =
+                        request.taken ? inputs.lookup.target : request.pc + 4u;
+                    next_pc = request.next;
+                }
+                outstanding.push_back(request);
                 held_request.reset();
             }
             else
@@ -364,7 +445,11 @@ class FetchTest
         if (dut.out_valid)
         {
             expect(!returned.empty(), "output without a fresh response");
-            expect_output(returned.front().pc, returned.front().instruction);
+            const auto &packet = returned.front();
+            expect_output(packet.request.pc, packet.instruction);
+            expect_value(dut.out_hit, packet.request.hit, "lookup hit");
+            expect_value(dut.out_taken, packet.request.taken, "prediction");
+            expect_value(dut.out_next, packet.request.next, "successor PC");
             if (inputs.out_ready)
                 returned.pop_front();
         }

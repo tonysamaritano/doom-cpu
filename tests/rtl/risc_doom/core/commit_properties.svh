@@ -1,9 +1,20 @@
 reg started = 0;
+// Check the capacity decisions even on reset, when the architectural
+// strobes alone would hide a dependency on reset.
+wire f_irq_write = valid && !fault && unit_class == `RD_CLASS_SYSTEM &&
+                   operation == `RD_OP_CSRW && csr == 3'd4;
+wire f_pending = !halted && !trap_active && irq_external &&
+                 (f_irq_write ? value[0] : interrupt_enable);
 always @(posedge clk)
 begin
     // Request cancellation must coincide exactly with architectural flush,
     // including a fault taking priority over a coincident interrupt.
     assert (flush == ((live && (fault || repair)) || irq_take));
+    assert (irq_pending == f_pending);
+    assert (flush_pending == ((valid && !halted && (fault || repair)) ||
+                              (f_pending && !irq_defer)));
+    assert (flush == (!reset && flush_pending));
+    assert (irq_waiting == (!reset && irq_pending));
     started <= 1;
     if (!started)
         assume (reset);
@@ -21,10 +32,23 @@ begin
             assert (!fetch_redirect);
         if (retire_valid && prediction && !irq_take)
         begin
-            assert (flush == !taken);
+            // Standalone WB also sees impossible input combinations.
+            // TRET must flush even with both prediction and taken asserted.
+            assert (flush == (returning || !taken));
             if (!taken && !deferred_redirect)
                 assert (fetch_redirect && fetch_target == sequential_pc);
         end
+        if (retire_valid && !returning && !irq_take)
+        begin
+            assert (flush == (taken != prediction));
+            if (flush)
+                assert (redirect_valid &&
+                        redirect_pc == (taken ? value : pc + 4));
+        end
+        if (retire_valid && unit_class == `RD_CLASS_JUMP)
+            assert (wb_data == pc + 4);
+        if (live && fault && !trap_active)
+            assert (flush && redirect_valid && redirect_pc == trap_vector);
         if ($past(reset))
             assert (!halted && !trap_active && !interrupt_enable);
         if ($past(halted && !reset))

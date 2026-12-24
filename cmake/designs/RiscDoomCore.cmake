@@ -119,6 +119,16 @@ doom_cpu_add_core_microarch(
     VALUES none backward
     DEFAULT backward
 )
+doom_cpu_add_rtl_block(NAME risc_doom_btb SOURCES "../../rtl/cores/risc_doom/risc_doom_btb.v")
+doom_cpu_add_memory_macro(risc_doom_btb_bank BLOCK risc_doom_btb)
+doom_cpu_add_core_microarch(
+    branch_target_buffer
+    DEFINE RISC_DOOM_UARCH_BRANCH_TARGET_BUFFER
+    VALUES 0 64 256
+    DEFAULT 0
+    REQUIRES branch_predict=backward fetch=pipelined
+    BLOCKS 64=risc_doom_btb 256=risc_doom_btb
+)
 
 doom_cpu_add_core_microarch(
     data_outstanding
@@ -153,6 +163,20 @@ doom_cpu_add_derived_core_profile(
     rd32imd-load-use-interlocked
     MICROARCH fetch_depth=5
 )
+foreach(size IN ITEMS 64 256)
+    doom_cpu_add_derived_core_profile(
+        rd32imd-arty-ddr-btb${size}
+        rd32imd-arty-ddr
+        MICROARCH branch_target_buffer=${size}
+    )
+endforeach()
+foreach(base IN ITEMS rd32imd-arty-ddr rd32imd-arty-ddr-btb64)
+    doom_cpu_add_derived_core_profile(
+        ${base}-pipelined-final
+        ${base}
+        MICROARCH multiplier=pipelined-final
+    )
+endforeach()
 doom_cpu_add_derived_core_profile(
     rd32imd-pipelined-final-div19
     rd32imd
