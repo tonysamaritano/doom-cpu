@@ -464,7 +464,7 @@ class Board
     }
 
     void check_demo1(const char *reference, const char *capture,
-                     const char *trace, bool prefix)
+                     std::ofstream *trace, bool prefix)
     {
         // V waits for an ACK after each digest. T streams only frame markers.
         constexpr unsigned demo_frames = 5026;
@@ -572,7 +572,7 @@ class Board
                     tick();
             if (simulate_lcd && spi_clocks.size() != limit)
                 fail("Missing DEMO1 LCD transfer");
-            std::ofstream out(trace);
+            auto &out = *trace;
             out << "frame,cpu_hz,digest,uart_clocks,retired,spi_clocks\n";
             for (unsigned i = 0; i < limit; ++i)
             {
@@ -690,6 +690,17 @@ int main(int argc, char **argv)
                                  "image.bin reference_dir frame1.rgb565\n");
         return 1;
     }
+    // A failed replay must never leave a previous run looking current.
+    std::ofstream trace;
+    if (timed && argc >= 5)
+    {
+        trace.open(argv[4]);
+        if (!trace)
+        {
+            std::fprintf(stderr, "Cannot open DEMO1 trace %s\n", argv[4]);
+            return 1;
+        }
+    }
     auto image = data_port ? Image{} : load_rom(argv[2], IMAGE_SIZE);
     if ((!data_port && image.empty()) || !std::ifstream("boot.mem"))
     {
@@ -735,7 +746,7 @@ int main(int argc, char **argv)
     else if (demo1 || timed)
         board.check_demo1(argc >= 4 ? argv[3] : nullptr,
                           demo1 && argc == 5 ? argv[4] : nullptr,
-                          timed && argc >= 5 ? argv[4] : nullptr, prefix);
+                          trace.is_open() ? &trace : nullptr, prefix);
     else if (game || (smoke && !handshake_only))
         board.check(expected, smoke, require_tp1);
     soc.final();

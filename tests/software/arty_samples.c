@@ -25,6 +25,7 @@ int main(void)
         {"fractional wrap", 9, 126 * unit + unit / 2, unit / 2},
         {"32-bit phase overflow", 6, 0xffffc000u, unit / 4},
         {"exact unit step", 5, 125 * unit, unit},
+        {"one byte past the wrap", 3, 125 * unit, unit},
         {"exactly 128 samples", 127, 11 * unit, unit},
         {"fractional repeats", 103, 7 * unit + 123, 9876},
         {"step just over one skips a byte", 2, 7 * unit - 1, unit + 1},
