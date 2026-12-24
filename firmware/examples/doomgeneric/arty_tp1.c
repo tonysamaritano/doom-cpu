@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "arty_tp1.h"
 
+#include "arty_samples.h"
 #include "doomdef.h"
 #include "i_system.h"
 #include "i_video.h"
@@ -17,7 +18,7 @@
 enum
 {
     FRAME_REGION = 65536,
-    COLUMN_BYTES = 1 << TEXEL_PIPELINE_V1_COLUMN_WRAP_BITS,
+    COLUMN_BYTES = ARTY_COLUMN_BYTES,
     FLAT_BYTES = 1 << (2 * TEXEL_PIPELINE_V1_SPAN_TILE_BITS),
     COLUMNS = 512,
     SAMPLES = 128,
@@ -49,6 +50,9 @@ struct graphics
 #endif
 };
 
+_Static_assert(FRACBITS == ARTY_FRAC_BITS &&
+                   SCREENHEIGHT <= (UINT32_MAX >> FRACBITS),
+               "TP1 sample positions must fit in 16.16");
 _Static_assert(FRAME_REGION >= SCREENWIDTH * SCREENHEIGHT,
                "frame region too small");
 _Static_assert((GRAPHICS_BASE + FRAME_REGION) % _Alignof(struct graphics) == 0,
@@ -150,19 +154,12 @@ const byte *arty_wall_column(const byte *source, unsigned height)
 const byte *arty_sprite_column(const byte *source, unsigned count,
                                uint32_t position, uint32_t step)
 {
-    /* Masked sprite posts can be shorter than a full wall column. Copy only
-     * the samples that the original loop would read, including its last one. */
 #ifdef ARTY_DEMO1
     byte *slot = local->samples[reserve(&next_column, SAMPLES)];
 #else
     byte *slot = local->columns[reserve(&next_column, COLUMNS)];
 #endif
-    do
-    {
-        unsigned index = (position >> FRACBITS) & (COLUMN_BYTES - 1);
-        slot[index] = source[index];
-        position += step;
-    } while (count--);
+    arty_copy_samples(slot, source, count, position, step);
     return slot;
 }
 

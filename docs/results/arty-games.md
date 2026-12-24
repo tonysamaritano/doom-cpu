@@ -237,3 +237,20 @@ Clocks and CPI use the CPU samples at the UART markers. LCD frame times use SPI 
 * **CPU.** Headless averaged 223,331 clocks per frame with a DDR load at the head of the retirement queue awaiting a reply, including cache hits. The D cache refilled on 3.57% of reads. Decode could advance but lacked an instruction for 212,847 clocks per frame, including redirect recovery. The iterative multiplier occupied MEM without an older queued result for 64,448 clocks per frame. These observations overlap and cannot be added to predict savings.
 * **Plane setup.** In a separate functional replay of the headless guest, [firmware](../../firmware/examples/doomgeneric/arty_tp1.c) copied both 320-byte edge arrays for 49,691 planes. Of 31,802,240 byte stores, 13,048,424 fell inside the inclusive column ranges [TP1 scans](../../rtl/peripherals/texel/texel_setup.v). On frame 4,054 those counts were 15,360 and 4,468.
 * **Sprite and short-wall setup.** Frame 4,029 had the most retired instructions headless. Of 55,326 sample stores on that frame, 48,000 repeated the previous destination in the same call to `arty_sprite_column`. Across the full replay, 6,968,578 of 38,159,819 sample stores repeated. The interpreter establishes the work performed. Frame times come from Verilator.
+
+### Sprite and short-wall sampling
+
+[Copying each visited byte once](../../firmware/examples/doomgeneric/arty_samples.h) for steps up to one texel reduced simulated frame time by **1.38% headless and 0.77% on LCD** relative to the [unmodified replay](#unmodified-tp1-simulation-baseline). Both runs matched all 5,026 native digests. The change was more valuable in frames 4,001–4,100, where mean time fell 9.45% headless and 6.71% on LCD. The number of late frames in that scene stayed the same. Frame 4,054 remained the slowest and took 0.024 ms longer headless and 0.030 ms longer on LCD.
+
+| Verilator at 65 MHz | UART clocks | Retired | CPI | FPS | Mean ms | p95 ms | p99 ms | Worst ms | Over budget |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Headless, 2–5,026 | 7,210,845,145 | 2,654,443,951 | 2.716518 | 45.30 | 22.077 | 33.782 | 38.016 | 45.469 | 895 / 5,025 |
+| Headless, 4,001–4,100 | 192,253,951 | 71,803,535 | 2.677500 | 33.81 | 29.578 | 39.005 | 40.189 | 45.469 | 66 / 100 |
+| LCD, 2–5,026 | 8,417,538,710 | 2,655,542,502 | 3.169800 | 38.80 | 25.771 | 34.484 | 38.658 | 46.136 | 1,011 / 5,025 |
+| LCD, 4,001–4,100 | 206,286,484 | 71,819,579 | 2.872288 | 31.51 | 31.736 | 39.674 | 40.865 | 46.136 | 67 / 100 |
+
+LCD frame times use SPI completions, totaling 8,417,538,712 clocks for the full replay and 206,286,483 for the late scene. CPU clocks and retirements use UART markers in both builds. Headless retired 3.47% fewer instructions, enough to offset higher CPI. The separate 40-frame headless request took 39,486,436 clocks and retired 14,154,922 instructions. That opening was 0.15% slower and had only 347 repeated sample bytes.
+
+In a functional interpreter replay of frames 2–5,026, the 1,164,707 calls with steps up to one texel read and wrote each required byte exactly once. The other 694,476 calls kept the per-pixel loop. Removing 6,968,578 repeated bytes and using aligned word copies where possible cut sample stores from 38,159,819 to 26,226,607. Frame 4,029 alone went from 55,326 stores to 6,993. Its headless simulation time fell from 45.244 to 34.365 ms.
+
+The shared staging routine changed the TP1 guest SHA-256 prefixes to `6fcc4f649b56` (DEMO1 headless), `8ca1f6e5f9b7` (LCD) and `233d8db4be7d` (E1M1). The native digest stream stayed at `45559a1c5a3e`. RTL, clock settings and the CPU-only guest were unchanged.

@@ -121,6 +121,23 @@ set_target_properties(
 )
 add_test(NAME display.spi-lcd COMMAND spi-lcd-test)
 
+add_executable(
+    arty-samples-test
+    EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/software/arty_samples.c"
+)
+target_include_directories(
+    arty-samples-test
+    PRIVATE
+        "${PROJECT_SOURCE_DIR}/firmware/examples/doomgeneric"
+        "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
+)
+set_target_properties(
+    arty-samples-test
+    PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/arty-samples-test"
+)
+add_test(NAME arty_demo1.samples COMMAND arty-samples-test)
+
 add_executable(rd32-interpreter-test "${CMAKE_CURRENT_LIST_DIR}/software/rd32_interpreter.cpp")
 target_link_libraries(rd32-interpreter-test PRIVATE rd32-machine)
 add_test(
@@ -183,6 +200,7 @@ add_dependencies(
     doom-test-inputs
     doom-poc-test
     spi-lcd-test
+    arty-samples-test
     check-rd32i-mc
     check-rd32i-link
     check-rd32i-codegen
@@ -326,7 +344,7 @@ string(
     "^("
     "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
     "arty_a7[.](rom|packaging|pixels_host|results)$|arty_(game|demo1)[.]host$|ddr3_host[.]|texel_pipeline[.]register_map|"
-    "arty_demo1[.]frame_times$|"
+    "arty_demo1[.](frame_times|samples)$|"
     "synthesis[.]memory_macro[.]|"
     "physical[.]|toolchain[.]configure-recovery|viewer[.])"
 )
@@ -335,7 +353,7 @@ add_custom_target(
     COMMAND
         "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
         --no-tests=error -R "${host_tests}"
-    DEPENDS rd32-interpreter rd32-interpreter-test spi-lcd-test doom-poc-test
+    DEPENDS rd32-interpreter rd32-interpreter-test spi-lcd-test doom-poc-test arty-samples-test
     USES_TERMINAL
     VERBATIM
 )

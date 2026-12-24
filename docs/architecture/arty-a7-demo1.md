@@ -38,6 +38,8 @@ Both renderers keep Doom's draw order. A wall segment often uses one texture for
 
 The Arty guest uses TP1's **direct column** mode even on a hit. The CPU looks up the column and passes its SRAM address. The [wall patch](../../firmware/examples/doomgeneric/patches/demo1-short-walls.patch) leaves the hardware directory field zero. The [plane patch](../../firmware/examples/doomgeneric/patches/demo1-planes.patch) resolves flats before publishing each descriptor.
 
+For sprites and short walls, [sample staging](../../firmware/examples/doomgeneric/arty_samples.h) copies only the indices the renderer visits. A step of at most one texel per pixel visits a contiguous range, often repeating the same texel many times. The CPU counts whole texel crossings through the last pixel, splits the copy at index 128 if needed and copies each byte once. A complete turn needs just one 128-byte copy. Larger steps can skip bytes, so those draws keep the original per-pixel loop. Bytes outside the sampled range can still hold data from the previous use of the slot.
+
 ### Graphics SRAM layout
 
 The headless TP1 and LCD guests share this layout. The [staging code](../../firmware/examples/doomgeneric/arty_tp1.c) reserves the first 64 KiB and places `struct graphics` immediately after it. Offsets below are relative to `0x10040000`. They describe the current 32-bit firmware layout. Only the framebuffer location and dimensions are fixed by the [snapshot reader](../../rtl/soc/arty_lcd.v).
@@ -83,7 +85,7 @@ The focused Verilator run preloads DDR and checks three successive TP1 frames ov
 
 ### Time TP1 frames in simulation
 
-Use the [Doom inputs](../../README.md#benchmark-doom-drawing-directly-to-sram) and the default preset. Each target runs the cached Arty SoC in Verilator. The full runs take considerably longer than the 40-frame benchmarks.
+Use the [Doom inputs](../../README.md#benchmark-doom-drawing-directly-to-sram) and the default preset. Each target runs the cached Arty SoC in Verilator. The baseline full replays took about 48 minutes headless and 60 minutes with LCD on the development Mac. Host speed affects the wait, while the reported frame times use simulated clocks.
 
 ```sh
 cmake --build --preset default --target benchmark-arty-demo1-tp1-short
