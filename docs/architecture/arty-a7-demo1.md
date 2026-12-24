@@ -114,6 +114,23 @@ Each successful run writes `build/targets/<target>/frames.csv` with one row per 
 
 The original `benchmark-arty-demo1-tp1` and `benchmark-arty-lcd-demo1` still request exactly 40 frames. A 40-frame guest finishes on frame 40, so its last interval can differ from frame 40 in a longer replay. Compare like runs against the [simulation baseline](../results/arty-games.md#full-demo1-frame-times).
 
+### Profile TP1 in simulation
+
+Use the same inputs as the [timed runs](#time-tp1-frames-in-simulation). Replace `-full` with `-short` to inspect the opening 256 frames. Both profiles keep the 65 MHz CPU, 25 MHz graphics clock and native digest checks.
+
+```sh
+cmake --build --preset default --target profile-arty-demo1-tp1-full
+cmake --build --preset default --target profile-arty-lcd-demo1-full
+```
+
+The [observer](../../sim/arty_game/tp1_profile.h) samples signals immediately before each relevant rising edge. It writes cumulative counters to `build/targets/<target>/metrics.csv` beside `frames.csv`. The [report](../../sim/arty_game/tp1_profile.py) pairs rows by frame number, CPU clocks and retired instructions. It checks clock ratios, SRAM grants, completed commands and pixel counts between every pair of UART markers.
+
+* **TP1 activity** counts graphics edges with queued or active setup or pixel work. Simultaneous work counts once toward busy time. A command waiting in the upstream bridge has yet to enter TP1.
+* **SRAM traffic** counts one grant per transfer. Enabled byte lanes give the number of pixels written. The report separates setup reads blocked by pixel work from TP1 requests displaced by CPU or LCD traffic.
+* **CPU waits** include graphics FIFO backpressure and polling from the first accepted STATUS read returning busy through the first idle reply. An idle probe alone contributes nothing. The FIFO count excludes polling intervals. LCD results separate delays before PRESENT acceptance from time pending during the snapshot.
+
+For headless runs the report also counts intervals that would still exceed the 35 Hz budget after subtracting the measured waits. This calculation holds all other work fixed. It includes polling instructions and protocol overhead in the amount subtracted, so the result is optimistic. LCD frame cadence uses SPI completions, while all activity counters use UART markers.
+
 ## How the reference is defined
 
 The native renderer, software guest and TP1 guest all require E1M5, active demo playback and one new tic per frame. The digest starts at 2166136261. For each little-endian word of four indices, XOR it into the accumulator, then multiply by 16777619 modulo 2³². [CheckDemo1.cmake](../../firmware/examples/doomgeneric/CheckDemo1.cmake) pins the SHA-256 of the complete digest stream and each raw checkpoint. Per-frame digests can collide. The three raw comparisons are byte-exact.
