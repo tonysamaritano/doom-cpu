@@ -1,17 +1,39 @@
 --- a/r_segs.c
 +++ b/r_segs.c
-@@ -215,6 +215,8 @@
+@@ -33,4 +33,9 @@
+ #include "r_sky.h"
+ #include "arty_tp1.h"
++#include "w_wad.h"
++
++extern int *texturewidthmask;
++extern short **texturecolumnlump;
++extern unsigned short **texturecolumnofs;
+ 
+ 
+@@ -215,6 +220,20 @@
  }
  
 -static inline void R_DrawOpaqueWallTier(int lo, int hi, int texture, int column, fixed_t texturemid,
 -                                        enum tp1_wall_tier tier, int wall_setup)
++// R_GetColumn also retags a resident lump. Consume its bytes immediately,
++// before another allocation can evict it. Composite columns and misses
++// still go through the engine's normal lookup.
++static __attribute__((noinline)) byte *resident_column(int texture, int column)
++{
++    int x = column & texturewidthmask[texture];
++    int lump = texturecolumnlump[texture][x];
++    if (lump > 0 && lumpinfo[lump].cache)
++        return (byte *)lumpinfo[lump].cache + texturecolumnofs[texture][x];
++    return R_GetColumn(texture, column);
++}
++
 +static inline void R_DrawOpaqueWallTier(int lo, int hi, int texture, int column,
 +                                        fixed_t texturemid,
 +                                        enum tp1_wall_tier tier, int wall_setup,
 +                                        int x, fixed_t scale)
  {
      if (hi < lo)
-@@ -223,7 +225,18 @@
+@@ -223,7 +242,18 @@
      if (wall_setup)
      {
 -        const byte *src = arty_wall_column(R_GetColumn(texture, column),
@@ -25,7 +47,7 @@
 +            // texture height. Stage exactly the indices used by Doom.
 +            uint32_t step = 0xffffffffu / (unsigned)scale;
 +            uint32_t start = texturemid + (lo - centery) * step;
-+            src = arty_sprite_column(R_GetColumn(texture, column), hi - lo,
++            src = arty_sprite_column(resident_column(texture, column), hi - lo,
 +                                     start, step);
 +        }
 +        else
@@ -33,7 +55,7 @@
 +        tp1_submit_wall(x, lo, hi, tier, 0, scale, src);
          return;
      }
-@@ -236,155 +249,190 @@
+@@ -236,155 +266,190 @@
  }
  
 -void R_RenderSegLoop (void)
