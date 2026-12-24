@@ -121,7 +121,7 @@ set_target_properties(
 )
 add_test(NAME display.spi-lcd COMMAND spi-lcd-test)
 
-foreach(test IN ITEMS samples edges memory)
+foreach(test IN ITEMS samples edges memory fuzz)
     add_executable(
         arty-${test}-test
         EXCLUDE_FROM_ALL
@@ -218,6 +218,7 @@ add_dependencies(
     arty-samples-test
     arty-edges-test
     arty-memory-test
+    arty-fuzz-test
     check-rd32i-mc
     check-rd32i-link
     check-rd32i-codegen
@@ -379,7 +380,7 @@ string(
     "^("
     "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
     "arty_a7[.](rom|packaging|pixels_host|results)$|arty_(game|demo1)[.]host$|ddr3_host[.]|texel_pipeline[.]register_map|"
-    "arty_demo1[.](frame_times|samples|edges|memory|tp1_profile)$|"
+    "arty_demo1[.](frame_times|samples|edges|memory|fuzz|tp1_profile)$|"
     "synthesis[.]memory_macro[.]|"
     "physical[.]|toolchain[.]configure-recovery|viewer[.])"
 )
@@ -396,6 +397,7 @@ add_custom_target(
         arty-samples-test
         arty-edges-test
         arty-memory-test
+        arty-fuzz-test
     USES_TERMINAL
     VERBATIM
 )

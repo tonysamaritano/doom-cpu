@@ -246,10 +246,18 @@ doomgeneric_patch_renderer(
     "${engine}/r_plane.c"
     "${demo1_dir}/r_things.c"
 )
+file(MAKE_DIRECTORY "${demo1_dir}/tp1/composite")
 doomgeneric_patch_source(
     "${e1m1_prepared}/r_data.c"
     "${patches}/demo1-composite.patch"
-    "${demo1_dir}/tp1/r_data.c"
+    "${demo1_dir}/tp1/composite/r_data.c"
+)
+doomgeneric_patch_renderer(
+    demo1_fuzz_sources
+    "${demo1_dir}/tp1"
+    "${patches}/demo1-fuzz.patch"
+    "${demo1_dir}/tp1/composite/r_data.c"
+    "${e1m1_prepared}/r_draw.c"
 )
 doomgeneric_patch_source(
     "${e1m1_prepared}/r_plane.c"
