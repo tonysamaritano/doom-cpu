@@ -242,6 +242,15 @@ set_tests_properties(
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 
+# Select the same distinct Arty profiles for CI builds and test discovery.
+set(arty_cores "${core_configs}")
+list(FILTER arty_cores INCLUDE REGEX "^rd32imd-arty-ddr(-|$)")
+list(JOIN arty_cores "|" arty_core_pattern)
+set(arty_core_targets)
+foreach(core IN LISTS arty_cores)
+    list(APPEND arty_core_targets risc-doom-core-${core}-sim risc-doom-core-${core}-proof)
+endforeach()
+
 # The ordinary SoC lint tests use the register headers generated at configure
 # time. Neither a guest toolchain nor a physical platform is needed here.
 string(
@@ -250,7 +259,7 @@ string(
     "soc[.]lint[.]|arty_cache[.]regression$|arty_graphics[.](regression|lcd)$|"
     "arty_cache[.]((bank|ddr)[.])?proof$|arty_graphics[.]proof$|arty_decode[.]proof$|"
     "risc_doom[.]core[.](rd32imd[.])?(programs|random)$|"
-    "risc_doom[.]core[.]rd32imd-arty-ddr(-btb(64|256))?[.](programs|random|coverage|proof)$|"
+    "risc_doom[.]core[.](${arty_core_pattern})[.](programs|random|coverage|proof)$|"
     "async_fifo[.]proof$|risc_doom[.]fetch[.](btb-)?depth-5[.]proof$)"
 )
 add_custom_target(
@@ -265,9 +274,7 @@ add_custom_target(
         arty-graphics-lcd-sim
         risc-doom-core-sim
         risc-doom-core-rd32imd-sim
-        risc-doom-core-rd32imd-arty-ddr-sim
-        risc-doom-core-rd32imd-arty-ddr-btb64-sim
-        risc-doom-core-rd32imd-arty-ddr-btb256-sim
+        ${arty_core_targets}
         async-fifo-proof
         arty-cache-bank-proof
         arty-cache-ddr-proof
@@ -276,9 +283,6 @@ add_custom_target(
         arty-graphics-proof
         risc-doom-fetch-depth-5-proof
         risc-doom-fetch-btb-depth-5-proof
-        risc-doom-core-rd32imd-arty-ddr-proof
-        risc-doom-core-rd32imd-arty-ddr-btb64-proof
-        risc-doom-core-rd32imd-arty-ddr-btb256-proof
     USES_TERMINAL
     VERBATIM
 )

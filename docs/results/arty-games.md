@@ -277,3 +277,7 @@ The new edge layout and submission code changed the guest SHA-256 prefixes to `5
 ### Branch target buffer
 
 The [predictor comparison](arty-branch-prediction.md) covers both table sizes, the training policies and all 42 placement attempts. With 64 entries the 65 MHz simulations reached **51.92 FPS headless and 41.11 FPS on LCD**. The headless run missed the 35 Hz deadline 295 times, down from 696. The LCD run missed it 363 times, down from 810.
+
+### Pipelined multiplier
+
+The [multiplier comparison](arty-multiplier.md) covers the pipelined multiplier alone and with the 64-entry predictor. Together they reached **54.80 FPS headless and 41.72 FPS with LCD output in simulation**. The best combined headless route reached only 60.20 MHz. Both board images keep the 64-entry predictor and iterative multiplier.

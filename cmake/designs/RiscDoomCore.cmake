@@ -170,6 +170,13 @@ foreach(size IN ITEMS 64 256)
         MICROARCH branch_target_buffer=${size}
     )
 endforeach()
+foreach(base IN ITEMS rd32imd-arty-ddr rd32imd-arty-ddr-btb64)
+    doom_cpu_add_derived_core_profile(
+        ${base}-pipelined-final
+        ${base}
+        MICROARCH multiplier=pipelined-final
+    )
+endforeach()
 doom_cpu_add_derived_core_profile(
     rd32imd-pipelined-final-div19
     rd32imd

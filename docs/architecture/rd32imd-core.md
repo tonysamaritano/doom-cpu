@@ -13,6 +13,7 @@ The [Arty SoC](arty-a7-soc.md) runs a single-issue, in-order [RISC-DOOM core](..
 | `rd32imd` | Adds the [D instructions](../isa/risc-doom.md#d-extension-tier-1) for fixed point, texture indexing and indexed byte reads |
 | `rd32imd-arty-ddr` | Same ISA as `rd32imd`. Inherits `load_use=interlocked` and sets `fetch_depth=5`. The ordinary RD32IMD defaults are deferred load use and depth two. |
 | `rd32imd-arty-ddr-btb64` | Adds the [64-entry branch target buffer](#optional-branch-target-buffer) to the interlocked five-credit profile. |
+| `rd32imd-arty-ddr-pipelined-final` and `rd32imd-arty-ddr-btb64-pipelined-final` | [Multiplier experiments](../results/arty-multiplier.md) with the same two DDR profiles and iterative divider. |
 
 The Arty uses full forwarding, response-edge load bypass, issue-edge LSU offers, same-edge branch repair and a 64-entry branch target buffer with backward prediction on a miss. Multiply uses iterative radix-4 Booth and divide uses iterative radix-2. The pipelined multiplier and 19-stage divider belong to other profiles. `icache_index_bits=0` disables the optional cache **inside the core**. The [Arty cache](../../rtl/memory/arty_cache.v) outside it supplies the 64 KiB instruction and 32 KiB data caches.
 
