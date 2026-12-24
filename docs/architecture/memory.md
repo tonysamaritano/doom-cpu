@@ -54,6 +54,8 @@ An adapter can accept a new request and deliver a previous response on the same 
 
 Shared synchronous active-high reset suppresses handshakes. At its edge the core and adapter cancel pending replies and clear their transaction bookkeeping. Memory must preserve a store already performed and suppress its canceled acknowledgement. Device state resets according to each peripheral's reset contract.
 
+The cached adapter can keep `dmem_req_ready` high during reset. The core holds `dmem_req_valid` low, so no request transfers. The graphics bridge exposes its registered return slot through `rsp_available` for this capacity check. Only `rsp_valid` delivers a reply, and reset clears the return slot.
+
 ## Pipeline ordering
 
 Decode reads the register file and registers the absolute conditional branch target. EX compares branch operands and computes arithmetic results, jump targets and effective byte addresses. Memory instructions leave MEM after LSU acceptance. An in-order queue holds their architectural state until the matching completion can enter WB. Younger non-memory results queue behind older work even if their values are ready. WB retires successful instructions and resolves redirects, CSRs, synchronous faults and external interrupts.

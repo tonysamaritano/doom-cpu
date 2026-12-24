@@ -244,6 +244,7 @@ begin
         assert (f_push == f_queue);
         if (f_queue)
             assert (f_wr_data == f_input);
+        assert (rsp_available == f_return);
         assert (rsp_valid == (!reset && f_return));
         if (rsp_valid)
             assert ({rsp_fault, rsp_data} == f_expected);

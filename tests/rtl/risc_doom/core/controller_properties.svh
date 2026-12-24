@@ -377,6 +377,8 @@ begin
 
         if (reset || halted || flush)
             assert (!push && !issue_valid && !ext_valid && !dmem_req_valid);
+        if (!reset)
+            assert (m_ready == (!m_valid || m_done));
         if (reset || halted)
             assert (!wb_write && !retire_valid);
         if (wb_write)

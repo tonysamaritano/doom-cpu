@@ -46,6 +46,7 @@ module risc_doom_core
     localparam ENABLE_MULTICYCLE = ENABLE_MULDIV || ENABLE_DFIX;
 
     wire flush, redirect_valid, irq_waiting;
+    wire flush_pending, irq_pending;
     wire fetch_redirect, prediction_redirect;
     wire [31 : 0] prediction_target;
     wire [31 : 0] redirect_pc, fetch_target;
@@ -237,13 +238,15 @@ module risc_doom_core
     reg m_taken, m_issued, m_offer_held;
     wire m_store = m_class == `RD_CLASS_STORE;
     wire m_memory = m_store || m_class == `RD_CLASS_LOAD;
+    wire active = !halted && !flush_pending;
     wire live = !reset && !halted && !flush;
+    wire issue_available;
     wire issue_ready, lsu_busy, lsu_done, lsu_misaligned, lsu_access_fault;
     wire [31 : 0] load_result, lsu_addr;
     wire [31 : 0] q_memory_value = (lsu_misaligned || lsu_access_fault)
                                        ? lsu_addr
                                        : load_result;
-    wire m_can_issue = live && m_valid && !m_issued;
+    wire m_can_issue = active && m_valid && !m_issued;
     // MEM offers registered addresses. The retirement queue preserves
     // instruction order while the LSU is waiting for an in-order response.
     localparam QUEUE_BITS = DATA_OUTSTANDING > 1 ? $clog2(DATA_OUTSTANDING) : 1;
@@ -275,8 +278,9 @@ module risc_doom_core
     // Barriers keep any unresolved control transfer or CSR write older than
     // a bus offer. An enabled interrupt stops new offers and drains those
     // already visible to memory.
-    wire issue_valid = m_can_issue && m_memory && !q_full && !q_blocks_issue &&
-                       (!irq_waiting || m_offer_held);
+    wire offer = m_can_issue && m_memory && !q_full && !q_blocks_issue;
+    wire issue_candidate = offer && (!irq_pending || m_offer_held);
+    wire issue_valid = !reset && offer && (!irq_waiting || m_offer_held);
     localparam LOAD_BYPASS = `RISC_DOOM_UARCH_LOAD_BYPASS;
     localparam LSU_OFFER = `RISC_DOOM_UARCH_LSU_OFFER;
     risc_doom_lsu #(.OUTSTANDING(DATA_OUTSTANDING),
@@ -286,6 +290,7 @@ module risc_doom_core
                .reset(reset),
                .issue_valid(issue_valid),
                .issue_ready(issue_ready),
+               .issue_available(issue_available),
                .issue_store(m_store),
                .issue_can_fault(dmem_req_can_fault),
                .issue_operation(m_op),
@@ -425,7 +430,8 @@ module risc_doom_core
                 end
                 assign m_integer_value =
                            m_extension ? ext_result : bypass_value;
-                assign ext_valid = m_can_issue && m_extension && !q_busy;
+                assign ext_valid =
+                           !reset && m_can_issue && m_extension && !q_busy;
             end
             risc_doom_muldiv #(.ENABLE_DFIX(ENABLE_DFIX),
                                .MULTIPLIER(MULTIPLIER),
@@ -439,7 +445,9 @@ module risc_doom_core
                        .rhs(m_store_data),
                        .done(ext_done),
                        .result(ext_result),
-                       .multiply_advance(live && x_valid && x_ready &&
+                       // Reset kills m_valid. The next multiply replaces
+                       // both product rows and the operation on entry to MEM.
+                       .multiply_advance(active && x_valid && x_ready &&
                                          x_extension && !x_op[2]),
                        .multiply_op(x_op),
                        .multiply_lhs(x_operand_a),
@@ -473,7 +481,10 @@ module risc_doom_core
                                        : !q_full && (!m_extension || ext_done));
     wire q_push = live && m_done && (m_memory || q_busy);
     wire direct_w = live && m_done && !m_memory && !q_busy;
-    wire m_ready = !m_valid || m_done;
+    // Capacity can propagate to EX independently of reset. Only a live
+    // instruction can use the slot or acknowledge the memory operation.
+    wire m_ready = !m_valid ||
+                   (m_memory ? issue_candidate && issue_available : m_done);
     // The ALU and upper-immediate classes produce their final value in EX.
     // A dependent load operand can bypass the head completion. The latch
     // into EX isolates that path from every new bus offer.
@@ -747,6 +758,8 @@ module risc_doom_core
                .irq_external(irq_external),
                .irq_defer(m_issued || m_offer_held || lsu_busy),
                .irq_waiting(irq_waiting),
+               .irq_pending(irq_pending),
+               .flush_pending(flush_pending),
                .fetch_redirect(fetch_redirect),
                .fetch_target(fetch_target),
                .valid(w_valid),

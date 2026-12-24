@@ -56,6 +56,12 @@ For a ready core test bus with next-cycle replies, the [directed test](../../tes
 
 The default deferred profile can offer that store at N + 2 by feeding the reply directly into EX. Interlocking removes that path. Independent guaranteed-success requests can still issue on adjacent cycles. For a posted write, the adapter can acknowledge a queue entry well before the device performs the work. See [DDR ordering](arty-a7-e1m1.md#ddr-ordering) and [graphics ordering](arty-a7-e1m1.md#graphics-ordering).
 
+### What reset cancels
+
+MEM can calculate whether a slot will be free before reset reaches the pipeline. The LSU reports capacity through `issue_available`. WB supplies `irq_pending` and `flush_pending` for that calculation, including the effect of an interrupt-enable write in WB. Outside reset, a valid MEM instruction releases its slot exactly when it completes.
+
+Reset still suppresses LSU acceptance, execution requests, queue insertion, redirects, retirement and register writes on the same edge. It clears the valid bits. In the optional pipelined multiplier the product rows and operation can change on that edge. The next multiply writes both as it enters MEM, before it can use the product. See the [reset checks and placement results](../results/arty-timing-margin.md).
+
 ## Redirects and faults
 
 * On a table miss, decode predicts an aligned backward branch or direct jump taken. EX sends a correction once, even while stalled. WB keeps a correct prediction, repairs a loop exit to PC + 4, or redirects to an unpredicted taken target. WB steering wins over a younger prediction. Fetch discards buffered words and drains older replies, including the response to any offer already held on the bus.

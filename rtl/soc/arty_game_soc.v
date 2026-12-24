@@ -40,8 +40,10 @@ module arty_game_soc
     reg [31 : 0] instruction;
     // Registered peripheral replies move into the CPU response register
     // on this edge. A new request can reuse the vacated data slot.
-    wire answered;
-    wire ready = !reset && (!busy || answered);
+    wire answered, other_response, gfx_available;
+    // The core suppresses request on reset. Capacity by itself never
+    // starts a read or reserves the data slot.
+    wire ready = !busy || other_response || gfx_available;
     // A load can start its RAM read from the registered MEM address on the
     // request edge. RAM enables ignore the late request-valid term.
     wire early_scratch = live[SRAM0_SLOT];
@@ -242,6 +244,7 @@ module arty_game_soc
               .req_mask(mask),
               .req_data(data),
               .rsp_valid(gfx_response),
+              .rsp_available(gfx_available),
               .rsp_fault(gfx_fault),
 `ifdef VERILATOR
               .sim_draw(sim_draw),
@@ -285,8 +288,9 @@ module arty_game_soc
                     : serial      ? uart_ready
                     : display     ? gfx_ready
                                   : 1'b1;
-    assign answered = d_response || local_response || uart_response ||
-                      gfx_response || immediate;
+    assign other_response =
+               d_response || local_response || uart_response || immediate;
+    assign answered = other_response || gfx_response;
     always @(posedge clk)
     begin
         if (reset)

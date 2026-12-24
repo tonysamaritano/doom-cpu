@@ -136,7 +136,7 @@ if("RISC_DOOM_UARCH_DATA_OUTSTANDING=1" IN_LIST design_DEFINES)
         "cond_else"
         --unreachable-point
         "${controller}"
-        "wire issue_valid ="
+        "!q_blocks_issue"
         expr
         "(q_blocks_issue==1) => 0"
         --unreachable-point

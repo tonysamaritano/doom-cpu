@@ -9,7 +9,7 @@ module arty_graphics
      input wire req_valid, req_write, req_control, req_lcd,
      input wire [31 : 0] req_addr, req_data,
      input wire [3 : 0] req_mask,
-     output wire req_ready, rsp_valid,
+     output wire req_ready, rsp_valid, rsp_available,
      output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
      output reg rsp_fault,
      output reg [31 : 0] rsp_data
@@ -54,6 +54,9 @@ module arty_graphics
     wire space;
     wire available = !pending && space && (!present || idle);
     assign req_ready = !reset && available;
+    // The data slot can look ahead to the registered reply. Only
+    // rsp_valid delivers it, and reset cancels the delivery.
+    assign rsp_available = returning;
     assign rsp_valid = !reset && returning;
     wire accepted = req_valid && req_ready;
     wire answer = pending && reply_sync[1] != observed && palette_ready;

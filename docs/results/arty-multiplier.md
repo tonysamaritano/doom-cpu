@@ -2,6 +2,8 @@
 
 **Keep the 64-entry predictor and iterative Booth multiplier.** With the same predictor, `pipelined-final` saved 5.25% of headless frame time and 1.44% with LCD output in simulation. All four headless placements missed 65 MHz. The multiplier alone met timing on both images but ran DEMO1 more slowly in simulation than the selected predictor alone. Neither experimental profile was run on the board.
 
+The measurements here use the original reset logic at `e1ff9ad`. The [timing follow-up](arty-timing-margin.md) repeats the eight placements with prediction after separating pipeline capacity from reset.
+
 ## Full DEMO1 simulation
 
 Each full Verilator replay checked all 5,026 native digests. For each profile the short replay matched the first 256 records of the full replay byte for byte. The firmware remained identical across profiles. SHA-256 prefixes are `5be3c6612a6b` for headless, `4580dd4efc71` for LCD and `45559a1c5a3e` for the native digest stream.

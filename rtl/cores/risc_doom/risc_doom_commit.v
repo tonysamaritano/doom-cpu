@@ -15,6 +15,7 @@ module risc_doom_commit
      output wire retire_valid, wb_write,
      output reg [31 : 0] wb_data,
      output wire flush, redirect_valid, irq_waiting, fetch_redirect,
+     output wire flush_pending, irq_pending,
      output wire [31 : 0] redirect_pc, sequential_pc, fetch_target,
      output reg halted);
     reg trap_active, interrupt_enable;
@@ -39,20 +40,26 @@ module risc_doom_commit
     wire bad_target = transfer && target[1 : 0] != 0;
     wire data_fault = data_misaligned || data_access_fault;
     wire fault = illegal || data_fault || bad_target;
-    wire live = valid && !reset && !halted;
+    wire present = valid && !halted;
+    wire live = !reset && present;
     assign retire_valid = live && !fault;
     assign wb_write = retire_valid && rd != 0;
 
-    wire csr_write = retire_valid && system_op && operation == `RD_OP_CSRW;
+    wire csr_candidate =
+             present && !fault && system_op && operation == `RD_OP_CSRW;
+    wire csr_write = !reset && csr_candidate;
     wire vector_write = csr_write && csr == 3'd0;
     wire irq_enable_write = csr_write && csr == 3'd4;
-    wire irq_enabled = irq_enable_write ? value[0] : interrupt_enable;
+    wire irq_enabled =
+             csr_candidate && csr == 3'd4 ? value[0] : interrupt_enable;
     wire [31 : 0] handler_pc =
                       vector_write ? {value[31 : 2], 2'b00} : trap_vector;
     // Retire WB before taking an interrupt. An issued LSU or execution-unit
     // request reaches WB before the interrupt may flush any younger work.
-    assign irq_waiting =
-               !reset && !halted && !trap_active && irq_external && irq_enabled;
+    // Capacity checks can use the pending decisions without waiting for
+    // reset. Only the qualified signals below can change architectural state.
+    assign irq_pending = !halted && !trap_active && irq_external && irq_enabled;
+    assign irq_waiting = !reset && irq_pending;
     wire irq_boundary = irq_waiting && !irq_defer;
     wire irq_take = irq_boundary && !(live && fault);
     assign sequential_pc = pc + 32'd4;
@@ -63,7 +70,8 @@ module risc_doom_commit
     // the path that cancels younger requests on this edge.
     wire cancel = repair || invalid_opcode || data_fault ||
                   (taken && value[1 : 0] != 0);
-    assign flush = (live && cancel) || irq_boundary;
+    assign flush_pending = (present && cancel) || (irq_pending && !irq_defer);
+    assign flush = !reset && flush_pending;
     assign redirect_valid = flush && !(live && fault && trap_active);
     assign redirect_pc = (live && fault) || irq_take ? handler_pc : repair_pc;
 
