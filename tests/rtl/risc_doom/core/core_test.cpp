@@ -1500,9 +1500,63 @@ class CoreTest
                          "cold direct JAL predicts in EX");
         }
 
+        prediction_misses();
         delayed_branch();
         fast_fetch = false;
         fast_data = false;
+    }
+
+    void prediction_misses()
+    {
+        const auto nop = addi(0, 0, 0);
+        // The plain instruction at base+12 shares the JAL's index. Neither
+        // it nor the JALR that repeats the loop should steer the next fetch.
+        constexpr int base = 4 * TEST_UARCH_BRANCH_TARGET_BUFFER;
+        boot("BTB checks the full tag and never trains JALR",
+             {nop, nop, nop, jal(0, base - 12)}, {{0}, {4}, {8}, {12}});
+        program(base, {nop, nop, nop, nop, jalr(0, 0, base)});
+        for (unsigned lap = 0; lap < 2; ++lap)
+            retirements.insert(
+                retirements.end(),
+                {{base}, {base + 4}, {base + 8}, {base + 12}, {base + 16}});
+        finish();
+        expect_successor(base + 12, base + 16);
+        expect_value(retire_cycles[8] - retire_cycles[7], 1,
+                     "a different tag needs no repair");
+        expect_successor(base + 16, base + 20);
+
+        // First visit to 16 redirects in EX while fetch looks ahead to
+        // trained PC 28. On the next visit the BTB takes 16 -> 64 while
+        // looking ahead to trained PC 20. Both lookups must be discarded.
+        boot("redirect and taken prediction discard the old lookup",
+             {jal(0, 28), nop, nop, nop, jal(0, 48), jal(0, -16)},
+             {{0}, {28}, {4}, {8}, {12}, {16}, {64}, {68}});
+        program(28, {jal(0, -24)});
+        program(64, {nop, nop, jal(0, -52)});
+        wait_for_wb(68);
+        expect_successor(68, 72);
+        retirements.insert(retirements.end(),
+                           {{72}, {20}, {4}, {8}, {12}, {16}, {64}, {68}});
+        finish();
+        expect_successor(16, 64);
+        expect_successor(64, 68);
+
+        // A taken misaligned branch reaches WB but never retires. Reading
+        // its trap PC into r1 makes the second visit fall through.
+        boot("faulting branch cannot train the BTB",
+             {addi(1, 0, 0), nop, nop, branch(0, 1, 0, 18), nop},
+             {{0, 1, 0},
+              {4},
+              {8},
+              {0x100, 1, 12},
+              {0x104},
+              {4},
+              {8},
+              {12},
+              {16}});
+        program(0x100, {csrr(1, trap_pc), jal(0, -256)});
+        finish();
+        expect_successor(12, 16);
     }
 
     void delayed_branch()
