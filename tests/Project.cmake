@@ -121,7 +121,7 @@ set_target_properties(
 )
 add_test(NAME display.spi-lcd COMMAND spi-lcd-test)
 
-foreach(test IN ITEMS samples edges)
+foreach(test IN ITEMS samples edges memory)
     add_executable(
         arty-${test}-test
         EXCLUDE_FROM_ALL
@@ -138,6 +138,19 @@ foreach(test IN ITEMS samples edges)
         PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/arty-${test}-test"
     )
     add_test(NAME arty_demo1.${test} COMMAND arty-${test}-test)
+endforeach()
+
+# Exercise the guest's copies without interposing on the host C library.
+foreach(test IN ITEMS samples memory)
+    target_sources(
+        arty-${test}-test
+        PRIVATE "${PROJECT_SOURCE_DIR}/firmware/examples/doomgeneric/arty_memory.c"
+    )
+    target_compile_definitions(
+        arty-${test}-test
+        PRIVATE ARTY_DEMO1=1 memcpy=arty_memcpy memset=arty_memset _FORTIFY_SOURCE=0
+    )
+    target_compile_options(arty-${test}-test PRIVATE -fno-builtin)
 endforeach()
 
 add_executable(rd32-interpreter-test "${CMAKE_CURRENT_LIST_DIR}/software/rd32_interpreter.cpp")
@@ -204,6 +217,7 @@ add_dependencies(
     spi-lcd-test
     arty-samples-test
     arty-edges-test
+    arty-memory-test
     check-rd32i-mc
     check-rd32i-link
     check-rd32i-codegen
@@ -365,7 +379,7 @@ string(
     "^("
     "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
     "arty_a7[.](rom|packaging|pixels_host|results)$|arty_(game|demo1)[.]host$|ddr3_host[.]|texel_pipeline[.]register_map|"
-    "arty_demo1[.](frame_times|samples|edges|tp1_profile)$|"
+    "arty_demo1[.](frame_times|samples|edges|memory|tp1_profile)$|"
     "synthesis[.]memory_macro[.]|"
     "physical[.]|toolchain[.]configure-recovery|viewer[.])"
 )
@@ -381,6 +395,7 @@ add_custom_target(
         doom-poc-test
         arty-samples-test
         arty-edges-test
+        arty-memory-test
     USES_TERMINAL
     VERBATIM
 )
