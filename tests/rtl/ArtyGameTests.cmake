@@ -147,6 +147,7 @@ block()
     if(TARGET arty-e1m1-game-tp1)
         get_target_property(demo arty-demo1-game-tp1 DOOM_CPU_FIRMWARE_ROM)
         get_target_property(cpu_demo arty-demo1-game DOOM_CPU_FIRMWARE_ROM)
+        get_target_property(lcd_guest arty-demo1-game-lcd DOOM_CPU_FIRMWARE_ROM)
         set(demo_reference "${sim_dir}/arty-demo1-reference")
         add_executable(
             arty-demo1-test
@@ -162,10 +163,16 @@ block()
         )
         add_custom_target(
             arty-demo1-test-inputs
-            DEPENDS arty-demo1-test arty-demo1-game arty-demo1-reference
+            DEPENDS arty-demo1-test arty-demo1-game arty-demo1-game-lcd arty-demo1-reference
         )
         add_dependencies(doom-test-inputs arty-demo1-test-inputs)
         if(TARGET doomgeneric_demo1_reference)
+            add_test(
+                NAME doom.arty_demo1.guests
+                COMMAND
+                    "${CMAKE_COMMAND}" "-DCPU=${cpu_demo}" "-DTP1=${demo}" "-DLCD=${lcd_guest}" -P
+                    "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_arty_guests.cmake"
+            )
             add_test(
                 NAME doom.arty_demo1.cpu
                 COMMAND arty-demo1-test cpu "${cpu_demo}" "${demo_reference}"
@@ -177,6 +184,7 @@ block()
             set_tests_properties(
                 doom.arty_demo1.cpu
                 doom.arty_demo1.tp1
+                doom.arty_demo1.guests
                 PROPERTIES LABELS doom TIMEOUT 300
             )
         endif()
@@ -248,7 +256,6 @@ block()
             endforeach()
         endfunction()
         add_arty_demo1_benchmarks(arty-demo1-tp1 arty-game-sim arty-demo1-game-tp1)
-        get_target_property(lcd_guest arty-demo1-game-lcd DOOM_CPU_FIRMWARE_ROM)
         set(lcd_capture "${sim_dir}/arty-lcd-game-sim/frame-1.rgb565")
         add_custom_target(
             check-arty-lcd-demo1

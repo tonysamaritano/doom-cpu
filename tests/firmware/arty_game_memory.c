@@ -41,7 +41,7 @@ void main(void)
      * peeling up to three bytes to reach a word-aligned pair. */
     static const uint8_t sizes[] = {0,  1,  2,  3,  4,  5,  6,  7,
                                     8,  9,  10, 11, 15, 16, 17, 18,
-                                    19, 31, 32, 33, 34, 35, 39};
+                                    19, 31, 32, 33, 34, 35, 39, 40};
     for (unsigned src = 0; src < 4; ++src)
         for (unsigned dst = 4; dst < 8; ++dst)
             for (unsigned i = 0; i < sizeof(sizes); ++i)
