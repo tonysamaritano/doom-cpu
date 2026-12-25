@@ -104,10 +104,7 @@ block()
     # Board lint reads the prepared DDR controller and the Yosys Xilinx models.
     # Generic estimates stop below the wrapper, with no FPGA mapping or route.
     add_custom_target(
-        check-arty-ci
-        COMMAND
-            "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-            --no-tests=error -L "^arty-ci$"
+        arty-ci-inputs
         DEPENDS
             verilator
             yosys
@@ -127,6 +124,13 @@ block()
             arty-map-rom
             arty-lcd-bars
             arty-lcd-game-sim
+    )
+    add_custom_target(
+        check-arty-ci
+        COMMAND
+            "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+            --no-tests=error -L "^arty-ci$"
+        DEPENDS arty-ci-inputs
         USES_TERMINAL
         VERBATIM
     )

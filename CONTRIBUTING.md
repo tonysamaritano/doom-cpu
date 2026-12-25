@@ -36,13 +36,12 @@ The guest checks require both submodules, Python with PyYAML and the [pinned Doo
 ```sh
 git submodule update --init --depth 1
 cmake --preset default
-cmake --build --preset default --target check-arty-ci check-firmware check-rtl-firmware
-cmake --build --preset default --target check-arty-demo1-firmware check-doom-index-rd32imd-tp1
+cmake --build --preset default --target check-guest-ci
 ```
 
-CI checks all 5,026 native digests on the CPU and TP1 **interpreter** guests. The separate **RTL** check compares 40 local SRAM frames and pins costs over frames 2–40. Use the [cached SoC benchmarks](docs/architecture/arty-a7-demo1.md#time-tp1-frames-in-simulation) for Arty performance.
+CI checks all 5,026 native digests on the CPU and TP1 **interpreter** guests. The **RTL** suite checks local SRAM frame hashes and costs, then runs 256 cached frames headless and on LCD. Use the full [cached SoC benchmarks](docs/architecture/arty-a7-demo1.md#time-tp1-frames-in-simulation) for Arty performance.
 
-Add a focused regression for the behavior you changed. Unlabeled root tests join `check-host`. Assign a suite label and build dependencies beside any test needing extra inputs. CI selects tests by label, so renaming a test preserves its membership.
+Add a focused regression for the behavior you changed. Unlabeled root tests join `check-host`. Assign a suite label and build dependencies beside any test needing extra inputs. The [suite audit](tests/Project.cmake) rejects labels that no CI job selects. Reserve `local-only` for documented exceptions such as Metal and the Icarus pin simulation.
 
 | Area | Additional checks |
 | --- | --- |

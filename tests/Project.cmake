@@ -264,11 +264,29 @@ include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 # every eligible provider before asking CTest which tests it registered.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_property(rtl_simulations GLOBAL PROPERTY DOOM_CPU_RTL_CI_SIMULATIONS)
+# Use the same labels for discovery and the audit. Only registered providers
+# may contribute nested RTL suites, even in an incremental build.
+list(TRANSFORM rtl_simulations PREPEND "rtl-provider-" OUTPUT_VARIABLE providers)
+set(host_labels host)
+set(rtl_labels rtl-ci soc-lint ${providers})
+set(guest_labels
+    guest-ci
+    firmware
+    firmware-link
+    rtl-firmware
+    arty-ci
+    cached-ci
+    arty-demo1
+)
+foreach(lane IN ITEMS host rtl guest)
+    list(JOIN ${lane}_labels "|" selection)
+    set(${lane}_selection "^(${selection})$")
+endforeach()
 add_custom_target(
     check-rtl-ci
     COMMAND
         "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/rtl/check_ci.py"
-        "${CMAKE_CTEST_COMMAND}" ${rtl_simulations}
+        "${CMAKE_CTEST_COMMAND}" "${rtl_selection}" ${providers}
     DEPENDS verilator ${rtl_simulations} ${rtl_proofs}
     USES_TERMINAL
     VERBATIM
@@ -316,7 +334,8 @@ block()
             "$<TARGET_PROPERTY:${reference},DOOM_CPU_ESTIMATE_STATS>"
             "$<TARGET_PROPERTY:${final_rung},DOOM_CPU_ESTIMATE_STATS>"
     )
-    set_property(TEST synthesis.xc7-history-parity PROPERTY LABELS synthesis)
+    set_property(TEST synthesis.xc7-history-parity PROPERTY LABELS "synthesis;guest-ci")
+    add_dependencies(arty-ci-inputs "${reference}" "${final_rung}")
     add_dependencies(check-project "${reference}" "${final_rung}")
 endblock()
 
@@ -351,7 +370,25 @@ add_test(
     NAME build.test-suites
     COMMAND
         "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_suites.py"
-        "${CMAKE_CTEST_COMMAND}"
+        "${CMAKE_CTEST_COMMAND}" ${host_labels} ${rtl_labels} ${guest_labels}
+)
+set_property(TEST build.test-suites PROPERTY LABELS "host;rtl-ci;guest-ci")
+
+add_custom_target(
+    check-guest-ci
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -L "${guest_selection}"
+    DEPENDS
+        firmware-test-inputs
+        rtl-firmware-test-inputs
+        doom-test-inputs
+        arty-ci-inputs
+        arty-a7-sim
+        arty-a7-rd32imd-sim
+        arty-a7-tp1-sim
+    USES_TERMINAL
+    VERBATIM
 )
 
 # Root tests default to the tool-free host suite. Give tests with extra
@@ -368,7 +405,7 @@ add_custom_target(
     check-host
     COMMAND
         "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-        --no-tests=error -L "^host$"
+        --no-tests=error -L "${host_selection}"
     DEPENDS
         rd32-interpreter
         rd32-interpreter-test

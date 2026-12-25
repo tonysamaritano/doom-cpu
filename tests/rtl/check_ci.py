@@ -1,20 +1,16 @@
 """Run the registered RTL providers, failing if a build produced no runnable tests."""
 
 import json
-import re
 import subprocess
 import sys
 
 
-def main(ctest, *providers):
+def main(ctest, selection, *providers):
     if not providers:
         sys.exit("RTL CI has no registered simulation providers")
 
-    # Only active registrations count. An old build can still contain the
-    # CTest files of a provider that now needs firmware or has been removed.
-    expected = {"rtl-provider-" + name for name in providers}
-    labels = "|".join(sorted(map(re.escape, expected)))
-    command = [ctest, "-L", f"^(soc-lint|rtl-ci|{labels})$"]
+    expected = set(providers)
+    command = [ctest, "-L", selection]
     tests = json.loads(subprocess.check_output([*command, "--show-only=json-v1"]))["tests"]
     discovered = set()
     for test in tests:

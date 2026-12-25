@@ -285,7 +285,7 @@ if(BUILD_TESTING)
         PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/doom-tp1-zone-test"
     )
     add_test(NAME doom.tp1.zone-pressure COMMAND doom-tp1-zone-test)
-    set_tests_properties(doom.tp1.zone-pressure PROPERTIES LABELS doom)
+    set_tests_properties(doom.tp1.zone-pressure PROPERTIES LABELS "doom;guest-ci")
 endif()
 
 foreach(tp IN ITEMS tp tp1)

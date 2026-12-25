@@ -107,7 +107,10 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
             NAME "${test}"
             COMMAND ${command} --frames 8 --output "${directory}/tests/gameplay"
         )
-        set_tests_properties("${test}" PROPERTIES LABELS "doom;index${suffix}" TIMEOUT ${timeout})
+        set_tests_properties(
+            "${test}"
+            PROPERTIES LABELS "doom;guest-ci;index${suffix}" TIMEOUT ${timeout}
+        )
         if(profile STREQUAL "rd32imd-tp-index-bench")
             add_test(
                 NAME doom.index.memory-display-rd32imd-tp
@@ -120,7 +123,7 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
             )
             set_tests_properties(
                 doom.index.memory-display-rd32imd-tp
-                PROPERTIES LABELS doom TIMEOUT ${timeout}
+                PROPERTIES LABELS "doom;guest-ci" TIMEOUT ${timeout}
             )
         endif()
         set(live_image "doom-index-live${suffix}")
@@ -142,7 +145,10 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
                     "${live_rom}" "${live_elf}" "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
                     "${directory}/tests" --engine "${engine}"
             )
-            set_tests_properties(doom.index.live${suffix} PROPERTIES LABELS doom TIMEOUT 300)
+            set_tests_properties(
+                doom.index.live${suffix}
+                PROPERTIES LABELS "doom;guest-ci" TIMEOUT 300
+            )
         endif()
         if(benchmark_BASELINE_INTERVALS_SHA256)
             set(parity_test "doom.index.receipt-parity${suffix}")
@@ -158,7 +164,7 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
             )
             set_tests_properties(
                 "${parity_test}"
-                PROPERTIES LABELS "doom;index${suffix}" TIMEOUT ${timeout}
+                PROPERTIES LABELS "doom;guest-ci;index${suffix}" TIMEOUT ${timeout}
             )
         endif()
         add_custom_target(
@@ -267,7 +273,7 @@ if(BUILD_TESTING)
                     "$<TARGET_FILE:doomgeneric_index_reference>" --wad "${doomgeneric_wad}" --output
                     "${output}" ${variants}
             )
-            set_tests_properties(doom.index.video PROPERTIES LABELS doom TIMEOUT 720)
+            set_tests_properties(doom.index.video PROPERTIES LABELS "doom;guest-ci" TIMEOUT 720)
             add_custom_target(
                 check-doom-index-video
                 COMMAND
@@ -300,6 +306,6 @@ if(BUILD_TESTING AND TARGET doomgeneric_index_reference)
     )
     set_tests_properties(
         doom.ladder.receipt-formats
-        PROPERTIES LABELS doom FIXTURES_REQUIRED doom_sweep_receipts
+        PROPERTIES LABELS "doom;guest-ci" FIXTURES_REQUIRED doom_sweep_receipts
     )
 endif()
