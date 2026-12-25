@@ -52,3 +52,30 @@ if(NOT c_geometry STREQUAL expected_geometry OR NOT rtl_geometry STREQUAL expect
         "Texel pipeline geometry mismatch\nExpected: ${expected_geometry}\nC: ${c_geometry}\nRTL: ${rtl_geometry}"
     )
 endif()
+
+# TP1 extends the address field by one bit and uses decimal status values.
+# Compare the generated C and RTL surfaces independently with the pinned ABI.
+foreach(field IN LISTS expected expected_geometry)
+    string(REPLACE "=" ";" pair "${field}")
+    list(GET pair 0 name)
+    list(GET pair 1 value)
+    if(name MATCHES "^REG_")
+        set(c_value "0x${value}u")
+        set(rtl_value "6'h${value}")
+    else()
+        if(name MATCHES "^STATUS_")
+            math(EXPR value "0x${value}")
+        endif()
+        set(c_value "${value}u")
+        set(rtl_value "${value}")
+    endif()
+    set(symbol "TEXEL_PIPELINE_V1_${name}")
+    file(STRINGS "${TP1}/texel_pipeline_v1_regs.h" c REGEX "^#define ${symbol} ")
+    file(STRINGS "${TP1}/texel_pipeline_v1_regs.vh" rtl REGEX "^`define ${symbol} ")
+    if(
+        NOT c STREQUAL "#define ${symbol} ${c_value}"
+        OR NOT rtl STREQUAL "`define ${symbol} ${rtl_value}"
+    )
+        message(FATAL_ERROR "TP1 mismatch for ${name}: ${c}, ${rtl}")
+    endif()
+endforeach()

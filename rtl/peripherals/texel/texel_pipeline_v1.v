@@ -115,11 +115,18 @@ module texel_pipeline_v1
 
     // Reject bad legacy commands on their GO edge even when older setup work
     // prevents them from reaching the pixel engine immediately.
+    localparam [32 : 0] COLUMN_LAST =
+                            (33'd1 << `TEXEL_PIPELINE_V1_COLUMN_WRAP_BITS) -
+                            1'b1;
+    localparam [32 : 0] SPAN_LAST =
+                            (33'd1 << (2 * `TEXEL_PIPELINE_V1_SPAN_TILE_BITS)) -
+                            1'b1;
     wire [40 : 0] legacy_dest_last = {9'b0, shadow_dest} +
-                                     (column_go ? {9'b0, shadow_count} * 41'd320
+                                     (column_go ? {9'b0, shadow_count} *
+                                                      `TEXEL_PIPELINE_V1_STRIDE
                                                 : {9'b0, shadow_count});
     wire [32 : 0] legacy_source_last = {1'b0, shadow_source} +
-                                       (column_go ? 33'd127 : 33'd4095);
+                                       (column_go ? COLUMN_LAST : SPAN_LAST);
     wire [31 : 0] legacy_cmap_last = {mmio_req_data[31 : 8], 8'hff};
     wire legacy_legal = shadow_dest >= SRAM_BASE &&
                         legacy_dest_last <= {9'b0, SRAM_LAST} &&

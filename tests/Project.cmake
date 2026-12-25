@@ -233,7 +233,8 @@ add_dependencies(
 add_test(
     NAME texel_pipeline.register_map
     COMMAND
-        "${CMAKE_COMMAND}" "-DREGISTERS=${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}" -P
+        "${CMAKE_COMMAND}" "-DREGISTERS=${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}"
+        "-DTP1=${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}" -P
         "${CMAKE_CURRENT_LIST_DIR}/cmake/TexelPipelineRegisters.cmake"
 )
 add_test(

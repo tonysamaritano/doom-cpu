@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/TexelPipelineRegisters.cmake")
 
 function(doom_cpu_generate_texel_pipeline_v1_registers output)
     set(c_header
@@ -7,15 +8,9 @@ function(doom_cpu_generate_texel_pipeline_v1_registers output)
     set(rtl_header
         "// Generated TP1 register and descriptor definitions.\n`ifndef TEXEL_PIPELINE_V1_REGS_VH\n`define TEXEL_PIPELINE_V1_REGS_VH\n"
     )
+    doom_cpu_texel_legacy_fields()
     set(registers
-        DEST=00
-        COUNT=04
-        POS=08
-        STEP=0c
-        SOURCE=10
-        SPAN_GO=14
-        COLUMN_GO=18
-        STATUS=1c
+        ${legacy_registers}
         PLANE_GO=20
         WALL_CONTEXT_BEGIN=24
         WALL_CONTEXT_DATA=28
@@ -31,21 +26,24 @@ function(doom_cpu_generate_texel_pipeline_v1_registers output)
         string(APPEND c_header "#define TEXEL_PIPELINE_V1_REG_${name} 0x${offset}u\n")
         string(APPEND rtl_header "`define TEXEL_PIPELINE_V1_REG_${name} 6'h${offset}\n")
     endforeach()
+    set(status)
+    foreach(pair IN LISTS legacy_status)
+        string(REPLACE "=" ";" fields "${pair}")
+        list(GET fields 0 name)
+        list(GET fields 1 hex)
+        math(EXPR value "0x${hex}")
+        list(APPEND status "STATUS_${name}=${value}")
+    endforeach()
     foreach(
         field
         IN
         ITEMS
-            STATUS_BUSY=1
-            STATUS_QUEUE_LEVEL_MASK=30
-            STATUS_QUEUE_LEVEL_SHIFT=1
-            STATUS_ERROR=256
+            ${status}
             CONTROL_ROW_CACHE_CLEAR=1
             SETUP_QUEUE_DEPTH=8
-            STRIDE=320
+            ${legacy_geometry}
             WIDTH=320
             HEIGHT=200
-            SPAN_TILE_BITS=6
-            COLUMN_WRAP_BITS=7
             WALL_X_SHIFT=0
             WALL_YLO_SHIFT=9
             WALL_YHI_SHIFT=17
