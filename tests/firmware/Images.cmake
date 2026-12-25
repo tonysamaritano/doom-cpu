@@ -90,6 +90,21 @@ doom_cpu_add_firmware_image(
     EXPECTED_LINE "Allocator OK"
 )
 
+if(TARGET rd32i-doomgeneric)
+    doom_cpu_add_firmware_image(
+        doom-file-errors-rom
+        PROFILE rd32i-base
+        STARTUP CRT0
+        CONSOLE UART_STDIO
+        SOURCES doom_file_errors.c
+        LIBRARIES doomgeneric libc builtins
+        C_HEADERS stdio.h
+        C_OPTIONS -fno-builtin
+        TEST_CASE firmware.doom-file-errors
+        EXPECTED_LINE "File errors OK"
+    )
+endif()
+
 doom_cpu_add_firmware_image(
     arty-map
     PROFILE rd32imd-arty-boot
