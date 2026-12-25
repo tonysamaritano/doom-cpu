@@ -105,14 +105,17 @@ def uart_port(ports, serial, requested):
     return None
 
 
-def exchange(port, request, expected):
+def exchange(port, request, expected, *, cpu=False):
     port.write(request)
     reply = port.read(len(expected))
     if reply != expected:
+        advice = (
+            " Check LD6 for a halted CPU and LD7 for active reset." if cpu and not reply else ""
+        )
         offset = next((i for i, b in enumerate(reply) if b != expected[i]), len(reply))
         raise RuntimeError(
             f"UART byte {offset + 1}/{len(expected)} on {port.name}: "
-            f"expected {expected[offset : offset + 1]!r}, got {reply[offset : offset + 1]!r}"
+            f"expected {expected[offset : offset + 1]!r}, got {reply[offset : offset + 1]!r}{advice}"
         )
 
 
@@ -133,8 +136,8 @@ def check_uart(port, image, *, extended=False):
             rounds = 16
         for _ in range(rounds):
             if cpu:
-                exchange(port, b"?", b"OK\n")
-            exchange(port, block, block)
+                exchange(port, b"?", b"OK\n", cpu=True)
+            exchange(port, block, block, cpu=cpu)
             block = block[::-1]
         time.sleep(0.05)
         if port.in_waiting:
@@ -144,7 +147,7 @@ def check_uart(port, image, *, extended=False):
     else:
         for byte in (b"?", b"\x00", b"\xa5", b"\x5a", b"\xff", b"?"):
             expected = b"OK\n" if cpu and byte == b"?" else byte
-            exchange(port, byte, expected)
+            exchange(port, byte, expected, cpu=cpu)
         print(f"{image} passed USB UART at 115200 8N1 on {port.name}")
 
 

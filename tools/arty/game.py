@@ -52,12 +52,18 @@ def send(port, data):
         raise RuntimeError(f"Short UART write on {port.name}. Reset before retrying.")
 
 
+GAME_RECOVERY = (
+    "Check DDR calibration (LD4), reset release (LD5) and UART baud. "
+    "LD7 lit means CPU halted. A dark LD7 is inconclusive. "
+    "Press red RESET before retrying."
+)
+
+
 def receive(port, size, stage):
     data = port.read(size)
     if len(data) != size:
         raise RuntimeError(
-            f"{stage} received {len(data)} of {size} bytes on {port.name}. "
-            "Check calibration, baud and CPU status, then reset before retrying."
+            f"{stage} received {len(data)} of {size} bytes on {port.name}. {GAME_RECOVERY}"
         )
     return data
 
@@ -80,7 +86,7 @@ def wait_for_boot(port):
             return
         if reply:
             raise RuntimeError(f"Boot ROM returned {reply!r}. Reset before retrying.")
-    raise RuntimeError("Boot ROM did not respond. Check DDR calibration, clock and UART.")
+    raise RuntimeError(f"Boot ROM did not respond. {GAME_RECOVERY}")
 
 
 def upload(port, payload, digest):

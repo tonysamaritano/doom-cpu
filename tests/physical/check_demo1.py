@@ -435,6 +435,16 @@ class DemoTests(unittest.TestCase):
             self.run_host(self.stream(40, True)[:-6] + b"?DONE\n", timed=True)
         self.assertFalse(list(self.out.rglob("receipt.json")))
 
+    def test_silence_during_boot_or_playback(self):
+        for stream in (b"", self.ready):
+            with (
+                self.subTest(stream=stream),
+                self.assertRaisesRegex(
+                    RuntimeError, "LD7 lit means CPU halted.*dark LD7 is inconclusive.*RESET"
+                ),
+            ):
+                self.run_host(stream)
+
     def test_bad_stream(self):
         complete = self.stream(40, False)
         for data, error in [
