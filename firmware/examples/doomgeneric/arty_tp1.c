@@ -163,10 +163,7 @@ const byte *demo1_wall_column(int texture, int column)
 const byte *arty_wall_column(const byte *source, unsigned height)
 {
     byte *slot = local->columns[reserve(&next_column, COLUMNS)];
-    unsigned bytes = height < COLUMN_BYTES ? height : COLUMN_BYTES;
-    memcpy(slot, source, bytes);
-    if (bytes < COLUMN_BYTES)
-        memset(slot + bytes, 0, COLUMN_BYTES - bytes);
+    arty_copy_wall(slot, source, height);
     return slot;
 }
 #endif

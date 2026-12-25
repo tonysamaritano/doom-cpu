@@ -319,13 +319,30 @@ block()
         get_target_property(cpu_game arty-e1m1-game DOOM_CPU_FIRMWARE_ROM)
         get_target_property(game arty-e1m1-game-tp1 DOOM_CPU_FIRMWARE_ROM)
         set(reference "${sim_dir}/arty-e1m1-reference/frame.idx")
+        # E1M1 exercises single-tic startup and a DDR stack. DEMO1 uses scratch SRAM.
+        set(e1m1_tp1
+            "${sim_dir}/arty-game-sim/app/arty_game_sim"
+            --game
+            "${game}"
+            "${reference}"
+            --require-tp1
+        )
+        if(TARGET doomgeneric_e1m1_reference)
+            add_test(NAME doom.cached.e1m1 COMMAND ${e1m1_tp1} WORKING_DIRECTORY "${rom_dir}")
+            set_tests_properties(doom.cached.e1m1 PROPERTIES LABELS "doom;cached-ci" TIMEOUT 600)
+            add_dependencies(
+                doom-test-inputs
+                arty-game-sim
+                arty-game-rom
+                arty-e1m1-game-tp1
+                arty-e1m1-reference
+            )
+        endif()
         add_custom_target(
             check-arty-e1m1-game
             COMMAND "${boot}" --boot-smoke "${smoke}"
             COMMAND "${sim_dir}/arty-game-sim/app/arty_game_sim" --game "${cpu_game}" "${reference}"
-            COMMAND
-                "${sim_dir}/arty-game-sim/app/arty_game_sim" --game "${game}" "${reference}"
-                --require-tp1
+            COMMAND ${e1m1_tp1}
             WORKING_DIRECTORY "${rom_dir}"
             DEPENDS
                 check-arty-game
