@@ -10,6 +10,27 @@ Each `checkpoint_sha256` entry hashes an available raw frame. We recovered 44 of
 
 `panel_visibility` is the receipt's observation. Null means the field was absent, and `unknown` means no observation was recorded. `panel_in_notes` preserves the separate early observations from the [LCD test notes](arty-games.md#lcd-playback). The two 38.55 FPS runs had different visual outcomes.
 
+## Routed game images on 2026-12-25
+
+Only seed 4 met all three clock requirements in the headless sweep. The
+packaged builds use seed 4 and passed DDR placement, clock crossing and
+configuration checks. These are routed frequency estimates in MHz. The
+operating clocks remain 65, 83⅓ and 25 MHz.
+
+| Image | Seed | CPU | DDR controller | Graphics | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Headless | 1 | 59.74 | 91.49 | 38.81 | CPU miss |
+| Headless | 2 | 62.77 | 94.43 | 38.93 | CPU miss |
+| Headless | 3 | 60.01 | 90.20 | 36.26 | CPU miss |
+| Headless | 4 | 65.18 | 96.89 | 43.41 | Pass |
+| LCD | 4 | 66.36 | 98.61 | 37.44 | Pass |
+
+At `452821a` the headless and LCD netlist SHA-256 prefixes were
+`857730d19529` and `55515c909ed9`. Their bitstreams were `5dadf44a8f0b`
+and `55a2528ab0f3`. Headless seed 1 also missed at 59.74 MHz on
+`b473a2db` before the graphics mask change and on `8c4a712b` afterward.
+The earlier successful seed 1 image used a different netlist, `1d8c0bbf`.
+
 ## DEMO1 on 2026-12-24
 
 ### LCD replay with BTN0

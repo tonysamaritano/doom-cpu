@@ -269,7 +269,7 @@ block()
         CLOCKS ${game_clocks}
         EXTRA_XDC ${ddr_xdc}
         VERIFY_IO ${ddr_verify}
-        SEED 1
+        SEED 4
         ${placement}
     )
     doom_cpu_add_xc7_bitstream(
