@@ -88,4 +88,26 @@ int main()
     tick(cache); // Replay the lookup; these two words map to different sets.
     cache.eval();
     check(cache.rsp_valid && cache.rsp_data == 999, "lost queued cache hit");
+
+    // Repeat with a different saved address. Replaying a stale zero would
+    // pass the first case. This younger lookup must miss in its own set.
+    request(0x408);
+    request(0x10c);
+    check(cache.mem_valid && cache.mem_addr == 0x408, "older miss changed");
+    cache.mem_ready = 1;
+    tick(cache);
+    cache.mem_ready = 0;
+    fill(55);
+    tick(cache);
+    cache.eval();
+    check(!cache.rsp_valid, "queued miss replayed a stale hit");
+    tick(cache);
+    cache.eval();
+    check(cache.mem_valid && cache.mem_addr == 0x10c, "wrong queued miss");
+    cache.mem_ready = 1;
+    tick(cache);
+    cache.mem_ready = 0;
+    fill(66);
+    hit(0x408, 55);
+    hit(0x10c, 66);
 }
