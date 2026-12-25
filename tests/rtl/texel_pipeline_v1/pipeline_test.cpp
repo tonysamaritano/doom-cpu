@@ -1179,8 +1179,8 @@ void mixed(Test &test)
 void captured(Test &test)
 {
     // DEMO1 frame 1, wall run 2 tier 2 at x=261, the first two span rows
-    // of plane 1, and the first sprite column. tools/span_gate captured
-    // and independently checked these GO fields. Remap all addresses
+    // of plane 1, and the first sprite column. See the capture notes in
+    // docs/architecture/texel-pipeline.md. Remap all addresses
     // to seeded SRAM, and crop the two spans to nine pixels apiece.
     Tables tables(test);
     WallContext context;

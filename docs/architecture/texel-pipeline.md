@@ -116,6 +116,13 @@ The CPU and TP1 share the [access decoder](../../rtl/peripherals/texel/texel_pip
 
 ### Verification
 
+The [captured TP1 cases](../../tests/rtl/texel_pipeline_v1/pipeline_test.cpp)
+use DEMO1 frame 1 command fields from the retired TP0 span study. Its
+capture script recorded 40 frames and its independent model checked the
+commands. The tests remap addresses to seeded SRAM and crop two spans to
+nine pixels. Recover the scripts and procedure with
+`git show f57e2ae068a9b7fa4492125baef9e3d85fe6baa1:tools/span_gate/README.md`.
+
 Build `texel-pipeline-v1-sim` and `texel-pipeline-v1-proof` for block-level
 verification. `check-doom-index-rd32imd-tp1` runs gameplay and 40-frame receipt parity.
 `benchmark-doom-index-rd32imd-tp1` compares 40 rendered frames against native
