@@ -117,7 +117,7 @@ The CPU and TP1 share the [access decoder](../../rtl/peripherals/texel/texel_pip
 ### Verification
 
 Build `texel-pipeline-v1-sim` and `texel-pipeline-v1-proof` for block-level
-verification. `check-doom-index-rd32imd-tp1` runs the gameplay check.
+verification. `check-doom-index-rd32imd-tp1` runs gameplay and 40-frame receipt parity.
 `benchmark-doom-index-rd32imd-tp1` compares 40 rendered frames against native
 Doom and reports combined busy, pixel busy, setup busy, fence waits, submit
 stalls and SRAM grants. Setup busy includes commands waiting in the setup FIFO.

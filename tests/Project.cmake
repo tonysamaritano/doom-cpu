@@ -264,35 +264,12 @@ include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 # every eligible provider before asking CTest which tests it registered.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_property(rtl_simulations GLOBAL PROPERTY DOOM_CPU_RTL_CI_SIMULATIONS)
-set(rtl_ci_proofs
-    async-fifo-proof
-    arty-cache-bank-proof
-    arty-cache-ddr-proof
-    arty-cache-proof
-    arty-decode-proof
-    arty-graphics-proof
-    arty-perf-proof
-    local-adapter-proof
-    risc-doom-fetch-depth-5-proof
-    risc-doom-fetch-btb-depth-5-proof
-    texel-pipeline-proof
-    texel-pipeline-v1-proof
-)
-foreach(core IN LISTS core_configs)
-    if(core MATCHES "^rd32imd-arty-ddr(-|$)")
-        list(APPEND rtl_ci_proofs risc-doom-core-${core}-proof)
-    endif()
-endforeach()
-foreach(proof IN LISTS rtl_ci_proofs)
-    get_target_property(test "${proof}" DOOM_CPU_PROOF_TEST)
-    set_property(TEST "${test}" APPEND PROPERTY LABELS rtl-ci)
-endforeach()
 add_custom_target(
     check-rtl-ci
     COMMAND
         "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/rtl/check_ci.py"
         "${CMAKE_CTEST_COMMAND}" ${rtl_simulations}
-    DEPENDS verilator ${rtl_simulations} ${rtl_ci_proofs}
+    DEPENDS verilator ${rtl_simulations} ${rtl_proofs}
     USES_TERMINAL
     VERBATIM
 )

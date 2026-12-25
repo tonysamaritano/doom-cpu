@@ -20,11 +20,10 @@ function(doom_cpu_add_yosys_proof target test script)
     add_custom_target("${target}" DEPENDS "${stamp}")
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_RTL_PROOFS "${target}")
     if(BUILD_TESTING)
-        set_property(TARGET "${target}" PROPERTY DOOM_CPU_PROOF_TEST "${test}")
         add_test(
             NAME "${test}"
             COMMAND "${CMAKE_COMMAND}" --build "${PROJECT_BINARY_DIR}" --target "${target}"
         )
-        set_tests_properties("${test}" PROPERTIES RESOURCE_LOCK doom_cpu_proof_build)
+        set_tests_properties("${test}" PROPERTIES LABELS rtl-ci RESOURCE_LOCK doom_cpu_proof_build)
     endif()
 endfunction()

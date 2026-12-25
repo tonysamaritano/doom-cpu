@@ -18,28 +18,46 @@ block()
         DEPENDS "${CMAKE_CURRENT_LIST_FILE}"
         VERBATIM
     )
-    foreach(
-        tool
-        IN
-        ITEMS llvm-mc llvm-objcopy llvm-readobj llvm-objdump lld llc clang
+    # The same targets describe a source build and a restored guest toolchain.
+    set(tools
+        llvm-mc
+        llvm-objcopy
+        llvm-readobj
+        llvm-objdump
+        lld
+        llc
+        clang
+        llvm-archive-tools
     )
-        # Board CI restores only the guest tools, never a Ninja build tree.
-        if(DOOM_CPU_CACHED_GUEST_TOOLS AND tool MATCHES "^(llvm-mc|llvm-objcopy|lld|clang)$")
-            if(NOT EXISTS "${binary_dir}/bin/${tool}")
-                message(FATAL_ERROR "Incomplete guest tool cache, missing ${tool}")
-            endif()
-            add_custom_target(${tool} DEPENDS "${binary_dir}/bin/${tool}")
-            continue()
+    foreach(tool IN LISTS tools)
+        set(targets "${tool}")
+        if(tool STREQUAL "llvm-archive-tools")
+            set(targets llvm-ar llvm-ranlib)
         endif()
-        add_custom_target(
-            ${tool}
-            COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --target ${tool} --parallel 4
-            DEPENDS "${binary_dir}/CMakeCache.txt"
-            BYPRODUCTS "${binary_dir}/bin/${tool}"
-            USES_TERMINAL
-            VERBATIM
-        )
+        set(outputs ${targets})
+        if(tool STREQUAL "clang")
+            list(APPEND outputs clang++)
+        endif()
+        list(TRANSFORM outputs PREPEND "${binary_dir}/bin/")
+        if(DOOM_CPU_CACHED_GUEST_TOOLS)
+            foreach(output IN LISTS outputs)
+                if(NOT EXISTS "${output}")
+                    message(FATAL_ERROR "Incomplete guest tool cache, missing ${output}")
+                endif()
+            endforeach()
+            add_custom_target(${tool} DEPENDS ${outputs})
+        else()
+            add_custom_target(
+                ${tool}
+                COMMAND "${CMAKE_COMMAND}" --build "${binary_dir}" --target ${targets} --parallel 4
+                DEPENDS "${binary_dir}/CMakeCache.txt"
+                BYPRODUCTS ${outputs}
+                USES_TERMINAL
+                VERBATIM
+            )
+        endif()
     endforeach()
+    add_custom_target(guest-tools DEPENDS ${tools})
     set(mc_tests "${source_dir}/test/MC/RD32I")
     set(link_tests "${source_dir}/../lld/test/ELF/rd32i")
     set(codegen_tests "${source_dir}/test/CodeGen/RD32I")

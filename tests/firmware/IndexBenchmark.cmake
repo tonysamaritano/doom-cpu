@@ -162,7 +162,7 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
             check-doom-index${suffix}
             COMMAND
                 "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-                --no-tests=error -R "^doom[.]index[.]gameplay${suffix}$"
+                --no-tests=error -R "^doom[.]index[.](gameplay|receipt-parity)${suffix}$"
             DEPENDS ${inputs}
             USES_TERMINAL
             VERBATIM

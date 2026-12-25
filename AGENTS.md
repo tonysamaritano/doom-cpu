@@ -64,7 +64,7 @@ Start with the [SoC map and clock domains](docs/architecture/arty-a7-soc.md). Th
 
 | Target | What it checks |
 |---|---|
-| `check-rtl-ci` | All eligible simulation suites including CPU profiles, ladder and coverage, SoC and chip lint, FIFO, cache, graphics, TP0, TP1, local adapter, address decode, fetch and core proofs. No submodules or Docker. |
+| `check-rtl-ci` | All eligible simulation suites including CPU profiles, ladder and coverage, SoC and chip lint, and every registered Yosys proof. No submodules or Docker. |
 | `check-arty-ci` | Both board lints, boot handshake, data accesses, local TP0 and TP1 trap ordering, headless and LCD address boundaries, LCD bars, both reset controls and both generic memory checks. Requires the LLVM fork and the pinned DDR sources. |
 | `check-host` | UART and receipt handling using host fixtures, alongside the other host suites. |
 | `arty-boot-logic-estimate`, `arty-lcd-boot-logic-estimate` | Generic Yosys logic around the [cached system memories](docs/architecture/arty-a7-soc.md#portable-memory-boundary). Run `ctest --preset default -R '^synthesis[.]cached[.]'` after building both. These use the linked boot ROM and require LLVM. |
@@ -118,7 +118,7 @@ The [SoC manifest](cmake/designs/RiscDoomSoc.cmake) combines a core profile with
 
 The `rd32imd-tp-index-bench` SoC adds the `tp0` texel pipeline at `0x40000040`. The `sram_arbiter` gives the CPU, TX DMA and tp0 descending priority and returns each read response to its requester. Build `check-doom-index-rd32imd-tp` for the tp0 gameplay regression. After building `doom-test-inputs`, run `ctest --preset default -R '^doom[.]index[.]receipt-parity'` to check the indexed benchmark profiles. The receipts pin the native frame hashes for frames 1–40 and the clock and retirement intervals for frames 2–40. The tp0 receipt also pins the engine and SRAM grant counters.
 
-The `rd32imd-tp1-index-bench` profile runs the same RD32IMD core with TP1 wall and visplane setup. Build `check-doom-index-rd32imd-tp1` for gameplay and `benchmark-doom-index-rd32imd-tp1` for pixel, setup, fence and backpressure measurements. The [texel pipeline interface](docs/architecture/texel-pipeline.md) describes ordering and SRAM lifetimes.
+The `rd32imd-tp1-index-bench` profile runs the same RD32IMD core with TP1 wall and visplane setup. Build `check-doom-index-rd32imd-tp1` for gameplay and 40-frame receipt parity and `benchmark-doom-index-rd32imd-tp1` for pixel, setup, fence and backpressure measurements. The [texel pipeline interface](docs/architecture/texel-pipeline.md) describes ordering and SRAM lifetimes.
 
 Select the stack memory with `STACK_REGION` in the SoC profile. Firmware includes generated `soc.inc` for instance bases, sizes, and the one-past-end stack pointer. Select the shared fetch/data ROM with `ROM_REGION`. Firmware builds generate `memory.ld` from the selected ROM and stack SRAM. Data loads have priority on the external ROM port, which takes byte offsets relative to the ROM base. ROM stores are acknowledged and discarded. SRAM contents are unspecified at startup and persist across CPU reset.
 

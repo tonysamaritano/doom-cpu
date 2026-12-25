@@ -23,7 +23,7 @@ tools/scripts/format check --all
 
 GitHub Actions runs the host and formatting checks on pull requests to `main` and pushes to `main`. Changes to hardware, simulation, firmware or build inputs also run the RTL suite. Both workflows can be started manually from Actions.
 
-The RTL suite builds pinned Verilator and Yosys without either submodule or Docker. It runs all eligible simulator tests, including the CPU ladder and coverage checks, plus SoC lint and selected proofs. TP1 proofs cover the standalone, indexed Doom and Arty graphics memories.
+The RTL suite builds pinned Verilator and Yosys without either submodule or Docker. It runs all eligible simulator tests, including the CPU ladder and coverage checks, plus SoC lint and every registered Yosys proof. TP1 proofs cover the standalone, indexed Doom and Arty graphics memories.
 
 Register a simulator with `doom_cpu_add_simulation` and give its design a `SIM_TESTS` directory. CI builds each provider before test discovery and fails if it contributes no runnable tests. Firmware ROM providers and the Metal viewer have separate prerequisites. For any other exception, pass `RTL_CI_EXCLUDE "reason"` and name the prerequisite and the check that runs those tests. Configuration prints the exclusions.
 
@@ -31,12 +31,16 @@ Register a simulator with `doom_cpu_add_simulation` and give its design a `SIM_T
 cmake --build --preset default --target check-rtl-ci
 ```
 
-The second CI step exercises board boot, data loads, LCD color bars, cross-domain reset and both board lints. For a local build, initialize the pinned LLVM fork. The target builds the required guest tools and downloads the pinned DDR controller on first use. It needs neither a board nor game data.
+The guest checks require both submodules, Python with PyYAML and the [pinned Doom inputs](docs/architecture/arty-a7-demo1.md#reproduce-without-hardware). The first build downloads the DDR controller and builds the guest compiler. No board is needed.
 
 ```sh
-git submodule update --init --depth 1 -- toolchain/llvm-project
-cmake --build --preset default --target check-arty-ci
+git submodule update --init --depth 1
+cmake --preset default
+cmake --build --preset default --target check-arty-ci check-firmware check-rtl-firmware
+cmake --build --preset default --target check-arty-demo1-firmware check-doom-index-rd32imd-tp1
 ```
+
+CI checks all 5,026 native digests on the CPU and TP1 **interpreter** guests. The separate **RTL** check compares 40 local SRAM frames and pins costs over frames 2–40. Use the [cached SoC benchmarks](docs/architecture/arty-a7-demo1.md#time-tp1-frames-in-simulation) for Arty performance.
 
 Add a focused regression for the behavior you changed.
 

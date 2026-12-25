@@ -17,6 +17,7 @@ on:
       - "tools/**"
       - ".gitmodules"
       - "toolchain/llvm-project"
+      - "third_party/doomgeneric"
   pull_request:
     branches: [main]
     paths: *inputs
@@ -42,7 +43,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bison clang clang-tools m4 make ninja-build patch python3
+          sudo apt-get install -y bison clang clang-tools m4 make ninja-build patch python3 python3-yaml
       - name: Restore pinned Verilator and Yosys installations
         id: rtl-tools
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -66,33 +67,48 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with: *rtl-cache
       - run: cmake --build --preset default --target check-rtl-ci
+      # Both the cold and restored paths compile libc, builtins and Doom from source.
+      - run: git submodule update --init --depth 1 -- toolchain/llvm-project third_party/doomgeneric
       - name: Identify guest compiler inputs
         id: guest
         run: |
           echo "llvm=$(git rev-parse HEAD:toolchain/llvm-project)" >> "$GITHUB_OUTPUT"
           echo "host=$(clang++ --version | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Restore the RD32I compiler, assembler and linker
+      - name: Restore guest tools
         id: guest-tools
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with: &guest-cache
           path: |
             build/toolchain/llvm/bin/clang
+            build/toolchain/llvm/bin/clang++
+            build/toolchain/llvm/bin/llvm-ar
+            build/toolchain/llvm/bin/llvm-ranlib
+            build/toolchain/llvm/bin/llc
+            build/toolchain/llvm/bin/llvm-objdump
+            build/toolchain/llvm/bin/llvm-readobj
             build/toolchain/llvm/bin/clang-[0-9]*
             build/toolchain/llvm/bin/llvm-mc
             build/toolchain/llvm/bin/llvm-objcopy
             build/toolchain/llvm/bin/lld
             build/toolchain/llvm/lib/clang
-          key: rd32i-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.guest.outputs.host }}-${{ steps.guest.outputs.llvm }}-${{ hashFiles('cmake/LLVM.cmake', 'CMakePresets.json') }}
+          key: rd32i-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.guest.outputs.host }}-${{ steps.guest.outputs.llvm }}-${{ hashFiles('cmake/LLVM.cmake', 'CMakePresets.json', '.github/workflows/rtl.yml') }}
       - name: Build the pinned guest tools
         if: steps.guest-tools.outputs.cache-hit != 'true'
         run: |
-          git submodule update --init --depth 1 -- toolchain/llvm-project
-          cmake --build --preset default --target llvm-mc clang llvm-objcopy lld
+          cmake --preset default
+          cmake --build --preset default --target guest-tools
       - name: Save guest tools before running the board regressions
         if: steps.guest-tools.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with: *guest-cache
-      - name: Run the board regressions
+      - name: Cache the pinned shareware IWAD
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: build/downloads/doom-shareware/doom1.wad
+          key: doom-shareware-${{ hashFiles('firmware/examples/doomgeneric/PrepareWad.cmake') }}
+      - name: Run the board and firmware regressions
         run: |
           cmake --preset default -DDOOM_CPU_CACHED_GUEST_TOOLS=ON
-          cmake --build --preset default --target check-arty-ci
+          cmake --build --preset default --target check-arty-ci check-firmware check-rtl-firmware
+      - name: Verify DEMO1 on both interpreted guests and the TP1 RTL
+        run: cmake --build --preset default --target check-arty-demo1-firmware check-doom-index-rd32imd-tp1
