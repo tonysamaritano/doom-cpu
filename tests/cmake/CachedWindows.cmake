@@ -19,13 +19,16 @@ if(NOT CASE)
     get_property(headless GLOBAL PROPERTY DOOM_CPU_SOC.arty-game.INSTANCES)
     get_property(panel GLOBAL PROPERTY DOOM_CPU_SOC.arty-lcd.INSTANCES)
     get_property(software GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-demo1.INSTANCES)
-    get_property(divider GLOBAL PROPERTY DOOM_CPU_SOC.arty-boot.UART0_CLKS_PER_BIT)
+    get_property(baud GLOBAL PROPERTY DOOM_CPU_SOC.arty-boot.UART0_BAUD)
+    doom_cpu_resolve_design(arty_game_soc boot boot)
     if(
         lcd IN_LIST headless
         OR NOT lcd IN_LIST panel
         OR NOT tp1 IN_LIST headless
         OR tp1 IN_LIST software
-        OR NOT divider EQUAL 130
+        OR NOT baud EQUAL 500000
+        OR NOT "UART0_BAUD=${baud}" IN_LIST boot_PARAMETERS
+        OR NOT "CLOCK_HZ=65000000" IN_LIST boot_PARAMETERS
     )
         message(FATAL_ERROR "Incorrect cached hardware selections or firmware exposure")
     endif()

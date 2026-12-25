@@ -30,10 +30,9 @@ module arty_a7_game
     wire [5 : 0] clocks;
     wire cpu_clk, gfx_clk, cpu_locked;
     localparam CPU_DIVIDE = CPU_MHZ == 65 ? 10 : (1000 / CPU_MHZ);
-    localparam UART_DIVIDE = (CPU_MHZ * 1000000 + BAUD / 2) / BAUD;
     generate
         if ((CPU_MHZ != 65 && CPU_DIVIDE * CPU_MHZ != 1000) || GFX_DIVIDE < 1 ||
-            GFX_DIVIDE > 126 || UART_DIVIDE < 4)
+            GFX_DIVIDE > 126)
         begin : invalid_clock
             unsupported_arty_clock invalid();
         end
@@ -168,7 +167,7 @@ module arty_a7_game
     arty_game_soc #(.ENABLE_TP1(ENABLE_TP1),
                     .ENABLE_LCD(ENABLE_LCD),
                     .CLOCK_HZ(CPU_MHZ * 1000000),
-                    .UART_CLKS_PER_BIT(UART_DIVIDE),
+                    .UART0_BAUD(BAUD),
                     .I_INDEX_BITS(I_INDEX_BITS),
                     .D_INDEX_BITS(D_INDEX_BITS))
         system_on_chip(.clk(cpu_clk),

@@ -166,7 +166,9 @@ class Board
     uint64_t cycles = 0, retired = 0, draws = 0;
     uint32_t last_pc = 0;
     bool allow_halt = false;
-    static constexpr unsigned bit = UART_CLKS_PER_BIT;
+    // Sample the wire at the requested rate, independently of the DUT divider.
+    static constexpr unsigned bit =
+        static_cast<unsigned>(CPU_MHZ * 1e6 / UART0_BAUD + 0.5);
 
     // UART and the LCD finish independently. Commit each row once both
     // observations exist, so an interrupted replay retains the complete prefix.
@@ -281,6 +283,21 @@ class Board
             send(word >> shift);
     }
 
+    void next_uart_bit()
+    {
+        // From the middle of one bit to the next, TX may change only on
+        // the boundary. Mid-bit sampling alone misses a one-clock error.
+        const auto before = soc.tx;
+        run(bit - bit / 2 - 1);
+        if (soc.tx != before)
+            fail("Early UART edge");
+        tick();
+        const auto after = soc.tx;
+        run(bit / 2);
+        if (soc.tx != after)
+            fail("Late UART edge");
+    }
+
     uint8_t receive(unsigned timeout = 2'000'000)
     {
         while (soc.tx && timeout)
@@ -296,10 +313,10 @@ class Board
         unsigned value = 0;
         for (unsigned i = 0; i < 8; ++i)
         {
-            run(bit);
+            next_uart_bit();
             value |= soc.tx << i;
         }
-        run(bit);
+        next_uart_bit();
         if (!soc.tx)
             fail("Missing UART stop bit");
         return value;

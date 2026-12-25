@@ -32,7 +32,7 @@ target_compile_definitions(
         "DDR_BASE=${ARTY_GAME_DDR_BASE}"
 )
 foreach(parameter IN LISTS design_PARAMETERS)
-    if(parameter MATCHES "^(UART_CLKS_PER_BIT|RESET_PC)=")
+    if(parameter MATCHES "^(UART0_BAUD|RESET_PC)=")
         target_compile_definitions(arty_game_sim PRIVATE "${parameter}")
     endif()
 endforeach()
