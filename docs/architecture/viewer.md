@@ -1,5 +1,9 @@
 # Physical viewer
 
+Configure with `-DDOOM_CPU_MEDIA=OFF` to omit video targets and viewer tests.
+A fresh build selects this automatically if the source package lacks
+`tools/activity`, `tools/viewer` or `tools/film`. Routing still emits a DEF and LEF bundle.
+
 `tools/viewer/` is the one viewer for routed layouts. The interactive app, the die films and the
 offline compilers run the same scripts. [modules.js](../../tools/viewer/modules.js) lists them once,
 in load order. `index.html` loads them, `tools/film/build.mjs` inlines them into a film page, and
@@ -90,7 +94,8 @@ The SRAM waveform uses actual bank enables and write pins. The core capture also
 exposes the retirement interface. Build `rd32imd-tp1-chip-activity` for a verified
 `build/targets/rd32imd-tp1-chip-activity/activity.json` to load into the viewer.
 
-Each padded chip build writes `viewer-anchors.json` beside the bundle. Its bounds
+Build `rd32imd-tp1-chip-anchors` or `doom-video-layouts` for
+`viewer-anchors.json` beside the TP1 bundle. Its bounds
 are DEF microns and its digest identifies the ZIP. Use an anchor such as `pad:tx`,
 `pin:clk`, `macro:sram0`, `art:doom` or `subsystem:execute` with `distance` in
 microns and `azimuth` and `elevation` in degrees. Optional `targetHeight` raises
