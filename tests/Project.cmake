@@ -259,49 +259,38 @@ set_tests_properties(
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 
-# Select the same distinct Arty profiles for CI builds and test discovery.
-set(arty_cores "${core_configs}")
-list(FILTER arty_cores INCLUDE REGEX "^rd32imd-arty-ddr(-|$)")
-list(JOIN arty_cores "|" arty_core_pattern)
-set(arty_core_targets)
-foreach(core IN LISTS arty_cores)
-    list(APPEND arty_core_targets risc-doom-core-${core}-sim risc-doom-core-${core}-proof)
-endforeach()
-
-# The ordinary SoC lint tests use the register headers generated at configure
-# time. Neither a guest toolchain nor a physical platform is needed here.
-string(
-    CONCAT rtl_ci_tests
-    "^("
-    "soc[.]lint[.]|arty_cache[.]regression$|arty_graphics[.](regression|plane_lifetime|lcd)$|"
-    "arty_cache[.]((bank|ddr)[.])?proof$|arty_graphics[.]proof$|arty_decode[.]proof$|"
-    "arty_perf[.]proof$|"
-    "risc_doom[.]core[.](rd32imd[.])?(programs|random)$|"
-    "risc_doom[.]core[.](${arty_core_pattern})[.](programs|random|coverage|proof)$|"
-    "async_fifo[.]proof$|risc_doom[.]fetch[.](btb-)?depth-5[.]proof$)"
+# The RTL job has no submodules, guest tools or physical platform. Build
+# every eligible provider before asking CTest which tests it registered.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+get_property(rtl_simulations GLOBAL PROPERTY DOOM_CPU_RTL_CI_SIMULATIONS)
+set(rtl_ci_proofs
+    async-fifo-proof
+    arty-cache-bank-proof
+    arty-cache-ddr-proof
+    arty-cache-proof
+    arty-decode-proof
+    arty-graphics-proof
+    arty-perf-proof
+    risc-doom-fetch-depth-5-proof
+    risc-doom-fetch-btb-depth-5-proof
+    texel-pipeline-proof
+    texel-pipeline-v1-proof
 )
+foreach(core IN LISTS core_configs)
+    if(core MATCHES "^rd32imd-arty-ddr(-|$)")
+        list(APPEND rtl_ci_proofs risc-doom-core-${core}-proof)
+    endif()
+endforeach()
+foreach(proof IN LISTS rtl_ci_proofs)
+    get_target_property(test "${proof}" DOOM_CPU_PROOF_TEST)
+    set_property(TEST "${test}" APPEND PROPERTY LABELS rtl-ci)
+endforeach()
 add_custom_target(
     check-rtl-ci
     COMMAND
-        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-        --no-tests=error -R "${rtl_ci_tests}"
-    DEPENDS
-        verilator
-        arty-cache-sim
-        arty-graphics-sim
-        arty-graphics-lcd-sim
-        risc-doom-core-sim
-        risc-doom-core-rd32imd-sim
-        ${arty_core_targets}
-        async-fifo-proof
-        arty-cache-bank-proof
-        arty-cache-ddr-proof
-        arty-cache-proof
-        arty-decode-proof
-        arty-graphics-proof
-        arty-perf-proof
-        risc-doom-fetch-depth-5-proof
-        risc-doom-fetch-btb-depth-5-proof
+        "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/rtl/check_ci.py"
+        "${CMAKE_CTEST_COMMAND}" ${rtl_simulations}
+    DEPENDS verilator ${rtl_simulations} ${rtl_ci_proofs}
     USES_TERMINAL
     VERBATIM
 )

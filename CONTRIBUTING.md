@@ -23,7 +23,9 @@ tools/scripts/format check --all
 
 GitHub Actions runs the host and formatting checks on pull requests to `main` and pushes to `main`. Changes to hardware, simulation, firmware or build inputs also run the RTL suite. Both workflows can be started manually from Actions.
 
-The RTL suite builds pinned Verilator and Yosys without either submodule or Docker. It runs RD32I, RD32IMD and Arty CPU programs, the cache and graphics simulations (including LCD), SoC lint and the FIFO, depth-five fetch and Arty core proofs.
+The RTL suite builds pinned Verilator and Yosys without either submodule or Docker. It runs all eligible simulator tests, including the CPU ladder and coverage checks, plus SoC lint and selected proofs. TP1 proofs cover the standalone, indexed Doom and Arty graphics memories.
+
+Register a simulator with `doom_cpu_add_simulation` and give its design a `SIM_TESTS` directory. CI builds each provider before test discovery and fails if it contributes no runnable tests. Firmware ROM providers and the Metal viewer have separate prerequisites. For any other exception, pass `RTL_CI_EXCLUDE "reason"` and name the prerequisite and the check that runs those tests. Configuration prints the exclusions.
 
 ```sh
 cmake --build --preset default --target check-rtl-ci

@@ -29,17 +29,21 @@ opt -full"
     set(prove
         "sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout 180"
     )
-    get_property(soc_base GLOBAL PROPERTY "DOOM_CPU_SOC.rd32imd-tp1-index-bench.WINDOW.SRAM0.BASE")
-    get_property(soc_size GLOBAL PROPERTY "DOOM_CPU_SOC.rd32imd-tp1-index-bench.WINDOW.SRAM0.SIZE")
     set(checks "")
-    foreach(profile IN ITEMS standalone indexed-doom)
+    foreach(profile IN ITEMS standalone indexed-doom arty)
         if(profile STREQUAL "standalone")
             math(EXPR ram_base "0x10000000")
-            math(EXPR ram_mask "0xffffffff ^ (512 * 1024 - 1)")
+            math(EXPR ram_size "512 * 1024")
         else()
-            set(ram_base "${soc_base}")
-            math(EXPR ram_mask "0xffffffff ^ (${soc_size} - 1)")
+            if(profile STREQUAL "arty")
+                set(window DOOM_CPU_SOC.arty-game.WINDOW.GRAPHICS)
+            else()
+                set(window DOOM_CPU_SOC.rd32imd-tp1-index-bench.WINDOW.SRAM0)
+            endif()
+            get_property(ram_base GLOBAL PROPERTY "${window}.BASE")
+            get_property(ram_size GLOBAL PROPERTY "${window}.SIZE")
         endif()
+        math(EXPR ram_mask "0xffffffff ^ (${ram_size} - 1)")
         string(
             APPEND checks
             "log Proving ${profile} TP1 pixel endpoint
