@@ -6,6 +6,7 @@ Every part is declared once in a manifest. Simulation, synthesis and firmware re
 |---|---|---|
 | A Verilog block | `doom_cpu_add_rtl_block` | [Pong.cmake](../../cmake/designs/Pong.cmake) |
 | A design or a configuration of it | `doom_cpu_add_design`, `doom_cpu_add_design_config` | [Pong.cmake](../../cmake/designs/Pong.cmake) |
+| A portable C library | `doom_cpu_add_firmware_library` and a native static library | [Native tests](../../tests/software/) |
 | A simulator | `doom_cpu_add_simulation` | Root [CMakeLists.txt](../../CMakeLists.txt) |
 | A netlist, then a layout | `doom_cpu_add_synthesis`, `doom_cpu_add_physical` | Root [CMakeLists.txt](../../CMakeLists.txt) |
 | A timing knob | `doom_cpu_add_core_microarch` | [RiscDoomCore.cmake](../../cmake/designs/RiscDoomCore.cmake) |
