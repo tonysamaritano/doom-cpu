@@ -1,6 +1,6 @@
 # Benchmark the Arty A7-100T's external memory
 
-Use this after the [lights and CPU checks](arty-a7.md). The standalone FPGA image drives the entire 256 MiB DDR3L chip through the same [controller wrapper](../../rtl/memory/xc7_ddr3.v) as the [Arty game SoC](arty-a7-soc.md). A hardware traffic generator replaces the CPU and caches. It verifies returned data and counts controller clocks. The results measure the DDR port in isolation.
+Use this after the [lights and CPU checks](arty-a7.md). The standalone FPGA image drives the entire 256 MiB DDR3L chip through the same [controller wrapper](../../rtl/boards/xc7_ddr3.v) as the [Arty game SoC](arty-a7-soc.md). A hardware traffic generator replaces the CPU and caches. It verifies returned data and counts controller clocks. The results measure the DDR port in isolation.
 
 ## Follow a run
 
