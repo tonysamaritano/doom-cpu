@@ -299,10 +299,14 @@ block()
             VERBATIM
         )
         add_arty_demo1_benchmarks(arty-lcd-demo1 arty-lcd-game-sim arty-demo1-game-lcd lcd)
+        # Exercise BTN0 in standalone playback even when host-driven frames match.
+        set(lcd_replay "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}")
+        add_test(NAME doom.cached.replay COMMAND ${lcd_replay} WORKING_DIRECTORY "${rom_dir}")
+        set_tests_properties(doom.cached.replay PROPERTIES LABELS "doom;cached-ci" TIMEOUT 600)
         add_custom_target(
             check-arty-lcd-replay
-            COMMAND "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}"
-            COMMAND "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}" --host
+            COMMAND ${lcd_replay}
+            COMMAND ${lcd_replay} --host
             WORKING_DIRECTORY "${rom_dir}"
             DEPENDS arty-lcd-game-sim arty-game-rom arty-demo1-game-lcd arty-demo1-reference
             USES_TERMINAL
@@ -310,7 +314,7 @@ block()
         )
         add_custom_target(
             check-arty-lcd-replay-full
-            COMMAND "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}" --full
+            COMMAND ${lcd_replay} --full
             WORKING_DIRECTORY "${rom_dir}"
             DEPENDS arty-lcd-game-sim arty-game-rom arty-demo1-game-lcd arty-demo1-reference
             USES_TERMINAL
