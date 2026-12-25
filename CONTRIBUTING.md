@@ -42,7 +42,7 @@ cmake --build --preset default --target check-arty-demo1-firmware check-doom-ind
 
 CI checks all 5,026 native digests on the CPU and TP1 **interpreter** guests. The separate **RTL** check compares 40 local SRAM frames and pins costs over frames 2–40. Use the [cached SoC benchmarks](docs/architecture/arty-a7-demo1.md#time-tp1-frames-in-simulation) for Arty performance.
 
-Add a focused regression for the behavior you changed.
+Add a focused regression for the behavior you changed. Unlabeled root tests join `check-host`. Assign a suite label and build dependencies beside any test needing extra inputs. CI selects tests by label, so renaming a test preserves its membership.
 
 | Area | Additional checks |
 | --- | --- |

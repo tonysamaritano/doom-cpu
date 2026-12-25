@@ -14,4 +14,5 @@ if(BUILD_TESTING)
         PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/doom-poc-test"
     )
     add_test(NAME doom_poc.wall_column COMMAND doom-poc-test)
+    set_property(TEST doom_poc.wall_column PROPERTY LABELS host)
 endif()

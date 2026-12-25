@@ -6,7 +6,7 @@ if(BUILD_TESTING)
         NAME doom.index.receipt
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_doom_index_receipt.py"
     )
-    set_tests_properties(doom.index.receipt PROPERTIES LABELS doom)
+    set_tests_properties(doom.index.receipt PROPERTIES LABELS "host;doom")
 endif()
 
 function(doom_cpu_index_benchmark_flags profile output)
@@ -107,7 +107,7 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
             NAME "${test}"
             COMMAND ${command} --frames 8 --output "${directory}/tests/gameplay"
         )
-        set_tests_properties("${test}" PROPERTIES LABELS doom TIMEOUT ${timeout})
+        set_tests_properties("${test}" PROPERTIES LABELS "doom;index${suffix}" TIMEOUT ${timeout})
         if(profile STREQUAL "rd32imd-tp-index-bench")
             add_test(
                 NAME doom.index.memory-display-rd32imd-tp
@@ -156,13 +156,16 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
                     --expect-output-sha256 "${benchmark_BASELINE_INTERVALS_SHA256}"
                     "${frame_manifest_sha256}"
             )
-            set_tests_properties("${parity_test}" PROPERTIES LABELS doom TIMEOUT ${timeout})
+            set_tests_properties(
+                "${parity_test}"
+                PROPERTIES LABELS "doom;index${suffix}" TIMEOUT ${timeout}
+            )
         endif()
         add_custom_target(
             check-doom-index${suffix}
             COMMAND
                 "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-                --no-tests=error -R "^doom[.]index[.](gameplay|receipt-parity)${suffix}$"
+                --no-tests=error -L "^index${suffix}$"
             DEPENDS ${inputs}
             USES_TERMINAL
             VERBATIM

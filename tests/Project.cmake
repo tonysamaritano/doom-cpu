@@ -165,7 +165,7 @@ add_test(
         "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/runner-errors" -P
         "${CMAKE_CURRENT_LIST_DIR}/software/interpreter_errors.cmake"
 )
-set_tests_properties(interpreter.runner-errors PROPERTIES LABELS interpreter)
+set_tests_properties(interpreter.runner-errors PROPERTIES LABELS "host;interpreter")
 set_target_properties(
     rd32-interpreter-test
     PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/rd32-interpreter"
@@ -179,7 +179,7 @@ foreach(profile IN LISTS interpreter_profiles)
         set(expected_m on)
     endif()
     add_test(NAME interpreter.isa.${profile} COMMAND rd32-interpreter-test ${profile} ${expected_m})
-    set_tests_properties(interpreter.isa.${profile} PROPERTIES LABELS interpreter)
+    set_tests_properties(interpreter.isa.${profile} PROPERTIES LABELS "host;interpreter")
 endforeach()
 add_test(
     NAME interpreter.profile-configuration
@@ -188,7 +188,7 @@ add_test(
         "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/profiles" -P
         "${CMAKE_CURRENT_LIST_DIR}/cmake/InterpreterProfiles.cmake"
 )
-set_tests_properties(interpreter.profile-configuration PROPERTIES LABELS interpreter)
+set_tests_properties(interpreter.profile-configuration PROPERTIES LABELS "host;interpreter")
 add_dependencies(interpreter-test-inputs rd32-interpreter-test)
 add_custom_target(
     check-rd32-interpreter
@@ -292,6 +292,7 @@ block()
                 "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_HIERARCHY>"
                 "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_STATS>" "${btb_entries}"
         )
+        set_property(TEST synthesis.cached.${config} PROPERTY LABELS arty-ci)
         add_dependencies(check-project "${target}")
     endforeach()
     add_test(
@@ -302,6 +303,7 @@ block()
             "$<TARGET_PROPERTY:arty-lcd-boot-logic-estimate,DOOM_CPU_ESTIMATE_STATS>"
             "${btb_entries}"
     )
+    set_property(TEST synthesis.cached.reject PROPERTY LABELS arty-ci)
     get_property(base GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.BASE)
     get_property(final GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.FINAL)
     set(reference "risc-doom-core-${base}-xc7-estimate-synth")
@@ -314,6 +316,7 @@ block()
             "$<TARGET_PROPERTY:${reference},DOOM_CPU_ESTIMATE_STATS>"
             "$<TARGET_PROPERTY:${final_rung},DOOM_CPU_ESTIMATE_STATS>"
     )
+    set_property(TEST synthesis.xc7-history-parity PROPERTY LABELS synthesis)
     add_dependencies(check-project "${reference}" "${final_rung}")
 endblock()
 
@@ -344,21 +347,21 @@ add_test(
     COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/activity.mjs" "${CMAKE_COMMAND}"
 )
 
-# Fast checks for a checkout without either submodule or downloaded tools.
-string(
-    CONCAT host_tests
-    "^("
-    "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
-    "arty_a7[.](rom|packaging|pixels_host|results)$|arty_(game|demo1)[.]host$|ddr3_host[.]|texel_pipeline[.]register_map|"
-    "arty_demo1[.](frame_times|samples|edges|memory|fuzz|tp1_profile)$|"
-    "synthesis[.]memory_macro[.]|"
-    "physical[.]|toolchain[.]configure-recovery|viewer[.])"
-)
+# Root tests default to the tool-free host suite. Give tests with extra
+# prerequisites a suite label at registration. Nested simulator providers
+# are discovered separately, after their sub-builds exist.
+get_property(root_tests DIRECTORY PROPERTY TESTS)
+foreach(test IN LISTS root_tests)
+    get_property(labels TEST "${test}" PROPERTY LABELS)
+    if(NOT labels)
+        set_property(TEST "${test}" PROPERTY LABELS host)
+    endif()
+endforeach()
 add_custom_target(
     check-host
     COMMAND
         "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-        --no-tests=error -R "${host_tests}"
+        --no-tests=error -L "^host$"
     DEPENDS
         rd32-interpreter
         rd32-interpreter-test

@@ -27,6 +27,7 @@ block()
     set(runner "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/ddr3_controller/run.py")
     set(inputs "${INSTALL_DIR}/bin" "${SOURCE_DIR}" ${controller_SOURCES})
     add_test(NAME ddr3_controller.pins COMMAND ${runner} ${inputs} WORKING_DIRECTORY "${sim}")
+    set_tests_properties(ddr3_controller.pins ddr3_controller.lint PROPERTIES LABELS ddr3)
     set_tests_properties(ddr3_controller.pins PROPERTIES TIMEOUT 120)
     # Simulating all 700 us of DDR3 power-up can take several minutes.
     add_custom_target(

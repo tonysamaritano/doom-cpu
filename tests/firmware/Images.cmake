@@ -111,6 +111,7 @@ block()
             ASM_INCLUDES access_fault.inc report_ok.inc
             TEST_CASE firmware.${device}-fault
         )
+        set_property(TEST rtl.firmware.${device}-fault APPEND PROPERTY LABELS arty-ci)
     endforeach()
 endblock()
 

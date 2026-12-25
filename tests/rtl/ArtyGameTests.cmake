@@ -23,6 +23,7 @@ block()
                 "${cells}/cells_sim.v" -v "${cells}/cells_xtra.v" ${board_SOURCES}
             WORKING_DIRECTORY "${lint}"
         )
+        set_property(TEST ${name}.lint PROPERTY LABELS arty-ci)
     endforeach()
     set(rom_dir "${PROJECT_BINARY_DIR}/targets/arty-game-rom")
     get_target_property(reset_guest arty-reset-guest DOOM_CPU_FIRMWARE_ROM)
@@ -32,7 +33,7 @@ block()
     set_tests_properties(
         arty_reset.sequence
         arty_reset.control
-        PROPERTIES WORKING_DIRECTORY "${rom_dir}" LABELS rtl-firmware TIMEOUT 180
+        PROPERTIES WORKING_DIRECTORY "${rom_dir}" LABELS "rtl-firmware;arty-ci" TIMEOUT 180
     )
     add_dependencies(rtl-firmware-test-inputs arty-reset-sim arty-reset-guest)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
@@ -45,7 +46,10 @@ block()
     set_tests_properties(
         arty_game.map
         arty_lcd.map
-        PROPERTIES WORKING_DIRECTORY "${sim_dir}/arty-map-rom" LABELS rtl-firmware TIMEOUT 30
+        PROPERTIES
+            WORKING_DIRECTORY "${sim_dir}/arty-map-rom"
+            LABELS "rtl-firmware;arty-ci"
+            TIMEOUT 30
     )
     get_target_property(smoke arty-game-smoke DOOM_CPU_FIRMWARE_ROM)
     add_test(
@@ -59,7 +63,7 @@ block()
         COMMAND "${boot}" --data-port
         WORKING_DIRECTORY "${sim_dir}/arty-game-data-rom"
     )
-    set_tests_properties(arty_game.boot arty_game.data PROPERTIES LABELS rtl-firmware)
+    set_tests_properties(arty_game.boot arty_game.data PROPERTIES LABELS "rtl-firmware;arty-ci")
     add_dependencies(
         rtl-firmware-test-inputs
         arty-game-boot-sim
@@ -95,7 +99,7 @@ block()
         COMMAND "${lcd_sim}" --lcd-bars "${bars}"
         WORKING_DIRECTORY "${rom_dir}"
     )
-    set_tests_properties(arty_lcd.bars PROPERTIES LABELS rtl-firmware TIMEOUT 180)
+    set_tests_properties(arty_lcd.bars PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 180)
     add_dependencies(rtl-firmware-test-inputs arty-lcd-bars arty-lcd-game-sim)
     # Board lint reads the prepared DDR controller and the Yosys Xilinx models.
     # Generic estimates stop below the wrapper, with no FPGA mapping or route.
@@ -103,8 +107,7 @@ block()
         check-arty-ci
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-            --no-tests=error -R
-            "^(rtl[.]firmware[.]tp[01]-fault|arty_game[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control)|synthesis[.]cached[.](boot|lcd-boot|reject))$"
+            --no-tests=error -L "^arty-ci$"
         DEPENDS
             verilator
             yosys
@@ -189,14 +192,14 @@ block()
                 doom.arty_demo1.cpu
                 doom.arty_demo1.tp1
                 doom.arty_demo1.guests
-                PROPERTIES LABELS doom TIMEOUT 300
+                PROPERTIES LABELS "doom;arty-demo1" TIMEOUT 300
             )
         endif()
         add_custom_target(
             check-arty-demo1-firmware
             COMMAND
                 "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-                --no-tests=error -R "^doom[.]arty_demo1[.]"
+                --no-tests=error -L "^arty-demo1$"
             DEPENDS arty-demo1-test-inputs
             USES_TERMINAL
             VERBATIM
