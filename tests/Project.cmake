@@ -5,6 +5,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/rtl/soc/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_colormap_cache/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline_v1/Proof.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/rtl/sram_bank/Checks.cmake")
 get_property(simulations GLOBAL PROPERTY DOOM_CPU_TEST_SIMULATIONS)
 add_test(
     NAME arty_a7.rom
