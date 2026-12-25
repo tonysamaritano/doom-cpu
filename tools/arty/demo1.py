@@ -68,6 +68,17 @@ def read_frame_clocks(port, frames):
         return game.receive(port, frames * 4, "Frame clock samples")
 
     raw = read_samples()
+    stats = frame_stats(raw, frames, port.baudrate, port.timeout)
+    # A flipped bit can move time between adjacent frames without changing
+    # elapsed time. Both reads come after the last marker.
+    if read_samples() != raw:
+        raise RuntimeError("Frame clock readbacks differ")
+    return raw, stats
+
+
+def frame_stats(raw, frames, baud, timeout):
+    if len(raw) != frames * 4:
+        raise ValueError("Incorrect frame clock sample count")
     samples = struct.unpack(f"<{frames}I", raw)
     # The counter wraps after 66 s. Each marker must arrive within the
     # 30 s UART timeout, so successive samples can cross at most one wrap.
@@ -75,14 +86,9 @@ def read_frame_clocks(port, frames):
     intervals = []
     for i in range(1, frames):
         clocks = (samples[i] - samples[i - 1]) & 0xFFFFFFFF
-        if clocks * port.baudrate < 10 * CPU_HZ or clocks > port.timeout * CPU_HZ:
+        if clocks * baud < 10 * CPU_HZ or clocks > timeout * CPU_HZ:
             raise RuntimeError(f"Invalid frame {i + 1} interval of {clocks} clocks")
         intervals.append(clocks)
-
-    # A flipped bit can move time between adjacent frames without changing
-    # elapsed time. Both reads come after the last marker.
-    if read_samples() != raw:
-        raise RuntimeError("Frame clock readbacks differ")
 
     total = sum(intervals)
     n = len(intervals)
@@ -90,7 +96,7 @@ def read_frame_clocks(port, frames):
     worst = ordered[-1]
     ms = 1000 / CPU_HZ
     # Nearest ranks, and frame 1 supplies the starting sample.
-    return raw, {
+    return {
         "sha256": hashlib.sha256(raw).hexdigest(),
         "cpu_hz": CPU_HZ,
         "total_clocks": total,

@@ -23,6 +23,14 @@ At 500,000 baud the loader needs about two minutes to upload and verify each ima
 
 For timed headless TP1, the host rejects a counter duration that differs from the host interval by more than 20 ms plus 1% of host time. This tolerates USB scheduling jitter. Agreement on the total cannot rule out errors in individual intervals.
 
+To archive a successful board run, use the fixed directory printed by the loader, without the trailing `result.json`.
+
+```sh
+python3 tools/arty/archive.py build/targets/arty-demo1-game-tp1/hardware/timed/runs/"$RUN_ID"
+```
+
+Only the printed `public.json` is for sharing. Its sibling `private/` holds the original receipt, readbacks and `SHA256SUMS`. Keep journals and failed runs private too. The command rejects unknown fields, changed or missing readbacks and repeat exports. Copy the archive off the build disk before cleanup.
+
 TP1 results live under `build/targets/arty-demo1-game-tp1/hardware/{verify,timed}/`. Software runs use `arty-demo1-game`. Short runs append `-40` to the mode directory. Each attempt has a [run directory](../results/arty.md#read-a-new-run). The `receipt.json` and `frame.idx` links follow the latest successful check. Compare the bitstream and guest hashes before pairing a timed result with a verification pass.
 
 ### UART playback protocol

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/arty"))
+import archive
 import bitstream
 import results
 
@@ -21,6 +22,121 @@ class ArchiveTests(unittest.TestCase):
         playback_dirty frame_sha256 digests_sha256 panel_visibility panel_in_notes
         checkpoint_sha256 frame_clocks""".split()
     )
+
+    def export_fixture(self):
+        temp = tempfile.TemporaryDirectory(dir=".")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.source = self.root / "run"
+        self.source.mkdir()
+        self.destination = self.root / "copies"
+        self.serial = "210319PRIVATE"
+        self.receipt = self.source / "result.json"
+        self.frame = self.source / "frame.idx"
+        self.frame.write_bytes(b"final")
+        first = self.source / "frame-1.idx"
+        first.write_bytes(b"first")
+        pins = {"frame-1.idx": bitstream.sha(b"first"), "frame-40.idx": bitstream.sha(b"final")}
+        override = patch.dict(archive.demo1.PINS["native"], pins)
+        override.start()
+        self.addCleanup(override.stop)
+        record = dict.fromkeys(archive.HASHES, "a" * 64)
+        record.update(
+            utc="2026-12-25T04:00:00+00:00",
+            programming_verified=True,
+            target="arty-a7-100t-lcd",
+            uart="/dev/" + self.serial,
+            lcd_mode="classic",
+            lcd_speed="fast",
+            run_revision=dict(git_commit="b" * 40, git_dirty=False, git_untracked=[self.serial]),
+            git_commit="a" * 40,
+            git_dirty=False,
+            git_untracked=[self.serial],
+            route_seed=4,
+            clocks_mhz=dict.fromkeys(
+                ("clk", "cpu_clk", "gfx_clk"), dict(achieved=90, constraint=65)
+            ),
+            frames=40,
+            raw_frames=[1, 40],
+            verified_digests=40,
+            mode="verify",
+            frame_sha256=pins["frame-40.idx"],
+            digests_sha256="d" * 64,
+        )
+        self.receipt.write_text(json.dumps(record))
+        return record
+
+    def test_future_run_archive(self):
+        self.export_fixture()
+        output = archive.archive(self.source, self.destination)
+        self.assertNotIn(self.serial, output.read_text())
+        public = json.loads(output.read_text())
+        self.assertFalse(public.keys() - self.fields)
+        self.assertEqual(public["panel_visibility"], "unknown")
+        self.assertEqual(public["receipt_sha256"], bitstream.sha(self.receipt.read_bytes()))
+        private = output.parent / "private"
+        self.assertEqual(
+            (private / "SHA256SUMS").read_text().splitlines(),
+            [f"{bitstream.sha(p.read_bytes())}  {p.name}" for p in sorted(self.source.iterdir())],
+        )
+        for original in self.source.iterdir():
+            self.assertEqual((private / original.name).read_bytes(), original.read_bytes())
+        with self.assertRaises(FileExistsError):
+            archive.archive(self.source, self.destination)
+
+    def test_export_recomputes_clock_statistics(self):
+        record = self.export_fixture()
+        raw = b"".join((i * 1_000_000).to_bytes(4, "little") for i in range(40))
+        stats = archive.demo1.frame_stats(raw, 40, 500000, 30)
+        for field in ("digests_sha256", "lcd_mode", "lcd_speed"):
+            record.pop(field)
+        record.update(
+            mode="timed",
+            target="arty-a7-100t-game",
+            frames=40,
+            raw_frames=[40],
+            verified_digests=0,
+            measured_intervals=39,
+            elapsed_s=0.6,
+            fps=65,
+            baud=500000,
+            frame_clocks=stats,
+        )
+        (self.source / "frame-1.idx").rename(self.root / "unused")
+        self.receipt.write_text(json.dumps(record))
+        samples = self.source / "frame_clocks.bin"
+        samples.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+        with self.assertRaises(ValueError):
+            archive.archive(self.source, self.destination)
+        samples.write_bytes(raw)
+        path = archive.archive(self.source, self.destination)
+        self.assertEqual(json.loads(path.read_text())["frame_clocks"], stats)
+
+    def test_export_rejects_unknown_fields_and_bad_companions(self):
+        record = self.export_fixture()
+        for changes in (
+            dict(error="loader failed on " + self.serial),
+            dict(future=True),
+            dict(panel_visibility=self.serial),
+            dict(run_revision=dict(record["run_revision"], serial=self.serial)),
+            dict(lcd_mode=self.serial),
+            dict(image_sha256=self.serial),
+        ):
+            self.receipt.write_text(json.dumps(record | changes))
+            with self.subTest(fields=changes.keys()), self.assertRaises(ValueError):
+                archive.archive(self.source, self.destination)
+        self.receipt.write_text(json.dumps(record))
+        self.frame.write_bytes(b"first")
+        with self.assertRaises(ValueError):
+            archive.archive(self.source, self.destination)
+        moved = self.root / "moved"
+        self.frame.rename(moved)
+        with self.assertRaises(ValueError):
+            archive.archive(self.source, self.destination)
+        self.frame.symlink_to(moved.resolve())
+        with self.assertRaises(ValueError):
+            archive.archive(self.source, self.destination)
+        self.assertFalse(self.destination.exists())
 
     def table_rows(self, notes):
         # Each later pair of output rows supplies the guests for the following runs.
