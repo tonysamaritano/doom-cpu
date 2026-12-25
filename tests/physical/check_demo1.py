@@ -34,6 +34,14 @@ class DemoTests(unittest.TestCase):
             (self.reference / f"frame-{i}.idx").write_bytes(frame)
             struct.pack_into("<I", self.hashes, (i - 1) * 4, pixels.digest(frame))
         (self.reference / "hashes.bin").write_bytes(self.hashes)
+        native = {
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in self.reference.glob("*")
+            if p.is_file()
+        }
+        fixture = patch.dict(demo1.PINS, {"native": native})
+        fixture.start()
+        self.addCleanup(fixture.stop)
 
     def stream(self, frames, timed, clocks=b""):
         data = bytearray(self.ready)
@@ -308,6 +316,13 @@ class DemoTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, error):
                     self.run_host(data)
                 self.assertFalse(self.out.exists())
+
+    def test_changed_noncheckpoint_fails_before_uart(self):
+        self.hashes[60 * 4] ^= 1
+        (self.reference / "hashes.bin").write_bytes(self.hashes)
+        with self.assertRaisesRegex(ValueError, "digest stream"):
+            self.run_host(b"", frames=5026)
+        self.assertFalse(self.port.sent)
 
     def test_invalid_inputs_do_not_start(self):
         with self.assertRaisesRegex(ValueError, "supports"):

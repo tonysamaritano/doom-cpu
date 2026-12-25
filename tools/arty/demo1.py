@@ -3,6 +3,8 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
+import json
+from pathlib import Path
 import struct
 import time
 
@@ -11,6 +13,11 @@ import pixels
 import results
 
 
+PINS = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / "firmware/examples/doomgeneric/demo1-pins.json"
+    ).read_text()
+)
 TICS = 5026
 CPU_HZ = 65_000_000
 CHECKPOINTS = (1, 40)
@@ -24,12 +31,16 @@ def references(directory, frames):
     hashes = (directory / "hashes.bin").read_bytes()
     if len(hashes) != TICS * 4:
         raise ValueError(f"Expected {TICS} native DEMO1 word digests")
+    if hashlib.sha256(hashes).hexdigest() != PINS["native"]["hashes.bin"]:
+        raise ValueError("Changed native DEMO1 digest stream")
     digests = struct.unpack(f"<{TICS}I", hashes)
     snapshots = {}
     for number in sorted({*CHECKPOINTS, frames}):
         image = (directory / f"frame-{number}.idx").read_bytes()
         if len(image) != pixels.PIXELS or pixels.digest(image) != digests[number - 1]:
             raise ValueError(f"Invalid native reference for frame {number}")
+        if hashlib.sha256(image).hexdigest() != PINS["native"][f"frame-{number}.idx"]:
+            raise ValueError(f"Changed native checkpoint for frame {number}")
         snapshots[number] = image
     return digests, snapshots
 

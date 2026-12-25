@@ -86,7 +86,12 @@ add_custom_command(
     COMMAND doomgeneric_demo1_reference "${doomgeneric_wad}" pending
     COMMAND "${CMAKE_COMMAND}" -P "${demo1_check}"
     WORKING_DIRECTORY "${demo1_reference}"
-    DEPENDS doomgeneric_demo1_reference doomgeneric-wad "${doomgeneric_wad}" "${demo1_check}"
+    DEPENDS
+        doomgeneric_demo1_reference
+        doomgeneric-wad
+        "${doomgeneric_wad}"
+        "${demo1_check}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/demo1-pins.json"
     VERBATIM
 )
 add_custom_target(arty-demo1-reference DEPENDS ${demo1_files})
