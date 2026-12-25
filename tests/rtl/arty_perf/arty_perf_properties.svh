@@ -18,6 +18,11 @@ begin
     if (f_past)
     begin
         assert (active == $past(!reset && f_count));
+        // Reset clears all eight values, so data alone cannot detect a
+        // stale selector. Check the selector transition independently.
+        assert (
+            selected ==
+            ($past(reset) ? 0 : ($past(read) ? $past(word) : $past(selected))));
         if ($past(reset))
             assert (data == 0);
         else if (!$past(read))
