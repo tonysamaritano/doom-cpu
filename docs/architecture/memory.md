@@ -12,6 +12,10 @@ The [local memory adapter](../../rtl/soc/risc_doom_soc.v) presents the live PC a
 
 The [cached memory adapter](../../rtl/soc/arty_game_soc.v) presents a registered fetch PC and a held data address. A scratch or DDR load can also start directly from the live address at acceptance. If DDR stalls, the adapter retries from the held address. Only scratch, graphics SRAM and DDR qualify for the early no-fault promise. MMIO and stores always wait for the held offer. A previous response can release the slot on the same edge as its replacement.
 
+Build `local-adapter-proof` to check every distinct registered local layout. The [proof](../../tests/rtl/soc/Proof.cmake) replaces the CPU with a master that holds stalled, aligned requests. The [monitor](../../tests/rtl/soc/adapter_properties.svh) checks the responding device, one-cycle reply after acceptance, fault status, success promises and cancellation on reset. It takes the expected TP fault from the device's own permission decoder. Unit and firmware tests check register permissions independently. The proof leaves array outputs arbitrary and makes no claim about when a stalled request will be accepted.
+
+The `check-arty-ci` simulations run the [same two fault cases](../../tests/firmware/access_fault.inc) on local TP0, local TP1 and both cached Arty maps. A load from write-only DEST and a byte store to STATUS must trap with the correct cause, address and PC. Each faulting operation is immediately followed by a store that would zero a known SRAM word. The handler skips that store and the test checks the word and the load destination.
+
 ## Instruction reads
 
 Fetch uses 32-bit byte addresses and reads one aligned, little-endian instruction word per transaction. The memory adapter places the byte at `req_addr` in `rsp_data[7:0]`. Instruction reads may be speculative, so the SoC must serve them from memory where reads have no side effects.

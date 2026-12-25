@@ -1,6 +1,7 @@
 # CTest discovers nested Verilator suites only after their builds are configured.
 # Gather the test providers from their manifests, including new design variants.
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/sram_arbiter/Proof.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/rtl/soc/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_colormap_cache/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline_v1/Proof.cmake")
@@ -271,6 +272,7 @@ set(rtl_ci_proofs
     arty-decode-proof
     arty-graphics-proof
     arty-perf-proof
+    local-adapter-proof
     risc-doom-fetch-depth-5-proof
     risc-doom-fetch-btb-depth-5-proof
     texel-pipeline-proof

@@ -1,4 +1,5 @@
     .include "soc.inc"
+    .include "access_fault.inc"
 
     /* Probe the physical ABI independently of the RTL decoder. The loader
        sees only the image allocation, scratch RAM, boot ROM and UART. */
@@ -16,24 +17,6 @@
     li    r6, \word
     lw    r9, 0(r6)
     bne   r9, r6, .failed
-    .endm
-
-    /* Each bad access must trap before a younger store reaches scratch.
-       Falling through, clobbering the load destination or changing the
-       sentinel all fail independently. */
-    .macro fault op, address, cause
-    li    r14, -1
-    li    r16, \cause
-    li    r17, \address
-    la    r18, .access\@
-.access\@:
-    \op   r14, 0(r17)
-    sw    r0, 0(r7)
-    jal   r0, .failed
-    lw    r20, 0(r7)
-    bne   r20, r7, .failed
-    li    r20, -1
-    bne   r14, r20, .failed
     .endm
 
     .macro hole address
@@ -114,7 +97,7 @@ _start:
     lw    r8, 0x1c(r6)
     bne   r8, r0, .failed
     sw    r9, 0x38(r6)
-    fault lw, TP1, 5
+    texel_faults TP1
     fault sb, TP1, 7
     hole  0x4000007c
 
@@ -163,17 +146,9 @@ _start:
     li    r6, 'L'
     jal   r0, .report
 
-.handler:
-    csrr  r20, trap_cause
-    bne   r20, r16, .failed
-    csrr  r20, trap_value
-    bne   r20, r17, .failed
-    csrr  r20, trap_pc
-    bne   r20, r18, .failed
-    addi  r20, r20, 12
-    csrw  trap_pc, r20
-    tret
+    fault_handler
 
+.bad_store:
 .failed:
     li    r6, '!'
 .report:

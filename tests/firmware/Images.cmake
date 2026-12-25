@@ -90,7 +90,29 @@ doom_cpu_add_firmware_image(
     EXPECTED_LINE "Allocator OK"
 )
 
-doom_cpu_add_firmware_image(arty-map PROFILE rd32imd-arty-boot STARTUP OWN SOURCES arty_map.S)
+doom_cpu_add_firmware_image(
+    arty-map
+    PROFILE rd32imd-arty-boot
+    STARTUP OWN
+    SOURCES arty_map.S
+    ASM_INCLUDES access_fault.inc
+)
+
+block()
+    set(profiles test-tp0 rd32imd-tp1-chip)
+    set(devices tp0 tp1)
+    foreach(device profile IN ZIP_LISTS devices profiles)
+        doom_cpu_add_firmware_image(
+            ${device}-fault-rom
+            PROFILE ${profile}
+            STARTUP OWN
+            CONSOLE UART_TX
+            SOURCES texel_faults.S
+            ASM_INCLUDES access_fault.inc report_ok.inc
+            TEST_CASE firmware.${device}-fault
+        )
+    endforeach()
+endblock()
 
 doom_cpu_add_firmware_image(
     arty-game-data

@@ -104,10 +104,14 @@ block()
         COMMAND
             "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
             --no-tests=error -R
-            "^(arty_game[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control)|synthesis[.]cached[.](boot|lcd-boot|reject))$"
+            "^(rtl[.]firmware[.]tp[01]-fault|arty_game[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control)|synthesis[.]cached[.](boot|lcd-boot|reject))$"
         DEPENDS
             verilator
             yosys
+            test-tp0-sim
+            test-tp1-sim
+            tp0-fault-rom
+            tp1-fault-rom
             ${lint_sources}
             arty-boot-logic-estimate
             arty-lcd-boot-logic-estimate

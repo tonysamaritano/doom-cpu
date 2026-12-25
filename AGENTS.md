@@ -64,8 +64,8 @@ Start with the [SoC map and clock domains](docs/architecture/arty-a7-soc.md). Th
 
 | Target | What it checks |
 |---|---|
-| `check-rtl-ci` | All eligible simulation suites including CPU profiles, ladder and coverage, SoC and chip lint, FIFO, cache, graphics, TP0, TP1, address decode, fetch and core proofs. No submodules or Docker. |
-| `check-arty-ci` | Both board lints, boot handshake, data accesses, headless and LCD address boundaries, LCD bars, both reset controls and both generic memory checks. Requires the LLVM fork and the pinned DDR sources. |
+| `check-rtl-ci` | All eligible simulation suites including CPU profiles, ladder and coverage, SoC and chip lint, FIFO, cache, graphics, TP0, TP1, local adapter, address decode, fetch and core proofs. No submodules or Docker. |
+| `check-arty-ci` | Both board lints, boot handshake, data accesses, local TP0 and TP1 trap ordering, headless and LCD address boundaries, LCD bars, both reset controls and both generic memory checks. Requires the LLVM fork and the pinned DDR sources. |
 | `check-host` | UART and receipt handling using host fixtures, alongside the other host suites. |
 | `arty-boot-logic-estimate`, `arty-lcd-boot-logic-estimate` | Generic Yosys logic around the [cached system memories](docs/architecture/arty-a7-soc.md#portable-memory-boundary). Run `ctest --preset default -R '^synthesis[.]cached[.]'` after building both. These use the linked boot ROM and require LLVM. |
 | `benchmark-arty-demo1-tp1` | TP1 clocks and retirement for frames 2–40. Compare both totals before drawing conclusions from a frequency change. |
