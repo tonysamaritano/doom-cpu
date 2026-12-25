@@ -19,6 +19,7 @@ block()
 
     ExternalProject_Add(
         verilator
+        EXCLUDE_FROM_ALL TRUE
         DEPENDS flex
         PREFIX "${verilator_prefix}"
         DOWNLOAD_DIR "${DOOM_CPU_DOWNLOAD_DIR}"

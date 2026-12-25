@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.28)
 project(doom_cpu_simulation LANGUAGES CXX)
 
+# Only the macOS window and viewer subdirectories enable Objective-C++.
+if(APPLE AND NOT DEFINED CMAKE_OBJCXX_COMPILER)
+    set(CMAKE_OBJCXX_COMPILER "${CMAKE_CXX_COMPILER}")
+endif()
+
 include(CTest)
 find_package(verilator REQUIRED CONFIG)
 include("${CMAKE_CURRENT_LIST_DIR}/../../Design.cmake")

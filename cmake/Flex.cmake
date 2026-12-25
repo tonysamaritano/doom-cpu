@@ -9,6 +9,7 @@ block()
     set(flex_prefix "${DOOM_CPU_TOOLCHAIN_DIR}/flex")
     ExternalProject_Add(
         flex
+        EXCLUDE_FROM_ALL TRUE
         PREFIX "${flex_prefix}"
         DOWNLOAD_DIR "${DOOM_CPU_DOWNLOAD_DIR}"
         URL

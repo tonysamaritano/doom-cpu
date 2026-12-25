@@ -40,7 +40,7 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(boot-ok-sim DEPENDS "${boot_app_dir}/boot_ok_sim")
-add_dependencies(boot-ok-sim rd32i-sim)
+add_dependencies(boot-ok-sim rd32i-sim boot-ok-rom)
 
 if(BUILD_TESTING)
     get_property(rom_size GLOBAL PROPERTY "DOOM_CPU_SOC.${rd32i_sim_profile}.ROM_SIZE")

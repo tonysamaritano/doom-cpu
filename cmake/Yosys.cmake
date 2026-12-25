@@ -21,6 +21,7 @@ block()
     # The release bundles ABC. Keep optional host libraries out of this CLI build.
     ExternalProject_Add(
         yosys
+        EXCLUDE_FROM_ALL TRUE
         DEPENDS bison flex
         PREFIX "${yosys_prefix}"
         DOWNLOAD_DIR "${DOOM_CPU_DOWNLOAD_DIR}"

@@ -9,6 +9,7 @@ block()
     set(bison_prefix "${DOOM_CPU_TOOLCHAIN_DIR}/bison")
     ExternalProject_Add(
         bison
+        EXCLUDE_FROM_ALL TRUE
         PREFIX "${bison_prefix}"
         DOWNLOAD_DIR "${DOOM_CPU_DOWNLOAD_DIR}"
         URL "https://ftp.gnu.org/gnu/bison/bison-${bison_version}.tar.xz"

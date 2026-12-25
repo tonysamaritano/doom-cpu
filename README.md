@@ -22,7 +22,11 @@ cmake --build --preset default --target rd32-interpreter-test doom-poc-test
 ctest --preset default -R '^(interpreter[.]isa[.]rd32i-base|doom_poc[.]wall_column)$'
 ```
 
-Both tests should pass. They exercise the RD32I interpreter and the wall-column renderer. To test the Verilog CPU itself, build the simulator and run its program regressions. The first build downloads and compiles Flex and Verilator under `build/`.
+Both tests should pass. They exercise the RD32I interpreter and the wall-column renderer.
+
+Running `cmake --build --preset default` without a target builds the native interpreter and libraries. It works without submodules or downloads. Use `--target check-host` for host tests, a named simulator for a focused RTL run, or [the verify preset](#verify-the-project) for the full regression suite.
+
+To test the Verilog CPU itself, build the simulator and run its program regressions. Its first build downloads and compiles Flex and Verilator under `build/`.
 
 ```sh
 cmake --build --preset default --target risc-doom-core-sim
@@ -47,7 +51,7 @@ build/targets/rd32-interpreter/rd32-interpreter --profile rd32i-base \
   --stop-on-line 'Hello, world!' build/targets/hello-world-c/hello-world-c.bin
 ```
 
-The [C application](firmware/examples/hello-world-c/main.c) prints `Hello, world!` through UART0. Build `hello-world-c` for the ROM alone, or `boot-ok-sim` for the original assembly demo and its no-argument launcher.
+The [C application](firmware/examples/hello-world-c/main.c) prints `Hello, world!` through UART0. Build `hello-world-c` for the ROM alone. For the original assembly demo, build `boot-ok-sim` and run `build/targets/boot-ok-sim/app/boot_ok_sim`. With no arguments the launcher reads `build/targets/boot-ok-rom/boot.bin`. Other images live under their own target directories.
 
 ## Render a wall
 

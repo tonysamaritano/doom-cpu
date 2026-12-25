@@ -132,7 +132,7 @@ function(doom_cpu_add_firmware_image target)
     cmake_parse_arguments(
         PARSE_ARGV 1
         IMAGE
-        "BOOT_COMPAT"
+        ""
         "PROFILE;IMAGE;STARTUP;CONSOLE;OPTIMIZATION;TEST_CASE;EXPECTED_LINE;EXPECTED_SHA256;LINKER_SCRIPT"
         "SOURCES;LIBRARIES;ASM_INCLUDES;C_OPTIONS;C_HEADERS;LINK_OPTIONS;ROM_SECTIONS"
     )
@@ -300,26 +300,6 @@ function(doom_cpu_add_firmware_image target)
     )
     list(REMOVE_DUPLICATES tool_targets)
     add_dependencies(${target} ${tool_targets})
-
-    if(IMAGE_BOOT_COMPAT)
-        set(legacy "${PROJECT_BINARY_DIR}/targets/boot-ok-sim/${IMAGE_IMAGE}")
-        add_custom_command(
-            OUTPUT "${legacy}.bin" "${legacy}.elf"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_BINARY_DIR}/targets/boot-ok-sim"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${rom}" "${legacy}.bin"
-            COMMAND
-                "${CMAKE_COMMAND}" -E copy_if_different "${output}/${IMAGE_IMAGE}.elf"
-                "${legacy}.elf"
-            DEPENDS "${rom}" "${output}/${IMAGE_IMAGE}.elf"
-            VERBATIM
-        )
-        set_property(
-            GLOBAL
-            APPEND
-            PROPERTY DOOM_CPU_BOOT_COMPAT_IMAGES "${legacy}.bin" "${legacy}.elf"
-        )
-        set_property(GLOBAL APPEND PROPERTY DOOM_CPU_BOOT_COMPAT_TARGETS "${target}")
-    endif()
 
     if(BUILD_TESTING AND DEFINED IMAGE_TEST_CASE)
         doom_cpu_add_firmware_case(

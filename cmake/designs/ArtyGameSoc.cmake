@@ -26,7 +26,14 @@ doom_cpu_add_design(NAME arty_game_soc ROOT arty_cached_system TOP arty_game_soc
 set_property(GLOBAL PROPERTY DOOM_CPU_DESIGN.arty_game_soc.LAYOUT "${layout}")
 set(ARTY_GAME_BAUD 500000)
 set(ARTY_GAME_MHZ 65)
-set(ARTY_GAME_GFX_DIVIDE 40)
+# The simulator and the board share the divider from the 1 GHz PLL.
+set(ARTY_GAME_GFX_MHZ 25)
+math(EXPR gfx_remainder "1000 % ${ARTY_GAME_GFX_MHZ}")
+if(gfx_remainder)
+    message(FATAL_ERROR "The Arty graphics clock must divide 1000 MHz exactly")
+endif()
+math(EXPR ARTY_GAME_GFX_DIVIDE "1000 / ${ARTY_GAME_GFX_MHZ}")
+
 math(EXPR cpu_hz "${ARTY_GAME_MHZ} * 1000000")
 math(EXPR uart_divider "${cpu_hz} / ${ARTY_GAME_BAUD}")
 function(_doom_cpu_game_model config reset_pc)

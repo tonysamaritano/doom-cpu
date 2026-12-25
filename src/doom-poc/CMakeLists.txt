@@ -7,7 +7,7 @@ set_target_properties(
 )
 
 if(BUILD_TESTING)
-    add_executable(doom-poc-test "${PROJECT_SOURCE_DIR}/tests/software/doom_poc.c")
+    add_executable(doom-poc-test EXCLUDE_FROM_ALL "${PROJECT_SOURCE_DIR}/tests/software/doom_poc.c")
     target_link_libraries(doom-poc-test PRIVATE doom-poc)
     set_target_properties(
         doom-poc-test

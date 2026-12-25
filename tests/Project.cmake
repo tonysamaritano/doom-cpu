@@ -88,12 +88,10 @@ add_custom_target(
     COMMAND
         "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
         --no-tests=error -R
-        "^(arty_a7[.](rd32imd-arty-tp1(-25)?[.]boot|pixels_host|rom|packaging)$|risc_doom[.]core[.]${arty_core}[.]|texel_pipeline_v1[.]|soc[.]profiles$)"
+        "^(arty_a7[.](rd32imd-arty-tp1[.]boot|pixels_host|rom|packaging)$|risc_doom[.]core[.]${arty_core}[.]|texel_pipeline_v1[.]|soc[.]profiles([.]|$))"
     DEPENDS
         arty-a7-tp1-sim
         arty-a7-tp1-synth
-        arty-a7-tp1-25-sim
-        arty-a7-tp1-25-synth
         risc-doom-core-${arty_core}-sim
         risc-doom-core-${arty_core}-proof
         texel-pipeline-v1-sim
@@ -113,7 +111,7 @@ add_custom_target(
     USES_TERMINAL
     VERBATIM
 )
-add_executable(spi-lcd-test "${CMAKE_CURRENT_LIST_DIR}/software/spi_lcd.cpp")
+add_executable(spi-lcd-test EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/software/spi_lcd.cpp")
 target_link_libraries(spi-lcd-test PRIVATE rd32-sim-io)
 set_target_properties(
     spi-lcd-test
@@ -153,7 +151,11 @@ foreach(test IN ITEMS samples memory)
     target_compile_options(arty-${test}-test PRIVATE -fno-builtin)
 endforeach()
 
-add_executable(rd32-interpreter-test "${CMAKE_CURRENT_LIST_DIR}/software/rd32_interpreter.cpp")
+add_executable(
+    rd32-interpreter-test
+    EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/software/rd32_interpreter.cpp"
+)
 target_link_libraries(rd32-interpreter-test PRIVATE rd32-machine)
 add_test(
     NAME interpreter.runner-errors

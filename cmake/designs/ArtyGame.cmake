@@ -9,7 +9,8 @@ doom_cpu_add_rtl_block(
     DEPENDS arty_cached_system arty_reset xc7_ddr3
 )
 doom_cpu_add_design(NAME arty_a7_game ROOT arty_a7_game TOP arty_a7_game HDL verilog-2005)
-function(_doom_cpu_arty_game_board config cpu_mhz)
+
+function(_doom_cpu_arty_game_board config)
     set(devices "")
     if(config STREQUAL "lcd")
         list(APPEND arty_core_defines ARTY_LCD_PINS)
@@ -22,12 +23,10 @@ function(_doom_cpu_arty_game_board config cpu_mhz)
         ROM_PROFILE rd32imd-arty-boot
         DEFINES ${arty_core_defines}
         PARAMETERS
-            CPU_MHZ=${cpu_mhz}
+            CPU_MHZ=${ARTY_GAME_MHZ}
             GFX_DIVIDE=${ARTY_GAME_GFX_DIVIDE}
             BAUD=${ARTY_GAME_BAUD}
-            ${ARGN}
     )
 endfunction()
-_doom_cpu_arty_game_board(default ${ARTY_GAME_MHZ})
-_doom_cpu_arty_game_board(diagnostic 40)
-_doom_cpu_arty_game_board(lcd ${ARTY_GAME_MHZ})
+_doom_cpu_arty_game_board(default)
+_doom_cpu_arty_game_board(lcd)
