@@ -2,13 +2,13 @@
 
 The board measurements below belong to the image and guest versions listed in each entry. See the [TP1 software comparison](arty-demo1-software.md) for the renderer changes and the [frame-time comparison](arty-frame-time.md) for earlier design choices and measurements.
 
-The [December 23–24 DEMO1 archive](arty-demo1-2026-12-23-24.json) preserves the 23 structured receipts behind these tables. Match the table prefix to `receipt_sha256`, the hash of the original private JSON bytes. The extracts omit serial ports, device identifiers, local paths and game data. The seven earliest receipts lack hardware hashes, even where the notes identify a likely image. The separate 42.58 FPS observation below came from a passive UART log.
+The [December 23–24 DEMO1 archive](arty-demo1-2026-12-23-24.json) preserves the 23 structured receipts behind these tables. Match the table prefix to `receipt_sha256`, the hash of the original private JSON bytes. The extracts omit serial ports, device identifiers, local paths and game data. The seven earliest receipts lack hardware hashes, even where the notes identify a likely image. The separate [BTN0 observation](#lcd-replay-with-btn0) came from a passive UART log and has no structured receipt. In the tables, verification times come from host logs. Only timed receipts include elapsed time.
 
 The 16 later receipts distinguish the FPGA packaging checkout (`git_commit`, `git_dirty`) from the playback checkout (`playback_commit`, `playback_dirty`). Four runs used images packaged at `114a1ec` with guests played at `6470bfe`. The extracts omit untracked file lists, target names and routed clock tables.
 
 Each `checkpoint_sha256` entry hashes an available raw frame. We recovered 44 of 45 files. The prototype receipt `1903dbf242a3` records the final hash in `frame_sha256`, but its frame file was missing, so its checkpoint is null. No replacement was generated. Verification checked all 5,026 digests. Timing checked the final frame and measured 5,025 intervals. Only the headless run with a counter trace has a separate `frame_clocks` measurement.
 
-`panel_visibility` is the receipt's observation. Null means the field was absent, and `unknown` means no observation was recorded. `panel_in_notes` preserves the separate early observations from the [LCD test notes](arty-games.md#lcd-playback). The two 38.55 FPS runs had different visual outcomes.
+`panel_visibility` is the receipt's observation. Null means the field was absent, and `unknown` means no observation was recorded. `panel_in_notes` preserves the separate early observations from the [LCD test notes](arty-games.md#lcd-playback). See [earlier runs](#earlier-runs) for the two LCD runs that measured the same rounded rate with different visual outcomes.
 
 ## Routed game images on 2026-12-25
 
@@ -26,8 +26,11 @@ operating clocks remain 65, 83⅓ and 25 MHz.
 | LCD | 4 | 66.36 | 98.61 | 37.44 | Pass |
 
 At `452821a` the headless and LCD netlist SHA-256 prefixes were
-`857730d19529` and `55515c909ed9`. Their bitstreams were `5dadf44a8f0b`
-and `55a2528ab0f3`. Headless seed 1 also missed at 59.74 MHz on
+`857730d19529` and `55515c909ed9`. The configuration SHA-256 prefixes
+were `dff3891ece7a` and `5586aa228a75`. Both matched after rebuilding at
+`1d6a003`. Repackaging changes the bitstream header.
+
+Headless seed 1 also missed at 59.74 MHz on
 `b473a2db` before the graphics mask change and on `8c4a712b` afterward.
 The earlier successful seed 1 image used a different netlist, `1d8c0bbf`.
 
@@ -63,11 +66,11 @@ Frame 2,528 was the sole new miss at 35 Hz. It went from 28.5684 to 28.5726 ms, 
 
 ### TP1 frame counters at `ac574a6`
 
-**The Arty measured 52.075 FPS headless, with 293 of 5,025 intervals over the 35 Hz budget.** The guest sampled the CPU clock counter inside each frame marker. It did no hashing or host round trips during timed playback. This table compares those samples with the independently timed UART stop bits in the [matching Verilator run](arty-frame-counters.md#full-tp1-simulation).
+The headless guest sampled the CPU clock counter inside each frame marker. It did no hashing or host round trips during timed playback. This table compares those samples with the independently timed UART stop bits in the [matching Verilator run](arty-frame-counters.md#full-tp1-simulation).
 
 | Headless measurement | Clocks | FPS | Mean ms | p95 ms | p99 ms | Worst ms (frame) | Late |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Arty counter | 6,272,218,628 | 52.075 | 19.203 | 29.111 | 32.932 | 38.124 (4,054) | 293 |
+| Arty counter 94917ee5be6a | 6,272,218,628 | 52.075 | 19.203 | 29.111 | 32.932 | 38.124 (4,054) | 293 |
 | Simulation | 6,287,535,200 | 51.948 | 19.250 | 29.178 | 33.032 | 38.215 (4,054) | 299 |
 
 All 293 frames that missed the deadline on hardware also missed in simulation. Six others missed only in simulation. The largest absolute difference for any frame was 0.122 ms at frame 4,246. Frames 4,001–4,100 averaged 24.715 ms on hardware, with 30 misses. Both measurements identified the same five slowest frames in the same order.
@@ -94,7 +97,7 @@ Both verification passes matched the native digest stream `45559a1c5a3e` and the
 
 ### TP1 branch prediction at `daac590`
 
-The 64-entry predictor reached **52.06 FPS headless and 41.15 FPS with LCD output** on the Arty. Compared with the [same guests without the predictor](#tp1-sprite-and-plane-staging-at-6470bfe), the 5,025 uninterrupted intervals took 9.84 seconds less headless (9.25%) and 4.56 seconds less with LCD output (3.60%). The CPU ran at 65 MHz in both builds.
+Across 5,025 uninterrupted intervals, the 64-entry predictor saved 9.84 seconds headless (9.25%) and 4.56 seconds with LCD output (3.60%) compared with the [same guests without the predictor](#tp1-sprite-and-plane-staging-at-6470bfe). The CPU ran at 65 MHz in both builds.
 
 | Output | FPGA target | Seed | Bitstream | Configuration | Guest | Simulation FPS | Board FPS |
 |---|---|---:|---|---|---|---:|---:|
@@ -114,7 +117,7 @@ Both verification passes matched the native digest stream `45559a1c5a3e` and all
 
 ### TP1 sprite and plane staging at `6470bfe`
 
-The Arty reached **47.24 FPS headless and 39.67 FPS with LCD output** over 5,025 uninterrupted intervals. The [same FPGA images on December 23](#demo1-on-2026-12-23) measured 44.77 and 38.54 FPS before both firmware changes. Only the combined change was measured on the board. Each output had one verification pass and one timed pass. No one observed the panel.
+These runs measured both firmware changes together on the [same FPGA images as December 23](#demo1-on-2026-12-23). Each output had one verification pass and one timed pass. No one observed the panel.
 
 | Output | FPGA target | Seed | Bitstream | Configuration | Guest | Simulation FPS | Board FPS |
 |---|---|---:|---|---|---|---:|---:|
@@ -136,7 +139,7 @@ Both verification runs matched the native digest stream `45559a1c5a3e` and all t
 
 ### TP1 at `114a1ec`
 
-Uninterrupted playback reached **44.77 FPS headless** and **38.54 FPS on the LCD**. The earlier seed 1 runs with the same guest binaries measured 44.77 and 38.55 FPS. The LCD took 0.017 seconds longer over 5,025 intervals. One timing pass per build cannot establish a change in performance or a worst-case frame time.
+The LCD took 0.017 seconds longer over 5,025 intervals than the [revised seed 1 run](#earlier-runs) with the same guest binary. One timing pass per build cannot establish a change in performance or a worst-case frame time.
 
 | Output | FPGA target | Seed | Bitstream | Configuration | Guest |
 |---|---|---:|---|---|---|
@@ -156,7 +159,7 @@ Both verification runs matched the native digest stream `45559a1c5a3e`. All four
 
 ### Earlier runs
 
-The original 44.77 FPS result belongs to the seed 1 headless image. There is no recorded board run for the intervening seed 3 headless build. The revised seed 1 LCD image delivered 38.55 FPS with the picture visible through the last frame. The prototype reached the same rounded rate while its screen went black.
+The original headless result used seed 1. There is no recorded board run for the intervening seed 3 headless build. The revised fast LCD run stayed visible through the last frame. The prototype went black at the same rounded rate. Their receipt prefixes and panel observations distinguish the two runs below.
 
 Each row identifies one historical `receipt.json` by UTC time and SHA-256 prefix. Verification compared all 5,026 native digests and all 64,000 indices at frames 1, 40 and 5,026. Timing measured 5,025 intervals between UART markers and checked only the final index buffer. Panel observations come from the [LCD test notes](arty-games.md#lcd-playback). UART success alone cannot establish visibility.
 
@@ -186,6 +189,8 @@ The source commit and dirty state of each run are unknown. The prototype and med
 All seven receipts match the native final buffer SHA-256 prefix `0d12be0dfcb4`. The three verification receipts match the native digest stream prefix `45559a1c5a3e`.
 
 ## Read a new run
+
+For a full verification and timing pair, collect the [public exports](../architecture/arty-a7-demo1.md) in a JSON array named `arty-demo1-YYYY-MM-DD.json`. Use the image and run tables above. Identify each counter row with `Arty counter` followed by the timed receipt prefix. Use a dash for unavailable host times. Run `check-host` to compare the tables with their receipts.
 
 Before programming, the loader checks the packaged bitstream, the guest and its inputs. DEMO1 uses [pinned images and native references](../../firmware/examples/doomgeneric/demo1-pins.json). Each FPGA write starts a private journal in `build/targets/<bitstream-target>/hardware/attempts/<attempt_id>.json`. A run receipt carries the same ID. A journal stuck at `running` indicates an incomplete attempt. Standalone playback records the start only.
 
