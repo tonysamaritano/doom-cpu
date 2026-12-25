@@ -34,6 +34,52 @@ Headless seed 1 also missed at 59.74 MHz on
 `b473a2db` before the graphics mask change and on `8c4a712b` afterward.
 The earlier successful seed 1 image used a different netlist, `1d8c0bbf`.
 
+## DEMO1 on 2026-12-25
+
+The Arty played all 5,026 frames with TP1 at 25 MHz and the CPU at 65 MHz.
+Each output has one verification pass and one uninterrupted timing pass.
+The [four receipts](arty-demo1-2026-12-25.json) identify the seed 4 images
+packaged at `1d6a003` and played at `f62cbf9`. Both checkouts were clean.
+The netlist can contain absolute source paths. Compare configuration hashes
+across checkouts.
+
+| Output | FPGA target | Seed | Bitstream | Configuration | Guest | Simulation FPS | Host FPS |
+|---|---|---:|---|---|---|---:|---:|
+| LCD classic, fast | `arty-a7-100t-lcd` | 4 | `1a5a55655795` | `5586aa228a75` | `11bf401ee8eb` | 42.568 | 42.580 |
+| Headless | `arty-a7-100t-game` | 4 | `6b5bf6927aaf` | `dff3891ece7a` | `6b784b46ce7b` | 59.944 | 60.110 |
+
+| UTC | Receipt | Output | Mode | Digests checked | Frame numbers read back | Seconds | Host FPS | Panel |
+|---|---|---|---|---:|---|---:|---:|---|
+| 19:37:10 | `977f084b3a6d` | LCD | Verify | 5,026 | 1, 40, 5026 | — | — | Unknown |
+| 19:43:01 | `56945e7cd4d5` | LCD | Timed | 0 | 5026 | 118.012 | 42.580 | Unknown |
+| 19:48:37 | `b29dee8d5889` | Headless | Verify | 5,026 | 1, 40, 5026 | — | — | — |
+| 19:52:08 | `0b565abe8e95` | Headless | Timed | 0 | 5026 | 83.597 | 60.110 | — |
+
+All checked digests and raw buffers matched the native reference. Host rates
+use 5,025 UART intervals. LCD simulation measures completed SPI transfers.
+Both LCD receipts record unknown visibility. Just after the timed run
+`56945e7cd4d5`, the operator separately reported “Finished. Looks great”.
+Only part of the verification pass was observed.
+
+### Headless frame intervals
+
+| Source | CPU clocks | FPS | Mean ms | p95 ms | p99 ms | Worst ms (frame) | Late at 35 Hz |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Arty counter 0b565abe8e95 | 5,433,507,672 | 60.113 | 16.635 | 24.347 | 27.469 | 33.071 (4,054) | 25 |
+| Simulation | 5,448,799,803 | 59.944 | 16.682 | 24.403 | 27.561 | 33.172 (4,054) | 26 |
+
+The guest counter wrapped once. Simulation identified all 25 hardware misses
+and one extra at frame 4,102. The largest absolute interval difference was
+0.115 ms at frame 4,106. LCD hardware supplied no per-frame counter trace.
+
+### Interrupted upload
+
+In one recovery trial, the test harness interrupted the LCD upload after 2 MiB
+of acknowledged blocks. The loader recorded the failed transfer and kept the
+previous successful result. The same command started again 0.034 s after the
+interrupt, reprogrammed volatile SRAM and verified the full DDR upload at
+137.718 s. Frame 250 arrived at 149.421 s without a manual reset.
+
 ## DEMO1 on 2026-12-24
 
 ### LCD replay with BTN0

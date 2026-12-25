@@ -4,7 +4,7 @@
 
 RISC-DOOM is a 32-bit CPU and system-on-chip built to run Doom. It has a [five-stage core](docs/architecture/rd32imd-core.md) with optional multiply, divide and fixed-point instructions, and a [texel pipeline](docs/architecture/texel-pipeline.md) that draws walls and floors.
 
-The [Arty A7-100T](docs/architecture/arty-a7-soc.md) played all 5,026 frames of shareware DEMO1 at [42.58 FPS](docs/results/arty.md#lcd-replay-with-btn0) in fast LCD mode, measured over UART. The processor also runs in simulation and maps to ASIC standard cells. Board clocks, pins and memory interfaces live outside the core.
+The [Arty A7-100T](docs/architecture/arty-a7-soc.md) played all 5,026 frames of shareware DEMO1 at [42.58 FPS](docs/results/arty.md#demo1-on-2026-12-25) in fast LCD mode, measured over UART. The processor also runs in simulation and maps to ASIC standard cells. Board clocks, pins and memory interfaces live outside the core.
 
 ## Quick start
 
