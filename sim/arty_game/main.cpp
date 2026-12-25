@@ -870,6 +870,11 @@ class Board
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && std::string_view(argv[1]) == "--model")
+    {
+        std::puts(MODEL_CONFIG);
+        return 0;
+    }
     const bool data_port =
         argc == 2 && std::string_view(argv[1]) == "--data-port";
     const bool map = (RESET_PC == 0 || simulate_lcd) && argc == 3 &&

@@ -2,6 +2,9 @@
 
 import csv
 import sys
+import tempfile
+from argparse import Namespace
+from unittest.mock import patch
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -9,6 +12,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sim/arty_game"))
 import frame_times
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "firmware"))
+import check_arty_benchmark as bench
 
 
 def markers(frames=256):
@@ -30,6 +36,72 @@ def report(rows):
 
 
 class FrameTimesTests(unittest.TestCase):
+    def test_digest_and_cost_controls(self):
+        stream = StringIO()
+        csv.writer(stream).writerows(markers())
+        stream.seek(0)
+        with self.assertRaisesRegex(ValueError, "Wrong native digest at frame 1"):
+            frame_times.report(stream, [0] * 256)
+
+        # Captured totals for the BTB-disabled control. Matching colors do
+        # not excuse a changed cycle count or changed retirement.
+        for display, totals in bench.OPENING.items():
+            intervals = [frame_times.Interval(i, 1, 1, 1) for i in range(2, 256)]
+            last = [v - len(intervals) for v in totals]
+
+            def measure(values):
+                result = (
+                    65000000,
+                    display == "lcd",
+                    intervals + [frame_times.Interval(256, *values)],
+                )
+                return bench.measure(result, display, True)
+
+            self.assertEqual(measure(last)["clocks"], totals[0])
+            for i in range(3):
+                changed = last.copy()
+                changed[i] += 1
+                with self.assertRaisesRegex(ValueError, "Changed"):
+                    measure(changed)
+            if display == "headless":
+                with self.assertRaisesRegex(ValueError, "Changed"):
+                    measure([v - len(intervals) for v in (254430943, 85370905, 254430943)])
+
+    def test_stale_or_changed_inputs_cannot_publish(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            root = Path(work)
+            guest = root / "game.bin"
+            guest.write_bytes(b"guest")
+            (root / "hashes.bin").write_bytes(bytes(5026 * 4))
+            previous = root / "frames.csv"
+            previous.write_text("previous run")
+            args = Namespace(
+                sim=guest,
+                guest=guest,
+                reference=root,
+                output=root,
+                display="headless",
+                profile=False,
+                short=True,
+            )
+            with (
+                patch.object(bench, "invocation_sources", return_value=None),
+                patch.object(
+                    bench,
+                    "file_digest",
+                    side_effect=lambda p: p.read_bytes() if p == guest else b"fixed",
+                ),
+                patch.object(bench.subprocess, "check_output", return_value="headless"),
+                patch.object(bench.subprocess, "run") as run,
+            ):
+                with self.assertRaises(FileNotFoundError):
+                    bench.replay(args)
+                run.side_effect = lambda *a, **kw: guest.write_bytes(b"replaced")
+                with self.assertRaisesRegex(ValueError, "input changed"):
+                    bench.replay(args)
+            self.assertEqual(previous.read_text(), "previous run")
+            self.assertFalse((root / "receipt.json").exists())
+
     def test_exact_deadline_and_aggregate_cpi(self):
         rows = markers()
         # One clock late, one clock early, all other intervals exactly 1/35 s.

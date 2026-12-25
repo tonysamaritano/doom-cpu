@@ -216,7 +216,7 @@ block()
             USES_TERMINAL
             VERBATIM
         )
-        function(add_arty_demo1_benchmarks name simulator firmware)
+        function(add_arty_demo1_benchmarks name simulator firmware display)
             set(benchmark "benchmark-${name}")
             get_target_property(guest "${firmware}" DOOM_CPU_FIRMWARE_ROM)
             set(runner "${sim_dir}/${simulator}/app/arty_game_sim")
@@ -236,23 +236,42 @@ block()
                 foreach(kind IN ITEMS benchmark profile)
                     set(target "${kind}-${name}-${length}")
                     set(output "${sim_dir}/${target}")
-                    set(outputs "${output}/frames.csv")
+                    set(outputs "${output}/frames.csv" "${output}/receipt.json")
+                    set(replay
+                        "${Python3_EXECUTABLE}"
+                        -B
+                        "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_arty_benchmark.py"
+                        "${runner}"
+                        "${guest}"
+                        "${demo_reference}"
+                        "${output}"
+                        ${display}
+                        ${options}
+                    )
                     if(kind STREQUAL "profile")
-                        set(mode --demo1-profile)
-                        set(report tp1_profile.py)
+                        list(APPEND replay --profile)
                         list(APPEND outputs "${output}/metrics.csv")
-                    else()
-                        set(mode --demo1-timed)
-                        set(report frame_times.py)
+                    elseif(length STREQUAL "short")
+                        add_test(
+                            NAME doom.cached.${display}
+                            COMMAND ${replay}
+                            WORKING_DIRECTORY "${rom_dir}"
+                        )
+                        set_tests_properties(
+                            doom.cached.${display}
+                            PROPERTIES LABELS "doom;cached-ci" TIMEOUT 1800
+                        )
+                        add_dependencies(
+                            doom-test-inputs
+                            ${simulator}
+                            ${firmware}
+                            arty-game-rom
+                            arty-demo1-reference
+                        )
                     endif()
                     add_custom_target(
                         ${target}
-                        COMMAND "${CMAKE_COMMAND}" -E make_directory "${output}"
-                        COMMAND
-                            "${runner}" ${mode} "${guest}" "${demo_reference}" ${outputs} ${options}
-                        COMMAND
-                            "${Python3_EXECUTABLE}" -B
-                            "${PROJECT_SOURCE_DIR}/sim/arty_game/${report}" ${outputs}
+                        COMMAND ${replay}
                         WORKING_DIRECTORY "${rom_dir}"
                         DEPENDS ${simulator} ${firmware} arty-game-rom arty-demo1-reference
                         BYPRODUCTS ${outputs}
@@ -262,7 +281,7 @@ block()
                 endforeach()
             endforeach()
         endfunction()
-        add_arty_demo1_benchmarks(arty-demo1-tp1 arty-game-sim arty-demo1-game-tp1)
+        add_arty_demo1_benchmarks(arty-demo1-tp1 arty-game-sim arty-demo1-game-tp1 headless)
         set(lcd_capture "${sim_dir}/arty-lcd-game-sim/frame-1.rgb565")
         add_custom_target(
             check-arty-lcd-demo1
@@ -275,7 +294,7 @@ block()
             USES_TERMINAL
             VERBATIM
         )
-        add_arty_demo1_benchmarks(arty-lcd-demo1 arty-lcd-game-sim arty-demo1-game-lcd)
+        add_arty_demo1_benchmarks(arty-lcd-demo1 arty-lcd-game-sim arty-demo1-game-lcd lcd)
         add_custom_target(
             check-arty-lcd-replay
             COMMAND "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}"

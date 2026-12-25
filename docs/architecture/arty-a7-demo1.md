@@ -100,7 +100,7 @@ Run `ctest --preset default -V -R '^doom[.]arty_demo1[.]tp1$'` to see the mean C
 
 The focused Verilator run preloads DDR and checks three successive TP1 frames over the simulated UART, including DDR traffic, new TP1 writes for each frame and the final completion marker. The underlying E1M1 target checks the boot handshake, cache and board integration. The host tests cover short and full playback, missing markers, corrupt data and failure before acknowledgement.
 
-The native engine also captures every palette request from the WAD. Each DEMO1 frame stores 256 little-endian RGB565 entries in `palettes.bin`. The LCD simulator checks the active table at each fenced marker, including after replay. Index digests alone miss the damage tint on frames 61–66. The first-frame SPI comparison checks the scaler and wire order separately.
+The native engine also captures every palette request from the WAD. Both the guest and reference use raw PLAYPAL colors. Stock DoomGeneric applies a gamma table even at level zero, so its colors can differ slightly. Each DEMO1 frame stores 256 little-endian RGB565 entries in `palettes.bin`. The LCD simulator checks the active table at each fenced marker, including after replay. Index digests alone miss the damage tint on frames 61–66. The first-frame SPI comparison checks the scaler and wire order separately.
 
 ### Time TP1 frames in simulation
 
@@ -114,6 +114,8 @@ cmake --build --preset default --target benchmark-arty-demo1-tp1-full
 cmake --build --preset default --target benchmark-arty-lcd-demo1-short
 cmake --build --preset default --target benchmark-arty-lcd-demo1-full
 ```
+
+Each run writes `frames.csv` and `receipt.json` together under its target directory. The receipt records the model configuration reported by the simulator, input and output hashes, source revisions, clock and retirement totals and late frame numbers. The short checks pin clocks, retirement and cadence over frames 2–256. A full benchmark records new costs for comparison.
 
 Both lengths send the same timed request for 5,026 frames. The short run covers the opening section and stops the simulator after frame 256, including its SPI transfer on LCD. **Use the full run to judge an optimization.** It checks all 5,026 frames and the final `DONE` message and reports frames 4,001–4,100 separately. Replaying the preceding frames preserves the game, cache and device state going into that scene.
 

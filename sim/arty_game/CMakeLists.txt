@@ -7,9 +7,20 @@ get_property(graphics_base GLOBAL PROPERTY DOOM_CPU_MMIO.graphics.FIRST)
 if("ENABLE_LCD=1" IN_LIST design_PARAMETERS)
     set(simulate_lcd 1)
 endif()
+# Keep the resolved core and simulation parameters in the binary producing the trace.
+string(
+    JOIN " "
+    model_config
+    "${design_TOP}"
+    "${ARTY_GAME_CPU}"
+    ${design_DEFINES}
+    ${design_PARAMETERS}
+    "GFX_DIVIDE=${ARTY_GAME_GFX_DIVIDE}"
+)
 target_compile_definitions(
     arty_game_sim
     PRIVATE
+        "MODEL_CONFIG=\"${model_config}\""
         "SIMULATE_LCD=${simulate_lcd}"
         "CPU_MHZ=${ARTY_GAME_MHZ}"
         "GFX_DIVIDE=${ARTY_GAME_GFX_DIVIDE}"
