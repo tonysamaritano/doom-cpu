@@ -1,4 +1,4 @@
-"""Catch unintended GNU patch end-of-file anchors on hosts using BSD patch."""
+"""Catch unintended GNU patch EOF anchors in the renderer and DDR controller."""
 
 from pathlib import Path
 import re
@@ -20,7 +20,11 @@ def check(path):
 
 
 if __name__ == "__main__":
-    patches = Path(__file__).resolve().parents[2] / "firmware/examples/doomgeneric/patches"
-    errors = [error for path in sorted(patches.glob("*.patch")) for error in check(path)]
+    root = Path(__file__).resolve().parents[2]
+    patches = sorted((root / "firmware/examples/doomgeneric/patches").glob("*.patch"))
+    if not patches:
+        sys.exit("No Doom renderer patches found")
+    patches.append(root / "cmake/designs/xc7-ddr3-refresh.patch")
+    errors = [error for path in patches for error in check(path)]
     if errors:
         sys.exit("\n".join(errors))
