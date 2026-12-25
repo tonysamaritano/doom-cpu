@@ -13,7 +13,8 @@ import tempfile
 import check_doom_index as benchmark
 
 
-ROM_SHA256 = "68ef11b1f7715f4ab278ab3809d204c1b9edd396678ba55c0f5a968618ebfe5c"
+# Zone diagnostics use repository-relative source paths in all guests.
+ROM_SHA256 = "7a65fcde98893f1abcb27723e42163853b799235e655e6ce37200ddf0bf64342"
 FRAME_MANIFEST_SHA256 = "0a97e24628fbd788a55b3d3fce80babac210e468579ee2d4d9c9455de2fbf462"
 # Stock TP0 receipt intervals for DEMO1 frames 2–40, using LLVM c11305f23.
 RETIRED = (

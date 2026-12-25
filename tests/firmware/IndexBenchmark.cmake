@@ -2,6 +2,30 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 if(BUILD_TESTING)
     add_custom_target(doom-test-inputs)
+    if(TARGET doomgeneric_index_reference)
+        block()
+            get_property(
+                targets
+                DIRECTORY "${PROJECT_SOURCE_DIR}/firmware/examples/doomgeneric"
+                PROPERTY BUILDSYSTEM_TARGETS
+            )
+            set(roms "")
+            foreach(target IN LISTS targets)
+                get_target_property(rom "${target}" DOOM_CPU_FIRMWARE_ROM)
+                if(rom)
+                    list(APPEND roms "${rom}")
+                    add_dependencies(doom-test-inputs "${target}")
+                endif()
+            endforeach()
+            add_test(
+                NAME doom.rom.paths
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_rom_paths.py"
+                    "${PROJECT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}" ${roms}
+            )
+            set_tests_properties(doom.rom.paths PROPERTIES LABELS "doom;guest-ci")
+        endblock()
+    endif()
     add_test(
         NAME doom.index.receipt
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_doom_index_receipt.py"

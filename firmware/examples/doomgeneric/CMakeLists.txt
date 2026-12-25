@@ -96,6 +96,13 @@ add_custom_command(
 )
 add_custom_target(arty-demo1-reference DEPENDS ${demo1_files})
 
+# Zone diagnostics embed __FILE__ in the ROM. Use the same names for
+# upstream and staged files in every checkout, including live images.
+set(doomgeneric_paths
+    "-ffile-prefix-map=${PROJECT_SOURCE_DIR}/="
+    "-ffile-prefix-map=${PROJECT_BINARY_DIR}/=build/"
+)
+
 function(add_doomgeneric_image profile image)
     cmake_parse_arguments(PARSE_ARGV 2 GAME "E1M1;DEMO1" "" "")
     get_property(arch GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
@@ -120,16 +127,8 @@ function(add_doomgeneric_image profile image)
     set(library doomgeneric)
     set(source_headers ${doomgeneric_port_headers})
     set(sources ${doomgeneric_sources})
-    set(image_options "")
-    if("tp1" IN_LIST instances OR GAME_DEMO1)
-        # Zone diagnostics embed __FILE__. Normalize both upstream and staged
-        # sources so the benchmark ROM and its timing receipt can be reproduced.
-        set(image_options
-            "-ffile-prefix-map=${PROJECT_SOURCE_DIR}/="
-            "-ffile-prefix-map=${PROJECT_BINARY_DIR}/=build/"
-        )
-        list(APPEND options ${image_options})
-    endif()
+    set(image_options ${doomgeneric_paths})
+    list(APPEND options ${doomgeneric_paths})
     if("tp0" IN_LIST instances)
         set(library doomgeneric-tp)
         set(sources ${doomgeneric_tp_sources})
@@ -303,7 +302,7 @@ foreach(tp IN ITEMS tp tp1)
         LIBRARIES doomgeneric-${tp} libc builtins
         ASM_INCLUDES "${doomgeneric_wad}"
         C_HEADERS stdio.h stdlib.h string.h
-        C_OPTIONS -ffunction-sections -fdata-sections
+        C_OPTIONS ${doomgeneric_paths} -ffunction-sections -fdata-sections
         LINK_OPTIONS --gc-sections --defsym=__stack_reserve=65536
     )
     add_dependencies(doom-index-live-rd32imd-${tp} doomgeneric-headers doomgeneric-wad)
