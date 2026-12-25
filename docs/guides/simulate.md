@@ -1,0 +1,71 @@
+# Run firmware and Doom in simulation
+
+There are two ways to run a program.
+
+| Runner | Use it for | Speed |
+|---|---|---|
+| Interpreter, `rd32-interpreter` | What the program does | Fast. No timing |
+| Verilator, any `*-sim` target | How many clocks it takes, and pin behavior | Slower. Cycle accurate with modeled memory |
+
+Both load the same raw ROM. Set up the submodules and PyYAML as shown in the [README](../../README.md#pick-a-check). The first firmware build compiles Clang, the linker and the runtime from source.
+
+## Hello World
+
+```sh
+cmake --build --preset default --target hello-world-c rd32-interpreter
+build/targets/rd32-interpreter/rd32-interpreter --profile rd32i-base \
+  --stop-on-line 'Hello, world!' build/targets/hello-world-c/hello-world-c.bin
+```
+
+`--profile` picks the memory map, devices and instructions. Text sent to the UART appears on stdout. Profiles are declared in [RiscDoomSoc.cmake](../../cmake/designs/RiscDoomSoc.cmake). The interpreter accepts only profiles with local memory.
+
+## Doom
+
+Start with a single [wall column](../learning.md). Build `benchmark-wall-poc`
+for RD32I or `benchmark-wall-poc-rd32im` for hardware multiplication. Both
+measure the draw between the same two code markers and check the checksum.
+
+Doom targets download the v1.9 shareware IWAD and check its SHA-256. To use your own copy, configure with `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad`.
+
+| Core | Check | Longer benchmark |
+|---|---|---|
+| RD32I | `check-doom-index-rd32i` | `benchmark-doom-index-rd32i` |
+| RD32IM | `check-doom-index` | `benchmark-doom-index` |
+| RD32IMD | `check-doom-index-rd32imd` | `benchmark-doom-index-rd32imd` |
+| RD32IMD with TP0 | `check-doom-index-rd32imd-tp` | `benchmark-doom-index-rd32imd-tp` |
+| RD32IMD with TP1 | `check-doom-index-rd32imd-tp1` | `benchmark-doom-index-rd32imd-tp1` |
+
+These profiles use one-cycle on-chip memory. For the caches and DDR of the real board, use the [cached SoC benchmarks](../architecture/arty-a7-demo1.md#time-tp1-frames-in-simulation).
+
+A check compares every frame with native Doom and the clock counts with a stored receipt. A benchmark writes `intervals.csv`, `frames.sha256` and `receipt.json` under `build/targets/<profile>-sim/benchmark/`. Verify a receipt before you quote it.
+
+```sh
+python3 tests/firmware/check_doom_index.py --verify-receipt \
+  --output build/targets/rd32imd-index-bench-sim/benchmark
+```
+
+To estimate FPS, divide the CPU clock in hertz by mean clocks per frame. Startup and level loading are not counted.
+
+## Watch it on macOS
+
+| Target | Shows |
+|---|---|
+| `view-doom-index-rd32imd-tp1` | Doom on the core with TP1 |
+| `view-doom-index-rd32imd-tp` | Doom on the core with TP0 |
+
+Close the window to stop. The terminal prints clocks per frame, clocks per instruction, TP1 load and playback speed about once per second. The window uses one fixed palette, so color flashes do not appear. The [LCD simulation](../architecture/arty-a7-demo1.md) shows real palettes.
+
+For one picture without a window, build `capture-doom-index-rd32imd-tp`. It writes `doom-frame.ppm` under `build/targets/rd32imd-tp-index-bench-sim/`.
+
+`check-doom-index-video` compares three multiplier and divider designs on one ROM and writes `build/targets/doom-index-video/replay/table.md`.
+
+## Write firmware
+
+- Declare an image with `doom_cpu_add_firmware_image` in [firmware/Images.cmake](../../firmware/Images.cmake). Test images go in [tests/firmware/Images.cmake](../../tests/firmware/Images.cmake).
+- `PROFILE` picks the hardware. The build derives the compiler flags, linker script and register headers from it.
+- For assembly called from C, follow the [calling convention](../isa/risc-doom.md#integer-calling-convention).
+- The [runtime page](../architecture/rd32i-runtime.md) lists the C library and arithmetic support.
+- Use a volatile byte access for device registers. The compiler may drop an unused `__builtin_rd32i_d_lbux`.
+- SRAM contents are unspecified at power-up and survive a CPU reset.
+
+Run one test with `ctest --preset default -R '^firmware[.]dma-lcd$'`.

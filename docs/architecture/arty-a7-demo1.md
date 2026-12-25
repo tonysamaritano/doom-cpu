@@ -106,7 +106,7 @@ The native engine also captures every palette request from the WAD. Both the gue
 
 See the [TP1 software results](../results/arty-demo1-software.md) for the latest headless and LCD simulations. The earlier [frame-time comparison](../results/arty-frame-time.md) tracks the original and selected guests, FPGA placements and board measurements.
 
-Use the [Doom inputs](../../README.md#benchmark-doom-drawing-directly-to-sram) and the default preset. Each target runs the cached Arty SoC in Verilator. The baseline full replays took about 48 minutes headless and 60 minutes with LCD on the development Mac. Host speed affects the wait, while the reported frame times use simulated clocks.
+Use the [Doom inputs](../guides/simulate.md#doom) and the default preset. Each target runs the cached Arty SoC in Verilator. The baseline full replays took about 48 minutes headless and 60 minutes with LCD on the development Mac. Host speed affects the wait, while the reported frame times use simulated clocks.
 
 ```sh
 cmake --build --preset default --target benchmark-arty-demo1-tp1-short

@@ -15,6 +15,6 @@ Start with the [Arty A7-100T SoC](arty-a7-soc.md) for the board that plays DEMO1
 ## Other configurations and tools
 
 - [First boot and standalone tests](arty-a7.md) isolate clocks, UART, CPU, SRAM and the original single-clock TP1 path. The [DDR3L benchmark](arty-a7-ddr3.md) exercises external memory independently.
-- The [generic SoC](../../rtl/soc/risc_doom_soc.v) supports different peripheral sets, including [SPI and transmit DMA](spi-dma.md). See the [runtime](rd32i-runtime.md), [lessons from the first pipeline](../learning.md) and [simulation benchmarks](../../README.md#measure-each-pipeline-optimization).
-- [Physical viewer](viewer.md), [circuit activity](circuit-activity.md) and [shot keys](shot-keys.md) describe inspecting and filming layouts. The [physical design targets](../../README.md#explore-the-hardware) cover the ASIC experiments.
+- The [generic SoC](../../rtl/soc/risc_doom_soc.v) supports different peripheral sets, including [SPI and transmit DMA](spi-dma.md). See the [runtime](rd32i-runtime.md), [lessons from the first pipeline](../learning.md) and [simulation benchmarks](../results/pipeline-ladder.md).
+- [Physical viewer](viewer.md), [circuit activity](circuit-activity.md) and [shot keys](shot-keys.md) describe inspecting and filming layouts. The [physical design targets](../guides/physical.md) cover the ASIC experiments.
 - [Contributing](../../CONTRIBUTING.md) lists checks for a change. [Build conventions](../../AGENTS.md) explain target registration, source ownership and generated files.

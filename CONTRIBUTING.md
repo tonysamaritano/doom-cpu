@@ -46,11 +46,11 @@ Add a focused regression for the behavior you changed. Unlabeled root tests join
 | Area | Additional checks |
 | --- | --- |
 | CPU or peripheral RTL | Build the affected simulators, then run their CTest suites. For core changes, cover the base and enabled extension profiles. |
-| Firmware or compiler | Run [the firmware checks](README.md#check-firmware) and relevant LLVM suites. |
-| Physical design | Run [the routing checks](AGENTS.md#run-and-verify) and inspect the DRC and verification reports. |
+| Firmware or compiler | Run [the firmware checks](README.md#pick-a-check) and relevant LLVM suites. |
+| Physical design | Run [the routing checks](docs/guides/physical.md#pick-a-layout) and inspect the DRC and verification reports. |
 | Benchmark results | Include the profile, frame interval, input revisions and the receipt verification result. |
 
-See [AGENTS.md](AGENTS.md) for build conventions and the [full verification guide](README.md#verify-the-project) for integration testing.
+See [AGENTS.md](AGENTS.md) for build conventions and the [full verification guide](README.md#pick-a-check) for integration testing.
 
 ## Send a pull request
 
