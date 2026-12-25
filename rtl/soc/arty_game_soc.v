@@ -224,7 +224,8 @@ module arty_game_soc
     arty_graphics #(.ENABLE_TP1(ENABLE_TP1),
                     .ENABLE_LCD(ENABLE_LCD),
                     .CLOCK_HZ(CLOCK_HZ),
-                    .GRAPHICS_BASE(GRAPHICS_BASE))
+                    .GRAPHICS_BASE(GRAPHICS_BASE),
+                    .GRAPHICS_MASK(GRAPHICS_MASK))
         video(.clk(clk),
               .reset(reset),
               .btn0(btn0),
