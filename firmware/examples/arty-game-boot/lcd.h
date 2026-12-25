@@ -12,6 +12,8 @@ enum
     LCD_PRESENT = 2,
     LCD_FRAMES = 3,
     LCD_IDLE = 1,
+    LCD_REPLAY = 2,
+    LCD_WINDOW_MASK = 3,
     LCD_FAST = 2 << 2,
 };
 

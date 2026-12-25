@@ -29,6 +29,14 @@ class ArtyTests(unittest.TestCase):
         self.assertEqual(bringup.IMAGES["demo1"], "arty-a7-100t-game")
         args = bringup.parse_args(["demo1-lcd"])
         self.assertEqual((args.lcd_mode, args.lcd_speed), ("classic", "fast"))
+        self.assertFalse(args.play)
+        args = bringup.parse_args(["demo1-lcd", "--play"])
+        self.assertTrue(args.play)
+        self.assertEqual((args.lcd_mode, args.lcd_speed), ("classic", "fast"))
+        args = bringup.parse_args(
+            ["demo1-lcd", "--play", "--lcd-mode", "small", "--lcd-speed", "fast"]
+        )
+        self.assertEqual((args.lcd_mode, args.lcd_speed), ("small", "fast"))
         args = bringup.parse_args(
             ["demo1-lcd", "--timed", "--frames", "40", "--lcd-mode", "crop", "--lcd-speed", "slow"]
         )
@@ -41,6 +49,15 @@ class ArtyTests(unittest.TestCase):
             ["lcd-bars", "--lcd-mode", "classic"],
             ["lcd-bars", "--timed"],
             ["demo1-lcd", "--lcd-speed", "turbo"],
+            ["demo1", "--play"],
+            ["demo1-cpu", "--play"],
+            ["lcd-bars", "--play"],
+            ["demo1-lcd", "--play", "--timed"],
+            ["demo1-lcd", "--play", "--frames", "40"],
+            ["demo1-lcd", "--play", "--frames", "5026"],
+            ["demo1-lcd", "--play", "--ask-panel"],
+            ["demo1-lcd", "--play", "--lcd-speed", "slow"],
+            ["demo1-lcd", "--play", "--lcd-speed", "medium"],
         ]:
             with (
                 self.subTest(args=args),

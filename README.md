@@ -194,9 +194,10 @@ Read the [system diagram and memory map](docs/architecture/arty-a7-soc.md) for t
 | Check the [ROM loader and first E1M1 frame](docs/architecture/arty-a7-e1m1.md) | `e1m1-smoke`, then `e1m1` |
 | Verify [5,026 DEMO1 frames](docs/architecture/arty-a7-demo1.md) headlessly with TP1 or software drawing | `demo1` or `demo1-cpu` |
 | Check the [panel and orientation](docs/architecture/arty-a7-lcd.md) | `lcd-bars` |
+| Play at full speed and [restart with BTN0](docs/architecture/arty-a7-lcd.md#restart-with-btn0) | `demo1-lcd --play` |
 | Play DEMO1 with hardware scaling and measure throughput | `demo1-lcd --timed` |
 
-Omit `--timed` for per-frame verification. Add `--ask-panel` for a visual observation on LCD runs. The [results ledger](docs/results/arty.md) explains how to compare hardware and guest hashes. To exercise the display pipeline without a board, build `check-arty-lcd-demo1`.
+For per-frame verification, omit both `--timed` and `--play`. Add `--ask-panel` to record a visual observation on an LCD verification or timing run. The [results ledger](docs/results/arty.md) explains how to compare hardware and guest hashes. To exercise the display pipeline without a board, build `check-arty-lcd-demo1`.
 
 ### Standalone CPU and SRAM experiments
 

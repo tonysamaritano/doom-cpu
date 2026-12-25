@@ -86,6 +86,40 @@ class DemoTests(unittest.TestCase):
             self.run_host(b"", lcd_mode="invalid", lcd_speed="fast")
         self.assertFalse(self.port.sent)
 
+    def test_standalone_play(self):
+        with (
+            patch.object(demo1.time, "sleep"),
+            patch.object(demo1.results, "Run") as receipt,
+            redirect_stdout(StringIO()) as log,
+        ):
+            for window, mode in enumerate(("classic", "native", "small", "crop")):
+                with self.subTest(mode=mode):
+                    port = Port(self.ready + b"PLAY\n")
+                    demo1.play(port, self.image, mode)
+                    self.assertEqual(port.sent[2:], [b"abc\0", b"G", bytes([8 | window]) + b"P"])
+                    self.assertEqual(port.stream.read(), b"")
+                    self.assertEqual(port.timeout, 1)
+            receipt.assert_not_called()
+        self.assertIn("BTN0", log.getvalue())
+
+    def test_standalone_play_requires_verified_upload_and_ack(self):
+        for stream, stage, last in [
+            (b"BOOT\n<.V" + bytes(4), "DDR digest", b"abc\0"),
+            (self.ready[:-6] + b"FAIL\n", "Guest", b"G"),
+            (self.ready + b"DONE\n", "Playback start", b"\x08P"),
+            (self.ready + b"PLAY", "Playback start", b"\x08P"),
+        ]:
+            port = Port(stream)
+            with (
+                self.subTest(stage=stage, stream=stream),
+                patch.object(demo1.time, "sleep"),
+                redirect_stdout(StringIO()),
+                self.assertRaisesRegex(RuntimeError, stage),
+            ):
+                demo1.play(port, self.image, "classic")
+            self.assertEqual(port.sent[-1], last)
+            self.assertEqual(port.timeout, 1)
+
     def test_hardware_history_survives_failed_upload(self):
         out = self.out / "verify-40"
         for bit in ("1" * 64, "2" * 64):

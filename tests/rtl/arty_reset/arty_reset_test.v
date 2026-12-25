@@ -59,6 +59,7 @@ module arty_reset_test
           .mem_clk(clk),
           .mem_reset(!mem_run),
           .rx(1'b1),
+          .btn0(1'b0),
           .tx(unused_tx),
           .halted(halted),
           .executing(unused_executing),

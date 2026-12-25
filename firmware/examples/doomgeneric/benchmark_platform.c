@@ -22,6 +22,9 @@ extern const uint8_t __doom_wad_start[], __doom_wad_end[];
 #include "../arty-game-boot/readback.h"
 #ifdef LCD_BASE
 #include "../arty-game-boot/lcd.h"
+void init_memory(void);
+static uint32_t first_transfer;
+static int local_play;
 #endif
 #ifdef TP1_BASE
 #include "doom_tp1.h"
@@ -178,7 +181,7 @@ static void benchmark_frame_ready(void)
     /* Time first displayed frame to last displayed frame. Interior
      * markers follow the copy so scanout can overlap the next tic. */
     if ((captured_frames == 1 || captured_frames == frame_count) &&
-        lcd_wait() != captured_frames)
+        lcd_wait() - first_transfer != captured_frames)
         benchmark_failed();
 #endif
     send_byte('F');
@@ -265,6 +268,12 @@ static void run_demo(void)
 
     while (captured_frames < frame_count)
     {
+#ifdef LCD_BASE
+        /* DG_DrawFrame has fenced TP1 and released the live framebuffer.
+         * Never cut short a host verification or timing request. */
+        if (local_play && (lcd[LCD_STATUS] & LCD_REPLAY))
+            break;
+#endif
         const unsigned previous = captured_frames;
         clock_ms = 1 + previous * 1000 / TICRATE;
         doomgeneric_Tick();
@@ -302,6 +311,66 @@ int main(int argc, char **argv)
     return 0;
 }
 #else
+#ifdef LCD_BASE
+/* Preserve the final frame through the host's readback and final '?'.
+ * A queued button request cannot change bytes mid-transaction. */
+static void finish_lcd_benchmark(void)
+{
+    uint32_t clocks = perf[0];
+    int read_back = 0;
+    send_line("DONE");
+    for (;;)
+    {
+        uint8_t command = receive_byte();
+        readback_command(command, "DONE", doom_framebuffer, 0, 0, clocks);
+        if (command == 'r')
+            read_back = 1;
+        if (command == '?' && read_back)
+            return;
+    }
+}
+
+static _Noreturn void play_lcd(unsigned config, int wait_for_press)
+{
+    config = (config & LCD_WINDOW_MASK) | LCD_FAST;
+    for (;;)
+    {
+        if (wait_for_press)
+            while (!(lcd[LCD_STATUS] & LCD_REPLAY))
+                ;
+        /* CONFIG acknowledges the request before restarting the engine.
+         * A fresh press during initialization will still be pending. */
+        lcd[LCD_CONFIG] = config;
+        if (wait_for_press)
+        {
+            /* The game has returned. Restore .data and clear .bss, including
+             * the allocator and TP1 slot keys. The caller's stack lives in
+             * separate scratch SRAM. The WAD stays in the uploaded image. */
+            init_memory();
+            doomgeneric_benchmark_wad = __doom_wad_start;
+            doomgeneric_benchmark_wad_size =
+                (uintptr_t)__doom_wad_end - (uintptr_t)__doom_wad_start;
+            memset(doom_framebuffer, 0, sizeof(doom_framebuffer));
+        }
+
+        /* The display counts completed transfers across all plays. */
+        first_transfer = lcd_wait();
+        local_play = 1;
+        verify = 0;
+        frame_count = demo_tics;
+        captured_frames = 0;
+        clock_ms = 1;
+        send_line("PLAY");
+        run_demo();
+        if (lcd_wait() - first_transfer != captured_frames)
+            benchmark_failed();
+        if (captured_frames == demo_tics)
+            send_line("DONE");
+        wait_for_press = 1;
+    }
+}
+#endif
+
 void main(void)
 {
     doomgeneric_benchmark_wad = __doom_wad_start;
@@ -320,6 +389,8 @@ void main(void)
         config = mode;
         mode = receive_byte();
     }
+    if (mode == 'P')
+        play_lcd(config, 0);
     lcd[LCD_CONFIG] = config;
 #endif
     if (mode != 'V' && mode != 'T')
@@ -332,7 +403,10 @@ void main(void)
 #endif
     run_demo();
 #ifdef ARTY_DEMO1
-#if defined(TP1_BASE) && !defined(LCD_BASE)
+#ifdef LCD_BASE
+    finish_lcd_benchmark();
+    play_lcd(config, 1);
+#elif defined(TP1_BASE)
     serve_frame_with_clocks("DONE", doom_framebuffer, verify ? 0 : frame_clocks,
                             frame_count);
 #else

@@ -269,6 +269,23 @@ block()
             VERBATIM
         )
         add_arty_demo1_benchmarks(arty-lcd-demo1 arty-lcd-game-sim arty-demo1-game-lcd)
+        add_custom_target(
+            check-arty-lcd-replay
+            COMMAND "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}"
+            COMMAND "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}" --host
+            WORKING_DIRECTORY "${rom_dir}"
+            DEPENDS arty-lcd-game-sim arty-game-rom arty-demo1-game-lcd arty-demo1-reference
+            USES_TERMINAL
+            VERBATIM
+        )
+        add_custom_target(
+            check-arty-lcd-replay-full
+            COMMAND "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}" --full
+            WORKING_DIRECTORY "${rom_dir}"
+            DEPENDS arty-lcd-game-sim arty-game-rom arty-demo1-game-lcd arty-demo1-reference
+            USES_TERMINAL
+            VERBATIM
+        )
         get_target_property(cpu_game arty-e1m1-game DOOM_CPU_FIRMWARE_ROM)
         get_target_property(game arty-e1m1-game-tp1 DOOM_CPU_FIRMWARE_ROM)
         set(reference "${sim_dir}/arty-e1m1-reference/frame.idx")

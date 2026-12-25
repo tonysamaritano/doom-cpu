@@ -29,6 +29,18 @@ python3 tools/arty/bringup.py demo1-lcd --timed
 
 The loader checks and programs volatile FPGA SRAM, then uploads a guest to DDR. The first command sends eight bars at 8.125 MHz. Look for white, yellow, cyan, green, magenta, red, blue and black from left to right, a black square with a white center at top left, and 30 black rows above and below. The UART check compares all 64,000 source indices. The panel has no readback path. Visual inspection checks the actual wiring, orientation and colors. Add `--ask-panel` to `lcd-bars` or `demo1-lcd` to [record what you saw](../results/arty.md#read-a-new-run). Without an observation the result stays unknown.
 
+## Restart with BTN0
+
+```sh
+python3 tools/arty/bringup.py demo1-lcd --play
+```
+
+The loader verifies the DDR upload, starts the full 5,026-frame recording and exits. Keep the Arty powered. **Press BTN0 on the Arty** during playback or while the last frame is on screen to jump back to frame 1. Holding it requests one restart. Release it before pressing again. The red RESET button returns to the bootloader and requires another upload.
+
+Playback runs without host acknowledgments or a 35 Hz cap. The LCD uses fast pixels at 32.5 MHz and commands at 8.125 MHz. The default window is `classic`. Add `--lcd-mode small` to reduce the time spent transferring pixels. Replays retain the selected window. Use `--timed` separately for benchmark receipts.
+
+During verification or timing, a press waits until the host has read the entire last frame and confirmed completion. The next run always uses the full recording at fast speed, even after a 40-frame check.
+
 ## Display controls
 
 `demo1-lcd` defaults to `--lcd-mode classic --lcd-speed fast`. Pixel speeds are `slow` (8.125 MHz), `medium` (16.25 MHz) and `fast` (32.5 MHz). Initialization, window commands and their parameters always use 8.125 MHz. The [shifter](../../rtl/peripherals/spi/spi_byte.v) latches its divider at the start of each byte, including the final RAMWR command before the pixel stream. If fast clocking is unreliable on jumpers, first try `--lcd-speed medium` at the same resolution. The `small` window reduces the number of transmitted pixels.
@@ -58,23 +70,30 @@ The [LCD registers](../../firmware/examples/arty-game-boot/lcd.h) start at `0x40
 
 | Offset | Read | Write |
 |---|---|---|
-| 0 | Bit 0 set when idle | Bits 1:0 select the mode in table order. Bits 3:2 select slow, medium or fast (0, 1 or 2). |
+| 0 | Bit 0 indicates idle. Bit 1 indicates a pending BTN0 press. | Bits 1:0 select the mode in table order. Bits 3:2 select slow, medium or fast (0, 1 or 2). A valid write acknowledges BTN0. |
 | 4 | Fault | Bits 23:16 are the palette index. Bits 15:0 hold RGB565, red high. |
 | 8 | PRESENT blocks through snapshot and returns zero | Fault |
 | 12 | Completed transfers since reset, modulo 2³² | Fault |
 
 Idle and the transfer counter describe the local transmitter. A completed transfer means chip select has returned high after all bytes left the FPGA. The panel provides no acknowledgment or tearing-effect signal. The snapshot keeps the transmitted frame consistent, but the panel can refresh during a write.
 
-Shared reset cancels the copy and transmission, releases chip select, turns off the backlight and resets the panel. The configuration returns to zero (classic, slow) and the transfer count clears. Reinitialize all palette entries in use before the first PRESENT. The demo loads all 256.
+The LCD image connects [BTN0 on D9](https://github.com/Digilent/digilent-xdc/blob/master/Arty-A7-100-Master.xdc) to a two-stage synchronizer in the CPU domain. The [graphics bridge](../../rtl/soc/arty_graphics.v) requires 10 ms of stable input on both press and release. Status reads preserve the request through drawing and LCD transfers. Multiple presses before acknowledgment coalesce. A new press on the acknowledgment edge wins.
+
+The guest finishes the current tic, fences TP1 and waits for the last transfer. It restores initialized data and clears BSS from the guest startup routine, clears the live indices and starts Doom with the original WAD still in DDR. The panel and transfer counter keep running. Each replay checks transfer counts relative to its own starting value.
+
+Shared reset cancels the copy and transmission, releases chip select, turns off the backlight and resets the panel. The configuration returns to zero (classic, slow) and the transfer count and pending press clear. Reinitialize all palette entries in use before the first PRESENT. The demo loads all 256.
 
 ## Simulate without hardware
 
 ```sh
 cmake --build --preset default --target check-arty-lcd
 cmake --build --preset default --target check-arty-lcd-demo1
+cmake --build --preset default --target check-arty-lcd-replay
 cmake --build --preset default --target benchmark-arty-lcd-demo1
 ```
 
 The short check includes board lint, the SPI receiver, reset and ordering tests, and the real bars image on the SoC. The DEMO1 check verifies three frame digests and compares every pixel sampled at the SPI pins on the first frame against the native indexed frame and IWAD palette. The raw 240 × 240 RGB565 capture is in `build/targets/arty-lcd-game-sim/frame-1.rgb565`, high byte first. The benchmark measures 40 frames in simulation. These tests cannot establish electrical timing through jumper wires.
+
+The replay check drives BTN0 in the SoC simulation during standalone playback and a host check. It compares native digests, first-frame colors, transfer counts and SPI speed across restarts without a second preload. Use `check-arty-lcd-replay-full` to exercise the last-frame wait after all 5,026 frames.
 
 The [board ledger](../results/arty.md#demo1-on-2026-12-23) pairs each timed run with its hardware and panel observation. The [LCD playback measurements](../results/arty-games.md#lcd-playback) record routing margins and the panel observations behind the separate command and pixel rates.

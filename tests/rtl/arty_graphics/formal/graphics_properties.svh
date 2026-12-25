@@ -65,6 +65,13 @@ wire f_queue = f_accept && !f_fault && !f_local;
 wire f_remote_read = f_queue && !req_write;
 wire f_local_write = f_accept && f_local && req_write && !f_fault;
 
+// Even a blocked PRESENT, a status poll or a rejected write must leave
+// a qualified press pending until the CPU actually writes CONFIG.
+reg f_keep_replay = 0;
+always @(posedge clk)
+    f_keep_replay <=
+        !reset && replay && !(f_local_write && req_addr[3 : 2] == 0);
+
 // Graphics owns a command until the addressed endpoint takes its write
 // or returns its read. Only a consumed write may be replaced on that edge.
 localparam F_EMPTY = 0, F_OFFER = 1, F_WAIT = 2;
@@ -119,7 +126,8 @@ reg f_open, f_epoch, f_meta, f_sample, f_return;
 reg [1 : 0] f_kind;
 reg [32 : 0] f_expected;
 wire f_arrived = f_open && f_sample != f_epoch && palette_ready;
-wire [31 : 0] f_local_data = req_addr[3 : 2] == 0 ? {31'b0, idle} : frames;
+wire [31 : 0] f_local_data =
+                  req_addr[3 : 2] == 0 ? {30'b0, replay, idle} : frames;
 always @(posedge clk)
     if (reset)
     begin
@@ -168,9 +176,12 @@ begin
     if (gfx_reset)
         assert (!valid && !ram_valid && !f_ram_valid && !io_ready);
     if (f_cpu_clear)
-        assert (!pending && !returning && !observed && reply_sync == 0 &&
-                !f_open && !f_return && !f_epoch && !f_sample && !f_meta &&
-                f_issued == 0 && f_pushes == 0 && !f_read_in);
+        assert (!replay && !pending && !returning && !observed &&
+                reply_sync == 0 && !f_open && !f_return && !f_epoch &&
+                !f_sample && !f_meta && f_issued == 0 && f_pushes == 0 &&
+                !f_read_in);
+    if (f_keep_replay)
+        assert (replay);
     if (ENABLE_LCD != 0)
         if (f_gfx_clear)
             assert (!f_busy);

@@ -1,5 +1,6 @@
-"""Check DEMO1 against native Doom or time uninterrupted playback on the Arty."""
+"""Verify, time or play DEMO1 on the Arty."""
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import struct
@@ -91,8 +92,53 @@ def read_frame_clocks(port, frames):
     }
 
 
+def lcd_prefix(mode, speed):
+    if mode not in LCD_MODES or speed not in LCD_SPEEDS:
+        raise ValueError("Expected a supported LCD mode and speed")
+    print(f"LCD window {mode}, SPI speed {speed}", flush=True)
+    return bytes([LCD_MODES[mode] | (LCD_SPEEDS[speed] << 2)])
+
+
+def read_guest(image):
+    data = image.read_bytes()
+    if not 0 < len(data) <= game.MAX_BYTES:
+        raise ValueError(f"Image size must be 1 to {game.MAX_BYTES} bytes")
+    payload = data + bytes(-len(data) % 4)
+    return data, payload, pixels.digest(payload)
+
+
+@contextmanager
+def launch(port, payload, digest):
+    """Upload and verify DDR, then hand the UART to the guest."""
+    old_timeout = port.timeout
+    try:
+        time.sleep(0.25)
+        port.reset_input_buffer()
+        game.wait_for_boot(port)
+        port.timeout = 5
+        print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
+        start = time.monotonic()
+        game.upload(port, payload, digest)
+        load_seconds = time.monotonic() - start
+        print(f"DDR verified ({digest:08x})", flush=True)
+        port.timeout = 30
+        game.expect(port, b"DEMO1\n", "Guest")
+        yield load_seconds
+    finally:
+        port.timeout = old_timeout
+
+
+def play(port, image, lcd_mode):
+    """Start standalone playback without a benchmark or a host readback."""
+    prefix = lcd_prefix(lcd_mode, "fast")
+    _, payload, digest = read_guest(image)
+    with launch(port, payload, digest):
+        game.send(port, prefix + b"P")
+        game.expect(port, b"PLAY\n", "Playback start")
+    print("DEMO1 is playing at full speed. Press BTN0 to restart at any time.", flush=True)
+
+
 def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks):
-    game.expect(port, b"DEMO1\n", "Guest")
     game.send(port, prefix + struct.pack("<cH", b"T" if timed else b"V", frames))
     checked = bytearray()
     raw_frames = {}
@@ -173,41 +219,19 @@ def run(
         raise ValueError("Frame clocks require timed headless TP1 playback")
     prefix = b""
     if lcd_mode is not None or lcd_speed is not None:
-        if lcd_mode not in LCD_MODES or lcd_speed not in LCD_SPEEDS:
-            raise ValueError("Expected a supported LCD mode and speed")
-        prefix = bytes([LCD_MODES[lcd_mode] | (LCD_SPEEDS[lcd_speed] << 2)])
+        prefix = lcd_prefix(lcd_mode, lcd_speed)
         out = out / f"{lcd_mode}-{lcd_speed}"
-        print(f"LCD window {lcd_mode}, SPI speed {lcd_speed}", flush=True)
     digests, snapshots = references(reference, frames)
-    data = image.read_bytes()
-    if not 0 < len(data) <= game.MAX_BYTES:
-        raise ValueError(f"Image size must be 1 to {game.MAX_BYTES} bytes")
-    payload = data + bytes(-len(data) % 4)
-    digest = pixels.digest(payload)
+    data, payload, digest = read_guest(image)
     mode = "timed" if timed else "verify"
     out = out / (mode if frames == TICS else f"{mode}-{frames}")
     with results.Run(out, hardware, ask_panel=ask_panel) as run:
         run.metadata.update(image=image.name, image_sha256=hashlib.sha256(data).hexdigest())
-        old_timeout = port.timeout
-        try:
-            time.sleep(0.25)
-            port.reset_input_buffer()
-            game.wait_for_boot(port)
-            port.timeout = 5
-            print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
-            start = time.monotonic()
-            game.upload(port, payload, digest)
-            load_seconds = time.monotonic() - start
-            print(
-                f"DDR verified ({digest:08x}). Starting DEMO1 {mode}, {frames:,} frames",
-                flush=True,
-            )
-            port.timeout = 30
+        with launch(port, payload, digest) as load_seconds:
+            print(f"Starting DEMO1 {mode}, {frames:,} frames", flush=True)
             report, files = playback(
                 port, run.path, frames, timed, digests, snapshots, prefix, frame_clocks
             )
-        finally:
-            port.timeout = old_timeout
 
         report.update(
             utc=datetime.now(timezone.utc).isoformat(),

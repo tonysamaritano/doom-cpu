@@ -7,6 +7,8 @@ namespace
 constexpr unsigned frame = 0x10040000, config = 0x400000a0;
 constexpr unsigned palette = config + 4, present = config + 8;
 constexpr unsigned count = config + 12;
+constexpr unsigned debounce = TEST_CLOCK_HZ / 100;
+constexpr unsigned idle = 1, replay = 2;
 
 struct Pattern
 {
@@ -95,10 +97,8 @@ class Display
         dut.eval();
     }
 
-    unsigned transfer(unsigned addr, bool write = false, unsigned data = 0,
-                      unsigned mask = 15, bool fault = false)
+    unsigned response(bool fault)
     {
-        request(addr, write, data, mask);
         while (!dut.rsp_valid)
             tick();
         check(dut.rsp_fault == fault, "incorrect LCD fault classification");
@@ -106,6 +106,13 @@ class Display
         tick();
         check(!dut.rsp_valid, "duplicate LCD response");
         return result;
+    }
+
+    unsigned transfer(unsigned addr, bool write = false, unsigned data = 0,
+                      unsigned mask = 15, bool fault = false)
+    {
+        request(addr, write, data, mask);
+        return response(fault);
     }
 
     void reset()
@@ -145,6 +152,46 @@ class Display
               "invalid access started a transfer");
     }
 
+    void button(bool level, unsigned clocks)
+    {
+        dut.btn0 = level;
+        wait(clocks);
+    }
+
+    void replay_button()
+    {
+        // Neither short press can contribute to the next qualification.
+        button(true, debounce - 1);
+        button(false, 1);
+        button(true, debounce - 1);
+        button(false, 3);
+        check(transfer(config) == idle, "BTN0 bounce requested replay");
+
+        // The CONFIG write is accepted on the qualifying edge, after two
+        // synchronizer clocks. A new press wins over acknowledgement.
+        button(true, debounce + 1);
+        transfer(config, true, 8);
+        check(transfer(config) == (idle | replay), "lost concurrent BTN0");
+        transfer(config, true, 12, 15, true);
+        transfer(config, true, 8, 1, true);
+        transfer(palette, true, 0);
+        check(transfer(config) == (idle | replay), "BTN0 cleared without ACK");
+        transfer(config, true, 8);
+        wait(debounce + 2);
+        check(transfer(config) == idle, "held BTN0 retriggered after ACK");
+
+        button(false, debounce - 1);
+        button(true, debounce + 2);
+        check(transfer(config) == idle, "short release rearmed BTN0");
+        button(false, debounce);
+        button(true, debounce);
+        button(false, debounce + 2);
+        check(transfer(config) == (idle | replay), "lost fresh BTN0 press");
+        reset();
+        wait(debounce + 2);
+        check(transfer(config) == idle, "stale BTN0 after reset");
+    }
+
     void stage(Pattern pattern)
     {
         transfer(config, true, pattern.mode | (pattern.speed << 2));
@@ -169,7 +216,14 @@ class Display
         }
         reset();
 
-        transfer(present);
+        // The scaled test clock fits a full press and release into a
+        // blocking PRESENT. The CPU must still see it during scanout.
+        request(present, false, 0, 15);
+        button(true, debounce);
+        button(false, debounce + 2);
+        check(!dut.rsp_valid, "copy completed before BTN0 release");
+        check(response(false) == 0, "unexpected PRESENT reply");
+        check(transfer(config) == replay, "lost BTN0 during copy");
         while (!dut.lcd_clk)
             tick();
         wait(10);
@@ -199,8 +253,10 @@ class Display
   public:
     void run()
     {
+        dut.btn0 = 0;
         reset();
         faults();
+        replay_button();
         cancel();
         // Mutate the live framebuffer, palette, size and divider as soon as
         // PRESENT returns. The next PRESENT waits for the previous transfer.

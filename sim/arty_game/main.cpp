@@ -316,6 +316,7 @@ class Board
     {
         soc.reset = soc.gfx_reset = soc.mem_reset = 1;
         soc.rx = 1;
+        soc.btn0 = 0;
         soc.req_ready = soc.rsp_valid = 0;
         soc.eval();
         run(24);
@@ -471,24 +472,11 @@ class Board
         std::puts("Verified 240x240 color bars over SPI at 8.125 MHz");
     }
 
-    void check_demo1(const char *reference, const char *capture,
-                     std::ofstream *trace, bool prefix, std::ofstream *metrics)
+    static constexpr unsigned demo_frames = 5026;
+
+    std::vector<uint32_t> demo_digests(const char *reference) const
     {
-        // V waits for an ACK after each digest. T streams only frame markers.
-        constexpr unsigned demo_frames = 5026;
-        const bool verify = reference && !trace;
-        const unsigned request = verify ? 3 : trace ? demo_frames : 40;
-        // A shorter guest request would change the last frame's execution,
-        // including the wait for the last LCD transfer. Stop the host only.
-        const unsigned limit = prefix ? 256 : request;
         std::vector<uint32_t> expected;
-        struct Marker
-        {
-            uint64_t clocks, instructions;
-            uint32_t digest;
-        };
-        std::vector<Marker> markers(limit);
-        Tp1Profile profile;
         if (reference)
         {
             expected.resize(demo_frames);
@@ -508,6 +496,134 @@ class Board
                 fail("Extra DEMO1 hashes");
         }
 
+        return expected;
+    }
+
+    // Use a single DDR preload and keep the panel and all three clock
+    // domains running across each replay. Observe F markers passively.
+    void check_replay(const char *reference, bool benchmark, bool full)
+    {
+        const auto expected = demo_digests(reference);
+        constexpr unsigned timeout = 100'000'000;
+        std::array<uint16_t, 240 * 240> first{};
+        unsigned total = 0;
+        auto frame = [&](unsigned number, bool fast)
+        {
+            unsigned digest = frame_digest(soc);
+            unsigned marker = receive();
+            marker |= unsigned(receive()) << 8;
+            if (marker != number || digest != expected[number - 1])
+                fail("Replay frame number or native digest mismatch");
+            ++total;
+            if (number != 1)
+                return;
+            if (panel.frame_count() != total || panel.clear_count() != 1 ||
+                panel.half_period() != (fast ? 1u : 4u) || !soc.lcd_bl)
+                fail("Wrong replay speed, panel reset or incomplete frame");
+            for (unsigned i = 0; i < first.size(); ++i)
+            {
+                auto pixel = panel.pixel(i % 240, i / 240);
+                if (total == 1)
+                    first[i] = pixel;
+                else if (pixel != first[i])
+                    fail("Replay changed first-frame LCD pixels");
+            }
+        };
+
+        expect("DEMO1\n", timeout);
+        if (benchmark)
+        {
+            // Queue a replay during a slow verification pass. The frame
+            // stays immutable through the final host readback and '?'.
+            send(0);
+            send('V');
+            send(1);
+            send(0);
+            soc.btn0 = 1;
+            expect("F", timeout);
+            frame(1, false);
+            if (receive_word() != expected[0])
+                fail("Verification interrupted by button");
+            send('.');
+            expect("DONE\n");
+            send('?');
+            expect("DONE\n");
+            send('r');
+            uint32_t hash = 2166136261u;
+            for (unsigned i = 0; i < width * height / 4; ++i)
+                hash = (hash ^ receive_word()) * 16777619u;
+            if (hash != expected[0])
+                fail("Replay corrupted host readback");
+            send('?');
+            expect("DONE\n");
+        }
+        else
+        {
+            send(8);
+            send('P');
+            expect("PLAY\n");
+            const unsigned limit = full ? demo_frames : 40;
+            for (unsigned n = 1; n <= limit; ++n)
+            {
+                expect("F", timeout);
+                frame(n, true);
+            }
+            if (full)
+            {
+                expect("DONE\n");
+                run(CPU_MHZ * 20000);
+                if (panel.frame_count() != total)
+                    fail("Unexpected automatic replay");
+            }
+            soc.btn0 = 1;
+        }
+
+        // A press can arrive just after the next tic starts. Allow for
+        // debounce and the in-flight frame, but require a prompt restart.
+        for (unsigned pass = 0; pass < 2; ++pass)
+        {
+            unsigned n = pass ? 8 : 40;
+            unsigned char c = receive(timeout);
+            for (unsigned i = 0; c == 'F' && i < 2; ++i)
+            {
+                if (!pass && (benchmark || full))
+                    fail("Unexpected frame after completion");
+                frame(++n, true);
+                c = receive(timeout);
+            }
+            if (c != 'P')
+                fail("Expected a BTN0 restart");
+            expect("LAY\n");
+            for (unsigned i = 1; i <= 8; ++i)
+            {
+                expect("F", timeout);
+                frame(i, true);
+                if (i == 4)
+                    soc.btn0 = 0;
+            }
+            soc.btn0 = 1;
+        }
+        check_execution();
+        std::printf("Verified %u LCD frames across two BTN0 restarts\n", total);
+    }
+
+    void check_demo1(const char *reference, const char *capture,
+                     std::ofstream *trace, bool prefix, std::ofstream *metrics)
+    {
+        // V waits for an ACK after each digest. T streams only frame markers.
+        const bool verify = reference && !trace;
+        const unsigned request = verify ? 3 : trace ? demo_frames : 40;
+        // A shorter guest request would change the last frame's execution,
+        // including the wait for the last LCD transfer. Stop the host only.
+        const unsigned limit = prefix ? 256 : request;
+        const auto expected = demo_digests(reference);
+        struct Marker
+        {
+            uint64_t clocks, instructions;
+            uint32_t digest;
+        };
+        std::vector<Marker> markers(limit);
+        Tp1Profile profile;
         expect("DEMO1\n", 1'500'000'000);
         send(verify ? 'V' : 'T');
         send(request & 0xff);
@@ -724,6 +840,11 @@ int main(int argc, char **argv)
         simulate_lcd && argc == 3 && std::string_view(argv[1]) == "--lcd-bars";
     const bool demo1 = (argc == 4 || (simulate_lcd && argc == 5)) &&
                        std::string_view(argv[1]) == "--demo1";
+    const bool replay_full = argc == 5 && std::string_view(argv[4]) == "--full";
+    const bool replay_host = argc == 5 && std::string_view(argv[4]) == "--host";
+    const bool replay = simulate_lcd &&
+                        (argc == 4 || replay_full || replay_host) &&
+                        std::string_view(argv[1]) == "--demo1-replay";
     const bool profile = (argc == 6 || argc == 7) &&
                          std::string_view(argv[1]) == "--demo1-profile";
     const bool prefix = argc == (profile ? 7 : 6) &&
@@ -733,7 +854,7 @@ int main(int argc, char **argv)
                            : (argc == 3 || argc == 5 || prefix) &&
                                  std::string_view(argv[1]) == "--demo1-timed";
     if (!map && !((smoke || data_port) && RESET_PC == 0) &&
-        !((game || demo1 || timed || bars) && RESET_PC == DDR_BASE))
+        !((game || demo1 || timed || bars || replay) && RESET_PC == DDR_BASE))
     {
         std::fprintf(
             stderr, "Usage: %s %s\n", argv[0],
@@ -746,9 +867,12 @@ int main(int argc, char **argv)
                   "[--short]] | --demo1-profile image.bin reference_dir "
                   "frames.csv metrics.csv [--short]");
         if (simulate_lcd)
-            std::fprintf(stderr, "LCD options: --map image.bin | "
-                                 "--lcd-bars image.bin | --demo1 "
-                                 "image.bin reference_dir frame1.rgb565\n");
+            std::fprintf(
+                stderr,
+                "LCD options: --map image.bin | "
+                "--lcd-bars image.bin | --demo1 "
+                "image.bin reference_dir frame1.rgb565 | "
+                "--demo1-replay image.bin reference_dir [--host | --full]\n");
         return 1;
     }
     // A failed replay must never leave a previous run looking current.
@@ -813,6 +937,8 @@ int main(int argc, char **argv)
         board.ddr.preload(image);
     if (bars)
         board.check_bars();
+    else if (replay)
+        board.check_replay(argv[3], replay_host, replay_full);
     else if (demo1 || timed)
         board.check_demo1(argc >= 4 ? argv[3] : nullptr,
                           demo1 && argc == 5 ? argv[4] : nullptr,

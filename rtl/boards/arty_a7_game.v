@@ -6,6 +6,7 @@ module arty_a7_game
     (input wire clk100, reset_n, rx,
      output wire tx,
 `ifdef ARTY_LCD_PINS
+     input wire btn0,
      output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
 `endif
      output wire [3 : 0] led,
@@ -20,6 +21,7 @@ module arty_a7_game
     localparam ENABLE_LCD = 1;
 `else
     localparam ENABLE_LCD = 0;
+    wire btn0 = 1'b0;
     wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl;
     wire unused_lcd =
              |{lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl};
@@ -176,6 +178,7 @@ module arty_a7_game
                        .mem_clk(clk),
                        .mem_reset(!mem_run),
                        .rx(rx),
+                       .btn0(btn0),
                        .tx(tx),
                        .lcd_clk(lcd_clk),
                        .lcd_din(lcd_din),

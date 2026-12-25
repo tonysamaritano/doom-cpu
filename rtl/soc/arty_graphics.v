@@ -5,7 +5,7 @@ module arty_graphics
     #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, CLOCK_HZ = 65000000,
       parameter [31 : 0] GRAPHICS_BASE = 32'h10040000,
                          GRAPHICS_MASK = 32'hfffc0000)
-    (input wire clk, reset, gfx_clk, gfx_reset,
+    (input wire clk, reset, gfx_clk, gfx_reset, btn0,
      input wire req_valid, req_write, req_control, req_lcd,
      input wire [31 : 0] req_addr, req_data,
      input wire [3 : 0] req_mask,
@@ -42,7 +42,8 @@ module arty_graphics
     wire local_access = req_lcd && !present;
     wire idle, palette_ready;
     wire [31 : 0] frames;
-    wire [31 : 0] local_data = reg_id == 0 ? {31'b0, idle} : frames;
+    wire replay;
+    wire [31 : 0] local_data = reg_id == 0 ? {30'b0, replay, idle} : frames;
 
     // A write completes when queued. A read blocks all subsequent CPU
     // requests until its own response has crossed back. The single read
@@ -125,12 +126,52 @@ module arty_graphics
     generate
         if (ENABLE_LCD != 0)
         begin : with_lcd
+            // BTN0 is asynchronous. Require 10 ms at the new level on
+            // both edges, so a held button can only request one replay.
+            localparam integer TICKS = CLOCK_HZ / 100;
+            localparam integer BITS = $clog2(TICKS);
+            localparam integer LAST = TICKS - 1;
+            (* async_reg = "true" *) reg [1 : 0] button_sync;
+            reg [BITS - 1 : 0] duration;
+            reg pressed, requested;
+            wire configure = lcd_write && reg_id == 0;
+            assign replay = requested;
+            always @(posedge clk)
+            begin
+                if (reset)
+                begin
+                    button_sync <= 0;
+                    duration <= 0;
+                    pressed <= 0;
+                    requested <= 0;
+                end
+                else
+                begin
+                    button_sync <= {button_sync[0], btn0};
+                    // Status polls never consume a press. CONFIG acknowledges
+                    // it, with priority given to a simultaneous new press.
+                    if (configure)
+                        requested <= 0;
+                    if (button_sync[1] == pressed)
+                        duration <= 0;
+                    else if (duration == LAST[BITS - 1 : 0])
+                    begin
+                        duration <= 0;
+                        pressed <= button_sync[1];
+                        if (button_sync[1])
+                            requested <= 1;
+                    end
+                    else
+                        duration <= duration + 1'b1;
+                end
+            end
+
             arty_lcd #(.CLOCK_HZ(CLOCK_HZ))
                 display(.clk(clk),
                         .reset(reset),
                         .gfx_clk(gfx_clk),
                         .gfx_reset(gfx_reset),
-                        .configure(lcd_write && reg_id == 0),
+                        .configure(configure),
                         .palette_write(lcd_write && reg_id == 1),
                         .present(accepted && present),
                         .launch(answer && presenting),
@@ -153,7 +194,8 @@ module arty_graphics
         end
         else
         begin : no_lcd
-            wire unused_lcd = |{presenting, lcd_write};
+            wire unused_lcd = |{presenting, lcd_write, btn0};
+            assign replay = 0;
             assign idle = 1;
             assign palette_ready = 1;
             assign frames = 0;

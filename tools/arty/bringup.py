@@ -171,8 +171,9 @@ def run(args):
         check = "check-arty-lcd" if args.mode in LCD_GUESTS else "check-arty-game"
         extra.append(guest)
         if args.mode in DEMO1_MODES:
-            extra.append("arty-demo1-reference")
-            expected = ROOT / "build/targets/arty-demo1-reference"
+            if not args.play:
+                extra.append("arty-demo1-reference")
+                expected = ROOT / "build/targets/arty-demo1-reference"
         elif args.mode not in ("e1m1-smoke", "lcd-bars"):
             extra.append("arty-e1m1-reference")
             expected = ROOT / "build/targets/arty-e1m1-reference/frame.idx"
@@ -223,6 +224,8 @@ def run(args):
                 if image in DEMO1_MODES:
                     import demo1
 
+                    if args.play:
+                        return demo1.play(port, program, args.lcd_mode)
                     demo1.run(
                         port,
                         program,
@@ -295,6 +298,11 @@ def parse_args(argv=None):
         "--timed", action="store_true", help="time DEMO1 without per-frame validation"
     )
     parser.add_argument(
+        "--play",
+        action="store_true",
+        help="play the full demo1-lcd recording at fast speed and exit. Press BTN0 to restart",
+    )
+    parser.add_argument(
         "--frames", type=int, choices=(40, 5026), help="DEMO1 length (default 5026)"
     )
     parser.add_argument(
@@ -320,6 +328,13 @@ def parse_args(argv=None):
         args.lcd_speed = args.lcd_speed or "fast"
     elif args.lcd_mode or args.lcd_speed:
         parser.error("--lcd-mode and --lcd-speed require demo1-lcd")
+    if args.play:
+        if args.mode != "demo1-lcd":
+            parser.error("--play requires demo1-lcd")
+        if args.timed or args.frames or args.ask_panel:
+            parser.error("--play cannot be combined with --timed, --frames or --ask-panel")
+        if args.lcd_speed != "fast":
+            parser.error("--play requires --lcd-speed fast")
     if args.ask_panel and args.mode not in LCD_GUESTS:
         parser.error("--ask-panel requires lcd-bars or demo1-lcd")
     if args.trials is not None and (args.mode not in ("pixels", "tp1", "ddr3") or args.trials < 1):

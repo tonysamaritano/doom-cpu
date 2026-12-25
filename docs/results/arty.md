@@ -1,8 +1,36 @@
 # Arty A7-100T board results
 
-The [TP1 software comparison](arty-demo1-software.md) reports newer simulations with the same synthesized hardware. The board measurements below belong to the guest versions listed in each entry. See the [frame-time comparison](arty-frame-time.md) for earlier design choices and measurements.
+The board measurements below belong to the image and guest versions listed in each entry. See the [TP1 software comparison](arty-demo1-software.md) for the renderer changes and the [frame-time comparison](arty-frame-time.md) for earlier design choices and measurements.
 
 ## DEMO1 on 2026-12-24
+
+### LCD replay with BTN0
+
+The [standalone player](../architecture/arty-a7-lcd.md#restart-with-btn0) adds a synchronized button and a pending request bit to the LCD image. The four placements below used netlist `98615c45fdcd`. The clock requirements remain 65 MHz for the CPU, 83⅓ MHz for the DDR controller and 25 MHz for graphics.
+
+| Seed | CPU MHz | DDR controller MHz | Graphics MHz | Timing |
+|---:|---:|---:|---:|---|
+| 1 | 62.79 | 92.11 | 37.06 | CPU missed |
+| 2 | 65.19 | 97.59 | 40.67 | Passed |
+| 3 | 64.41 | 87.00 | 36.98 | CPU missed |
+| 4 | 66.36 | 98.61 | 37.44 | Passed, selected |
+
+Seed 4 gave the largest CPU margin. It passed the crossing and configuration checks. The build used bitstream `e3aad2a58172`, configuration `5586aa228a75` and guest `11bf401ee8eb`. The guest now accepts a standalone play command and can restart Doom from the image in DDR. Both headless guest hashes stayed unchanged.
+
+**The board played a complete recording at 42.58 FPS after three restarts.** With one verified DDR upload and the classic fast window, a passive UART reader observed restarts after frames 3,730, 3,154 and 1,933. The operator confirmed the opening scene returned on the panel. The first frame marker followed each `PLAY` marker by 0.463–0.465 seconds. That interval excludes button debounce and the wait for the current transfer.
+
+The final run sent all 5,026 consecutive markers and `DONE`. The host measured 118.011 seconds between markers 1 and 5,026. Standalone playback sends no frame digests and does no host readback. This is a UART throughput measurement. It cannot establish the panel's internal refresh rate.
+
+#### Replay and timing in simulation
+
+The full LCD replay test checked 5,026 frames against the existing native digests, waited at the last frame, restarted, then restarted again during playback. All 5,043 frames across those runs matched. The timed simulation independently matched all 5,026 digests. Both runs used one DDR preload each.
+
+| LCD timed simulation | SPI clocks | FPS | Mean ms | p95 ms | p99 ms | Worst ms (frame) | Late |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [Merged renderer](arty-demo1-software.md), `44488433acc8` | 7,673,137,938 | 42.57 | 23.492 | 25.078 | 28.311 | 35.064 (2) | 44 |
+| BTN0, `11bf401ee8eb` | 7,672,963,164 | 42.57 | 23.492 | 25.079 | 28.315 | 35.046 (2) | 45 |
+
+Frame 2,528 was the sole new miss at 35 Hz. It went from 28.5684 to 28.5726 ms, about 1.2 µs over budget. The new guest checks whether playback is interactive between tics. Across 5,025 intervals it retired 2,091,284,168 instructions between UART markers, up 32,960, while total time between SPI completions fell by 174,774 CPU clocks.
 
 ### TP1 frame counters at `ac574a6`
 

@@ -328,7 +328,7 @@ block()
             cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
             cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc
         VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
-        SEED 1
+        SEED 4
         TIMING_WEIGHT 40
         CRITICALITY_EXPONENT 4
         ALT_ROUTER_WEIGHTS

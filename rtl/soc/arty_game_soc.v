@@ -5,7 +5,7 @@ module arty_game_soc
       parameter integer CLOCK_HZ = 65000000, I_INDEX_BITS = 10,
                         D_INDEX_BITS = 9,
       parameter [31 : 0] RESET_PC = 0)
-    (input wire clk, reset, gfx_clk, gfx_reset, mem_clk, mem_reset, rx,
+    (input wire clk, reset, gfx_clk, gfx_reset, mem_clk, mem_reset, rx, btn0,
      output wire tx, halted, executing,
      output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
      output wire req_valid, req_write,
@@ -227,6 +227,7 @@ module arty_game_soc
                     .GRAPHICS_BASE(GRAPHICS_BASE))
         video(.clk(clk),
               .reset(reset),
+              .btn0(btn0),
               .gfx_clk(gfx_clk),
               .gfx_reset(gfx_reset),
               .req_valid(offered && display),

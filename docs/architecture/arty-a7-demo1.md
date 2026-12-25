@@ -25,6 +25,8 @@ TP1 results live under `build/targets/arty-demo1-game-tp1/hardware/{verify,timed
 
 ### UART playback protocol
 
+For [standalone LCD playback](arty-a7-lcd.md#restart-with-btn0), send the optional display byte followed by `P` after the guest greeting. This command has no frame count. The guest replies `PLAY\n` at each start, sends the usual three-byte frame markers and emits `DONE\n` only for a complete recording. It needs no further UART input. A BTN0 restart begins a new sequence at frame 1.
+
 After the [loader](arty-a7-e1m1.md) transfers control, the [guest](../../firmware/examples/doomgeneric/benchmark_platform.c) sends `DEMO1\n`. The [host](../../tools/arty/demo1.py) sends ASCII `V` for verification or `T` for timing, followed by a little-endian 16-bit frame count. Only the LCD guest accepts an optional [configuration byte](arty-a7-lcd.md#display-controls) before the letter. The CLI supports 40 or 5,026 frames.
 
 The guest sends ASCII `F` and a little-endian 16-bit frame number starting at 1. In verification mode it appends the little-endian 32-bit digest and holds the frame until the host sends `.`. While waiting, `r` requests the raw buffer. In timing mode the next frame can start immediately. After the last frame the guest [serves](../../firmware/examples/arty-game-boot/readback.h) `DONE\n`, answers `r` with the final buffer and repeats the marker on `?`. A guest benchmark failure reports `FAIL\n` and waits for a restart.
