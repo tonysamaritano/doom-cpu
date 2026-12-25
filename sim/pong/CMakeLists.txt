@@ -37,5 +37,6 @@ target_link_libraries(
 
 if(BUILD_TESTING)
     add_test(NAME pong_metal_smoke COMMAND $<TARGET_FILE:pong_viewer> --smoke-test)
-    set_tests_properties(pong_metal_smoke PROPERTIES SKIP_RETURN_CODE 77)
+    # Requires a macOS GPU.
+    set_tests_properties(pong_metal_smoke PROPERTIES LABELS local-only SKIP_RETURN_CODE 77)
 endif()

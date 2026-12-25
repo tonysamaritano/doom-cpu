@@ -347,6 +347,13 @@ add_test(
     COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/activity.mjs" "${CMAKE_COMMAND}"
 )
 
+add_test(
+    NAME build.test-suites
+    COMMAND
+        "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_suites.py"
+        "${CMAKE_CTEST_COMMAND}"
+)
+
 # Root tests default to the tool-free host suite. Give tests with extra
 # prerequisites a suite label at registration. Nested simulator providers
 # are discovered separately, after their sub-builds exist.

@@ -16,3 +16,5 @@ if(NOT DOOM_CPU_SIM_CONFIG STREQUAL rd32i-base)
     string(APPEND test_prefix ".${DOOM_CPU_SIM_CONFIG}")
 endif()
 add_test(NAME ${test_prefix}.boot COMMAND arty_a7_test WORKING_DIRECTORY "${DOOM_CPU_SIM_ROM_DIR}")
+# Each bring-up image needs its own firmware ROM alongside the simulator.
+set_property(TEST ${test_prefix}.boot PROPERTY LABELS local-only)
