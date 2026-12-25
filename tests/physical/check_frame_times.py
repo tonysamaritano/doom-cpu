@@ -1,6 +1,7 @@
 """Exercise the simulated DEMO1 report without a guest image or FPGA tools."""
 
 import csv
+import json
 import sys
 import tempfile
 from argparse import Namespace
@@ -55,7 +56,9 @@ class FrameTimesTests(unittest.TestCase):
                     display == "lcd",
                     intervals + [frame_times.Interval(256, *values)],
                 )
-                return bench.measure(result, display, True)
+                receipt = {}
+                bench.measure(result, display, True, receipt)
+                return receipt
 
             self.assertEqual(measure(last)["clocks"], totals[0])
             for i in range(3):
@@ -89,7 +92,7 @@ class FrameTimesTests(unittest.TestCase):
                 patch.object(
                     bench,
                     "file_digest",
-                    side_effect=lambda p: p.read_bytes() if p == guest else b"fixed",
+                    side_effect=lambda p: p.read_text() if p == guest else "fixed",
                 ),
                 patch.object(bench.subprocess, "check_output", return_value="headless"),
                 patch.object(bench.subprocess, "run") as run,
@@ -99,6 +102,25 @@ class FrameTimesTests(unittest.TestCase):
                 run.side_effect = lambda *a, **kw: guest.write_bytes(b"replaced")
                 with self.assertRaisesRegex(ValueError, "input changed"):
                     bench.replay(args)
+                for digest, message in (("00000001", "Wrong native"), ("00000000", "Changed")):
+
+                    def simulate(command, **kw):
+                        with command[-2].open("w") as output:
+                            writer = csv.writer(output)
+                            writer.writerow(markers()[0])
+                            for frame in range(1, 257):
+                                writer.writerow([frame, 65000000, digest, 10 * frame, frame, ""])
+
+                    run.side_effect = simulate
+                    with self.assertRaisesRegex(ValueError, message), redirect_stdout(StringIO()):
+                        bench.replay(args)
+            failures = list(root.glob("failed-*/receipt.json"))
+            self.assertEqual(len(failures), 4)
+            records = [json.loads(p.read_text()) for p in failures]
+            self.assertTrue(all(r["status"] == "failed" for r in records))
+            faster = next(r for r in records if r.get("pins_match") is False)
+            self.assertEqual(faster["clocks"], 2550)
+            self.assertEqual(len(list(root.glob("failed-*/frames.csv"))), 2)
             self.assertEqual(previous.read_text(), "previous run")
             self.assertFalse((root / "receipt.json").exists())
 

@@ -115,7 +115,7 @@ cmake --build --preset default --target benchmark-arty-lcd-demo1-short
 cmake --build --preset default --target benchmark-arty-lcd-demo1-full
 ```
 
-Each run writes `frames.csv` and `receipt.json` together under its target directory. The receipt records the model configuration reported by the simulator, input and output hashes, source revisions, clock and retirement totals and late frame numbers. The short checks pin clocks, retirement and cadence over frames 2–256. A full benchmark records new costs for comparison.
+Each run writes `frames.csv` and `receipt.json` together under its target directory. The receipt records the model configuration reported by the simulator, input and output hashes, source revisions, clock and retirement totals and late frame numbers. The short checks pin clocks, retirement and cadence over frames 2–256. A full benchmark records new costs for comparison. Failed replays keep a receipt and any available CSVs under a separate `failed-*` directory. The last passing run stays current.
 
 Both lengths send the same timed request for 5,026 frames. The short run covers the opening section and stops the simulator after frame 256, including its SPI transfer on LCD. **Use the full run to judge an optimization.** It checks all 5,026 frames and the final `DONE` message and reports frames 4,001–4,100 separately. Replaying the preceding frames preserves the game, cache and device state going into that scene.
 
