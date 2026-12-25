@@ -1,0 +1,7 @@
+read_verilog -defer@verilog_arguments@
+hierarchy -check -top @design_TOP@@parameter_arguments@
+synth_ecp5 -top @design_TOP@ -run begin:map_ram
+tee -q -o memories.il dump t:$mem_v2
+synth_ecp5 -top @design_TOP@ -run map_ram:
+check -assert
+tee -q -o cells.json stat -json -top @design_TOP@

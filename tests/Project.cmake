@@ -300,6 +300,14 @@ block()
         message(FATAL_ERROR "Missing or invalid branch_target_buffer for ${ARTY_GAME_CPU}")
     endif()
     set(btb_entries "${CMAKE_MATCH_1}")
+    doom_cpu_resolve_design(arty_game_soc lcd-boot portable)
+    add_test(
+        NAME synthesis.cached.boundary
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_cached_sources.py"
+            ${portable_SOURCES}
+    )
+    set_property(TEST synthesis.cached.boundary PROPERTY LABELS "host;arty-ci")
     foreach(config IN ITEMS boot lcd-boot)
         set(target "arty-${config}-logic-estimate")
         add_test(
@@ -312,6 +320,17 @@ block()
         )
         set_property(TEST synthesis.cached.${config} PROPERTY LABELS arty-ci)
         add_dependencies(check-project "${target}")
+        set(mapping "arty-${config}-ecp5-map")
+        add_test(
+            NAME synthesis.cached.${config}.ecp5
+            COMMAND
+                "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_ecp5.py"
+                "$<TARGET_PROPERTY:${mapping},DOOM_CPU_TOP>"
+            WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/targets/${mapping}"
+        )
+        set_property(TEST synthesis.cached.${config}.ecp5 PROPERTY LABELS arty-ci)
+        add_dependencies(check-project "${mapping}")
+        add_dependencies(arty-ci-inputs "${mapping}")
     endforeach()
     add_test(
         NAME synthesis.cached.reject

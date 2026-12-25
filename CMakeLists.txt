@@ -416,6 +416,7 @@ doom_cpu_add_synthesis(
     CONFIG rd32im-icache
     PLATFORM nangate45
 )
+include(cmake/flows/Ecp5.cmake)
 doom_cpu_add_platform(logic-estimate cmake/platforms/logic-estimate/synth.ys ESTIMATE_ONLY)
 foreach(config IN ITEMS boot lcd-boot)
     doom_cpu_add_synthesis_estimate(
@@ -425,6 +426,12 @@ foreach(config IN ITEMS boot lcd-boot)
         PLATFORM logic-estimate
         ROM arty-game-rom
         HIERARCHY
+    )
+    doom_cpu_add_ecp5_map(
+        arty-${config}-ecp5-map
+        DESIGN arty_game_soc
+        CONFIG ${config}
+        ROM arty-game-rom
     )
 endforeach()
 
