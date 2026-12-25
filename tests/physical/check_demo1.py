@@ -235,6 +235,22 @@ class DemoTests(unittest.TestCase):
                 self.assertAlmostEqual(metrics["worst_ms"], max(intervals) / 65000)
                 self.assertEqual(metrics["late_frames"], late)
 
+    def test_identical_counter_reads_must_also_match_host(self):
+        def measure(total):
+            samples = struct.pack("<40I", *(i * total // 39 for i in range(40)))
+            reply = b"CLK" + struct.pack("<H", 40) + samples
+            return self.run_host(
+                self.stream(40, True, reply * 2), timed=True, frame_clocks=True, elapsed=0.8
+            )
+
+        measure(53_819_999)
+        latest = self.out / "timed-40/latest"
+        previous = latest.resolve(strict=True)
+        for total in (54_600, 26_000_000, 104_000_000, 53_820_001):
+            with self.subTest(total=total), self.assertRaisesRegex(RuntimeError, "host measured"):
+                measure(total)
+            self.assertEqual(latest.resolve(strict=True), previous)
+
     def test_bad_frame_clocks(self):
         prefix = self.stream(40, True)[:-64005]
         header = b"CLK\x28\x00"

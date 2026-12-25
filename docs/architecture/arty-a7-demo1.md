@@ -21,6 +21,8 @@ At 500,000 baud the loader needs about two minutes to upload and verify each ima
 * **Verification** checks a 32-bit digest for each completed frame. The guest waits for acknowledgement before reusing SRAM. The host also reads and compares all 64,000 indices at frames 1, 40 and the end. A digest mismatch triggers an immediate readback to `mismatch-N.idx`. The host leaves that frame in place and fails the run.
 * **Timing** runs without per-frame hashing or host acknowledgements. The host measures elapsed monotonic time between the first and last complete three-byte frame markers. The full run covers 5,025 intervals. It includes the guest's marker writes and USB timing uncertainty. It excludes upload, game initialization, the first render and final readback. The host verifies every marker and the final 64,000 indices. Use verification mode for intermediate pixel checks.
 
+For timed headless TP1, the host rejects a counter duration that differs from the host interval by more than 20 ms plus 1% of host time. This tolerates USB scheduling jitter. Agreement on the total cannot rule out errors in individual intervals.
+
 TP1 results live under `build/targets/arty-demo1-game-tp1/hardware/{verify,timed}/`. Software runs use `arty-demo1-game`. Short runs append `-40` to the mode directory. Each attempt has a [run directory](../results/arty.md#read-a-new-run). The `receipt.json` and `frame.idx` links follow the latest successful check. Compare the bitstream and guest hashes before pairing a timed result with a verification pass.
 
 ### UART playback protocol

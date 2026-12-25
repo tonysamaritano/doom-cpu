@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
 import struct
 import time
@@ -103,6 +104,17 @@ def read_frame_clocks(port, frames):
     }
 
 
+def check_duration(stats, elapsed):
+    # Same first and last markers. Allow USB jitter and modest host clock skew.
+    seconds = stats["total_clocks"] / stats["cpu_hz"]
+    if (
+        not math.isfinite(elapsed)
+        or elapsed <= 0
+        or abs(seconds - elapsed) > 0.020 + 0.01 * elapsed
+    ):
+        raise RuntimeError(f"Frame clocks span {seconds:.6f} s but host measured {elapsed:.6f} s")
+
+
 def lcd_prefix(mode, speed):
     if mode not in LCD_MODES or speed not in LCD_SPEEDS:
         raise ValueError("Expected a supported LCD mode and speed")
@@ -162,7 +174,7 @@ def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks)
                 start = time.monotonic()
             elif number == frames:
                 elapsed = time.monotonic() - start
-                if elapsed <= 0:
+                if not math.isfinite(elapsed) or elapsed <= 0:
                     raise RuntimeError("Nonpositive DEMO1 playback interval")
         else:
             raw = game.receive(port, 4, f"Frame {number} digest")
@@ -193,6 +205,8 @@ def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks)
     game.send(port, b"?")
     game.expect(port, DONE, "End of framebuffer")
 
+    if frame_clocks:
+        check_duration(summary["frame_clocks"], elapsed)
     summary.update(
         frames=frames,
         verified_digests=len(checked) // 4,
