@@ -84,6 +84,14 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             archive.archive(self.source, self.destination)
 
+    def test_failed_archive_is_retryable(self):
+        self.export_fixture()
+        with patch.object(archive, "write_json", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                archive.archive(self.source, self.destination)
+        self.assertFalse(list(self.destination.iterdir()))
+        self.assertTrue(archive.archive(self.source, self.destination).is_file())
+
     def test_export_recomputes_clock_statistics(self):
         record = self.export_fixture()
         raw = b"".join((i * 1_000_000).to_bytes(4, "little") for i in range(40))
@@ -109,6 +117,11 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             archive.archive(self.source, self.destination)
         samples.write_bytes(raw)
+        for change in (dict(fps=66), dict(elapsed_s=1.2, fps=32.5)):
+            self.receipt.write_text(json.dumps(record | change))
+            with self.subTest(fields=change.keys()), self.assertRaises((ValueError, RuntimeError)):
+                archive.archive(self.source, self.destination)
+        self.receipt.write_text(json.dumps(record))
         path = archive.archive(self.source, self.destination)
         self.assertEqual(json.loads(path.read_text())["frame_clocks"], stats)
 
@@ -117,6 +130,8 @@ class ArchiveTests(unittest.TestCase):
         for changes in (
             dict(error="loader failed on " + self.serial),
             dict(future=True),
+            dict(programming_verified=False),
+            dict(frame_sha256="a" * 64),
             dict(panel_visibility=self.serial),
             dict(run_revision=dict(record["run_revision"], serial=self.serial)),
             dict(lcd_mode=self.serial),
@@ -126,6 +141,26 @@ class ArchiveTests(unittest.TestCase):
             with self.subTest(fields=changes.keys()), self.assertRaises(ValueError):
                 archive.archive(self.source, self.destination)
         self.receipt.write_text(json.dumps(record))
+        latest = self.root / "latest"
+        latest.symlink_to(self.source.resolve())
+        with self.assertRaises(ValueError):
+            archive.archive(latest, self.destination)
+        first = self.source / "frame-1.idx"
+        first.write_bytes(b"wrong")
+        with self.assertRaises(ValueError):
+            archive.archive(self.source, self.destination)
+        first.write_bytes(b"first")
+        extra = self.source / "frame-40.idx"
+        extra.write_bytes(b"final")
+        with self.assertRaises(ValueError):
+            archive.archive(self.source, self.destination)
+        full = dict(record, frames=5026, raw_frames=[1, 40, 5026], verified_digests=5026)
+        self.receipt.write_text(json.dumps(full))
+        with patch.dict(archive.demo1.PINS["native"], {"frame-5026.idx": record["frame_sha256"]}):
+            with self.assertRaisesRegex(ValueError, "native digest stream"):
+                archive.archive(self.source, self.destination)
+        self.receipt.write_text(json.dumps(record))
+        extra.rename(self.root / "unused")
         self.frame.write_bytes(b"first")
         with self.assertRaises(ValueError):
             archive.archive(self.source, self.destination)
@@ -133,6 +168,7 @@ class ArchiveTests(unittest.TestCase):
         self.frame.rename(moved)
         with self.assertRaises(ValueError):
             archive.archive(self.source, self.destination)
+        moved.write_bytes(b"final")
         self.frame.symlink_to(moved.resolve())
         with self.assertRaises(ValueError):
             archive.archive(self.source, self.destination)

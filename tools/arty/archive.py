@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 
 from bitstream import sha, write_json
 import demo1
@@ -150,8 +151,18 @@ def archive(directory, root=ARCHIVE):
     require(files["result.json"] == raw, "receipt changed during export")
     public = extract(record, files)
     destination = root / sha(raw)
-    destination.mkdir(mode=0o700, parents=True)
-    private = destination / "private"
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".pending-", dir=root) as folder:
+        staging = Path(folder)
+        save(staging, files, public)
+        staging.rename(destination)
+    return destination / "public.json"
+
+
+def save(staging, files, public):
+    private = staging / "private"
     private.mkdir(mode=0o700)
     sums = []
     for name, data in files.items():
@@ -161,9 +172,7 @@ def archive(directory, root=ARCHIVE):
         require(read(copy) == data, "private copy")
         sums.append(f"{sha(data)}  {name}\n")
     (private / "SHA256SUMS").write_text("".join(sums))
-    output = destination / "public.json"
-    write_json(output, public)
-    return output
+    write_json(staging / "public.json", public)
 
 
 if __name__ == "__main__":
