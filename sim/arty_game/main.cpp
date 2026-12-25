@@ -548,7 +548,8 @@ class Board
 
     // Use a single DDR preload and keep the panel and all three clock
     // domains running across each replay. Observe F markers passively.
-    void check_replay(const char *reference, bool benchmark, bool full)
+    void check_replay(const char *reference, bool benchmark, bool full,
+                      bool wait)
     {
         const auto expected = demo_reference(reference);
         constexpr unsigned timeout = 100'000'000;
@@ -581,13 +582,13 @@ class Board
         expect("DEMO1\n", timeout);
         if (benchmark)
         {
-            // Queue a replay during a slow verification pass. The frame
-            // stays immutable through the final host readback and '?'.
+            // A press can arrive during verification or after readback. The
+            // frame stays immutable through the final host readback and '?'.
             send(0);
             send('V');
             send(1);
             send(0);
-            soc.btn0 = 1;
+            soc.btn0 = !wait;
             expect("F", timeout);
             frame(1, false);
             if (receive_word() != expected[0].digest)
@@ -604,6 +605,18 @@ class Board
                 fail("Replay corrupted host readback");
             send('?');
             expect("DONE\n");
+            if (wait)
+            {
+                // After the last reply the guest enters the same wait loop
+                // used after frame 5026. No PLAY marker until a fresh press.
+                for (unsigned cycle = 0; cycle < CPU_MHZ * 50'000; ++cycle)
+                {
+                    tick();
+                    if (!soc.tx)
+                        fail("Automatic replay before BTN0");
+                }
+                soc.btn0 = 1;
+            }
         }
         else
         {
@@ -896,7 +909,9 @@ int main(int argc, char **argv)
     const bool demo1 = (argc == 4 || (simulate_lcd && argc == 5)) &&
                        std::string_view(argv[1]) == "--demo1";
     const bool replay_full = argc == 5 && std::string_view(argv[4]) == "--full";
-    const bool replay_host = argc == 5 && std::string_view(argv[4]) == "--host";
+    const bool replay_wait = argc == 5 && std::string_view(argv[4]) == "--wait";
+    const bool replay_host =
+        replay_wait || (argc == 5 && std::string_view(argv[4]) == "--host");
     const bool replay = simulate_lcd &&
                         (argc == 4 || replay_full || replay_host) &&
                         std::string_view(argv[1]) == "--demo1-replay";
@@ -922,12 +937,11 @@ int main(int argc, char **argv)
                   "[--short]] | --demo1-profile image.bin reference_dir "
                   "frames.csv metrics.csv [--short]");
         if (simulate_lcd)
-            std::fprintf(
-                stderr,
-                "LCD options: --map image.bin | "
-                "--lcd-bars image.bin | --demo1 "
-                "image.bin reference_dir frame1.rgb565 | "
-                "--demo1-replay image.bin reference_dir [--host | --full]\n");
+            std::fprintf(stderr, "LCD options: --map image.bin | "
+                                 "--lcd-bars image.bin | --demo1 "
+                                 "image.bin reference_dir frame1.rgb565 | "
+                                 "--demo1-replay image.bin reference_dir "
+                                 "[--host | --wait | --full]\n");
         return 1;
     }
     // A failed replay must never leave a previous run looking current.
@@ -993,7 +1007,7 @@ int main(int argc, char **argv)
     if (bars)
         board.check_bars();
     else if (replay)
-        board.check_replay(argv[3], replay_host, replay_full);
+        board.check_replay(argv[3], replay_host, replay_full, replay_wait);
     else if (demo1 || timed)
         board.check_demo1(argc >= 4 ? argv[3] : nullptr,
                           demo1 && argc == 5 ? argv[4] : nullptr,
