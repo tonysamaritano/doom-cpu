@@ -41,10 +41,11 @@ The core owns destination registers, writeback, the PC and traps. A slow arithme
 
 ## Add a device
 
-1. Register it with a base address and size. Windows are aligned powers of two and must not overlap.
-2. Wire it once in the [SoC top](../../rtl/soc/risc_doom_soc.v) using its `ENABLE_`, `_BASE` and `_MASK` parameters. A disabled device must build without its sources.
-3. Follow the [memory contract](../architecture/memory.md). State whether a read has side effects and when a write counts as done.
-4. Teach the interpreter's bus the same behavior. Keep device logic out of instruction execution.
+1. In [RiscDoomSoc.cmake](../../cmake/designs/RiscDoomSoc.cmake), bind the block with `doom_cpu_register_soc_rtl_instances`. Give `doom_cpu_add_mmio_instance` an aligned, disjoint power-of-two window. Select it in `doom_cpu_add_soc_config`.
+2. In the [local SoC](../../rtl/soc/risc_doom_soc.v), add `ENABLE_`, `_BASE` and `_MASK` parameters. Update `SLOTS`, decode and permission vectors, `mapped`, ready, fault, read data and response selection. Tie off the disabled path so it builds without the device sources.
+3. Document read side effects and write completion in the [memory contract](../architecture/memory.md). Update the independent decode and response checks in [adapter_properties.svh](../../tests/rtl/soc/adapter_properties.svh).
+4. Model the device in the [interpreter bus](../../sim/interpreter/bus.cpp) and extend its [profile allowlist and window table](../../sim/interpreter/CMakeLists.txt). The interpreter skips profiles with unsupported devices.
+5. Put bus tests in `tests/rtl/<device>/`. For a program test without LLVM, use a test design with `risc_doom_soc` as root and top, the profile’s dependencies, defines and parameters, and `SIM_TESTS` pointing to `tests/rtl/soc/<device>/`. Encode the program as words, drive `rom_data` from `words[rom_address / 4]` and check the retired PCs and halt pin.
 
 ## Keep builds incremental
 
