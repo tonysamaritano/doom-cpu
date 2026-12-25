@@ -392,6 +392,10 @@ add_test(
 )
 
 add_test(
+    NAME build.renderer-patches
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_renderer_patches.py"
+)
+add_test(
     NAME build.test-suites
     COMMAND
         "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_suites.py"

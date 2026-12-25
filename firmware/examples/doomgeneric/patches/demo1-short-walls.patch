@@ -55,7 +55,11 @@
 +        tp1_submit_wall(x, lo, hi, tier, 0, scale, src);
          return;
      }
-@@ -236,155 +266,190 @@
+@@ -232,164 +262,199 @@
+     dc_yh = hi;
+     dc_texturemid = texturemid;
+     dc_source = R_GetColumn(texture, column);
+     colfunc();
  }
  
 -void R_RenderSegLoop (void)
@@ -387,3 +391,8 @@
 +    pixhigh = high;
 +    pixlow = low;
  }
+
+
+
+
+ //

@@ -53,7 +53,7 @@
 -            tp1_prepare_plane();
  	ds_source = W_CacheLumpNum(lumpnum, PU_STATIC);
  	
-@@ -436,11 +434,6 @@
+@@ -436,12 +434,7 @@
          if (!detailshift)
          {
 -            struct tp1_plane *plane = tp1_acquire_plane(lumpnum, ds_source);
@@ -66,6 +66,7 @@
 -                .range = ((unsigned)pl->minx << TEXEL_PIPELINE_V1_PLANE_MINX_SHIFT)
 -                         | ((unsigned)pl->maxx << TEXEL_PIPELINE_V1_PLANE_MAXX_SHIFT),
                  .height = planeheight,
+                 .viewx = viewx,
 @@ -453,10 +446,10 @@
                  .distscale = (uintptr_t)distscale,
                  .xtoviewangle = (uintptr_t)xtoviewangle,
