@@ -32,7 +32,8 @@ concurrency:
 jobs:
   rtl:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    # A cold run builds Verilator, Yosys and the LLVM fork on the same runner.
+    timeout-minutes: 240
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 4
       CTEST_PARALLEL_LEVEL: 4
