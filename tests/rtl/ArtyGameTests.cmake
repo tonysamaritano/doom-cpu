@@ -299,11 +299,20 @@ block()
             VERBATIM
         )
         add_arty_demo1_benchmarks(arty-lcd-demo1 arty-lcd-game-sim arty-demo1-game-lcd lcd)
+        add_test(
+            NAME doom.cached.mismatch
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_arty_mismatch.py" "${lcd_sim}"
+                "${lcd_guest}" "${demo_reference}"
+            WORKING_DIRECTORY "${rom_dir}"
+        )
         # Exercise BTN0 in standalone playback even when host-driven frames match.
         set(lcd_replay "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}")
         add_test(NAME doom.cached.replay COMMAND ${lcd_replay} WORKING_DIRECTORY "${rom_dir}")
         add_test(NAME doom.cached.wait COMMAND ${lcd_replay} --wait WORKING_DIRECTORY "${rom_dir}")
         set_tests_properties(
+            doom.cached.mismatch
             doom.cached.replay
             doom.cached.wait
             PROPERTIES LABELS "doom;cached-ci" TIMEOUT 600

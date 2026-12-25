@@ -151,7 +151,15 @@ class Board
 {
     Soc &soc;
     PicoLcd panel;
+    struct Marker
+    {
+        uint64_t clocks, instructions;
+        uint32_t digest;
+    };
+    std::vector<Marker> markers;
     std::vector<uint64_t> spi_clocks;
+    std::ofstream *timeline = nullptr;
+    size_t written = 0;
     const std::vector<unsigned> edges = clock_schedule();
     Tp1Profile *observer = nullptr;
     size_t index = 0;
@@ -159,6 +167,29 @@ class Board
     uint32_t last_pc = 0;
     bool allow_halt = false;
     static constexpr unsigned bit = UART_CLKS_PER_BIT;
+
+    // UART and the LCD finish independently. Commit each row once both
+    // observations exist, so an interrupted replay retains the complete prefix.
+    void save_markers(bool failed = false)
+    {
+        while (timeline && written < markers.size())
+        {
+            if (simulate_lcd && written >= spi_clocks.size() && !failed)
+                return;
+            const auto &m = markers[written];
+            auto &out = *timeline;
+            char hash[9];
+            std::snprintf(hash, sizeof(hash), "%08x", m.digest);
+            out << written + 1 << ',' << CPU_MHZ * 1'000'000 << ',' << hash
+                << ',' << m.clocks << ',' << m.instructions << ',';
+            if (written < spi_clocks.size())
+                out << spi_clocks[written];
+            out << std::endl;
+            if (!out)
+                fail("Cannot save DEMO1 frame times");
+            ++written;
+        }
+    }
 
     void progress() const
     {
@@ -210,7 +241,10 @@ class Board
                                      soc.lcd_din, soc.lcd_reset_n, soc.lcd_bl))
                     fail(error);
                 if (panel.frame_count() != spi_clocks.size())
+                {
                     spi_clocks.push_back(cycles + 1);
+                    save_markers();
+                }
             }
         } while (!(rising & cpu));
         if (soc.halted && !soc.reset && !allow_halt)
@@ -678,12 +712,10 @@ class Board
         // including the wait for the last LCD transfer. Stop the host only.
         const unsigned limit = prefix ? 256 : request;
         const auto expected = demo_reference(reference);
-        struct Marker
-        {
-            uint64_t clocks, instructions;
-            uint32_t digest;
-        };
-        std::vector<Marker> markers(limit);
+        timeline = trace;
+        markers.reserve(limit);
+        if (trace)
+            *trace << "frame,cpu_hz,digest,uart_clocks,retired,spi_clocks\n";
         Tp1Profile profile;
         expect("DEMO1\n", 1'500'000'000);
         send(verify ? 'V' : 'T');
@@ -701,7 +733,8 @@ class Board
             const auto digest = trace ? frame_digest(soc) : 0;
             unsigned number = receive();
             number |= unsigned(receive()) << 8;
-            markers[frame - 1] = {cycles, retired, digest};
+            markers.push_back({cycles, retired, digest});
+            save_markers();
             if (metrics)
             {
                 profile.mark(cycles, retired);
@@ -740,6 +773,8 @@ class Board
                 {
                     std::fprintf(stderr, "Frame %u expected %08x, got %08x\n",
                                  frame, expected[frame - 1].digest, actual);
+                    // Leave SPI empty if a bad frame was still scanning out.
+                    save_markers(true);
                     fail("DEMO1 frame mismatch");
                 }
                 if (verify)
@@ -795,21 +830,8 @@ class Board
                     tick();
             if (simulate_lcd && spi_clocks.size() != limit)
                 fail("Missing DEMO1 LCD transfer");
-            auto &out = *trace;
-            out << "frame,cpu_hz,digest,uart_clocks,retired,spi_clocks\n";
-            for (unsigned i = 0; i < limit; ++i)
-            {
-                const auto &m = markers[i];
-                char hash[9];
-                std::snprintf(hash, sizeof(hash), "%08x", m.digest);
-                out << i + 1 << ',' << CPU_MHZ * 1'000'000 << ',' << hash << ','
-                    << m.clocks << ',' << m.instructions << ',';
-                if (simulate_lcd)
-                    out << spi_clocks[i];
-                out << '\n';
-            }
-            out.close();
-            if (!out)
+            trace->close();
+            if (!*trace || written != limit)
                 fail("Cannot save DEMO1 frame times");
             if (metrics)
             {
