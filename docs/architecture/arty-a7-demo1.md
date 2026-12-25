@@ -18,6 +18,8 @@ python3 tools/arty/bringup.py demo1 --timed
 
 At 500,000 baud the loader needs about two minutes to upload and verify each image. Leave the board powered until the host reports a verified final frame.
 
+If the upload stops, let the loader exit and rerun the same command. It reloads the FPGA and uploads the whole guest again before verifying DDR. The boot ROM may still be waiting for the rest of a packet, so it could read a new UART command as payload. Check the [attempt journal](../results/arty.md#read-a-new-run) before trusting an older `latest` receipt.
+
 * **Verification** checks a 32-bit digest for each completed frame. The guest waits for acknowledgement before reusing SRAM. The host also reads and compares all 64,000 indices at frames 1, 40 and the end. A digest mismatch triggers an immediate readback to `mismatch-N.idx`. The host leaves that frame in place and fails the run.
 * **Timing** runs without per-frame hashing or host acknowledgements. The host measures elapsed monotonic time between the first and last complete three-byte frame markers. The full run covers 5,025 intervals. It includes the guest's marker writes and USB timing uncertainty. It excludes upload, game initialization, the first render and final readback. The host verifies every marker and the final 64,000 indices. Use verification mode for intermediate pixel checks.
 
