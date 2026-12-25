@@ -100,6 +100,8 @@ Run `ctest --preset default -V -R '^doom[.]arty_demo1[.]tp1$'` to see the mean C
 
 The focused Verilator run preloads DDR and checks three successive TP1 frames over the simulated UART, including DDR traffic, new TP1 writes for each frame and the final completion marker. The underlying E1M1 target checks the boot handshake, cache and board integration. The host tests cover short and full playback, missing markers, corrupt data and failure before acknowledgement.
 
+The native engine also captures every palette request from the WAD. Each DEMO1 frame stores 256 little-endian RGB565 entries in `palettes.bin`. The LCD simulator checks the active table at each fenced marker, including after replay. Index digests alone miss the damage tint on frames 61–66. The first-frame SPI comparison checks the scaler and wire order separately.
+
 ### Time TP1 frames in simulation
 
 See the [TP1 software results](../results/arty-demo1-software.md) for the latest headless and LCD simulations. The earlier [frame-time comparison](../results/arty-frame-time.md) tracks the original and selected guests, FPGA placements and board measurements.

@@ -72,7 +72,7 @@ add_doomgeneric_reference(doomgeneric_demo1_reference "${benchmark_platform}" "$
 target_compile_definitions(doomgeneric_demo1_reference PRIVATE ARTY_DEMO1=1)
 set(demo1_reference "${PROJECT_BINARY_DIR}/targets/arty-demo1-reference")
 set(demo1_check "${CMAKE_CURRENT_SOURCE_DIR}/CheckDemo1.cmake")
-set(demo1_files hashes.bin frame-1.idx frame-40.idx frame-5026.idx)
+set(demo1_files hashes.bin palettes.bin frame-1.idx frame-40.idx frame-5026.idx)
 list(TRANSFORM demo1_files PREPEND "${demo1_reference}/")
 file(MAKE_DIRECTORY "${demo1_reference}/pending")
 add_custom_command(

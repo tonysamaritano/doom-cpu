@@ -14,7 +14,8 @@ static const char *capture_directory;
 static char *capture_path;
 static size_t capture_path_size;
 #ifdef ARTY_DEMO1
-static FILE *hashes;
+static FILE *hashes, *palettes;
+extern byte native_palette[256 * 3];
 #endif
 #else
 extern const uint8_t __doom_wad_start[], __doom_wad_end[];
@@ -111,6 +112,17 @@ static _Noreturn void fail(const char *message)
 static void capture_frame(void)
 {
 #ifdef ARTY_DEMO1
+    /* Independent of the guest's palette writes and bit packing. */
+    uint8_t table[256 * 2];
+    for (unsigned i = 0; i < 256; ++i)
+    {
+        const byte *rgb = native_palette + i * 3;
+        unsigned color = (rgb[0] / 8 * 64 + rgb[1] / 4) * 32 + rgb[2] / 8;
+        table[2 * i] = (uint8_t)color;
+        table[2 * i + 1] = (uint8_t)(color >> 8);
+    }
+    if (fwrite(table, 1, sizeof(table), palettes) != sizeof(table))
+        fail("Cannot write DEMO1 palette");
     uint32_t digest = frame_digest();
     for (unsigned shift = 0; shift < 32; shift += 8)
         if (fputc((digest >> shift) & 255, hashes) == EOF)
@@ -298,13 +310,16 @@ int main(int argc, char **argv)
     snprintf(capture_path, capture_path_size, "%s/hashes.bin",
              capture_directory);
     hashes = fopen(capture_path, "wb");
-    if (!hashes)
-        fail("Cannot open DEMO1 hashes");
+    snprintf(capture_path, capture_path_size, "%s/palettes.bin",
+             capture_directory);
+    palettes = fopen(capture_path, "wb");
+    if (!hashes || !palettes)
+        fail("Cannot open DEMO1 reference outputs");
 #endif
     run_demo();
 #ifdef ARTY_DEMO1
-    if (fclose(hashes) != 0)
-        fail("Cannot close DEMO1 hashes");
+    if (fclose(hashes) != 0 || fclose(palettes) != 0)
+        fail("Cannot close DEMO1 reference outputs");
 #endif
     free(wad);
     free(capture_path);

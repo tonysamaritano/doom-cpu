@@ -474,26 +474,71 @@ class Board
 
     static constexpr unsigned demo_frames = 5026;
 
-    std::vector<uint32_t> demo_digests(const char *reference) const
+    // The fenced marker exposes all 256 active colors. SPI checks exercise
+    // scanout separately.
+    struct DemoFrame
     {
-        std::vector<uint32_t> expected;
+        uint32_t digest = 0;
+#if SIMULATE_LCD
+        std::array<uint8_t, 512> colors;
+#endif
+    };
+
+    void check_colors(const DemoFrame &frame, unsigned number) const
+    {
+#if SIMULATE_LCD
+        const auto &colors =
+            soc.rootp
+                ->arty_game_soc__DOT__video__DOT__with_lcd__DOT__display__DOT__palette__DOT__colors;
+        for (unsigned i = 0; i < 256; ++i)
+        {
+            unsigned wanted =
+                frame.colors[2 * i] | (frame.colors[2 * i + 1] << 8);
+            if (colors[i] != wanted)
+            {
+                std::fprintf(stderr,
+                             "Frame %u palette %u expected %04x, got %04x\n",
+                             number, i, wanted, unsigned(colors[i]));
+                fail("LCD palette mismatch");
+            }
+        }
+#else
+        (void)frame;
+        (void)number;
+#endif
+    }
+
+    std::vector<DemoFrame> demo_reference(const char *reference) const
+    {
+        std::vector<DemoFrame> expected;
         if (reference)
         {
             expected.resize(demo_frames);
             std::ifstream hashes(std::filesystem::path(reference) /
                                      "hashes.bin",
                                  std::ios::binary);
-            for (auto &hash : expected)
+            for (auto &frame : expected)
             {
                 std::array<uint8_t, 4> bytes;
                 if (!hashes.read(reinterpret_cast<char *>(bytes.data()),
                                  bytes.size()))
                     fail("Missing or truncated DEMO1 hashes.bin");
                 for (unsigned i = 0; i < bytes.size(); ++i)
-                    hash |= uint32_t(bytes[i]) << (8 * i);
+                    frame.digest |= uint32_t(bytes[i]) << (8 * i);
             }
             if (hashes.peek() != EOF)
                 fail("Extra DEMO1 hashes");
+#if SIMULATE_LCD
+            std::ifstream tables(std::filesystem::path(reference) /
+                                     "palettes.bin",
+                                 std::ios::binary);
+            for (auto &frame : expected)
+                if (!tables.read(reinterpret_cast<char *>(frame.colors.data()),
+                                 frame.colors.size()))
+                    fail("Missing or truncated DEMO1 palettes.bin");
+            if (tables.peek() != EOF)
+                fail("Extra DEMO1 palettes");
+#endif
         }
 
         return expected;
@@ -503,16 +548,17 @@ class Board
     // domains running across each replay. Observe F markers passively.
     void check_replay(const char *reference, bool benchmark, bool full)
     {
-        const auto expected = demo_digests(reference);
+        const auto expected = demo_reference(reference);
         constexpr unsigned timeout = 100'000'000;
         std::array<uint16_t, 240 * 240> first{};
         unsigned total = 0;
         auto frame = [&](unsigned number, bool fast)
         {
+            check_colors(expected[number - 1], number);
             unsigned digest = frame_digest(soc);
             unsigned marker = receive();
             marker |= unsigned(receive()) << 8;
-            if (marker != number || digest != expected[number - 1])
+            if (marker != number || digest != expected[number - 1].digest)
                 fail("Replay frame number or native digest mismatch");
             ++total;
             if (number != 1)
@@ -542,7 +588,7 @@ class Board
             soc.btn0 = 1;
             expect("F", timeout);
             frame(1, false);
-            if (receive_word() != expected[0])
+            if (receive_word() != expected[0].digest)
                 fail("Verification interrupted by button");
             send('.');
             expect("DONE\n");
@@ -552,7 +598,7 @@ class Board
             uint32_t hash = 2166136261u;
             for (unsigned i = 0; i < width * height / 4; ++i)
                 hash = (hash ^ receive_word()) * 16777619u;
-            if (hash != expected[0])
+            if (hash != expected[0].digest)
                 fail("Replay corrupted host readback");
             send('?');
             expect("DONE\n");
@@ -616,7 +662,7 @@ class Board
         // A shorter guest request would change the last frame's execution,
         // including the wait for the last LCD transfer. Stop the host only.
         const unsigned limit = prefix ? 256 : request;
-        const auto expected = demo_digests(reference);
+        const auto expected = demo_reference(reference);
         struct Marker
         {
             uint64_t clocks, instructions;
@@ -635,6 +681,8 @@ class Board
             // TP1 is fenced. At the first stop bit the UART's one-byte
             // queue cannot have accepted both number bytes, so the next
             // frame cannot be drawing yet. Keep timing at the third byte.
+            if (reference)
+                check_colors(expected[frame - 1], frame);
             const auto digest = trace ? frame_digest(soc) : 0;
             unsigned number = receive();
             number |= unsigned(receive()) << 8;
@@ -673,10 +721,10 @@ class Board
             if (reference)
             {
                 const auto actual = verify ? receive_word() : digest;
-                if (actual != expected[frame - 1])
+                if (actual != expected[frame - 1].digest)
                 {
                     std::fprintf(stderr, "Frame %u expected %08x, got %08x\n",
-                                 frame, expected[frame - 1], actual);
+                                 frame, expected[frame - 1].digest, actual);
                     fail("DEMO1 frame mismatch");
                 }
                 if (verify)
