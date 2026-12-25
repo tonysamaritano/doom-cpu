@@ -2,6 +2,14 @@
 
 The board measurements below belong to the image and guest versions listed in each entry. See the [TP1 software comparison](arty-demo1-software.md) for the renderer changes and the [frame-time comparison](arty-frame-time.md) for earlier design choices and measurements.
 
+The [December 23–24 DEMO1 archive](arty-demo1-2026-12-23-24.json) preserves the 23 structured receipts behind these tables. Match the table prefix to `receipt_sha256`, the hash of the original private JSON bytes. The extracts omit serial ports, device identifiers, local paths and game data. The seven earliest receipts lack hardware hashes, even where the notes identify a likely image. The separate 42.58 FPS observation below came from a passive UART log.
+
+The 16 later receipts distinguish the FPGA packaging checkout (`git_commit`, `git_dirty`) from the playback checkout (`playback_commit`, `playback_dirty`). Four runs used images packaged at `114a1ec` with guests played at `6470bfe`. The extracts omit untracked file lists, target names and routed clock tables.
+
+Each `checkpoint_sha256` entry hashes an available raw frame. We recovered 44 of 45 files. The prototype receipt `1903dbf242a3` records the final hash in `frame_sha256`, but its frame file was missing, so its checkpoint is null. No replacement was generated. Verification checked all 5,026 digests. Timing checked the final frame and measured 5,025 intervals. Only the headless run with a counter trace has a separate `frame_clocks` measurement.
+
+`panel_visibility` is the receipt's observation. Null means the field was absent, and `unknown` means no observation was recorded. `panel_in_notes` preserves the separate early observations from the [LCD test notes](arty-games.md#lcd-playback). The two 38.55 FPS runs had different visual outcomes.
+
 ## DEMO1 on 2026-12-24
 
 ### LCD replay with BTN0

@@ -13,6 +13,91 @@ import bitstream
 import results
 
 
+class ArchiveTests(unittest.TestCase):
+    fields = set(
+        """receipt_sha256 utc mode frames verified_digests measured_intervals elapsed_s fps
+        lcd_mode lcd_speed image_sha256 bit_sha256 configuration_sha256 boot_mem_sha256
+        netlist_sha256 route_sha256 route_seed git_commit git_dirty playback_commit
+        playback_dirty frame_sha256 digests_sha256 panel_visibility panel_in_notes
+        checkpoint_sha256 frame_clocks""".split()
+    )
+
+    def table_rows(self, notes):
+        # Each later pair of output rows supplies the guests for the following runs.
+        guests = {}
+        rows = {}
+        for line in notes.splitlines():
+            cells = [cell.strip(" `") for cell in line.split("|")[1:-1]]
+            if len(cells) >= 6 and cells[1].startswith("arty-a7-100t-"):
+                guests[cells[0].split()[0]] = cells[5]
+            if len(cells) != 9 or cells[0].count(":") != 2:
+                continue
+            utc, prefix, output, guest_or_mode = cells[:4]
+            self.assertNotIn(prefix, rows)
+            panel = cells[-1].lower()
+            if guest_or_mode in ("Verify", "Timed"):
+                guest = guests[output]
+                rows[prefix] = (utc, guest, "unknown" if panel == "—" else panel, None)
+            else:
+                note = None if panel == "unknown" else panel
+                rows[prefix] = (utc, guest_or_mode, None, note)
+        return rows
+
+    def test_december_demo1(self):
+        directory = Path(__file__).resolve().parents[2] / "docs/results"
+        records = json.loads((directory / "arty-demo1-2026-12-23-24.json").read_text())
+        self.assertEqual(len(records), 23)
+        rows = self.table_rows((directory / "arty.md").read_text())
+        self.assertEqual(len({r["receipt_sha256"][:12] for r in records}), len(records))
+        missing = []
+        for record in records:
+            prefix = record["receipt_sha256"][:12]
+            with self.subTest(receipt=prefix):
+                self.assertEqual(
+                    rows[prefix],
+                    (
+                        record["utc"][11:19],
+                        record["image_sha256"][:12],
+                        record["panel_visibility"],
+                        record["panel_in_notes"],
+                    ),
+                )
+                self.assertEqual(record["frames"], 5026)
+                self.assertFalse(record.keys() - self.fields)
+                if "frame_clocks" in record:
+                    self.assertEqual(
+                        set(record["frame_clocks"]),
+                        set(
+                            """sha256 cpu_hz total_clocks fps mean_ms p95_ms p99_ms
+                            worst_frame worst_ms late_frames""".split()
+                        ),
+                    )
+                if record["panel_visibility"] is not None:
+                    for revision in ("git", "playback"):
+                        self.assertRegex(record[revision + "_commit"], r"^[0-9a-f]{40}$")
+                        self.assertIsInstance(record[revision + "_dirty"], bool)
+                for key, value in record.items():
+                    if key.endswith("_sha256") and key != "checkpoint_sha256":
+                        self.assertRegex(value, r"^[0-9a-f]{64}$")
+                verified = record["mode"] == "verify"
+                self.assertEqual(record["verified_digests"], 5026 if verified else 0)
+                self.assertEqual("digests_sha256" in record, verified)
+                if not verified:
+                    self.assertEqual(record["mode"], "timed")
+                    self.assertEqual(record["measured_intervals"], 5025)
+                    self.assertAlmostEqual(record["fps"], 5025 / record["elapsed_s"])
+                frames = record["checkpoint_sha256"]
+                self.assertEqual(set(frames), {"1", "40", "5026"} if verified else {"5026"})
+                for number, digest in frames.items():
+                    if digest is None:
+                        missing.append((prefix, number))
+                    else:
+                        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+                        if number == "5026":
+                            self.assertEqual(digest, record["frame_sha256"])
+        self.assertEqual(missing, [("1903dbf242a3", "5026")])
+
+
 class ResultTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(dir=".")
