@@ -67,6 +67,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with: *rtl-cache
       - run: cmake --build --preset default --target check-rtl-ci
+      - run: cmake --build --preset default --target check-mapped-cores
       # Both the cold and restored paths compile libc, builtins and Doom from source.
       - run: git submodule update --init --depth 1 -- toolchain/llvm-project third_party/doomgeneric
       - name: Identify guest compiler inputs

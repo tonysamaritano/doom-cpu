@@ -18,3 +18,11 @@ Start at [arty_game_soc](../../rtl/soc/arty_game_soc.v). Its historical name is 
 2. Build `check-arty-ci` for the reference integration. The `arty-boot-ecp5-map` and `arty-lcd-boot-ecp5-map` targets map the same unmodified RTL and ROM on a second family. Run `ctest --preset default -R '^synthesis[.]cached[.]'` after building the maps and generic estimates. The checks reject unknown cells and demand RAM inference for each array over 4,096 bits.
 3. Budget RAM by port geometry and depth. Headless and LCD map to 235 and 269 ECP5 blocks respectively. Both exceed the 208 blocks on an ECP5-85. These are mapping results only. Even reducing the instruction cache to `I_INDEX_BITS=7` leaves 219 or 253 blocks. No current profile fits that device. The 2 Mbit graphics SRAM alone uses about 128 blocks.
 4. Simulate stalls, ordered replies and reset during a refill. Match native frames and active colors. Then route with device-specific clock, I/O, synchronizer placement and FIFO crossing constraints. Check all domains, reset release and bus skew before testing hardware. See the [reference integration](arty-a7-soc.md).
+
+## Check the ASIC boundary
+
+`cmake --build --preset default --target check-mapped-cores` runs the same
+directed and randomized RD32I and RD32IMD programs on Yosys netlists
+with functional cells from the pinned Nangate45 Liberty. It needs the
+platform files, Yosys and Verilator. OpenROAD linking, physical timing
+and viewer exports are separate checks.
