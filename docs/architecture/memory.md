@@ -78,7 +78,7 @@ At a rising edge, `retire_valid` identifies a successful instruction at `retire_
 
 ## Micro-architecture knobs
 
-The sections above describe the default selection of every `RISC_DOOM_UARCH_*` knob. The other values change timing while preserving architectural results, memory ordering, and the instruction stream a program retires.
+The sections above describe the default selection of every `RISC_DOOM_UARCH_*` knob. For programs that follow the platform’s code visibility rules, other settings preserve architectural results, memory ordering and the retired instruction stream.
 
 | Knob value | Timing difference from the default |
 |---|---|
@@ -98,9 +98,9 @@ The sections above describe the default selection of every `RISC_DOOM_UARCH_*` k
 
 ## Executing code written to RAM
 
-For coherent, uncached executable RAM, the memory adapter must make a completed store visible to subsequent instruction reads by the time it acknowledges the store. Firmware can then store the new words and execute an unchanged `jal` or `jalr` into the updated region. In-order retirement puts the store acknowledgement before the jump redirect. Fetch discards any old target word and reads the target again.
+For coherent, uncached executable RAM, the adapter must make each store visible to new instruction reads by the time it acknowledges the store. Enter rewritten code with an unchanged indirect `jalr` after the stores. The [core regression](../../tests/rtl/risc_doom/core/core_test.cpp) checks both the first and repeated transfer with fast and stalled stores.
 
-Fallthrough into rewritten code can consume a prefetched word. A system with noncoherent instruction storage or caches needs a platform-specific synchronization operation before the jump.
+A predicted direct `jal` can fetch the old target before a store completes. Neither a direct jump, a conditional branch nor fallthrough guarantees a fresh fetch. Separate noncoherent instruction storage or caches require platform-specific synchronization before entry.
 
 ## SoC adapters
 
