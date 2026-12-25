@@ -58,7 +58,7 @@ jobs:
           if [[ "${{ steps.rtl-tools.outputs.cache-hit }}" == true ]]; then
             args+=("-DDOOM_CPU_CACHED_RTL_TOOLS=$PWD/build/toolchain")
           fi
-          cmake --preset default "${args[@]}"
+          cmake --preset default -DDOOM_CPU_MEDIA=OFF "${args[@]}"
       - name: Build pinned RTL tools
         if: steps.rtl-tools.outputs.cache-hit != 'true'
         run: cmake --build --preset default --target verilator yosys
@@ -95,7 +95,7 @@ jobs:
       - name: Build the pinned guest tools
         if: steps.guest-tools.outputs.cache-hit != 'true'
         run: |
-          cmake --preset default
+          cmake --preset default -DDOOM_CPU_MEDIA=OFF
           cmake --build --preset default --target guest-tools
       - name: Save guest tools before running the board regressions
         if: steps.guest-tools.outputs.cache-hit != 'true'
@@ -108,5 +108,5 @@ jobs:
           key: doom-shareware-${{ hashFiles('firmware/examples/doomgeneric/PrepareWad.cmake') }}
       - name: Test board logic, firmware, Doom frames and cached SoC timing
         run: |
-          cmake --preset default -DDOOM_CPU_CACHED_GUEST_TOOLS=ON
+          cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON
           cmake --build --preset default --target check-guest-ci

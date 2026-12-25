@@ -110,7 +110,8 @@ The wiring and metal1 are real layout. The front end is inferred from each cell'
 ## Directing the padded chip
 
 Build `film-tour` for the chip example. Its `design` field selects the padded
-chip capture. Read `build/targets/rd32imd-tp1-chip-nangate45/viewer-anchors.json`
+chip capture. Build `rd32imd-tp1-chip-anchors` and read
+`build/targets/rd32imd-tp1-chip-nangate45/viewer-anchors.json`
 for camera targets and DEF bounds in microns. A key such as
 `{"t":3,"anchor":"pad:tx","distance":430,"elevation":65,"azimuth":25}`
 aims at the centre of that pad. Angles are degrees. Zero azimuth places the
