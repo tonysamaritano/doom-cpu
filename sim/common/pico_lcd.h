@@ -45,7 +45,7 @@ class PicoLcd
                 return "LCD pins active during reset";
             selected = previous_clock = column = row = false;
             rgb565 = oriented = inverted = enabled = false;
-            frames = clears = completed_period = 0;
+            setup_index = frames = clears = completed_period = 0;
             bits = divider = command = bytes = 0;
             wake = 0;
             last_reset = cycle;
@@ -124,6 +124,19 @@ class PicoLcd
   private:
     const char *transfer()
     {
+        // Capture the known-good panel recipe, including D/C in bit 8.
+        // A wrong power or gamma command can leave the digital pixels intact.
+        static constexpr std::array<uint16_t, 60> setup = {
+            0x036, 0x170, 0x03a, 0x105, 0x0b2, 0x10c, 0x10c, 0x100, 0x133,
+            0x133, 0x0b7, 0x135, 0x0bb, 0x119, 0x0c0, 0x12c, 0x0c2, 0x101,
+            0x0c3, 0x112, 0x0c4, 0x120, 0x0c6, 0x10f, 0x0d0, 0x1a4, 0x1a1,
+            0x0e0, 0x1d0, 0x104, 0x10d, 0x111, 0x113, 0x12b, 0x13f, 0x154,
+            0x14c, 0x118, 0x10d, 0x10b, 0x11f, 0x123, 0x0e1, 0x1d0, 0x104,
+            0x10c, 0x111, 0x113, 0x12c, 0x13f, 0x144, 0x151, 0x12f, 0x11f,
+            0x11f, 0x120, 0x123, 0x021, 0x011, 0x029};
+        if (setup_index < setup.size() &&
+            setup[setup_index++] != ((data ? 0x100 : 0) | shift))
+            return "incorrect LCD initialization command or data";
         if (!data)
         {
             if (command == 0x2c)
@@ -224,6 +237,7 @@ class PicoLcd
     bool enabled = false, oriented = false, inverted = false, rgb565 = false;
     bool column = false, row = false;
     uint8_t shift = 0, high = 0, command = 0;
+    unsigned setup_index = 0;
     uint32_t address = 0;
     unsigned bits = 0, bytes = 0, divider = 0, completed_period = 0;
     unsigned length = 0, x = 0, y = 0;
