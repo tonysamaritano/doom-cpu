@@ -114,13 +114,25 @@ class FrameTimesTests(unittest.TestCase):
                     run.side_effect = simulate
                     with self.assertRaisesRegex(ValueError, message), redirect_stdout(StringIO()):
                         bench.replay(args)
+
+                def interrupt(command, **kw):
+                    command[-2].write_bytes(b"partial")
+                    raise KeyboardInterrupt
+
+                run.side_effect = interrupt
+                with self.assertRaises(KeyboardInterrupt):
+                    bench.replay(args)
             failures = list(root.glob("failed-*/receipt.json"))
-            self.assertEqual(len(failures), 4)
+            self.assertEqual(len(failures), 5)
             records = [json.loads(p.read_text()) for p in failures]
             self.assertTrue(all(r["status"] == "failed" for r in records))
             faster = next(r for r in records if r.get("pins_match") is False)
             self.assertEqual(faster["clocks"], 2550)
-            self.assertEqual(len(list(root.glob("failed-*/frames.csv"))), 2)
+            self.assertEqual(len(list(root.glob("failed-*/frames.csv"))), 3)
+            stopped = next(
+                p for p in failures if json.loads(p.read_text())["error"] == "KeyboardInterrupt"
+            )
+            self.assertEqual(stopped.with_name("frames.csv").read_bytes(), b"partial")
             self.assertEqual(previous.read_text(), "previous run")
             self.assertFalse((root / "receipt.json").exists())
 

@@ -102,13 +102,14 @@ def replay(args):
             receipt["frames"] = len(result[2]) + 1
             measure(result, args.display, args.short, receipt)
         except (
+            KeyboardInterrupt,
             ValueError,
             struct.error,
             csv.Error,
             OSError,
             subprocess.CalledProcessError,
         ) as error:
-            receipt.update(status="failed", error=str(error))
+            receipt.update(status="failed", error=str(error) or type(error).__name__)
             if isinstance(error, subprocess.CalledProcessError) and error.stderr:
                 (staging / "simulator.log").write_text(error.stderr)
                 print(error.stderr, file=sys.stderr)
