@@ -1,6 +1,6 @@
 """Exercise both DEMO1 protocols with a byte stream in place of UART B."""
 
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 import hashlib
 from io import StringIO
 from itertools import accumulate
@@ -10,11 +10,12 @@ import struct
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from check_game import Port
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/arty"))
+import bringup
 import demo1
 import pixels
 
@@ -39,7 +40,8 @@ class DemoTests(unittest.TestCase):
             for p in self.reference.glob("*")
             if p.is_file()
         }
-        fixture = patch.dict(demo1.PINS, {"native": native})
+        guests = dict.fromkeys(demo1.PINS["guests"], native["guest.bin"])
+        fixture = patch.dict(demo1.PINS, {"native": native, "guests": guests})
         fixture.start()
         self.addCleanup(fixture.stop)
 
@@ -72,6 +74,116 @@ class DemoTests(unittest.TestCase):
                 )
             finally:
                 self.assertEqual(self.port.timeout, 1)
+
+    def board(self, args, loader, *, find="test", uart=None, serial_error=None):
+        def snapshot(path):
+            return path, {"bit_sha256": "a" * 64}
+
+        with (
+            patch.object(bringup, "ROOT", self.reference),
+            patch.object(bringup.results, "snapshot", side_effect=snapshot),
+            patch.object(bringup, "detect", return_value=["cable"]),
+            patch.object(bringup, "loader", loader),
+            patch.object(bringup, "uart_port", return_value=find),
+            patch.object(
+                bringup, "serial_api", return_value=(uart, list), side_effect=serial_error
+            ),
+            patch.object(bringup.time, "sleep"),
+            redirect_stdout(StringIO()),
+        ):
+            return bringup.run_image(args, args.mode, "test", self.reference)
+
+    def board_paths(self, args):
+        targets = self.reference / "build/targets"
+        guest = bringup.DDR_GUESTS[args.mode]
+        binary = targets / guest / (guest + ".bin")
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_bytes(b"abc")
+        attempts = targets / bringup.IMAGES[args.mode] / "hardware/attempts"
+        return binary, attempts
+
+    def test_bad_inputs_never_program_sram(self):
+        loader = Mock()
+        args = bringup.parse_args(["demo1"])
+        binary, attempts = self.board_paths(args)
+        with self.assertRaises(ImportError):
+            self.board(args, loader, serial_error=ImportError("serial"))
+        for data in (b"", b"xyz", bytes(demo1.game.MAX_BYTES + 1)):
+            binary.write_bytes(data)
+            with self.assertRaises(ValueError):
+                self.board(args, loader)
+        binary.write_bytes(b"abc")
+        args.frames = 41
+        with self.assertRaisesRegex(ValueError, "supports"):
+            self.board(args, loader)
+        args.frames = 5026
+        self.hashes[60 * 4] ^= 1
+        (self.reference / "hashes.bin").write_bytes(self.hashes)
+        with self.assertRaisesRegex(ValueError, "digest stream"):
+            self.board(args, loader)
+        args = bringup.parse_args(["demo1-lcd", "--play"])
+        lcd, lcd_attempts = self.board_paths(args)
+        args.lcd_mode = "invalid"
+        with self.assertRaisesRegex(ValueError, "LCD mode"):
+            self.board(args, loader)
+        args.lcd_mode = "classic"
+        lcd.write_bytes(b"bad")
+        with self.assertRaisesRegex(ValueError, "pinned"):
+            self.board(args, loader)
+        loader.assert_not_called()
+        self.assertFalse(attempts.exists() or lcd_attempts.exists())
+
+    def test_attempts_cover_programming_through_uart(self):
+        args = bringup.parse_args(["demo1", "--frames", "40"])
+        binary, attempts = self.board_paths(args)
+        port = Port(self.stream(40, False))
+
+        def program(cable, action, bit):
+            self.assertEqual(action, "--write-sram")
+            (journal,) = attempts.glob("*.json")
+            self.assertEqual(json.loads(journal.read_text())["status"], "running")
+            binary.write_bytes(b"new build")
+            return "init 1 done 1"
+
+        result = self.board(args, program, uart=Mock(return_value=nullcontext(port)))
+        self.assertEqual(port.sent[2], b"abc\0")
+        saved = attempts / (result["attempt_id"] + ".json")
+        self.assertEqual(json.loads(saved.read_text())["status"], "success")
+        latest = binary.parent / "hardware/verify-40/latest"
+        previous = latest.resolve(strict=True)
+        binary.write_bytes(b"abc")
+        ok = Mock(return_value="init 1 done 1")
+        interrupted = Port(b"")
+        interrupted.read = Mock(side_effect=KeyboardInterrupt)
+        for stage, error, loader, options in [
+            ("program", RuntimeError, Mock(return_value="init 0 done 1"), {}),
+            ("program", RuntimeError, Mock(return_value="init 1 done 0"), {}),
+            ("program", OSError, Mock(side_effect=OSError("write")), {}),
+            ("find_uart", RuntimeError, ok, dict(find=None)),
+            ("open_uart", OSError, ok, dict(uart=Mock(side_effect=OSError("open")))),
+            (
+                "transfer",
+                RuntimeError,
+                ok,
+                dict(uart=Mock(return_value=nullcontext(Port(b"BOOT\n")))),
+            ),
+            (
+                "transfer",
+                KeyboardInterrupt,
+                ok,
+                dict(uart=Mock(return_value=nullcontext(interrupted))),
+            ),
+        ]:
+            before = set(attempts.glob("*.json"))
+            with self.subTest(stage=stage), self.assertRaises(error):
+                self.board(args, loader, **options)
+            (failed,) = set(attempts.glob("*.json")) - before
+            record = json.loads(failed.read_text())
+            self.assertEqual(record["status"], "failed")
+            self.assertEqual(record["error_type"], error.__name__)
+            self.assertEqual(record["stage"], stage)
+            self.assertEqual(record["image_sha256"], result["image_sha256"])
+            self.assertEqual(latest.resolve(strict=True), previous)
 
     def test_lcd_playback(self):
         for rate, speed in enumerate(("slow", "medium", "fast")):
@@ -250,6 +362,12 @@ class DemoTests(unittest.TestCase):
             with self.subTest(total=total), self.assertRaisesRegex(RuntimeError, "host measured"):
                 measure(total)
             self.assertEqual(latest.resolve(strict=True), previous)
+        rejected = sorted(
+            int.from_bytes(p.read_bytes()[-4:], "little")
+            for p in latest.parent.glob("runs/*/frame_clocks.bin")
+            if p.parent.resolve() != previous
+        )
+        self.assertEqual(rejected, [54_600, 26_000_000, 53_820_001, 104_000_000])
 
     def test_bad_frame_clocks(self):
         prefix = self.stream(40, True)[:-64005]

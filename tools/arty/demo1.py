@@ -122,12 +122,8 @@ def lcd_prefix(mode, speed):
     return bytes([LCD_MODES[mode] | (LCD_SPEEDS[speed] << 2)])
 
 
-def read_guest(image):
-    data = image.read_bytes()
-    if not 0 < len(data) <= game.MAX_BYTES:
-        raise ValueError(f"Image size must be 1 to {game.MAX_BYTES} bytes")
-    payload = data + bytes(-len(data) % 4)
-    return data, payload, pixels.digest(payload)
+def read_guest(image, variant):
+    return game.Guest(image, PINS["guests"][variant])
 
 
 @contextmanager
@@ -153,12 +149,19 @@ def launch(port, payload, digest):
 
 def play(port, image, lcd_mode):
     """Start standalone playback without a benchmark or a host readback."""
+    prepare_play(read_guest(image, "LCD"), lcd_mode)(port, None)
+
+
+def prepare_play(guest, lcd_mode):
     prefix = lcd_prefix(lcd_mode, "fast")
-    _, payload, digest = read_guest(image)
-    with launch(port, payload, digest):
-        game.send(port, prefix + b"P")
-        game.expect(port, b"PLAY\n", "Playback start")
-    print("DEMO1 is playing at full speed. Press BTN0 to restart at any time.", flush=True)
+
+    def start(port, hardware):
+        with launch(port, guest.payload, guest.digest):
+            game.send(port, prefix + b"P")
+            game.expect(port, b"PLAY\n", "Playback start")
+        print("DEMO1 is playing at full speed. Press BTN0 to restart at any time.", flush=True)
+
+    return start
 
 
 def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks):
@@ -206,7 +209,12 @@ def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks)
     game.expect(port, DONE, "End of framebuffer")
 
     if frame_clocks:
-        check_duration(summary["frame_clocks"], elapsed)
+        try:
+            check_duration(summary["frame_clocks"], elapsed)
+        except RuntimeError:
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "frame_clocks.bin").write_bytes(files["frame_clocks.bin"])
+            raise
     summary.update(
         frames=frames,
         verified_digests=len(checked) // 4,
@@ -223,13 +231,16 @@ def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks)
     return summary, files
 
 
-def run(
-    port,
-    image,
+def run(port, image, reference, out, *, hardware=None, **options):
+    variant = "LCD" if options.get("lcd_mode") is not None else "TP1"
+    return prepare(read_guest(image, variant), reference, out, **options)(port, hardware)
+
+
+def prepare(
+    guest,
     reference,
     out,
     *,
-    hardware=None,
     ask_panel=False,
     timed=False,
     frame_clocks=False,
@@ -247,45 +258,48 @@ def run(
         prefix = lcd_prefix(lcd_mode, lcd_speed)
         out = out / f"{lcd_mode}-{lcd_speed}"
     digests, snapshots = references(reference, frames)
-    data, payload, digest = read_guest(image)
     mode = "timed" if timed else "verify"
     out = out / (mode if frames == TICS else f"{mode}-{frames}")
-    with results.Run(out, hardware, ask_panel=ask_panel) as run:
-        run.metadata.update(image=image.name, image_sha256=hashlib.sha256(data).hexdigest())
-        with launch(port, payload, digest) as load_seconds:
-            print(f"Starting DEMO1 {mode}, {frames:,} frames", flush=True)
-            report, files = playback(
-                port, run.path, frames, timed, digests, snapshots, prefix, frame_clocks
-            )
 
-        report.update(
-            utc=datetime.now(timezone.utc).isoformat(),
-            uart=port.name,
-            baud=port.baudrate,
-            mode=mode,
-            image_bytes=len(data),
-            padded_word_digest=f"{digest:08x}",
-            load_and_verify_s=load_seconds,
-            width=pixels.WIDTH,
-            height=pixels.HEIGHT,
-        )
-        if prefix:
-            report.update(lcd_mode=lcd_mode, lcd_speed=lcd_speed)
-        run.publish(report, files)
-    receipt = run.path / "result.json"
-    if timed:
-        print(
-            f"Host {frames - 1:,} intervals in {report['elapsed_s']:.3f} s, {report['fps']:.3f} fps"
-        )
-        if frame_clocks:
-            stats = report["frame_clocks"]
-            print(
-                f"FPGA {stats['total_clocks']:,} clocks, {stats['fps']:.3f} fps, "
-                f"mean {stats['mean_ms']:.3f} ms, p95 {stats['p95_ms']:.3f} ms, "
-                f"p99 {stats['p99_ms']:.3f} ms, worst frame {stats['worst_frame']} "
-                f"at {stats['worst_ms']:.3f} ms, {stats['late_frames']} over the 35 Hz budget"
+    def transfer(port, hardware):
+        payload, digest = guest.payload, guest.digest
+        with results.Run(out, hardware, ask_panel=ask_panel) as run:
+            run.metadata.update(guest.identity)
+            with launch(port, payload, digest) as load_seconds:
+                print(f"Starting DEMO1 {mode}, {frames:,} frames", flush=True)
+                report, files = playback(
+                    port, run.path, frames, timed, digests, snapshots, prefix, frame_clocks
+                )
+
+            report.update(
+                utc=datetime.now(timezone.utc).isoformat(),
+                uart=port.name,
+                baud=port.baudrate,
+                mode=mode,
+                padded_word_digest=f"{digest:08x}",
+                load_and_verify_s=load_seconds,
+                width=pixels.WIDTH,
+                height=pixels.HEIGHT,
             )
-    else:
-        print(f"Matched all {frames:,} native DEMO1 digests")
-    print(f"Verified final frame. Saved {receipt}", flush=True)
-    return report
+            if prefix:
+                report.update(lcd_mode=lcd_mode, lcd_speed=lcd_speed)
+            run.publish(report, files)
+        receipt = run.path / "result.json"
+        if timed:
+            print(
+                f"Host {frames - 1:,} intervals in {report['elapsed_s']:.3f} s, {report['fps']:.3f} fps"
+            )
+            if frame_clocks:
+                stats = report["frame_clocks"]
+                print(
+                    f"FPGA {stats['total_clocks']:,} clocks, {stats['fps']:.3f} fps, "
+                    f"mean {stats['mean_ms']:.3f} ms, p95 {stats['p95_ms']:.3f} ms, "
+                    f"p99 {stats['p99_ms']:.3f} ms, worst frame {stats['worst_frame']} "
+                    f"at {stats['worst_ms']:.3f} ms, {stats['late_frames']} over the 35 Hz budget"
+                )
+        else:
+            print(f"Matched all {frames:,} native DEMO1 digests")
+        print(f"Verified final frame. Saved {receipt}", flush=True)
+        return report
+
+    return transfer

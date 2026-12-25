@@ -21,7 +21,7 @@ DDR_GUESTS = {
     "lcd-bars": "arty-lcd-bars",
     "demo1-lcd": "arty-demo1-game-lcd",
 }
-DEMO1_MODES = ("demo1", "demo1-cpu", "demo1-lcd")
+DEMO1_MODES = {"demo1": "TP1", "demo1-cpu": "CPU", "demo1-lcd": "LCD"}
 LCD_GUESTS = ("lcd-bars", "demo1-lcd")
 IMAGES = {
     "lights": "arty-a7-100t-lights",
@@ -153,8 +153,6 @@ def run(args):
     if args.mode == "detect":
         detect(serial)
         return
-    from serial import Serial
-    from serial.tools.list_ports import comports
 
     images = ["lights", "cpu"] if args.mode == "all" else [args.mode]
     check = {
@@ -192,22 +190,66 @@ def run(args):
         check=True,
     )
     for image in images:
-        cable = detect(serial)
-        target = IMAGES[image]
-        bit = ROOT / "build/targets" / target / f"{target}.bit"
-        out = bit.parent / "hardware"
-        bit, hardware = results.snapshot(bit)
-        print(f"Loading {target} into FPGA SRAM", flush=True)
+        run_image(args, image, serial, expected)
+        if image == "lights" and args.mode == "all":
+            time.sleep(3)
+
+
+def prepare_guest(args, image, expected, hardware):
+    import game
+
+    target = DDR_GUESTS[image]
+    directory = ROOT / "build/targets" / target
+    program = directory / f"{target}.bin"
+    out = directory / "hardware"
+    if image in DEMO1_MODES:
+        import demo1
+
+        guest = demo1.read_guest(program, DEMO1_MODES[image])
+        hardware.update(guest.identity)
+        if args.play:
+            return demo1.prepare_play(guest, args.lcd_mode)
+        return demo1.prepare(
+            guest,
+            expected,
+            out,
+            timed=args.timed,
+            frame_clocks=image == "demo1" and args.timed,
+            frames=demo1.TICS if args.frames is None else args.frames,
+            lcd_mode=args.lcd_mode,
+            lcd_speed=args.lcd_speed,
+            ask_panel=args.ask_panel,
+        )
+    guest = game.Guest(program)
+    hardware.update(guest.identity)
+    return game.prepare(guest, expected, out, bars=image == "lcd-bars", ask_panel=args.ask_panel)
+
+
+def serial_api():
+    from serial import Serial
+    from serial.tools.list_ports import comports
+
+    return Serial, comports
+
+
+def run_image(args, image, serial, expected):
+    serial_port, comports = serial_api()
+    target = IMAGES[image]
+    bit = ROOT / "build/targets" / target / f"{target}.bit"
+    out = bit.parent / "hardware"
+    bit, hardware = results.snapshot(bit)
+    transfer = prepare_guest(args, image, expected, hardware) if image in DDR_GUESTS else None
+    cable = detect(serial)
+    print(f"Loading {target} into FPGA SRAM", flush=True)
+    with results.attempt(out, image, hardware) as stage:
         status = loader(*cable, "--write-sram", bit)
         if not re.search(r"\binit 1 done 1\s*$", status, re.MULTILINE):
             raise RuntimeError(f"Missing FPGA INIT/DONE confirmation\n{status}")
         hardware["programming_verified"] = True
         if image == "lights":
-            print(
-                "Look for LD4 through LD7 chasing. Hold RESET to light all four.",
-                flush=True,
-            )
+            print("Look for LD4 through LD7 chasing. Hold RESET to light all four.", flush=True)
         # macOS can re-enumerate the FTDI device when JTAG releases it.
+        stage("find_uart")
         for _ in range(20):
             path = uart_port(comports(), serial, args.port)
             if path:
@@ -215,53 +257,20 @@ def run(args):
             time.sleep(0.25)
         else:
             raise RuntimeError("Cannot identify UART B. Check the serial driver or specify --port.")
-        baud = 500000 if guest else 115200
-        with Serial(path, baud, timeout=1, write_timeout=1, exclusive=True) as port:
-            if guest:
-                directory = ROOT / "build/targets" / guest
-                program = directory / f"{guest}.bin"
-                out = directory / "hardware"
-                if image in DEMO1_MODES:
-                    import demo1
-
-                    if args.play:
-                        return demo1.play(port, program, args.lcd_mode)
-                    demo1.run(
-                        port,
-                        program,
-                        expected,
-                        out,
-                        timed=args.timed,
-                        frame_clocks=args.mode == "demo1" and args.timed,
-                        frames=args.frames or demo1.TICS,
-                        lcd_mode=args.lcd_mode,
-                        lcd_speed=args.lcd_speed,
-                        hardware=hardware,
-                        ask_panel=args.ask_panel,
-                    )
-                else:
-                    import game
-
-                    game.run(
-                        port,
-                        program,
-                        expected,
-                        out,
-                        bars=image == "lcd-bars",
-                        hardware=hardware,
-                        ask_panel=args.ask_panel,
-                    )
-                return
+        baud = 500000 if transfer else 115200
+        stage("open_uart")
+        with serial_port(path, baud, timeout=1, write_timeout=1, exclusive=True) as port:
+            stage("transfer")
+            if transfer:
+                return transfer(port, hardware)
             if image in ("pixels", "tp1"):
                 import pixels
 
-                pixels.run(port, args.trials, tp1=image == "tp1", hardware=hardware)
-                return
+                return pixels.run(port, args.trials, tp1=image == "tp1", hardware=hardware)
             if image == "ddr3":
                 import ddr3
 
-                ddr3.run(port, args.trials, hardware=hardware)
-                return
+                return ddr3.run(port, args.trials, hardware=hardware)
             with results.Run(out, hardware) as run:
                 check_uart(port, image)
                 checks = ["uart"]
@@ -271,8 +280,6 @@ def run(args):
                     check_uart(port, image, extended=True)
                     checks.append("extended_uart_after_reopen")
                 run.publish({"mode": image, "uart": path, "baud": baud, "checks": checks})
-        if image == "lights" and args.mode == "all":
-            time.sleep(3)
 
 
 def parse_args(argv=None):

@@ -187,6 +187,8 @@ All seven receipts match the native final buffer SHA-256 prefix `0d12be0dfcb4`. 
 
 ## Read a new run
 
+Before programming, the loader checks the packaged bitstream, the guest and its inputs. DEMO1 uses [pinned images and native references](../../firmware/examples/doomgeneric/demo1-pins.json). Each FPGA write starts a private journal in `build/targets/<bitstream-target>/hardware/attempts/<attempt_id>.json`. A run receipt carries the same ID. A journal stuck at `running` indicates an incomplete attempt. Standalone playback records the start only.
+
 The [bring-up tool](../../tools/arty/bringup.py) checks the packaged `image.json` against both the bitstream and the route report before loading a copy named by its SHA-256. The manifest records the target, part, seed, per-clock constraints and routed estimates in MHz, netlist and boot memory hashes, and Git revision and dirty flag at packaging. A seed of `default` means no explicit nextpnr seed was supplied. The [packager](../../tools/arty/bitstream.py) records both the complete file hash for the loader and the configuration hash for hardware comparisons. The receipt also records the checkout at run time. In both records, `git_dirty` covers staged and unstaged tracked changes. Review `git_untracked` for additional source files. A UART-only upload to an already programmed FPGA leaves its hardware identity unknown.
 
 Each mode keeps `runs/<UTC>-<id>/result.json` and its frame files in the existing output directory. A successful run advances `latest`. The original `receipt.json` and frame paths follow it. The standalone DDR test keeps its `hardware-ddr3.json` alias. A failed hardware check records `failure.json` and leaves the previous result selected.
