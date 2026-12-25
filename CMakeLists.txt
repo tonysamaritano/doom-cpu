@@ -234,7 +234,7 @@ block()
     set(ddr_mhz 83.333333)
     set(ddr_xdc cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc)
     set(ddr_verify cmake/platforms/arty-a7/verify_ddr3.py)
-    set(game_clocks clk=${ddr_mhz} cpu_clk=${ARTY_GAME_MHZ} gfx_clk=${ARTY_GAME_GFX_MHZ})
+    set(game_clocks clk=${ddr_mhz} cpu_clk=${CACHED_CPU_MHZ} gfx_clk=${CACHED_GFX_MHZ})
     doom_cpu_add_xc7_bitstream(arty-a7-100t-lights arty-a7-lights-synth ${board} 100)
     doom_cpu_add_xc7_bitstream(arty-a7-100t arty-a7-synth ${board} ${ARTY_A7_CLOCK_MHZ})
     doom_cpu_add_xc7_bitstream(

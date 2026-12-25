@@ -24,18 +24,9 @@ doom_cpu_add_rtl_block(NAME arty_perf SOURCES "../../rtl/soc/arty_perf.v")
 doom_cpu_add_rtl_block(NAME arty_cached_system DEPENDS arty_game_soc arty_perf)
 doom_cpu_add_design(NAME arty_game_soc ROOT arty_cached_system TOP arty_game_soc HDL verilog-2005)
 set_property(GLOBAL PROPERTY DOOM_CPU_DESIGN.arty_game_soc.LAYOUT "${layout}")
-set(ARTY_GAME_BAUD 500000)
-set(ARTY_GAME_MHZ 65)
-# The simulator and the board share the divider from the 1 GHz PLL.
-set(ARTY_GAME_GFX_MHZ 25)
-math(EXPR gfx_remainder "1000 % ${ARTY_GAME_GFX_MHZ}")
-if(gfx_remainder)
-    message(FATAL_ERROR "The Arty graphics clock must divide 1000 MHz exactly")
-endif()
-math(EXPR ARTY_GAME_GFX_DIVIDE "1000 / ${ARTY_GAME_GFX_MHZ}")
-
-math(EXPR cpu_hz "${ARTY_GAME_MHZ} * 1000000")
-math(EXPR uart_divider "${cpu_hz} / ${ARTY_GAME_BAUD}")
+include("${CMAKE_CURRENT_LIST_DIR}/CachedTiming.cmake")
+math(EXPR cpu_hz "${CACHED_CPU_MHZ} * 1000000")
+math(EXPR uart_divider "(${cpu_hz} + ${CACHED_BAUD} / 2) / ${CACHED_BAUD}")
 function(_doom_cpu_game_model config reset_pc)
     doom_cpu_add_soc_hardware(
         arty-${config}

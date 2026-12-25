@@ -122,13 +122,15 @@ enum Clock
     memory = 4,
 };
 
-// Time units are 1/CPU_MHZ ns. At 65 MHz one period of this schedule has
+// Use the smallest integer time base for all three clocks. One repeat has
 // 39 CPU, 15 graphics and 50 memory edges. Preserve coincident rising edges.
 // Only rising edges clock logic here. A falling edge may share an eval
 // with the next domain unless the same clock must rise twice in a row.
 std::vector<unsigned> clock_schedule()
 {
-    constexpr unsigned c = 1000, g = GFX_DIVIDE * CPU_MHZ, m = 12 * CPU_MHZ;
+    constexpr unsigned ticks = std::lcm(std::lcm(CPU_MHZ, GFX_MHZ), 1000);
+    constexpr unsigned c = ticks / CPU_MHZ, g = ticks / GFX_MHZ;
+    constexpr unsigned m = (ticks / 1000) * MEMORY_PERIOD_NS;
     constexpr unsigned repeat = std::lcm(std::lcm(c, g), m);
     std::vector<unsigned> result;
     for (unsigned t = 0; t < repeat; ++t)

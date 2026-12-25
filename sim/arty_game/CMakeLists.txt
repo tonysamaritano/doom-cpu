@@ -15,15 +15,17 @@ string(
     "${ARTY_GAME_CPU}"
     ${design_DEFINES}
     ${design_PARAMETERS}
-    "GFX_DIVIDE=${ARTY_GAME_GFX_DIVIDE}"
+    "GFX_MHZ=${CACHED_GFX_MHZ}"
+    "MEMORY_PERIOD_NS=${CACHED_MEMORY_PERIOD_NS}"
 )
 target_compile_definitions(
     arty_game_sim
     PRIVATE
         "MODEL_CONFIG=\"${model_config}\""
         "SIMULATE_LCD=${simulate_lcd}"
-        "CPU_MHZ=${ARTY_GAME_MHZ}"
-        "GFX_DIVIDE=${ARTY_GAME_GFX_DIVIDE}"
+        "CPU_MHZ=${CACHED_CPU_MHZ}"
+        "GFX_MHZ=${CACHED_GFX_MHZ}"
+        "MEMORY_PERIOD_NS=${CACHED_MEMORY_PERIOD_NS}"
         "IMAGE_SIZE=${ARTY_GAME_IMAGE_SIZE}"
         "TP1_BASE=${tp1_base}"
         "GRAPHICS_BASE=${graphics_base}"
