@@ -128,4 +128,6 @@ IRQ is high while any enabled level is high outside reset. Masking and reading l
 
 The [input register](../../rtl/peripherals/input_levels/input_levels.v) samples each active-high pin independently through two flip-flops. A full-word read returns the synchronized levels from before the accepting edge. Writes and partial reads fault. Reset clears both stages and cancels outstanding replies.
 
-The [proof](../../tests/rtl/input_levels/input_levels_properties.svh) checks the digital transitions. Pins can settle on different cycles. Software must debounce each bit and can miss pulses between reads.
+The [proof](../../tests/rtl/input_levels/input_levels_properties.svh) checks the digital transitions. Starting with edge 1 after reset, a read accepted at COUNT `c` takes place on edge `c + 1` and sees pins from edge `c - 1`. A pin held from reset first reads high at COUNT 2. The [phase check](../../tests/rtl/input_levels/input_phase.sv) samples the timer and input register together.
+
+Pins can settle on different cycles. Software must debounce each bit and can miss pulses between reads.

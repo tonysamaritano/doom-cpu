@@ -903,10 +903,11 @@ void poll_equivalence(const rd::Profile &p, unsigned count, unsigned budget,
           "polling with IRQ enabled enters and returns from the DMA handler");
 }
 
-void input_register(rd::Window inputs)
+void input_register(rd::Window inputs, rd::Window timer)
 {
     rd::Profile p{};
     p.inputs = inputs;
+    p.timer = timer;
     p.spi = {0x100, 16};
     p.half_period = 1u << 28;
     rd::Bus bus(p, {});
@@ -922,22 +923,26 @@ void input_register(rd::Window inputs)
             if (width < 4)
                 check(!bus.load(base + offset, width), "partial input read");
         }
+    // Match input_phase.sv. Bit 8 is held from reset and the low byte
+    // identifies each rising edge. COUNT measures completed edges.
     bus.input_pins = [](uint64_t edge) -> uint32_t
     {
-        if (edge == 1)
-            return UINT32_MAX;
-        if (edge == (1ull << 32) + 2)
+        if (edge == (1ull << 32) + 9)
             return 0x155;
-        return 0;
+        return edge < 10 ? 0xffffff00u | (edge & 0xff) : 0u;
     };
-    for (uint32_t expected : {0u, 0u, 0x1ffu, 0u})
+    for (uint32_t count = 0; count < 10; ++count)
     {
+        const uint32_t expected = count < 2 ? 0 : 0x100 | (count - 1);
+        check(bus.load(timer.base, 4) == count && bus.load(base, 4) == expected,
+              "input phase relative to COUNT");
         bus.tick();
-        check(bus.load(base, 4) == expected, "input synchronizer delay");
     }
     check(bus.store(p.spi.base, 1, 0) && bus.store(p.spi.base, 1, 0) &&
               bus.load(base, 4) == 0x155,
           "input sampling across a blocking device and clock rollover");
+    bus.tick();
+    check(bus.load(base, 4) == 0, "one-edge input pulse did not end");
 }
 
 void timer_registers(rd::Window timer)
@@ -1299,7 +1304,7 @@ int main(int argc, char **argv)
     cpu_data_and_uart_input();
     if (p->timer.size)
     {
-        input_register(p->inputs);
+        input_register(p->inputs, p->timer);
         timer_registers(p->timer);
         uart_arrivals(p->timer);
         uart_batches(p->timer);
