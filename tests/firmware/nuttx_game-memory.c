@@ -39,7 +39,8 @@ static void exercise(unsigned src, unsigned dst, unsigned n)
         CHECK(memcmp(from, to, n) > 0);
     }
 
-    static const int values[] = {0, -1, 0x1c7, 0x42};
+    // Bit 8 must not leak into the low bit of the next byte in a word fill.
+    static const int values[] = {0, -1, 0x1c6, 0x42};
     int value = values[src - GUARD];
     for (unsigned i = 0; i < n; ++i)
         to[i] = 0xa5;
