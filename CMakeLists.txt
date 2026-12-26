@@ -329,6 +329,7 @@ doom_cpu_add_simulation(tx-mmio-arbiter-sim DESIGN tx_mmio_arbiter CONFIG defaul
 doom_cpu_add_simulation(tx-mmio-arbiter-next-cycle-sim DESIGN tx_mmio_arbiter CONFIG next-cycle)
 doom_cpu_add_simulation(uart-sim DESIGN uart CONFIG default)
 doom_cpu_add_simulation(uart-buffered-sim DESIGN uart CONFIG buffered)
+doom_cpu_add_simulation(uart-batched-sim DESIGN uart CONFIG batched)
 doom_cpu_add_simulation(irq-timer-sim DESIGN irq_timer CONFIG default)
 doom_cpu_add_simulation(pong-sim DESIGN pong CONFIG default)
 add_custom_target(pong)

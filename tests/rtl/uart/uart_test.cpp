@@ -14,6 +14,11 @@ constexpr unsigned depth = TEST_RX_DEPTH;
 #else
 constexpr unsigned depth = 1;
 #endif
+#ifdef TEST_RX_TRIGGER
+constexpr unsigned trigger = TEST_RX_TRIGGER;
+#else
+constexpr unsigned trigger = 1;
+#endif
 void check(bool ok, const char *msg)
 {
     if (!ok)
@@ -36,6 +41,8 @@ class Bench
         dut.eval();
         dut.clk = 1;
         dut.eval();
+        if (trigger == 1 || !dut.rx_available)
+            check(dut.rx_irq == dut.rx_available, "incorrect RX interrupt");
         wire.push_back(dut.tx);
     }
     void idle(int n)
@@ -211,6 +218,44 @@ int main(int argc, char **argv)
             b.bit((value >> i) & 1);
         b.bit(stop, period / 2 + 2);
     };
+    if (trigger > 1)
+    {
+        constexpr int timeout = 20 * period;
+        stop_sample(0x31, true);
+        b.tick();
+        check(b.dut.rx_available && !b.dut.rx_irq && b.bus(false, true) == 3,
+              "batching changed raw status or interrupted too early");
+        b.idle(timeout - 3);
+        check(!b.dut.rx_irq, "short timeout");
+        b.tick();
+        check(b.dut.rx_irq && b.bus(false, false) == 0x31,
+              "lone byte stranded");
+
+        // Arrive one clock before each timeout, until the threshold wins.
+        constexpr int sample = 9 * period + period / 2 + 3;
+        for (unsigned i = 0; i < trigger; ++i)
+        {
+            if (i)
+                b.idle(timeout - 1 - sample);
+            stop_sample(i, true);
+            check(!b.dut.rx_irq, "early interrupt during trickle");
+            b.tick();
+            check(b.dut.rx_irq == (i + 1 == trigger), "wrong RX threshold");
+        }
+        check(b.bus(false, false) == 0 && !b.dut.rx_irq, "partial drain");
+        b.idle(timeout - 3);
+        check(!b.dut.rx_irq, "early partial drain timeout");
+        b.tick();
+        check(b.dut.rx_irq, "partial drain stranded bytes");
+        for (unsigned i = 1; i < trigger; ++i)
+            check(b.dut.rx_irq && b.bus(false, false) == i, "late drain order");
+
+        b.frame(0x45);
+        b.idle(period);
+        b.reset();
+        b.idle(timeout);
+        check(!b.dut.rx_irq && !b.dut.rx_available, "timeout survived reset");
+    }
     b.frame(0x69);
     stop_sample(0x96, true);
     check(b.bus(false, false) == 0x69, "coincident read returns old byte");

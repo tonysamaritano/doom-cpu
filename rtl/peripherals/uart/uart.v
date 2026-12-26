@@ -1,10 +1,10 @@
 // Full-duplex 8N1. req_word selects DATA (0) or STATUS (1) after chip select.
 // CLKS_PER_BIT is the rounded clock/baud ratio, at least four clocks.
 module uart
-    #(parameter integer CLKS_PER_BIT = 16, RX_DEPTH = 1)
+    #(parameter integer CLKS_PER_BIT = 16, RX_DEPTH = 1, RX_TRIGGER = 1)
     (input wire clk, reset, rx,
      output wire tx,
-     output wire rx_available, tx_ready, rx_error,
+     output wire rx_available, rx_irq, tx_ready, rx_error,
      input wire req_valid, req_write, req_word,
      input wire [3 : 0] req_mask,
      input wire [31 : 0] req_data,
@@ -118,6 +118,31 @@ module uart
             level <= push ? level + 1'b1 : level - 1'b1;
     end
 
+    // Only the interrupt is batched. A poll or an active drain can read
+    // every byte immediately. Two quiet 8N1 frames release a short batch.
+    localparam integer QUIET = 20 * CLKS_PER_BIT;
+    localparam integer QUIET_BITS = $clog2(QUIET + 1);
+    reg [QUIET_BITS - 1 : 0] rx_wait;
+    generate
+        if (RX_TRIGGER == 1)
+        begin : immediate
+            assign rx_irq = rx_available;
+        end
+        else
+        begin : batched
+            always @(posedge clk)
+                if (reset)
+                    rx_wait <= 0;
+                else if (push)
+                    rx_wait <= QUIET[QUIET_BITS - 1 : 0];
+                else if (rx_wait != 0)
+                    rx_wait <= rx_wait - 1'b1;
+            assign rx_irq = rx_available &&
+                            (level >= RX_TRIGGER[LEVEL_BITS - 1 : 0] ||
+                             rx_wait == 0);
+        end
+    endgenerate
+
     // Keep the oldest byte in a register for the single-cycle MMIO reply.
     // The tail has one spare slot, so even a full simultaneous read and
     // write never depend on a memory's read-during-write behavior.
@@ -128,6 +153,10 @@ module uart
         if (RX_DEPTH < 1 || (RX_DEPTH & (RX_DEPTH - 1)) != 0)
         begin : invalid_depth
             unsupported_rx_depth invalid();
+        end
+        else if (RX_TRIGGER < 1 || RX_TRIGGER > RX_DEPTH)
+        begin : invalid_trigger
+            unsupported_rx_trigger invalid();
         end
         else if (RX_DEPTH == 1)
         begin : single
