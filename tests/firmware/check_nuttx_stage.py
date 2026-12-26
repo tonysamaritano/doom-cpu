@@ -210,6 +210,7 @@ def check_config(src):
         "CONFIG_BUILD_FLAT=y",
         "CONFIG_LIBC_ATOMIC_IRQ=y",
         "CONFIG_LIBC_UNAME_DISABLE_TIMESTAMP=y",
+        "CONFIG_LIBM_NONE=y",
     }
     if not required <= actual or "CONFIG_LIBC_ATOMIC_TOOLCHAIN=y" in actual:
         sys.exit(f"Incorrect RD32I Kconfig defaults. Missing {sorted(required - actual)}")

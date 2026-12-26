@@ -2,6 +2,8 @@
 
 Run `cmake --build --preset default --target check-nuttx` after configuring the root project. This stages and configures the release and compiles a guest ABI test. Kernel execution is still untested.
 
+The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
+
 - `nuttx-inputs` checks the [pinned downloads](Inputs.cmake) on every invocation. It reuses cached files offline and refuses a bad digest. The Kconfig commands import directly from the verified wheel with Python site packages disabled.
 - `nuttx-stage` extracts the [release pair](Release.cmake) under `build/targets/nuttx-arty-a7-100t-boot/`. Its `source.txt` points to the active source tree. A pin or patch change selects a separate tree. Port edits reuse it. Removed port files move to `retired-*` beside `src`. After an interruption, rerun the same command to finish the update. Unexpected changes stop the build.
 - `nuttx-configure` selects the cached console ISA and configures the real OS and Apps with the project LLVM. Unset shell overrides for compiler flags, include paths and library paths before running it. The release's own `mkversion` reads its archived `.version`. The boot profile excludes the build timestamp. `build.txt` points to the selected Ninja directory. Changes to the [configuration script](configure.py), port file list, Kconfig, defconfig or CMake inputs select a fresh configuration. Ordinary C and assembly edits keep the same one.
