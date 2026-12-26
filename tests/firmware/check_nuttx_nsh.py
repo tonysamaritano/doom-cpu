@@ -1,5 +1,6 @@
 """Exercise the release NuttShell through the simulated serial terminal."""
 
+from collections import Counter
 from pathlib import Path
 import sys
 
@@ -13,8 +14,12 @@ EOL = b"\r\n"
 LIMIT = 64  # LINE_MAX includes LF and NUL.
 
 
+def greeting(version):
+    return EOL + b"NuttShell (NSH) NuttX-" + version + EOL
+
+
 def session(version, marker):
-    transcript = bytearray(EOL + b"NuttShell (NSH) NuttX-" + version + EOL)
+    transcript = bytearray(greeting(version))
     turns = []
     handlers = ["rd32_serial_capture", "nsh_main", "nsh_session"]
 
@@ -116,8 +121,58 @@ def check(image, version, symbols, command):
     print(f"RTL {ticks} ticks over sleep, {overlap} arrivals during echo")
 
 
+def writers(image, version, symbols, command):
+    # Start from reset so PID 3 is a writer blocked on the full TX ring.
+    index = command.index("--stop-on-line") + 1
+    marker = command[index].encode()
+    command[index] += "\r"
+    start = b"help -v &"
+    stop = b"usleep 1000 ; kill 3"
+    wait = b"usleep 200000"
+    burst = b"\r".join([start] * 5 + [stop, wait, b"echo NSH-OK", b""])
+    turns = [
+        (b"nsh> ", burst),
+        (EOL + b"NSH-OK" + EOL + PROMPT, b"help -v\r"),
+        (PROMPT, b"echo " + marker + b"\r"),
+    ]
+
+    def output(data):
+        header = greeting(version.encode())
+        for pid in range(2, 7):
+            header += PROMPT + start + EOL + f"sh [{pid}:100]".encode() + EOL
+        header += PROMPT + stop + EOL
+        footer = PROMPT + b"echo " + marker + EOL + marker + EOL
+        require(data.startswith(header) and data.endswith(footer), "Bad shell startup or reply")
+        boundary = PROMPT + b"echo NSH-OK" + EOL + b"NSH-OK" + EOL + PROMPT + b"help -v" + EOL
+        mixed, _, report = data[len(header) : -len(footer)].partition(boundary)
+        require(
+            report.startswith(b"NSH command forms:") and b"Builtin Apps:" in report,
+            "No foreground help after kill",
+        )
+
+        # Writes from different tasks interleave, including the echoed input.
+        # All four survivors must print every line. Account for every byte
+        # using the foreground report and a single interrupted prefix.
+        complete = PROMPT + wait + EOL + 4 * report
+        extra = len(mixed) - len(complete)
+        require(0 < extra < len(report), "Expected a partially printed report")
+        require(Counter(mixed) == Counter(complete + report[:extra]), "Wrong concurrent output")
+        for line in report.splitlines(keepends=True):
+            require(mixed.count(line) >= 4, f"Missing help line {line!r}")
+        print(f"Four complete {len(report)}-byte reports plus {extra} bytes before termination")
+
+    calls = {"sh_main": 5, "cmd_kill": 1, "nxsched_release_tcb": 5, "cmd_echo": 2}
+    pcs = {symbols[name]: name for name in calls}
+    trace = dialog(image.with_stem(image.stem + "-writers"), command, pcs, turns, output, PROMPT)
+    if trace:
+        rows, _, _ = trace
+        counts = Counter(pcs[int(r["pc"])] for r in rows if r["event"] == "retire")
+        require(counts == calls, f"Unexpected writer lifetime events {counts}")
+
+
 if __name__ == "__main__":
-    _, version, base, size, objdump, path, *command = sys.argv[1:]
+    case, version, base, size, objdump, path, *command = sys.argv[1:]
     image = Path(path)
     symbols = check_image(objdump, image, int(base, 0), int(size, 0))
-    check(image, version, symbols, command)
+    tests = {"nsh": check, "nsh-writers": writers}
+    tests[case](image, version, symbols, command)

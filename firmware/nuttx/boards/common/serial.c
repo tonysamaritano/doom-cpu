@@ -2,6 +2,7 @@
 #include <limits.h>
 #include <nuttx/arch.h>
 #include <nuttx/irq.h>
+#include <nuttx/mutex.h>
 #include <nuttx/serial/serial.h>
 #include <rd32_soc.h>
 #include <sys/ioctl.h>
@@ -237,3 +238,24 @@ int rd32_serial_register(void)
         uart_recvchars(&console);
     return result;
 }
+
+#ifdef CONFIG_SIG_DEFAULT
+// A terminating signal can interrupt uart_writev with the TX ring locked,
+// including while the writer sleeps on a full ring. Resume any pending
+// transfer and release only locks owned by the exiting task.
+void __real__exit(int status) __attribute__((noreturn));
+
+void __wrap__exit(int status)
+{
+    if (nxmutex_is_hold(&console.xmit.lock))
+    {
+        if (console.xmit.head != console.xmit.tail)
+            txint(&console, true);
+        nxmutex_unlock(&console.xmit.lock);
+    }
+    // A reader can hold RX while echo waits for the transmitter.
+    if (nxmutex_is_hold(&console.recv.lock))
+        nxmutex_unlock(&console.recv.lock);
+    __real__exit(status);
+}
+#endif

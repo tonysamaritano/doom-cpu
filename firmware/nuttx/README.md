@@ -20,11 +20,15 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 ## NuttShell
 
-Build `nuttx-nsh` for a flat image with the release's `nsh_main` as the initial task. Run `cmake --build --preset default --target check-nuttx-nsh` to drive the [same dialog](../../tests/firmware/check_nuttx_nsh.py) on the interpreter and the cached RTL console. The RTL run uploads `build/targets/nuttx-nsh/nuttx-nsh.bin` through the [simulated ROM](../../docs/results/nuttx.md#nuttshell).
+Build `nuttx-nsh` for a flat image with the release's `nsh_main` as the initial task. Run `cmake --build --preset default --target check-nuttx-nsh check-nuttx-nsh-writers` for [interactive commands and termination during output](../../tests/firmware/check_nuttx_nsh.py) on the interpreter and cached RTL. Both RTL runs upload `build/targets/nuttx-nsh/nuttx-nsh.bin` through the [simulated ROM](../../docs/results/nuttx.md#nuttshell).
 
 The [shell profile](boards/arty-a7-100t/configs/boot/nsh.config) uses the serial console below. Wait for `nsh> ` before typing. Use `help` to list commands, `uname -srm` to check the release and `dmesg` to read the RAM log. The terminal echoes input. Readline handles erase and backspace. The [line adapter](apps/console_line.c) rejects the entire command if it cannot fit with its newline and terminator. It builds under the release's `apps/external` hook and links only into the shell.
 
-Run `sleep 30 &` to start a background task. If the shell prints `sh [2:100]`, the PID is 2 and the priority is 100. Use that PID in `kill -0 2` to check the task, then `kill 2` to stop it. Use `echo $?` immediately after a command to see its status. **Keep the printed PID.** In this release a foreground command can replace `$!` with the shell's own PID.
+Run `sleep 30 &` to start a background task. If the shell prints `sh [2:100]`, the PID is 2 and the priority is 100. Use that PID in `kill -0 2` to check the task, then `kill 2` to stop it. Use `echo $?` immediately after a command to see its status. Each command accepts seven words including its name. End a background command with `&`. Separate commands on one line with `;`.
+
+**Keep the printed PID.** A foreground command can replace `$!` with the shell's own PID. Then `kill $!` has the same effect as `kill 1`. You lose the prompt until reset. Prefer normal completion when possible. A killed task can [leave heap allocated](../../docs/results/nuttx.md#nuttshell).
+
+NuttX can deliver a terminating signal while a writer sleeps on a full TX ring. The shell image [wraps `_exit`](boards/common/serial.c) to resume pending output and release the console's TX and RX mutexes if the exiting task owns them. This covers the serial rings only. Other resources still depend on the task's own cleanup.
 
 Build all NuttX code with the [port flags](arch/rd32i/src/cmake/platform.cmake). Plain `char` is unsigned throughout the OS and Apps so the release's readline can promote `0xff` to `int` without confusing it with EOF. The bare-metal compiler default remains signed.
 

@@ -111,14 +111,12 @@ add_custom_target(
     DEPENDS nuttx-configure
     VERBATIM
 )
-function(
-    nuttx_sim_test
-    name
-    marker
-    image
-    steps
-    cycles
-)
+function(nuttx_sim_test name marker steps cycles)
+    cmake_parse_arguments(PARSE_ARGV 4 test "" "IMAGE" "")
+    if(NOT test_IMAGE)
+        set(test_IMAGE "${name}")
+    endif()
+    get_target_property(image nuttx-${test_IMAGE} DOOM_CPU_FIRMWARE_ROM)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
     if(name STREQUAL "fault")
         set(checker halt)
@@ -160,7 +158,7 @@ function(
             ${check_output} "${CMAKE_COMMAND}" -E chdir "${sim_dir}/arty-game-rom"
             "${sim_dir}/arty-console-sim/app/arty_game_sim" --console "${image}" --stop-on-line
             "${marker}" --cycles ${cycles}
-        DEPENDS nuttx-${name} rd32-interpreter arty-console-sim arty-game-rom
+        DEPENDS nuttx-${test_IMAGE} rd32-interpreter arty-console-sim arty-game-rom
         VERBATIM
     )
     add_dependencies(check-nuttx check-nuttx-${name})
@@ -173,8 +171,7 @@ function(nuttx_guest_test name library marker)
         SOURCES "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_${name}.S"
         LIBRARIES nuttx-${library} ${ARGN}
     )
-    get_target_property(image nuttx-${name} DOOM_CPU_FIRMWARE_ROM)
-    nuttx_sim_test("${name}" "${marker}" "${image}" 2000000 5000000)
+    nuttx_sim_test("${name}" "${marker}" 2000000 5000000)
 endfunction()
 set(report_ok CONSOLE UART_TX ASM_INCLUDES "${PROJECT_SOURCE_DIR}/tests/firmware/report_ok.inc")
 nuttx_guest_test(uart board UARTOK)
@@ -271,7 +268,8 @@ function(
     )
     add_custom_target(${target} DEPENDS "${output}/${target}.bin")
     add_dependencies(${target} ${inputs})
-    nuttx_sim_test("${name}" "${marker}" "${output}/${target}.bin" ${steps} ${cycles})
+    set_property(TARGET ${target} PROPERTY DOOM_CPU_FIRMWARE_ROM "${output}/${target}.bin")
+    nuttx_sim_test("${name}" "${marker}" ${steps} ${cycles})
 endfunction()
 function(nuttx_kernel_test name suffix)
     nuttx_kernel_object("${name}" "${suffix}")
@@ -348,7 +346,19 @@ nuttx_serial_test(serial-errors)
 nuttx_serial_test(serial-ring)
 # Keep the last response on the wire long enough for readline to queue
 # the next prompt and its VT100 erase sequence before the stop byte.
-nuttx_kernel_image(nsh nsh 12000000 210000000 NSH-session-complete APPS_INIT --wrap=readline_fd)
+set(nsh_marker NSH-session-complete)
+nuttx_kernel_image(
+    nsh
+    nsh
+    12000000
+    210000000
+    "${nsh_marker}"
+    APPS_INIT
+    --wrap=readline_fd
+    --wrap=_exit
+)
+# Waiting 200 ms for surviving writers costs 13M steps at idle.
+nuttx_sim_test(nsh-writers "${nsh_marker}" 22000000 210000000 IMAGE nsh)
 nuttx_kernel_object(serial-load "-serial")
 nuttx_kernel_image(serial-load serial-load 85000000 360000000 OK KERNEL)
 nuttx_kernel_object(serial-deadline "-serial")

@@ -12,13 +12,17 @@ The [NuttX port](../../firmware/nuttx/README.md#nuttshell) now builds the kernel
 |---|---|
 | `system/nsh/nsh_main.c` | `205c97e0f9ed94182635b94887bfe2ad1ac3825f41b2368ca3429f3ee78e2e16` |
 | `system/nsh/sh_main.c` | `fa3ed7217c6e53d2006d102a450a8c749f8cf33f090556c848f2dcea2ef8547f` |
-| Guest, 123,568 bytes | `fd87f9b80f03962f890699cb5584b1bef5854a9d25681c5f5fd1466d2799cb3f` |
+| Guest, 123,796 bytes | `b807f7e53ec036901a3a2cdc77d57a91bb44c1d8c1db0e2af4a9eed1a56ec990` |
 
-Both models matched all 1,371 terminal bytes for 656 bytes of input. The interpreter took 4,129,863 steps from DDR. Cached RTL took 169,350,456 CPU clocks including the ROM upload. Of the 80 bytes sent at handoff, the first waited 29,956 clocks for service against an 81,900-clock limit. Peak RX occupancy was 24 of 64. During a long echo the receiver accepted all 39 bytes of the next three commands.
+The serial exit handler added 228 bytes and changed code placement. Both models matched all 1,371 terminal bytes for 656 bytes of input. The interpreter took 4,129,863 steps from DDR. Cached RTL took 169,486,242 CPU clocks including the ROM upload. Of the 80 bytes sent at handoff, the first waited 29,950 clocks for service against an 81,900-clock limit. Peak RX occupancy was 24 of 64. During a long echo the receiver accepted all 39 bytes of the next three commands.
 
-The [test](../../tests/firmware/check_nuttx_nsh.py) started `sleep 4 &`, checked that the child existed and terminated it. In RTL the scheduler released its task control block 373,727 clocks after entry to `cmd_sleep`. A second probe reported no such task and status 1. The next successful command restored status 0.
+The [test](../../tests/firmware/check_nuttx_nsh.py) started `sleep 4 &`, checked that the child existed and terminated it. In RTL the scheduler released its task control block 362,845 clocks after entry to `cmd_sleep`. A second probe reported no such task and status 1. The next successful command restored status 0.
 
 The shell accepted 62 characters, rejected longer lines through Enter and stayed usable after `0xff` alone, inside an argument and after a full fragment. The test stops halfway through the last LF stop bit with the next prompt and erase sequence queued. It does not measure interactive response on a board.
+
+`check-nuttx-nsh-writers` killed the second of five concurrent `help -v` tasks. At `9569283` this stranded the TX mutex and neither model regained the prompt. With the exit handler, four full 344-byte reports arrived and the shell answered both `echo` and `help -v`. The interrupted writer emitted 186 bytes on the interpreter and 265 on cached RTL. The runs took 16,267,938 steps and 179,570,557 clocks respectively.
+
+An interpreter probe replaced `uptime` with a reading of `mallinfo().uordblks` at the prompt. Killing 40 background sleepers left 17,920 bytes allocated, 448 per task. In a control with 40 background echoes that finished normally, heap usage returned to the starting value of 10,220 bytes.
 
 ## Semaphore handoff
 
