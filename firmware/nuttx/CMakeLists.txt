@@ -108,7 +108,7 @@ function(nuttx_sim_test name marker image cycles)
         set(checker halt)
     elseif(name STREQUAL "registers")
         set(checker registers)
-    elseif(name MATCHES "^boot(-panic|-fault)?$")
+    elseif(name MATCHES "^boot(-|$)")
         set(checker boot)
         set(steps 4000000)
         set(check_args
@@ -193,10 +193,18 @@ function(nuttx_kernel_object name suffix)
     set_property(TARGET ${target}-object PROPERTY NUTTX_ARCHIVES "${libraries}")
 endfunction()
 function(nuttx_kernel_image name source cycles marker)
+    cmake_parse_arguments(PARSE_ARGV 4 test "" "APPLICATION" "")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
     file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
     get_target_property(libraries nuttx-${source}-object NUTTX_ARCHIVES)
+    set(objects "${PROJECT_BINARY_DIR}/targets/nuttx-${source}/test.o")
+    set(inputs nuttx-${source}-object)
+    if(test_APPLICATION)
+        nuttx_kernel_object("${test_APPLICATION}" "")
+        list(APPEND objects "${PROJECT_BINARY_DIR}/targets/nuttx-${test_APPLICATION}/test.o")
+        list(APPEND inputs nuttx-${test_APPLICATION}-object)
+    endif()
     set(flags "")
     if(source STREQUAL "boot")
         list(APPEND libraries "${rd32i_builtins_archive}")
@@ -210,11 +218,11 @@ function(nuttx_kernel_image name source cycles marker)
         "${target}"
         "${output}"
         "${boot_script}"
-        INPUTS "${PROJECT_BINARY_DIR}/targets/nuttx-${source}/test.o" ${libraries}
-        OPTIONS ${boot_flags} --gc-sections ${flags} ${ARGN}
+        INPUTS ${objects} ${libraries}
+        OPTIONS ${boot_flags} --gc-sections ${flags} ${test_UNPARSED_ARGUMENTS}
     )
     add_custom_target(${target} DEPENDS "${output}/${target}.bin")
-    add_dependencies(${target} nuttx-${source}-object)
+    add_dependencies(${target} ${inputs})
     nuttx_sim_test("${name}" "${marker}" "${output}/${target}.bin" ${cycles})
 endfunction()
 function(nuttx_kernel_test name suffix)
@@ -258,8 +266,10 @@ function(nuttx_boot_test name startup task)
         OK
         "--defsym=boot_action=${startup}"
         "--defsym=task_action=${task}"
+        ${ARGN}
     )
 endfunction()
 nuttx_boot_test(boot boot_continue awake)
 nuttx_boot_test(boot-panic boot_panic awake)
 nuttx_boot_test(boot-fault boot_continue bad_load)
+nuttx_boot_test(boot-signals boot_continue test_signals APPLICATION boot-signals)

@@ -61,11 +61,13 @@ def check_uart(name, version, output, symbols):
         require(0 < int(used, 16) < symbols[f"__{key}_size"], f"Invalid {key} depth")
 
     banner = ["AppBringUp", f"NuttX {version}"]
-    if name == "boot":
-        require(lines[:-2] == [*banner, "Awake"], "Unexpected kernel output")
+    success = {"boot": "Awake", "boot-signals": "Signals delivered"}
+    if name in success:
+        require(lines[:-2] == [*banner, success[name]], "Unexpected kernel output")
         return
 
     # A bare OK must never count as a successful panic test.
+    require(name in ("boot-panic", "boot-fault"), "Unknown kernel test")
     require(lines[-4:-2] == ["", "PANIC"], "Missing fatal notifier")
     fault = name == "boot-fault"
     if fault:

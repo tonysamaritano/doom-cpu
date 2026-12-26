@@ -6,7 +6,9 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 
 Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The interpreter starts in DDR. The cached RTL receives the flat image over UART through the ROM loader. The [boot test](../../tests/firmware/nuttx_boot.c) registers a panic notifier on the board initialization thread. The first application writes the release to stdout, sleeps and checks that the kernel clock advanced. The boot profile routes console output through SYSLOG. It has no console input yet.
 
-`check-nuttx-boot-panic` raises a kernel panic during board initialization. `check-nuttx-boot-fault` faults in the application after it wakes. The [host check](../../tests/firmware/check_nuttx_boot.py) verifies the ELF and loader bounds, then checks the complete UART transcript. The final `OK` line stops the simulator. Only the normal run may pass without a register dump, and all runs must preserve both stack guards.
+`check-nuttx-boot-panic` raises a kernel panic during board initialization. `check-nuttx-boot-fault` faults in the application after it wakes. The [host check](../../tests/firmware/check_nuttx_boot.py) verifies the ELF and loader bounds, then checks the complete UART transcript. The final `OK` line stops the simulator. Both fault tests require a register dump. Every run must preserve both stack guards.
+
+`check-nuttx-boot-signals` [sends two signals between tasks](../../tests/firmware/nuttx_boot-signals.c). A higher-priority sender preempts the first handler to send the second signal. NuttX queues it until the first handler returns. The test checks delivery order, the masks inside both handlers and restoration of the original mask and `errno`.
 
 ## Component tests
 
