@@ -38,6 +38,31 @@ add_custom_target(
     DEPENDS nuttx-stage clang llvm-archive-tools lld llvm-objcopy llvm-objdump
     VERBATIM
 )
+set(board_archive "${boot_work}/libboard.a")
+add_custom_target(
+    ${core}-nuttx-board
+    COMMAND
+        "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/build.py" "${boot_work}"
+        "${CMAKE_COMMAND}" "${kconfig_bin}" board boards/libboard.a
+    BYPRODUCTS "${board_archive}"
+    DEPENDS nuttx-configure
+    VERBATIM
+)
+set_target_properties(
+    ${core}-nuttx-board
+    PROPERTIES DOOM_CPU_ARCHIVE "${board_archive}" DOOM_CPU_C_OPTIONS ""
+)
+doom_cpu_add_firmware_image(
+    nuttx-delay
+    PROFILE ${profile}
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_delay.S"
+    ASM_INCLUDES "${PROJECT_SOURCE_DIR}/tests/firmware/report_ok.inc"
+    LIBRARIES nuttx-board
+)
+get_target_property(delay_image nuttx-delay DOOM_CPU_FIRMWARE_ROM)
+set(sim_dir "${PROJECT_BINARY_DIR}/targets")
 # The root check-project runs every registered CTest. Keep downloads opt-in.
 add_custom_target(
     check-nuttx
@@ -51,6 +76,13 @@ add_custom_target(
     COMMAND
         "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_abi.py"
         "${boot_work}"
-    DEPENDS nuttx-configure
+    COMMAND
+        rd32-interpreter --profile "${profile}" --max-steps 2000000 --stop-on-line OK
+        "${delay_image}"
+    COMMAND
+        "${CMAKE_COMMAND}" -E chdir "${sim_dir}/arty-game-rom"
+        "${sim_dir}/arty-console-sim/app/arty_game_sim" --console "${delay_image}" --stop-on-line OK
+        --cycles 5000000
+    DEPENDS nuttx-delay rd32-interpreter arty-console-sim arty-game-rom
     VERBATIM
 )

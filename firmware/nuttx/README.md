@@ -1,6 +1,6 @@
 # RD32I console port
 
-Run `cmake --build --preset default --target check-nuttx` after configuring the root project. This stages and configures the release and compiles a guest ABI test. Kernel execution is still untested.
+Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI, then runs a [delay test](../../tests/firmware/nuttx_delay.S) against the NuttX board archive on the interpreter and cached RTL. Kernel execution is still untested.
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
 
