@@ -116,3 +116,8 @@ function(_doom_cpu_console_model config)
 endfunction()
 _doom_cpu_console_model(console)
 _doom_cpu_console_model(console-lcd)
+# The functional runner enters the headless application after boot.
+get_property(rate GLOBAL PROPERTY DOOM_CPU_SOC.arty-console.UART0_BAUD)
+math(EXPR clocks_per_bit "(${cpu_hz} + ${rate} / 2) / ${rate}")
+set_property(GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console.UART0_CLKS_PER_BIT "${clocks_per_bit}")
+set_property(GLOBAL PROPERTY DOOM_CPU_INTERPRETER_CONSOLE rd32imd-console)

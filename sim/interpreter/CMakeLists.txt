@@ -1,6 +1,10 @@
 # Emit only machine composition. CPU and MMIO semantics are independently
 # implemented so the RTL remains a useful differential oracle.
 get_property(names GLOBAL PROPERTY DOOM_CPU_SOC_PROFILES)
+get_property(console GLOBAL PROPERTY DOOM_CPU_INTERPRETER_CONSOLE)
+if(console)
+    list(APPEND names "${console}")
+endif()
 set(entries "")
 set(supported_profiles "")
 get_property(extensions GLOBAL PROPERTY DOOM_CPU_CORE_EXTENSIONS)
@@ -17,13 +21,16 @@ foreach(extension IN LISTS extensions)
 endforeach()
 foreach(name IN LISTS names)
     set(key "DOOM_CPU_SOC.${name}")
-    get_property(design GLOBAL PROPERTY "${key}.DESIGN")
-    if(NOT design STREQUAL "risc_doom_soc")
+    get_property(hardware GLOBAL PROPERTY "${key}.HARDWARE")
+    get_property(design GLOBAL PROPERTY "DOOM_CPU_SOC.${hardware}.DESIGN")
+    if(NOT design STREQUAL "risc_doom_soc" AND NOT name STREQUAL console)
         continue()
     endif()
     get_property(core GLOBAL PROPERTY "${key}.CORE")
     get_property(rtl_only GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.RTL_ONLY")
-    if(rtl_only)
+    # A distinct application view shares its derived core's ISA without
+    # advertising that core's RTL timing configuration as a machine.
+    if(rtl_only AND name STREQUAL hardware)
         continue()
     endif()
     get_property(enabled GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.EXTENSIONS")
@@ -31,8 +38,12 @@ foreach(name IN LISTS names)
     set(unknown_extensions "${enabled}")
     list(REMOVE_ITEM unknown_extensions ${supported_extensions})
     get_property(timing_defines GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.MICROARCH_DEFINES")
-    doom_cpu_resolve_design(risc_doom_soc "${name}" rtl)
+    get_property(config GLOBAL PROPERTY "DOOM_CPU_SOC.${hardware}.CONFIG")
+    doom_cpu_resolve_design("${design}" "${config}" rtl)
     set(unknown_defines "${rtl_DEFINES}")
+    if(name STREQUAL console)
+        list(REMOVE_ITEM unknown_defines CACHED_CONSOLE)
+    endif()
     list(REMOVE_ITEM unknown_defines ${supported_defines} ${timing_defines})
     if(unknown_extensions OR unknown_defines OR core_parameters)
         continue()
@@ -44,8 +55,16 @@ foreach(name IN LISTS names)
         string(APPEND flags "flags.${field} = true; ")
     endforeach()
     get_property(instances GLOBAL PROPERTY "${key}.INSTANCES")
-    # Only advertise machines whose complete configuration we can execute.
+    # Local machines expose all devices. The console application uses a
+    # separate CPU data window and graphics RAM. PERF is RTL-only.
     set(unknown "${instances}")
+    set(ram SRAM0)
+    set(extra "")
+    if(name STREQUAL console)
+        set(ram GRAPHICS)
+        set(extra SRAM0 SCRATCH IRQ_TIMER)
+        list(REMOVE_ITEM unknown graphics scratch irq_timer perf)
+    endif()
     list(
         REMOVE_ITEM unknown
         rom0
@@ -85,7 +104,7 @@ foreach(name IN LISTS names)
     foreach(
         id
         IN
-        ITEMS ROM0 SRAM0 UART0 SPI0 DMA0 ${texel_id}
+        ITEMS ROM0 ${ram} UART0 SPI0 DMA0 ${texel_id} ${extra}
     )
         get_property(base GLOBAL PROPERTY "${key}.WINDOW.${id}.BASE")
         get_property(size GLOBAL PROPERTY "${key}.WINDOW.${id}.SIZE")
@@ -98,7 +117,7 @@ foreach(name IN LISTS names)
             set(base 0)
             set(size 0)
         endif()
-        string(APPEND windows "{${base}u,${size}u},")
+        list(APPEND windows "{${base}u,${size}u}")
     endforeach()
     if(NOT windows)
         continue()
@@ -118,19 +137,26 @@ foreach(name IN LISTS names)
         set(half 0)
     endif()
     list(APPEND supported_profiles "${name}")
+    # Profile places the serial divisors before its optional windows.
+    list(INSERT windows 6 "${baud}" "${half}")
+    list(JOIN windows "," fields)
     string(
         APPEND entries
-        "{\"${name}\",[]{ Features flags{}; ${flags}return flags; }(),${windows}${baud},${half}},\n"
+        "{\"${name}\",[]{ Features flags{}; ${flags}return flags; }(),${fields}},\n"
     )
 endforeach()
 configure_file(profiles.h.in profiles.h @ONLY)
 
 add_library(rd32-machine STATIC cpu.cpp bus.cpp instruction.cpp texel_v1.cpp)
+get_property(timer_dirs GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.irq_timer.INCLUDE_DIRS)
 target_compile_features(rd32-machine PUBLIC cxx_std_20)
 target_include_directories(
     rd32-machine
     PUBLIC . "${CMAKE_CURRENT_BINARY_DIR}"
-    PRIVATE "${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}" "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
+    PRIVATE
+        "${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}"
+        "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
+        ${timer_dirs}
 )
 target_link_libraries(rd32-machine PRIVATE rd32-sim-io)
 target_compile_options(rd32-machine PRIVATE "$<$<CONFIG:>:-O3>")

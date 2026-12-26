@@ -30,6 +30,7 @@ struct Profile
     uint32_t clocks_per_bit, half_period;
     // Optional CPU-only RAM. DMA and texel engines still use ram exclusively.
     Window data{}, scratch{};
+    Window timer{};
 };
 
 class Bus
@@ -69,16 +70,7 @@ class Bus
                                       uint32_t value)
     {
         auto *bytes = cpu_ram(address);
-        const bool in_texel = !bytes && profile.texel.contains(address);
-        if (in_texel)
-        {
-            if (!store_texel(address - profile.texel.base, width, value))
-                return false;
-        }
-        else if (!bytes && !profile.rom.contains(address) &&
-                 !profile.uart.contains(address) &&
-                 !profile.spi.contains(address) &&
-                 !profile.dma.contains(address))
+        if (!bytes && !store_device(address, width, value))
             return false;
         if (address < watch_end && uint64_t{address} + width > watch_begin)
         {
@@ -90,13 +82,11 @@ class Bus
             for (unsigned i = 0; i < width; ++i)
                 bytes[i] = value >> (8 * i);
         }
-        else if (!in_texel)
-            store_device(address, width, value);
         return true;
     }
     void tick()
     {
-        if (spi_end || uart_end || status == Busy)
+        if (spi_end || uart_end || status == Busy || profile.timer.size)
             advance_devices(now + 1);
     }
     void begin_cpu_step()
@@ -113,7 +103,8 @@ class Bus
     }
     bool interrupt_pending() const
     {
-        return status == Done || status == Error;
+        return status == Done || status == Error ||
+               (timer_due && (irq_enable & 1));
     }
     uint64_t skip_poll(uint32_t address, uint32_t expected, uint64_t budget);
     bool yield_requested = false;
@@ -164,7 +155,7 @@ class Bus
         return load_bytes(ram.data() + (address - profile.ram.base), width);
     }
     std::optional<uint32_t> load_device(uint32_t address, unsigned width);
-    void store_device(uint32_t address, unsigned width, uint32_t value);
+    bool store_device(uint32_t address, unsigned width, uint32_t value);
     bool store_texel(uint32_t offset, unsigned width, uint32_t value);
     struct TexelRegisters;
     bool draw_texels(const TexelRegisters &command, bool column,
@@ -194,6 +185,9 @@ class Bus
     std::vector<uint8_t> ram, data_ram, scratch_ram;
     SpiLcd *lcd;
     uint64_t now = 0, spi_end = 0, uart_end = 0;
+    uint64_t deadline = UINT64_MAX;
+    uint32_t staged = UINT32_MAX, irq_enable = 0;
+    bool timer_due = false;
     uint8_t spi_control = 0, spi_byte = 0, uart_byte = 0;
     int queued_uart = -1;
     enum DmaStatus : uint32_t

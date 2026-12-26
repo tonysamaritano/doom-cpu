@@ -17,16 +17,18 @@ build/targets/rd32-interpreter/rd32-interpreter --profile rd32i-base \
   --stop-on-line 'Hello, world!' build/targets/hello-world-c/hello-world-c.bin
 ```
 
-`--profile` picks the memory map, devices and instructions. Text sent to the UART appears on stdout. Profiles are declared in [RiscDoomSoc.cmake](../../cmake/designs/RiscDoomSoc.cmake). The interpreter accepts only profiles with local memory.
+`--profile` picks the memory map, devices and instructions. Text sent to the UART appears on stdout. See the [local profiles](../../cmake/designs/RiscDoomSoc.cmake) and the [console application](../../cmake/designs/ArtyGameSoc.cmake).
 
 ## Cached console
 
-Run the [timer guest](../../tests/firmware/arty_console_timer.S) through the existing UART loader on the cached BTB core. Both simulations check precise access faults, masked delivery and interrupt return during DDR traffic.
+Run the same [timer guest](../../tests/firmware/arty_console_timer.S) in the interpreter and both cached RTL models. All three check precise access faults, masked delivery and interrupt return during memory traffic.
 
 ```sh
-cmake --build --preset default --target arty-console-sim arty-console-lcd-sim arty-console-timer
-ctest --preset default -R '^arty_console(_lcd)?\.timer$' --no-tests=error
+cmake --build --preset default --target rd32-interpreter arty-console-sim arty-console-lcd-sim arty-console-timer
+ctest --preset default -R '^arty_console(_lcd)?\.(timer|functional)$' --no-tests=error
 ```
+
+The interpreter starts `--profile rd32imd-console` at the application entry point. It models the code and data windows, scratch, TP1 graphics memory, UART and timer. COUNT advances once per CPU step plus blocking serial waits. Use the RTL models for the boot loader, caches, performance counters, LCD and cycle measurements.
 
 To run another DDR guest, link it for `rd32imd-console` or `rd32imd-console-lcd` and substitute its binary and success line below.
 

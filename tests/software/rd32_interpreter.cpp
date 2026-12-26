@@ -76,7 +76,8 @@ bool unmapped(const rd::Profile &p, uint32_t address)
     return !p.rom.contains(address) && !p.ram.contains(address) &&
            !p.data.contains(address) && !p.uart.contains(address) &&
            !p.spi.contains(address) && !p.dma.contains(address) &&
-           !p.texel.contains(address);
+           !p.texel.contains(address) && !p.scratch.contains(address) &&
+           !p.timer.contains(address);
 }
 
 void arithmetic(const rd::Profile &p)
@@ -902,6 +903,110 @@ void poll_equivalence(const rd::Profile &p, unsigned count, unsigned budget,
           "polling with IRQ enabled enters and returns from the DMA handler");
 }
 
+void timer_registers(rd::Window timer)
+{
+    rd::Profile p{};
+    p.timer = timer;
+    p.rom = {0, 8};
+    p.spi = {0x100, 16};
+    p.half_period = 1u << 28; // One blocked byte advances exactly 2^32 ticks.
+    const auto t = timer.base;
+    rd::Bus bus(p, {0x0f, 0x2013}); // jal r0, 0 and tret
+    rd::Cpu cpu(0);
+    cpu.csr[rd::Cpu::TrapVector] = 4;
+    cpu.csr[rd::Cpu::InterruptEnable] = 1;
+    check(bus.load(t, 4) == 0 && bus.load(t + 4, 4) == 0 &&
+              bus.load(t + 16, 4) == 0 && bus.load(t + 20, 4) == 0,
+          "timer reset");
+    bus.watch_begin = t;
+    bus.watch_end = t + timer.size;
+    check(!bus.store(t, 4, 1) && !bus.store(t + 12, 2, 1) &&
+              !bus.store(t + 24, 4, 1) && !bus.watch_hit && !bus.load(t, 1) &&
+              !bus.load(t + 12, 4),
+          "illegal timer accesses");
+    bus.watch_end = 0;
+    check(bus.store(t + 8, 4, 5) && bus.store(t + 12, 4, 0) &&
+              bus.store(t + 8, 4, 0),
+          "timer stage and commit");
+    check(cpu.run(bus, 5) == 5 && bus.load(t, 4) == 5 &&
+              bus.load(t + 16, 4) == 0,
+          "idle clock or uncommitted low half changed the deadline");
+    cpu.step(bus);
+    check(bus.load(t + 16, 4) == 1 && !bus.interrupt_pending() &&
+              bus.store(t + 20, 4, UINT32_MAX) && bus.load(t + 20, 4) == 15 &&
+              bus.interrupt_pending(),
+          "raw pending and masked delivery");
+    cpu.step(bus);
+    check(cpu.active && cpu.pc == 4 && cpu.csr[rd::Cpu::TrapPc] == 0 &&
+              cpu.csr[rd::Cpu::TrapCause] == 0x8000000bu,
+          "idle spin loop did not take the timer interrupt");
+    check(bus.store(t + 12, 4, 1) && !bus.interrupt_pending(),
+          "high half acknowledges old interrupt");
+    cpu.step(bus);
+    check(!cpu.active && cpu.pc == 0 && !bus.interrupt_pending(),
+          "high deadline truncated on return");
+    check(bus.store(p.spi.base, 1, 0) && bus.store(p.spi.base, 1, 0) &&
+              bus.load(t, 4) == 8 && bus.load(t + 4, 4) == 1 &&
+              bus.interrupt_pending(),
+          "deadline across blocking I/O and COUNT rollover");
+    check(bus.store(t + 12, 4, 0) && !bus.interrupt_pending(),
+          "past deadline fires only on the next tick");
+    cpu.step(bus);
+    check(cpu.active && bus.interrupt_pending(), "past deadline lost");
+}
+
+void timer_poll_equivalence(rd::Window timer)
+{
+    // The console has no DMA. Combine devices to exercise the fast path
+    // with a deadline on each load and branch in a long BUSY stretch.
+    rd::Profile p{};
+    p.timer = timer;
+    p.rom = {0, 16};
+    p.ram = {0x100, 32};
+    p.dma = {0x200, 32};
+    p.spi = {0x300, 16};
+    p.half_period = 1;
+    const std::vector<uint32_t> image = {
+        imm(9, 2, 12, 1, 4), // lw r1, 12(r4)
+        split(13, 0, -2),    // beq r1, r2, -4
+        0x0f,                // jal r0, 0
+        0x2013               // tret
+    };
+    for (unsigned deadline = 0; deadline < 128; ++deadline)
+    {
+        rd::Bus fast(p, image), reference(p, image);
+        rd::Cpu a(0);
+        a.regs[2] = 1;
+        a.regs[4] = p.dma.base;
+        a.csr[rd::Cpu::TrapVector] = 12;
+        a.csr[rd::Cpu::InterruptEnable] = 1;
+        auto b = a;
+        for (auto *bus : {&fast, &reference})
+        {
+            bus->store(p.dma.base, 4, p.ram.base);
+            bus->store(p.dma.base + 4, 4, p.spi.base);
+            bus->store(p.dma.base + 8, 4, 25);
+            bus->store(p.dma.base + 12, 1, 1);
+            bus->store(timer.base + 8, 4, deadline);
+            bus->store(timer.base + 12, 4, 0);
+            bus->store(timer.base + 20, 4, 1);
+        }
+        for (unsigned i = 0; i <= deadline; ++i)
+        {
+            b.step(reference);
+            check(b.active == (i == deadline), "timer interrupt boundary");
+        }
+        check(a.run(fast, deadline + 1) == deadline + 1 && a.active &&
+                  !a.halted && a.pc == b.pc && a.regs == b.regs &&
+                  a.csr == b.csr && a.csr[rd::Cpu::TrapCause] == 0x8000000bu &&
+                  fast.load(p.dma.base + 12, 4) == 1 &&
+                  fast.load(timer.base, 4) == deadline + 1 &&
+                  fast.load(timer.base, 4) == reference.load(timer.base, 4) &&
+                  fast.load(timer.base + 4, 4) ==
+                      reference.load(timer.base + 4, 4),
+              "poll batching skipped a timer interrupt");
+    }
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -913,6 +1018,11 @@ int main(int argc, char **argv)
     check(expected_m == "on" || expected_m == "off", "invalid M setting");
     check(p->features.multiply == (expected_m == "on"), "profile M gate");
     cpu_data_and_uart_input();
+    if (p->timer.size)
+    {
+        timer_registers(p->timer);
+        timer_poll_equivalence(p->timer);
+    }
     if (p->rom.size >= 8)
     {
         arithmetic(*p);

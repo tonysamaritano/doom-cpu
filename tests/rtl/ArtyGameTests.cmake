@@ -39,6 +39,16 @@ block()
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
     set(boot "${sim_dir}/arty-game-boot-sim/app/arty_game_sim")
     get_target_property(timer arty-console-timer DOOM_CPU_FIRMWARE_ROM)
+    add_test(
+        NAME arty_console.functional
+        COMMAND
+            rd32-interpreter --profile rd32imd-console --stop-on-line OK --max-steps 1000000
+            "${timer}"
+    )
+    set_tests_properties(
+        arty_console.functional
+        PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 15
+    )
     foreach(config IN ITEMS console console-lcd)
         set(console "${sim_dir}/arty-${config}-sim/app/arty_game_sim")
         string(REPLACE "-" "_" suite "${config}")
@@ -54,6 +64,7 @@ block()
     endforeach()
     add_dependencies(
         rtl-firmware-test-inputs
+        rd32-interpreter
         arty-console-sim
         arty-console-lcd-sim
         arty-console-timer
@@ -144,6 +155,7 @@ block()
             arty-map-rom
             arty-lcd-bars
             arty-lcd-game-sim
+            rd32-interpreter
             arty-console-sim
             arty-console-lcd-sim
             arty-console-timer

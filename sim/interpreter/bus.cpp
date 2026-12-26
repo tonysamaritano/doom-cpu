@@ -1,3 +1,4 @@
+#include "irq_timer_regs.h"
 #include "machine.h"
 #include "spi_lcd.h"
 #include "texel_pipeline_regs.h"
@@ -30,6 +31,24 @@ static uint32_t slice(uint32_t word, uint32_t address, unsigned width)
 
 std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
 {
+    if (profile.timer.contains(address))
+    {
+        if (width != 4)
+            return std::nullopt;
+        switch (address - profile.timer.base)
+        {
+        case IRQ_TIMER_COUNT_LO:
+            return uint32_t(now);
+        case IRQ_TIMER_COUNT_HI:
+            return uint32_t(now >> 32);
+        case IRQ_TIMER_PENDING:
+            return timer_due;
+        case IRQ_TIMER_ENABLE:
+            return irq_enable;
+        default:
+            return std::nullopt;
+        }
+    }
     if (profile.texel.contains(address))
     {
         if (address - profile.texel.base == TEXEL_PIPELINE_REG_STATUS &&
@@ -83,6 +102,10 @@ std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
 
 void Bus::advance_serial(uint64_t time)
 {
+    // The registered comparator samples COUNT before the last tick, even
+    // when a blocking serial access advances several ticks in one step.
+    if (profile.timer.size && time != now)
+        timer_due = time - 1 >= deadline && deadline != UINT64_MAX;
     now = time;
     while ((spi_end && spi_end <= now) || (uart_end && uart_end <= now))
     {
@@ -198,6 +221,10 @@ uint64_t Bus::skip_poll(uint32_t address, uint32_t expected, uint64_t budget)
     const uint64_t first = std::max(dma_buffered ? uint64_t{1} : uint64_t{2},
                                     spi_end ? spi_end - now : 0);
     const uint64_t period = uint64_t{16} * profile.half_period;
+    // The step after COUNT reaches the deadline can enter the handler
+    // instead of executing either half of the polling loop.
+    if ((irq_enable & 1) && deadline != UINT64_MAX)
+        budget = std::min(budget, deadline > now ? deadline - now : 0);
     const uint64_t ticks =
         std::min(budget, first + (count - 2) * period) & ~uint64_t{1};
     advance_devices(now + ticks);
@@ -336,8 +363,31 @@ bool Bus::draw_texels(const TexelRegisters &registers, bool column,
     return true;
 }
 
-void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
+bool Bus::store_device(uint32_t address, unsigned width, uint32_t value)
 {
+    if (profile.texel.contains(address))
+        return store_texel(address - profile.texel.base, width, value);
+    if (profile.timer.contains(address))
+    {
+        if (width != 4)
+            return false;
+        switch (address - profile.timer.base)
+        {
+        case IRQ_TIMER_COMPARE_LO:
+            staged = value;
+            break;
+        case IRQ_TIMER_COMPARE_HI:
+            deadline = (uint64_t{value} << 32) | staged;
+            timer_due = false;
+            break;
+        case IRQ_TIMER_ENABLE:
+            irq_enable = value & 15;
+            break;
+        default:
+            return false;
+        }
+        return true;
+    }
     if (profile.uart.contains(address))
     {
         const bool data = (address & uart_offset_mask) == 0;
@@ -353,7 +403,7 @@ void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
         access_serial(waits_for_spi ? SerialAccess::SpiTransmitOrControl
                                     : SerialAccess::Register);
         if (!waits_for_spi)
-            return;
+            return true;
         if (offset == 0)
             send_spi(static_cast<uint8_t>(value));
         else
@@ -370,9 +420,10 @@ void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
             }
         }
     }
-    else if (profile.dma.contains(address) && status != Busy &&
-             !dma_completed_on_cpu_tick)
+    else if (profile.dma.contains(address))
     {
+        if (status == Busy || dma_completed_on_cpu_tick)
+            return true;
         switch (address & dma_offset_mask)
         {
         case 0:
@@ -395,5 +446,8 @@ void Bus::store_device(uint32_t address, unsigned width, uint32_t value)
             break;
         }
     }
+    else
+        return profile.rom.contains(address);
+    return true;
 }
 } // namespace rd
