@@ -61,6 +61,11 @@ def check_uart(name, version, output, symbols):
         require(0 < int(used, 16) < symbols[f"__{key}_size"], f"Invalid {key} depth")
 
     banner = ["AppBringUp", f"NuttX {version}"]
+    if name == "boot-controls":
+        require("board_timerhook" in symbols, "Missing controls hook")
+        require(lines[:-2] == [*banner, "Pins", "Down", "Buttons verified"], "Wrong input report")
+        return
+    require("board_timerhook" not in symbols, "Unexpected controls hook")
     success = {
         "boot": "Awake",
         "boot-signals": "Signals delivered",
@@ -127,6 +132,9 @@ def check_context(context, symbols, fault_pc=None):
 if __name__ == "__main__":
     name, version, base, size, objdump, image, *command = sys.argv[1:]
     symbols = check_image(objdump, Path(image), int(base, 0), int(size, 0))
+    if name == "boot-controls":
+        i = command.index("--stop-on-line")
+        command[i:i] = ["--pins", Path(__file__).with_name("nuttx_controls.pins")]
     measure = name in ("boot-handoff", "boot-idle", "boot-load") and "--console" in command
     if measure:
         sys.path.insert(0, str(Path(__file__).resolve().parent))

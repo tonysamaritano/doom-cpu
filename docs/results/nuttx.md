@@ -69,6 +69,12 @@ Rebuild with `cmake --build --preset default --target check-nuttx-boot-idle`. Gu
 
 The [guest](../../tests/firmware/nuttx_boot-idle.c) runs the same work twice after warming each path. Only the second run delivers timer interrupts. The difference includes refills after return. The [check](../../tests/firmware/nuttx_latency.py) subtracts handler retirements to verify equal foreground work and requires tick cost below 1% of the 650,000-clock period. Latency runs from the programmed deadline to the first accepted COUNT read in the handler.
 
+## Button sampling
+
+`check-nuttx-boot-controls` runs the [same pin script](../../tests/firmware/nuttx_controls.pins) on both simulators. The [guest](../../tests/firmware/nuttx_controls.c) starts with bit 8 held, masks interrupts for four scheduler periods and changes to bits 0 and 2. The four catch-up reads spanned 1,083 clocks in the interpreter and 2,677 in cached RTL. Both spans were below the 325,000-count confirmation threshold. The next periodic sample confirmed the pair together. Both releases arrived together too. Peak queue depth was one, with no loss.
+
+The 88,596-byte guest (`911c09191c7e9cc6f38dabadb4857cf92ee9c8b5d0439c9ec37f9b33d15f9c56`) took 10,477,555 interpreter steps from DDR and 126,790,434 cached CPU clocks including ROM upload. These runs measure a test hook that records every sample. Physical switch bounce and sampling gaps during play remain unmeasured.
+
 ## Tick latency under load
 
 Rebuild with `cmake --build --preset default --target check-nuttx-boot-load`. Guest SHA-256 `486f04a791cee7dd2761d542a3ce112ff1be30b40a2f5445a51462d564bd61e0`.

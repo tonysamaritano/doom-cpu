@@ -22,9 +22,11 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 ## Controls
 
+Run `check-nuttx-boot-controls` for the [simulated pin test](../../docs/results/nuttx.md#button-sampling). Only the [controls configuration](boards/arty-a7-100t/configs/boot/controls.config) enables the periodic [board hook](boards/common/buttons.c). It reads the pins once, then timestamps the sample with the free-running timer. Delayed kernel ticks can run back to back.
+
 The [button stream](boards/common/button_stream.h) qualifies each bit independently. Two matching samples at least half a tick apart confirm a change. A return to the held level cancels that candidate. The queue records one complete mask at the actual confirmation time, even when several keys change together.
 
-Take one record per interrupt guard. After overflow, `BUTTON_RESYNC` delivers the latest confirmed state and discards stale history. An epoch flush keeps physical state and pending candidates. Both recovery paths count lost history in `resyncs`, which must stay zero during deterministic play. Build `button-stream-test` and run CTest `input_levels.stream` for the [host checks](../../tests/software/button_stream.c).
+Use [`rd32_buttons_take`](boards/common/buttons.h) for one record per interrupt guard. After overflow, `BUTTON_RESYNC` delivers the latest confirmed state and its confirmation time. An epoch flush returns the held state and the current time, preserving pending candidates. Both paths discard stale history and count any overflow in `resyncs`, which must stay zero during deterministic play. Build `button-stream-test` and run CTest `input_levels.stream` for the [host checks](../../tests/software/button_stream.c).
 
 ## NuttShell
 

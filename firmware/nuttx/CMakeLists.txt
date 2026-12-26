@@ -76,6 +76,7 @@ function(nuttx_variant suffix fragments)
     set_property(TARGET nuttx-libraries${suffix} PROPERTY NUTTX_ARCHIVES "${outputs}")
 endfunction()
 nuttx_variant("" "polled.config;diagnostics.config" ${boot_libs})
+nuttx_variant(-controls "polled.config;diagnostics.config;controls.config" ${boot_libs})
 nuttx_variant(-serial "serial.config;diagnostics.config" ${boot_libs})
 nuttx_variant(
     -nsh
@@ -188,6 +189,10 @@ nuttx_guest_test(fault arch UNREACHABLE ${boot_link})
 # Kernel fixtures use the real TCB layout and scheduler helpers from the
 # configured release. Compile with its flags and link only reachable routines.
 function(nuttx_kernel_object name suffix)
+    cmake_parse_arguments(PARSE_ARGV 2 obj "" "SOURCE" "")
+    if(NOT obj_SOURCE)
+        set(obj_SOURCE "${name}")
+    endif()
     set(result "${boot_work}${suffix}")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
@@ -196,14 +201,15 @@ function(nuttx_kernel_object name suffix)
         ${target}-object
         COMMAND
             "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_abi.py"
-            "${result}" "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_${name}.c" "${output}/test.o"
-            ${ARGN}
+            "${result}" "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_${obj_SOURCE}.c"
+            "${output}/test.o" ${obj_UNPARSED_ARGUMENTS}
         BYPRODUCTS "${output}/test.o"
         DEPENDS nuttx-libraries${suffix}
         VERBATIM
     )
     get_target_property(libraries nuttx-libraries${suffix} NUTTX_ARCHIVES)
     set_property(TARGET ${target}-object PROPERTY NUTTX_ARCHIVES "${libraries}")
+    set_property(TARGET ${target}-object PROPERTY NUTTX_VARIANT "${suffix}")
 endfunction()
 function(
     nuttx_kernel_image
@@ -232,7 +238,8 @@ function(
         file(CONFIGURE OUTPUT "${output}/soc.h" CONTENT "@soc_header@" @ONLY)
     endif()
     if(test_APPLICATION)
-        nuttx_kernel_object("${test_APPLICATION}" "" "${output}" ${test_INCLUDES})
+        get_target_property(variant ${provider} NUTTX_VARIANT)
+        nuttx_kernel_object("${test_APPLICATION}" "${variant}" "${output}" ${test_INCLUDES})
         list(APPEND objects "${PROJECT_BINARY_DIR}/targets/nuttx-${test_APPLICATION}/test.o")
         list(APPEND inputs nuttx-${test_APPLICATION}-object)
     endif()
@@ -306,7 +313,10 @@ endforeach()
 
 nuttx_kernel_object(boot "")
 function(nuttx_boot_test name startup task)
-    cmake_parse_arguments(PARSE_ARGV 3 run "" "STEPS;CYCLES" "")
+    cmake_parse_arguments(PARSE_ARGV 3 run "" "STEPS;CYCLES;VARIANT" "")
+    if(run_VARIANT AND NOT TARGET nuttx-boot${run_VARIANT}-object)
+        nuttx_kernel_object("boot${run_VARIANT}" "${run_VARIANT}" SOURCE boot)
+    endif()
     if(NOT run_STEPS)
         set(run_STEPS 4000000)
     endif()
@@ -315,7 +325,7 @@ function(nuttx_boot_test name startup task)
     endif()
     nuttx_kernel_image(
         "${name}"
-        boot
+        "boot${run_VARIANT}"
         ${run_STEPS}
         ${run_CYCLES}
         OK
@@ -408,6 +418,17 @@ nuttx_boot_test(
     CYCLES 240000000
 )
 nuttx_boot_test(boot-critical boot_continue test_critical APPLICATION boot-critical STEPS 8000000)
+nuttx_boot_test(
+    boot-controls
+    boot_continue
+    test_controls
+    VARIANT -controls
+    APPLICATION
+    controls
+    --wrap=button_stream_sample
+    STEPS 16000000
+    CYCLES 175000000
+)
 nuttx_boot_test(
     boot-game-clock
     boot_continue
