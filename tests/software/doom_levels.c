@@ -105,7 +105,7 @@ enum step
     LOAD_IN_BATCH
 };
 
-static void advance(uint16_t keys, enum step step)
+static void advance_to(uint16_t keys, enum step step, uint16_t after_load)
 {
     CHECK(head == tail);
     head = tail = 0;
@@ -123,7 +123,8 @@ static void advance(uint16_t keys, enum step step)
          * tap arrives while loading, before it snapshots held keys again. */
         samples[tail++] =
             (struct input_sample){now + 1, held ^ (1 << BUTTON_PAUSE)};
-        samples[tail++] = (struct input_sample){now + 2, held};
+        held = after_load;
+        samples[tail++] = (struct input_sample){now + game.hz, held};
         now += 2ull * game.hz;
         ++loads;
     }
@@ -133,6 +134,11 @@ static void advance(uint16_t keys, enum step step)
     CHECK(!game.changed && head == tail);
     CHECK(!game.input.dropped_tics && !game.input.discarded &&
           !game.input.losses);
+}
+
+static void advance(uint16_t keys, enum step step)
+{
+    advance_to(keys, step, keys);
 }
 
 static void transition(void)
@@ -155,6 +161,17 @@ static void transition(void)
     advance(forward, PLAY);
     CHECK(gamestate == GS_LEVEL && gamemap == 2 &&
           players[0].cmd.forwardmove == 25);
+    advance(0, PLAY);
+    CHECK(!players[0].cmd.forwardmove);
+
+    /* No new event follows either load. Only the snapshot can supply
+     * the press or release that happened while the task was busy. */
+    gameaction = ga_loadlevel;
+    advance_to(0, LOAD, forward);
+    advance(forward, PLAY);
+    CHECK(players[0].cmd.forwardmove == 25);
+    gameaction = ga_loadlevel;
+    advance_to(forward, LOAD, 0);
     advance(0, PLAY);
     CHECK(!players[0].cmd.forwardmove);
 }
@@ -270,7 +287,7 @@ int main(int argc, char **argv)
         else
             check_level(i, 1u << i);
     }
-    CHECK(game.restarts == BUTTON_COUNT + 2);
+    CHECK(game.restarts == BUTTON_COUNT + 4);
     printf("%u live commands, %u level loads, no dropped tics\n", game.tics,
            game.restarts);
     return 0;
