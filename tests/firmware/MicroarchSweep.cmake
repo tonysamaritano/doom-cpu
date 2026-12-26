@@ -132,7 +132,7 @@ function(doom_cpu_add_microarch_sweep ladder image benchmark)
         )
         set_tests_properties(
             "doom.ladder.${ladder}${suffix}.smoke"
-            PROPERTIES LABELS doom TIMEOUT 600
+            PROPERTIES LABELS "doom;guest-ci" TIMEOUT 600
         )
     endif()
 endfunction()

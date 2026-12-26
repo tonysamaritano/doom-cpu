@@ -13,7 +13,6 @@ doom_cpu_add_firmware_image(
     STARTUP OWN
     CONSOLE UART_TX
     SOURCES stack/stack.S
-    BOOT_COMPAT
     TEST_CASE boot_ok.stack
 )
 get_property(sram_bytes GLOBAL PROPERTY "DOOM_CPU_SOC.${stack_profile}.STACK_SIZE")
@@ -47,7 +46,6 @@ doom_cpu_add_firmware_image(
     STARTUP CRT0
     CONSOLE UART_TX
     SOURCES globals/main.S
-    BOOT_COMPAT
     TEST_CASE boot_ok.globals
 )
 
@@ -62,7 +60,6 @@ doom_cpu_add_firmware_image(
     C_HEADERS string.h
     C_OPTIONS -fno-builtin-strlen
     ASM_INCLUDES report_ok.inc
-    BOOT_COMPAT
     TEST_CASE boot_ok.libc_strlen
 )
 
@@ -76,7 +73,6 @@ doom_cpu_add_firmware_image(
     LIBRARIES libc builtins
     C_HEADERS stdio.h
     C_OPTIONS -fno-builtin-printf
-    BOOT_COMPAT
     TEST_CASE boot_ok.printf-formats
     EXPECTED_LINE "-7 RD32I 123456789abcdef0 A 4294967297 %"
 )
@@ -94,7 +90,45 @@ doom_cpu_add_firmware_image(
     EXPECTED_LINE "Allocator OK"
 )
 
-doom_cpu_add_firmware_image(arty-map PROFILE rd32imd-arty-boot STARTUP OWN SOURCES arty_map.S)
+if(TARGET rd32i-doomgeneric)
+    doom_cpu_add_firmware_image(
+        doom-file-errors-rom
+        PROFILE rd32i-base
+        STARTUP CRT0
+        CONSOLE UART_STDIO
+        SOURCES doom_file_errors.c
+        LIBRARIES doomgeneric libc builtins
+        C_HEADERS stdio.h
+        C_OPTIONS -fno-builtin
+        TEST_CASE firmware.doom-file-errors
+        EXPECTED_LINE "File errors OK"
+    )
+endif()
+
+doom_cpu_add_firmware_image(
+    arty-map
+    PROFILE rd32imd-arty-boot
+    STARTUP OWN
+    SOURCES arty_map.S
+    ASM_INCLUDES access_fault.inc
+)
+
+block()
+    set(profiles test-tp0 rd32imd-tp1-chip)
+    set(devices tp0 tp1)
+    foreach(device profile IN ZIP_LISTS devices profiles)
+        doom_cpu_add_firmware_image(
+            ${device}-fault-rom
+            PROFILE ${profile}
+            STARTUP OWN
+            CONSOLE UART_TX
+            SOURCES texel_faults.S
+            ASM_INCLUDES access_fault.inc report_ok.inc
+            TEST_CASE firmware.${device}-fault
+        )
+        set_property(TEST rtl.firmware.${device}-fault APPEND PROPERTY LABELS arty-ci)
+    endforeach()
+endblock()
 
 doom_cpu_add_firmware_image(
     arty-game-data
@@ -132,13 +166,9 @@ doom_cpu_add_firmware_image(
     CONSOLE UART_TX
     SOURCES llvm_add/main.S llvm_add/add.ll
     ASM_INCLUDES report_ok.inc
-    BOOT_COMPAT
     TEST_CASE boot_ok.llvm_add
 )
 
-add_custom_target(varargs-rom)
-add_custom_target(llvm-calls-rom)
-add_custom_target(sram-sum-rom)
 foreach(opt IN ITEMS O0 O2)
     foreach(core IN ITEMS rd32i rd32im rd32imd)
         set(image integer-arithmetic-${opt})
@@ -170,10 +200,8 @@ foreach(opt IN ITEMS O0 O2)
         OPTIMIZATION ${opt}
         SOURCES varargs/start.S varargs/caller.c varargs/callee.c
         ASM_INCLUDES report_ok.inc
-        BOOT_COMPAT
         TEST_CASE boot_ok.varargs_${opt}
     )
-    add_dependencies(varargs-rom varargs-${opt}-rom)
 
     doom_cpu_add_firmware_image(
         soft-float-abi-${opt}-rom
@@ -195,10 +223,8 @@ foreach(opt IN ITEMS O0 O2)
         OPTIMIZATION ${opt}
         SOURCES llvm_calls/main.S llvm_calls/add_twice.ll llvm_add/add.ll
         ASM_INCLUDES report_ok.inc
-        BOOT_COMPAT
         TEST_CASE boot_ok.llvm_calls_${opt}
     )
-    add_dependencies(llvm-calls-rom llvm-calls-${opt}-rom)
 
     set(sum_source_ir sram_sum/sum.ll)
     set(sum_source_c sram_sum/sum.c)
@@ -212,10 +238,8 @@ foreach(opt IN ITEMS O0 O2)
             OPTIMIZATION ${opt}
             SOURCES sram_sum/main.S "${sum_source_${lang}}"
             ASM_INCLUDES report_ok.inc
-            BOOT_COMPAT
             TEST_CASE boot_ok.sram_sum_${lang}_${opt}
         )
-        add_dependencies(sram-sum-rom sram-sum-${lang}-${opt}-rom)
     endforeach()
 endforeach()
 

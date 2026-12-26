@@ -1,9 +1,11 @@
 # CTest discovers nested Verilator suites only after their builds are configured.
 # Gather the test providers from their manifests, including new design variants.
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/sram_arbiter/Proof.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/rtl/soc/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_colormap_cache/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline/Proof.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rtl/texel_pipeline_v1/Proof.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/rtl/sram_bank/Checks.cmake")
 get_property(simulations GLOBAL PROPERTY DOOM_CPU_TEST_SIMULATIONS)
 add_test(
     NAME arty_a7.rom
@@ -88,12 +90,10 @@ add_custom_target(
     COMMAND
         "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
         --no-tests=error -R
-        "^(arty_a7[.](rd32imd-arty-tp1(-25)?[.]boot|pixels_host|rom|packaging)$|risc_doom[.]core[.]${arty_core}[.]|texel_pipeline_v1[.]|soc[.]profiles$)"
+        "^(arty_a7[.](rd32imd-arty-tp1[.]boot|pixels_host|rom|packaging)$|risc_doom[.]core[.]${arty_core}[.]|texel_pipeline_v1[.]|soc[.]profiles([.]|$))"
     DEPENDS
         arty-a7-tp1-sim
         arty-a7-tp1-synth
-        arty-a7-tp1-25-sim
-        arty-a7-tp1-25-synth
         risc-doom-core-${arty_core}-sim
         risc-doom-core-${arty_core}-proof
         texel-pipeline-v1-sim
@@ -113,7 +113,7 @@ add_custom_target(
     USES_TERMINAL
     VERBATIM
 )
-add_executable(spi-lcd-test "${CMAKE_CURRENT_LIST_DIR}/software/spi_lcd.cpp")
+add_executable(spi-lcd-test EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/software/spi_lcd.cpp")
 target_link_libraries(spi-lcd-test PRIVATE rd32-sim-io)
 set_target_properties(
     spi-lcd-test
@@ -153,7 +153,11 @@ foreach(test IN ITEMS samples memory)
     target_compile_options(arty-${test}-test PRIVATE -fno-builtin)
 endforeach()
 
-add_executable(rd32-interpreter-test "${CMAKE_CURRENT_LIST_DIR}/software/rd32_interpreter.cpp")
+add_executable(
+    rd32-interpreter-test
+    EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/software/rd32_interpreter.cpp"
+)
 target_link_libraries(rd32-interpreter-test PRIVATE rd32-machine)
 add_test(
     NAME interpreter.runner-errors
@@ -162,7 +166,7 @@ add_test(
         "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/runner-errors" -P
         "${CMAKE_CURRENT_LIST_DIR}/software/interpreter_errors.cmake"
 )
-set_tests_properties(interpreter.runner-errors PROPERTIES LABELS interpreter)
+set_tests_properties(interpreter.runner-errors PROPERTIES LABELS "host;interpreter")
 set_target_properties(
     rd32-interpreter-test
     PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/rd32-interpreter"
@@ -176,7 +180,7 @@ foreach(profile IN LISTS interpreter_profiles)
         set(expected_m on)
     endif()
     add_test(NAME interpreter.isa.${profile} COMMAND rd32-interpreter-test ${profile} ${expected_m})
-    set_tests_properties(interpreter.isa.${profile} PROPERTIES LABELS interpreter)
+    set_tests_properties(interpreter.isa.${profile} PROPERTIES LABELS "host;interpreter")
 endforeach()
 add_test(
     NAME interpreter.profile-configuration
@@ -185,7 +189,7 @@ add_test(
         "-DWORK=${PROJECT_BINARY_DIR}/targets/rd32-interpreter/tests/profiles" -P
         "${CMAKE_CURRENT_LIST_DIR}/cmake/InterpreterProfiles.cmake"
 )
-set_tests_properties(interpreter.profile-configuration PROPERTIES LABELS interpreter)
+set_tests_properties(interpreter.profile-configuration PROPERTIES LABELS "host;interpreter")
 add_dependencies(interpreter-test-inputs rd32-interpreter-test)
 add_custom_target(
     check-rd32-interpreter
@@ -230,7 +234,8 @@ add_dependencies(
 add_test(
     NAME texel_pipeline.register_map
     COMMAND
-        "${CMAKE_COMMAND}" "-DREGISTERS=${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}" -P
+        "${CMAKE_COMMAND}" "-DREGISTERS=${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}"
+        "-DTP1=${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}" -P
         "${CMAKE_CURRENT_LIST_DIR}/cmake/TexelPipelineRegisters.cmake"
 )
 add_test(
@@ -257,49 +262,34 @@ set_tests_properties(
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
 
-# Select the same distinct Arty profiles for CI builds and test discovery.
-set(arty_cores "${core_configs}")
-list(FILTER arty_cores INCLUDE REGEX "^rd32imd-arty-ddr(-|$)")
-list(JOIN arty_cores "|" arty_core_pattern)
-set(arty_core_targets)
-foreach(core IN LISTS arty_cores)
-    list(APPEND arty_core_targets risc-doom-core-${core}-sim risc-doom-core-${core}-proof)
-endforeach()
-
-# The ordinary SoC lint tests use the register headers generated at configure
-# time. Neither a guest toolchain nor a physical platform is needed here.
-string(
-    CONCAT rtl_ci_tests
-    "^("
-    "soc[.]lint[.]|arty_cache[.]regression$|arty_graphics[.](regression|plane_lifetime|lcd)$|"
-    "arty_cache[.]((bank|ddr)[.])?proof$|arty_graphics[.]proof$|arty_decode[.]proof$|"
-    "arty_perf[.]proof$|"
-    "risc_doom[.]core[.](rd32imd[.])?(programs|random)$|"
-    "risc_doom[.]core[.](${arty_core_pattern})[.](programs|random|coverage|proof)$|"
-    "async_fifo[.]proof$|risc_doom[.]fetch[.](btb-)?depth-5[.]proof$)"
+# The RTL job has no submodules, guest tools or physical platform. Build
+# every eligible provider before asking CTest which tests it registered.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+get_property(rtl_simulations GLOBAL PROPERTY DOOM_CPU_RTL_CI_SIMULATIONS)
+# Use the same labels for discovery and the audit. Only registered providers
+# may contribute nested RTL suites, even in an incremental build.
+list(TRANSFORM rtl_simulations PREPEND "rtl-provider-" OUTPUT_VARIABLE providers)
+set(host_labels host)
+set(rtl_labels rtl-ci soc-lint ${providers})
+set(guest_labels
+    guest-ci
+    firmware
+    firmware-link
+    rtl-firmware
+    arty-ci
+    cached-ci
+    arty-demo1
 )
+foreach(lane IN ITEMS host rtl guest)
+    list(JOIN ${lane}_labels "|" selection)
+    set(${lane}_selection "^(${selection})$")
+endforeach()
 add_custom_target(
     check-rtl-ci
     COMMAND
-        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-        --no-tests=error -R "${rtl_ci_tests}"
-    DEPENDS
-        verilator
-        arty-cache-sim
-        arty-graphics-sim
-        arty-graphics-lcd-sim
-        risc-doom-core-sim
-        risc-doom-core-rd32imd-sim
-        ${arty_core_targets}
-        async-fifo-proof
-        arty-cache-bank-proof
-        arty-cache-ddr-proof
-        arty-cache-proof
-        arty-decode-proof
-        arty-graphics-proof
-        arty-perf-proof
-        risc-doom-fetch-depth-5-proof
-        risc-doom-fetch-btb-depth-5-proof
+        "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/rtl/check_ci.py"
+        "${CMAKE_CTEST_COMMAND}" "${rtl_selection}" ${providers}
+    DEPENDS verilator ${rtl_simulations} ${rtl_proofs}
     USES_TERMINAL
     VERBATIM
 )
@@ -312,6 +302,14 @@ block()
         message(FATAL_ERROR "Missing or invalid branch_target_buffer for ${ARTY_GAME_CPU}")
     endif()
     set(btb_entries "${CMAKE_MATCH_1}")
+    doom_cpu_resolve_design(arty_game_soc lcd-boot portable)
+    add_test(
+        NAME synthesis.cached.boundary
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_cached_sources.py"
+            ${portable_SOURCES}
+    )
+    set_property(TEST synthesis.cached.boundary PROPERTY LABELS "host;arty-ci")
     foreach(config IN ITEMS boot lcd-boot)
         set(target "arty-${config}-logic-estimate")
         add_test(
@@ -322,7 +320,19 @@ block()
                 "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_HIERARCHY>"
                 "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_STATS>" "${btb_entries}"
         )
+        set_property(TEST synthesis.cached.${config} PROPERTY LABELS arty-ci)
         add_dependencies(check-project "${target}")
+        set(mapping "arty-${config}-ecp5-map")
+        add_test(
+            NAME synthesis.cached.${config}.ecp5
+            COMMAND
+                "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_ecp5.py"
+                "$<TARGET_PROPERTY:${mapping},DOOM_CPU_TOP>"
+            WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/targets/${mapping}"
+        )
+        set_property(TEST synthesis.cached.${config}.ecp5 PROPERTY LABELS arty-ci)
+        add_dependencies(check-project "${mapping}")
+        add_dependencies(arty-ci-inputs "${mapping}")
     endforeach()
     add_test(
         NAME synthesis.cached.reject
@@ -332,6 +342,7 @@ block()
             "$<TARGET_PROPERTY:arty-lcd-boot-logic-estimate,DOOM_CPU_ESTIMATE_STATS>"
             "${btb_entries}"
     )
+    set_property(TEST synthesis.cached.reject PROPERTY LABELS arty-ci)
     get_property(base GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.BASE)
     get_property(final GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.FINAL)
     set(reference "risc-doom-core-${base}-xc7-estimate-synth")
@@ -344,23 +355,34 @@ block()
             "$<TARGET_PROPERTY:${reference},DOOM_CPU_ESTIMATE_STATS>"
             "$<TARGET_PROPERTY:${final_rung},DOOM_CPU_ESTIMATE_STATS>"
     )
+    set_property(TEST synthesis.xc7-history-parity PROPERTY LABELS "synthesis;guest-ci")
+    add_dependencies(arty-ci-inputs "${reference}" "${final_rung}")
     add_dependencies(check-project "${reference}" "${final_rung}")
 endblock()
 
 include("${CMAKE_CURRENT_LIST_DIR}/physical/Tests.cmake")
-add_test(
-    NAME viewer.def-lef
-    COMMAND
-        node "${CMAKE_CURRENT_LIST_DIR}/viewer/layout.cjs"
-        "${PROJECT_SOURCE_DIR}/tools/viewer/layout.js"
-)
-add_test(NAME viewer.signal-modes COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/signal-modes.cjs")
-add_test(
-    NAME viewer.model
-    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/model.cjs" "${CMAKE_COMMAND}"
-)
-add_test(NAME viewer.director COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/director.mjs")
-add_test(NAME viewer.shot-keys COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/shot-keys.mjs")
+if(DOOM_CPU_MEDIA)
+    add_test(
+        NAME viewer.def-lef
+        COMMAND
+            node "${CMAKE_CURRENT_LIST_DIR}/viewer/layout.cjs"
+            "${PROJECT_SOURCE_DIR}/tools/viewer/layout.js"
+    )
+    add_test(
+        NAME viewer.signal-modes
+        COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/signal-modes.cjs"
+    )
+    add_test(
+        NAME viewer.model
+        COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/model.cjs" "${CMAKE_COMMAND}"
+    )
+    add_test(NAME viewer.director COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/director.mjs")
+    add_test(NAME viewer.shot-keys COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/shot-keys.mjs")
+    add_test(
+        NAME viewer.circuit-activity
+        COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/activity.mjs" "${CMAKE_COMMAND}"
+    )
+endif()
 add_test(
     NAME toolchain.configure-recovery
     COMMAND
@@ -370,25 +392,49 @@ add_test(
 )
 
 add_test(
-    NAME viewer.circuit-activity
-    COMMAND node "${CMAKE_CURRENT_LIST_DIR}/viewer/activity.mjs" "${CMAKE_COMMAND}"
+    NAME build.patch-context
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_renderer_patches.py"
+)
+add_test(
+    NAME build.test-suites
+    COMMAND
+        "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_suites.py"
+        "${CMAKE_CTEST_COMMAND}" ${host_labels} ${rtl_labels} ${guest_labels}
+)
+set_property(TEST build.test-suites PROPERTY LABELS "host;rtl-ci;guest-ci")
+
+add_custom_target(
+    check-guest-ci
+    COMMAND
+        "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+        --no-tests=error -L "${guest_selection}"
+    DEPENDS
+        firmware-test-inputs
+        rtl-firmware-test-inputs
+        doom-test-inputs
+        arty-ci-inputs
+        arty-a7-sim
+        arty-a7-rd32imd-sim
+        arty-a7-tp1-sim
+    USES_TERMINAL
+    VERBATIM
 )
 
-# Fast checks for a checkout without either submodule or downloaded tools.
-string(
-    CONCAT host_tests
-    "^("
-    "display[.]|doom_poc[.]|doom[.]index[.]receipt$|interpreter[.]|soc[.](profiles|firmware_map)|"
-    "arty_a7[.](rom|packaging|pixels_host|results)$|arty_(game|demo1)[.]host$|ddr3_host[.]|texel_pipeline[.]register_map|"
-    "arty_demo1[.](frame_times|samples|edges|memory|fuzz|tp1_profile)$|"
-    "synthesis[.]memory_macro[.]|"
-    "physical[.]|toolchain[.]configure-recovery|viewer[.])"
-)
+# Root tests default to the tool-free host suite. Give tests with extra
+# prerequisites a suite label at registration. Nested simulator providers
+# are discovered separately, after their sub-builds exist.
+get_property(root_tests DIRECTORY PROPERTY TESTS)
+foreach(test IN LISTS root_tests)
+    get_property(labels TEST "${test}" PROPERTY LABELS)
+    if(NOT labels)
+        set_property(TEST "${test}" PROPERTY LABELS host)
+    endif()
+endforeach()
 add_custom_target(
     check-host
     COMMAND
         "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-        --no-tests=error -R "${host_tests}"
+        --no-tests=error -L "${host_selection}"
     DEPENDS
         rd32-interpreter
         rd32-interpreter-test

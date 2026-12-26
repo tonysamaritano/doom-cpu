@@ -2,10 +2,8 @@
 
 import argparse
 import csv
-import fcntl
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -13,7 +11,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
-from uuid import uuid4
+from benchmark_receipt import CURRENT, RECEIPT, file_digest, invocation_sources, publish
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sim" / "doom-index-bench"))
@@ -35,37 +33,6 @@ TEXEL_COUNTERS = (
     "tp0_sram_grants",
 )
 TP1_COUNTERS = (*TEXEL_COUNTERS[:-1], "tp1_sram_grants", "pixel_busy_clocks", "setup_busy_clocks")
-RECEIPT = "receipt.json"
-CURRENT = ".current"
-GENERATIONS = ".generations"
-
-
-def file_digest(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def source_state(directory):
-    if not (directory / ".git").exists():
-        return None
-    git = ["git", "--no-optional-locks", "-C", directory]
-    try:
-        revision = subprocess.check_output(
-            [*git, "rev-parse", "HEAD"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-        status = subprocess.check_output(
-            [*git, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    return {"revision": revision, "tracked_changes": bool(status)}
 
 
 def benchmark_inputs(args):
@@ -74,15 +41,6 @@ def benchmark_inputs(args):
         "checker": file_digest(Path(__file__)),
         "benchmark_symbols": file_digest(Path(benchmark_symbols.__file__)),
         "native_golden": file_digest(NATIVE_GOLDEN),
-    }
-
-
-def invocation_sources():
-    root = Path(__file__).resolve().parents[2]
-    return {
-        "doom_cpu": source_state(root),
-        "llvm": source_state(root / "toolchain/llvm-project"),
-        "doomgeneric": source_state(root / "third_party/doomgeneric"),
     }
 
 
@@ -101,45 +59,6 @@ def benchmark_request(args):
         if args.texel_metrics == "tp1":
             request["texel_version"] = 1
     return request
-
-
-def sync_path(path):
-    descriptor = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
-def point_to_generation(scratch, output, generation):
-    pending = scratch / CURRENT
-    pending.symlink_to(generation.relative_to(output), target_is_directory=True)
-    pending.replace(output / CURRENT)
-    sync_path(output)
-
-
-def install_result_aliases(scratch, output, generations):
-    filenames = (*RESULTS, RECEIPT)
-    if not (output / CURRENT).is_symlink():
-        existing = [name for name in filenames if (output / name).is_file()]
-        if existing:
-            legacy = generations / f"legacy-{uuid4().hex}"
-            legacy.mkdir()
-            for name in existing:
-                shutil.copyfile(output / name, legacy / name)
-                sync_path(legacy / name)
-            sync_path(legacy)
-            sync_path(generations)
-            # During migration, converted aliases must still expose the old result.
-            point_to_generation(scratch, output, legacy)
-
-    for name in filenames:
-        result = output / name
-        alias = str(Path(CURRENT) / name)
-        if not result.is_symlink() or os.readlink(result) != alias:
-            pending = scratch / name
-            pending.symlink_to(alias)
-            pending.replace(result)
 
 
 def verify_expected_outputs(digests, expected_outputs, location):
@@ -164,23 +83,7 @@ def publish_results(
         "output_sha256": {name: file_digest(staging / name) for name in RESULTS},
     }
     verify_expected_outputs(receipt["output_sha256"], expected_outputs, staging)
-    staged_receipt = staging / RECEIPT
-    staged_receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-    for name in (*RESULTS, RECEIPT):
-        sync_path(staging / name)
-    sync_path(staging)
-
-    with (output / ".publish.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        generations = output / GENERATIONS
-        generations.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".publish-", dir=output) as temporary:
-            scratch = Path(temporary)
-            install_result_aliases(scratch, output, generations)
-            generation = generations / f"run-{uuid4().hex}"
-            staging.replace(generation)
-            sync_path(generations)
-            point_to_generation(scratch, output, generation)
+    publish(staging, output, receipt)
 
 
 def verify_receipt(output, request, expected_outputs=None):

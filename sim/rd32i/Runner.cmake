@@ -25,6 +25,7 @@ doom_cpu_add_firmware_runner(rd32imd-base-sim rd32imd-base)
 doom_cpu_add_firmware_runner(rd32im-doom-sim rd32im-doom)
 if(BUILD_TESTING)
     doom_cpu_add_firmware_runner(test-tp0-sim test-tp0)
+    doom_cpu_add_firmware_runner(test-tp1-sim rd32imd-tp1-chip)
 endif()
 get_property(rd32i_sim_profile TARGET rd32i-sim PROPERTY DOOM_CPU_SIM_CONFIG)
 get_target_property(RD32I_SIM_EXECUTABLE rd32i-sim DOOM_CPU_RUNNER_EXECUTABLE)
@@ -40,7 +41,7 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(boot-ok-sim DEPENDS "${boot_app_dir}/boot_ok_sim")
-add_dependencies(boot-ok-sim rd32i-sim)
+add_dependencies(boot-ok-sim rd32i-sim boot-ok-rom)
 
 if(BUILD_TESTING)
     get_property(rom_size GLOBAL PROPERTY "DOOM_CPU_SOC.${rd32i_sim_profile}.ROM_SIZE")

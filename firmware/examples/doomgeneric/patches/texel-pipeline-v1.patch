@@ -502,7 +502,8 @@
  }
  
  void Z_ChangeUser(void *ptr, void **user)
-@@ -479,6 +504,7 @@
+@@ -478,9 +503,10 @@
+     for (block = mainzone->blocklist.next ;
           block != &mainzone->blocklist;
           block = block->next)
      {
@@ -511,3 +512,5 @@
 +            || (block->tag >= PU_PURGELEVEL && !(block->tag & TP1_PINS)))
              free += block->size;
      }
+
+     return free;

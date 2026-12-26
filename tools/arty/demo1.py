@@ -3,6 +3,9 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
+import json
+import math
+from pathlib import Path
 import struct
 import time
 
@@ -11,6 +14,11 @@ import pixels
 import results
 
 
+PINS = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / "firmware/examples/doomgeneric/demo1-pins.json"
+    ).read_text()
+)
 TICS = 5026
 CPU_HZ = 65_000_000
 CHECKPOINTS = (1, 40)
@@ -24,12 +32,16 @@ def references(directory, frames):
     hashes = (directory / "hashes.bin").read_bytes()
     if len(hashes) != TICS * 4:
         raise ValueError(f"Expected {TICS} native DEMO1 word digests")
+    if hashlib.sha256(hashes).hexdigest() != PINS["native"]["hashes.bin"]:
+        raise ValueError("Changed native DEMO1 digest stream")
     digests = struct.unpack(f"<{TICS}I", hashes)
     snapshots = {}
     for number in sorted({*CHECKPOINTS, frames}):
         image = (directory / f"frame-{number}.idx").read_bytes()
         if len(image) != pixels.PIXELS or pixels.digest(image) != digests[number - 1]:
             raise ValueError(f"Invalid native reference for frame {number}")
+        if hashlib.sha256(image).hexdigest() != PINS["native"][f"frame-{number}.idx"]:
+            raise ValueError(f"Changed native checkpoint for frame {number}")
         snapshots[number] = image
     return digests, snapshots
 
@@ -56,6 +68,17 @@ def read_frame_clocks(port, frames):
         return game.receive(port, frames * 4, "Frame clock samples")
 
     raw = read_samples()
+    stats = frame_stats(raw, frames, port.baudrate, port.timeout)
+    # A flipped bit can move time between adjacent frames without changing
+    # elapsed time. Both reads come after the last marker.
+    if read_samples() != raw:
+        raise RuntimeError("Frame clock readbacks differ")
+    return raw, stats
+
+
+def frame_stats(raw, frames, baud, timeout):
+    if len(raw) != frames * 4:
+        raise ValueError("Incorrect frame clock sample count")
     samples = struct.unpack(f"<{frames}I", raw)
     # The counter wraps after 66 s. Each marker must arrive within the
     # 30 s UART timeout, so successive samples can cross at most one wrap.
@@ -63,14 +86,9 @@ def read_frame_clocks(port, frames):
     intervals = []
     for i in range(1, frames):
         clocks = (samples[i] - samples[i - 1]) & 0xFFFFFFFF
-        if clocks * port.baudrate < 10 * CPU_HZ or clocks > port.timeout * CPU_HZ:
+        if clocks * baud < 10 * CPU_HZ or clocks > timeout * CPU_HZ:
             raise RuntimeError(f"Invalid frame {i + 1} interval of {clocks} clocks")
         intervals.append(clocks)
-
-    # A flipped bit can move time between adjacent frames without changing
-    # elapsed time. Both reads come after the last marker.
-    if read_samples() != raw:
-        raise RuntimeError("Frame clock readbacks differ")
 
     total = sum(intervals)
     n = len(intervals)
@@ -78,7 +96,7 @@ def read_frame_clocks(port, frames):
     worst = ordered[-1]
     ms = 1000 / CPU_HZ
     # Nearest ranks, and frame 1 supplies the starting sample.
-    return raw, {
+    return {
         "sha256": hashlib.sha256(raw).hexdigest(),
         "cpu_hz": CPU_HZ,
         "total_clocks": total,
@@ -92,6 +110,17 @@ def read_frame_clocks(port, frames):
     }
 
 
+def check_duration(stats, elapsed):
+    # Same first and last markers. Allow USB jitter and modest host clock skew.
+    seconds = stats["total_clocks"] / stats["cpu_hz"]
+    if (
+        not math.isfinite(elapsed)
+        or elapsed <= 0
+        or abs(seconds - elapsed) > 0.020 + 0.01 * elapsed
+    ):
+        raise RuntimeError(f"Frame clocks span {seconds:.6f} s but host measured {elapsed:.6f} s")
+
+
 def lcd_prefix(mode, speed):
     if mode not in LCD_MODES or speed not in LCD_SPEEDS:
         raise ValueError("Expected a supported LCD mode and speed")
@@ -99,12 +128,8 @@ def lcd_prefix(mode, speed):
     return bytes([LCD_MODES[mode] | (LCD_SPEEDS[speed] << 2)])
 
 
-def read_guest(image):
-    data = image.read_bytes()
-    if not 0 < len(data) <= game.MAX_BYTES:
-        raise ValueError(f"Image size must be 1 to {game.MAX_BYTES} bytes")
-    payload = data + bytes(-len(data) % 4)
-    return data, payload, pixels.digest(payload)
+def read_guest(image, variant):
+    return game.Guest(image, PINS["guests"][variant])
 
 
 @contextmanager
@@ -130,12 +155,19 @@ def launch(port, payload, digest):
 
 def play(port, image, lcd_mode):
     """Start standalone playback without a benchmark or a host readback."""
+    prepare_play(read_guest(image, "LCD"), lcd_mode)(port, None)
+
+
+def prepare_play(guest, lcd_mode):
     prefix = lcd_prefix(lcd_mode, "fast")
-    _, payload, digest = read_guest(image)
-    with launch(port, payload, digest):
-        game.send(port, prefix + b"P")
-        game.expect(port, b"PLAY\n", "Playback start")
-    print("DEMO1 is playing at full speed. Press BTN0 to restart at any time.", flush=True)
+
+    def start(port, hardware):
+        with launch(port, guest.payload, guest.digest):
+            game.send(port, prefix + b"P")
+            game.expect(port, b"PLAY\n", "Playback start")
+        print("DEMO1 is playing at full speed. Press BTN0 to restart at any time.", flush=True)
+
+    return start
 
 
 def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks):
@@ -151,7 +183,7 @@ def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks)
                 start = time.monotonic()
             elif number == frames:
                 elapsed = time.monotonic() - start
-                if elapsed <= 0:
+                if not math.isfinite(elapsed) or elapsed <= 0:
                     raise RuntimeError("Nonpositive DEMO1 playback interval")
         else:
             raw = game.receive(port, 4, f"Frame {number} digest")
@@ -182,6 +214,13 @@ def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks)
     game.send(port, b"?")
     game.expect(port, DONE, "End of framebuffer")
 
+    if frame_clocks:
+        try:
+            check_duration(summary["frame_clocks"], elapsed)
+        except RuntimeError:
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "frame_clocks.bin").write_bytes(files["frame_clocks.bin"])
+            raise
     summary.update(
         frames=frames,
         verified_digests=len(checked) // 4,
@@ -198,13 +237,16 @@ def playback(port, out, frames, timed, digests, snapshots, prefix, frame_clocks)
     return summary, files
 
 
-def run(
-    port,
-    image,
+def run(port, image, reference, out, *, hardware=None, **options):
+    variant = "LCD" if options.get("lcd_mode") is not None else "TP1"
+    return prepare(read_guest(image, variant), reference, out, **options)(port, hardware)
+
+
+def prepare(
+    guest,
     reference,
     out,
     *,
-    hardware=None,
     ask_panel=False,
     timed=False,
     frame_clocks=False,
@@ -222,45 +264,48 @@ def run(
         prefix = lcd_prefix(lcd_mode, lcd_speed)
         out = out / f"{lcd_mode}-{lcd_speed}"
     digests, snapshots = references(reference, frames)
-    data, payload, digest = read_guest(image)
     mode = "timed" if timed else "verify"
     out = out / (mode if frames == TICS else f"{mode}-{frames}")
-    with results.Run(out, hardware, ask_panel=ask_panel) as run:
-        run.metadata.update(image=image.name, image_sha256=hashlib.sha256(data).hexdigest())
-        with launch(port, payload, digest) as load_seconds:
-            print(f"Starting DEMO1 {mode}, {frames:,} frames", flush=True)
-            report, files = playback(
-                port, run.path, frames, timed, digests, snapshots, prefix, frame_clocks
-            )
 
-        report.update(
-            utc=datetime.now(timezone.utc).isoformat(),
-            uart=port.name,
-            baud=port.baudrate,
-            mode=mode,
-            image_bytes=len(data),
-            padded_word_digest=f"{digest:08x}",
-            load_and_verify_s=load_seconds,
-            width=pixels.WIDTH,
-            height=pixels.HEIGHT,
-        )
-        if prefix:
-            report.update(lcd_mode=lcd_mode, lcd_speed=lcd_speed)
-        run.publish(report, files)
-    receipt = run.path / "result.json"
-    if timed:
-        print(
-            f"Host {frames - 1:,} intervals in {report['elapsed_s']:.3f} s, {report['fps']:.3f} fps"
-        )
-        if frame_clocks:
-            stats = report["frame_clocks"]
-            print(
-                f"FPGA {stats['total_clocks']:,} clocks, {stats['fps']:.3f} fps, "
-                f"mean {stats['mean_ms']:.3f} ms, p95 {stats['p95_ms']:.3f} ms, "
-                f"p99 {stats['p99_ms']:.3f} ms, worst frame {stats['worst_frame']} "
-                f"at {stats['worst_ms']:.3f} ms, {stats['late_frames']} over the 35 Hz budget"
+    def transfer(port, hardware):
+        payload, digest = guest.payload, guest.digest
+        with results.Run(out, hardware, ask_panel=ask_panel) as run:
+            run.metadata.update(guest.identity)
+            with launch(port, payload, digest) as load_seconds:
+                print(f"Starting DEMO1 {mode}, {frames:,} frames", flush=True)
+                report, files = playback(
+                    port, run.path, frames, timed, digests, snapshots, prefix, frame_clocks
+                )
+
+            report.update(
+                utc=datetime.now(timezone.utc).isoformat(),
+                uart=port.name,
+                baud=port.baudrate,
+                mode=mode,
+                padded_word_digest=f"{digest:08x}",
+                load_and_verify_s=load_seconds,
+                width=pixels.WIDTH,
+                height=pixels.HEIGHT,
             )
-    else:
-        print(f"Matched all {frames:,} native DEMO1 digests")
-    print(f"Verified final frame. Saved {receipt}", flush=True)
-    return report
+            if prefix:
+                report.update(lcd_mode=lcd_mode, lcd_speed=lcd_speed)
+            run.publish(report, files)
+        receipt = run.path / "result.json"
+        if timed:
+            print(
+                f"Host {frames - 1:,} intervals in {report['elapsed_s']:.3f} s, {report['fps']:.3f} fps"
+            )
+            if frame_clocks:
+                stats = report["frame_clocks"]
+                print(
+                    f"FPGA {stats['total_clocks']:,} clocks, {stats['fps']:.3f} fps, "
+                    f"mean {stats['mean_ms']:.3f} ms, p95 {stats['p95_ms']:.3f} ms, "
+                    f"p99 {stats['p99_ms']:.3f} ms, worst frame {stats['worst_frame']} "
+                    f"at {stats['worst_ms']:.3f} ms, {stats['late_frames']} over the 35 Hz budget"
+                )
+        else:
+            print(f"Matched all {frames:,} native DEMO1 digests")
+        print(f"Verified final frame. Saved {receipt}", flush=True)
+        return report
+
+    return transfer

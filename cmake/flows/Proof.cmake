@@ -24,6 +24,6 @@ function(doom_cpu_add_yosys_proof target test script)
             NAME "${test}"
             COMMAND "${CMAKE_COMMAND}" --build "${PROJECT_BINARY_DIR}" --target "${target}"
         )
-        set_tests_properties("${test}" PROPERTIES RESOURCE_LOCK doom_cpu_proof_build)
+        set_tests_properties("${test}" PROPERTIES LABELS rtl-ci RESOURCE_LOCK doom_cpu_proof_build)
     endif()
 endfunction()

@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.28)
 project(doom_cpu_simulation LANGUAGES CXX)
 
+# Only the macOS window and viewer subdirectories enable Objective-C++.
+if(APPLE AND NOT DEFINED CMAKE_OBJCXX_COMPILER)
+    set(CMAKE_OBJCXX_COMPILER "${CMAKE_CXX_COMPILER}")
+endif()
+
 include(CTest)
 find_package(verilator REQUIRED CONFIG)
 include("${CMAKE_CURRENT_LIST_DIR}/../../Design.cmake")
@@ -24,7 +29,13 @@ verilate(${model_target}
 )
 
 if(BUILD_TESTING AND design_SIM_TESTS)
-    add_subdirectory("${design_SIM_TESTS}" tests)
+    # Only the simulation suite belongs to this provider. A sibling viewer
+    # can have its own tests and hardware prerequisites.
+    block()
+        cmake_path(GET CMAKE_BINARY_DIR FILENAME provider)
+        list(APPEND CMAKE_DIRECTORY_LABELS "rtl-provider-${provider}")
+        add_subdirectory("${design_SIM_TESTS}" tests)
+    endblock()
 endif()
 if(APPLE AND design_SIM_VIEWER)
     add_subdirectory("${design_SIM_VIEWER}" viewer)

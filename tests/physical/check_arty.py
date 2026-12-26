@@ -138,7 +138,7 @@ class ArtyTests(unittest.TestCase):
             port.read.side_effect = [b"OK\n", b"\x00", b"\xa5", b"\x5a", b"\xff", b"OK\n"]
             bringup.check_uart(port, image)
         port.read.side_effect = [b""]
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, "LD6 for a halted CPU.*LD7 for active reset"):
             bringup.check_uart(port, "cpu")
 
     @patch.object(bringup.time, "sleep")

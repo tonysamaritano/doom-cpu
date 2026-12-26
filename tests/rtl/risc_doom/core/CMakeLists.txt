@@ -4,41 +4,23 @@ target_link_libraries(risc_doom_core_test PRIVATE risc_doom_core_model)
 add_executable(risc_doom_core_random_test random_test.cpp)
 target_link_libraries(risc_doom_core_random_test PRIVATE risc_doom_core_model)
 
-get_property(knobs GLOBAL PROPERTY DOOM_CPU_CORE_MICROARCH)
-foreach(knob IN LISTS knobs)
-    get_property(macro GLOBAL PROPERTY "DOOM_CPU_CORE_MICROARCH.${knob}.DEFINE")
-    foreach(define IN LISTS design_DEFINES)
-        if(define MATCHES "^${macro}=([0-9]+)$")
-            string(TOUPPER "${knob}" test_knob)
-            foreach(target IN ITEMS risc_doom_core_test risc_doom_core_random_test)
-                target_compile_definitions(
-                    ${target}
-                    PRIVATE "TEST_UARCH_${test_knob}=${CMAKE_MATCH_1}"
-                )
-            endforeach()
-        endif()
-    endforeach()
+doom_cpu_core_test_defines("${design_DEFINES}" microarch extensions)
+foreach(target IN ITEMS risc_doom_core_test risc_doom_core_random_test)
+    target_compile_definitions(${target} PRIVATE ${microarch} ${extensions})
 endforeach()
 set(test_prefix risc_doom.core)
 if(NOT DOOM_CPU_SIM_CONFIG STREQUAL default)
     set(test_prefix risc_doom.core.${DOOM_CPU_SIM_CONFIG})
 endif()
-foreach(feature IN ITEMS MULDIV DFIX DSPOT DLBUX)
-    target_compile_definitions(
-        risc_doom_core_test
-        PRIVATE "TEST_${feature}=$<IN_LIST:RISC_DOOM_ENABLE_${feature},${design_DEFINES}>"
-    )
-endforeach()
-foreach(feature IN ITEMS MULDIV DFIX)
-    target_compile_definitions(
-        risc_doom_core_random_test
-        PRIVATE "TEST_${feature}=$<IN_LIST:RISC_DOOM_ENABLE_${feature},${design_DEFINES}>"
-    )
-endforeach()
 set(coverage_dir "${CMAKE_CURRENT_BINARY_DIR}/coverage")
 file(MAKE_DIRECTORY "${coverage_dir}")
 add_test(NAME ${test_prefix}.programs COMMAND risc_doom_core_test "${coverage_dir}/programs.dat")
 add_test(NAME ${test_prefix}.random COMMAND risc_doom_core_random_test "${coverage_dir}/random.dat")
+
+if(DOOM_CPU_MAPPED_MODEL)
+    # A mapped cell simulation cannot measure source RTL coverage.
+    return()
+endif()
 
 # The end-to-end programs check control flow. Report raw datapath toggles as
 # well, including bits constrained by instruction alignment and the test ROM.

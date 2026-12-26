@@ -12,6 +12,7 @@ function(doom_cpu_cached_rtl_tool tool)
     endforeach()
     ExternalProject_Add(
         ${tool}
+        EXCLUDE_FROM_ALL TRUE
         PREFIX "${DOOM_CPU_TOOLCHAIN_DIR}/cached-${tool}"
         INSTALL_DIR "${prefix}"
         DOWNLOAD_COMMAND ""

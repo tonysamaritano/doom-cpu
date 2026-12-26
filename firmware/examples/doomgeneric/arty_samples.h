@@ -12,6 +12,16 @@ enum
     ARTY_FRAC_BITS = 16
 };
 
+/* E1M1 can supply a wall shorter than TP1's fixed column wrap. */
+static inline void arty_copy_wall(uint8_t *slot, const uint8_t *source,
+                                  unsigned height)
+{
+    unsigned bytes = height < ARTY_COLUMN_BYTES ? height : ARTY_COLUMN_BYTES;
+    memcpy(slot, source, bytes);
+    if (bytes < ARTY_COLUMN_BYTES)
+        memset(slot + bytes, 0, ARTY_COLUMN_BYTES - bytes);
+}
+
 /* Match the source alignment without widening the sampled range. The
  * extra word keeps adjacent slots aligned after a shift of 0..3 bytes. */
 struct arty_sample_slot

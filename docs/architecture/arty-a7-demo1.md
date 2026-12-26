@@ -18,8 +18,20 @@ python3 tools/arty/bringup.py demo1 --timed
 
 At 500,000 baud the loader needs about two minutes to upload and verify each image. Leave the board powered until the host reports a verified final frame.
 
+If the upload stops, let the loader exit and rerun the same command. It reloads the FPGA and uploads the whole guest again before verifying DDR. The boot ROM may still be waiting for the rest of a packet, so it could read a new UART command as payload. Check the [attempt journal](../results/arty.md#read-a-new-run) before trusting an older `latest` receipt.
+
 * **Verification** checks a 32-bit digest for each completed frame. The guest waits for acknowledgement before reusing SRAM. The host also reads and compares all 64,000 indices at frames 1, 40 and the end. A digest mismatch triggers an immediate readback to `mismatch-N.idx`. The host leaves that frame in place and fails the run.
 * **Timing** runs without per-frame hashing or host acknowledgements. The host measures elapsed monotonic time between the first and last complete three-byte frame markers. The full run covers 5,025 intervals. It includes the guest's marker writes and USB timing uncertainty. It excludes upload, game initialization, the first render and final readback. The host verifies every marker and the final 64,000 indices. Use verification mode for intermediate pixel checks.
+
+For timed headless TP1, the host rejects a counter duration that differs from the host interval by more than 20 ms plus 1% of host time. This tolerates USB scheduling jitter. Agreement on the total cannot rule out errors in individual intervals.
+
+To archive a successful board run, use the fixed directory printed by the loader, without the trailing `result.json`.
+
+```sh
+python3 tools/arty/archive.py build/targets/arty-demo1-game-tp1/hardware/timed/runs/"$RUN_ID"
+```
+
+Only the printed `public.json` is for sharing. Its sibling `private/` holds the original receipt, readbacks and `SHA256SUMS`. Keep journals and failed runs private too. The command rejects unknown fields, changed or missing readbacks and repeat exports. Copy the archive off the build disk before cleanup.
 
 TP1 results live under `build/targets/arty-demo1-game-tp1/hardware/{verify,timed}/`. Software runs use `arty-demo1-game`. Short runs append `-40` to the mode directory. Each attempt has a [run directory](../results/arty.md#read-a-new-run). The `receipt.json` and `frame.idx` links follow the latest successful check. Compare the bitstream and guest hashes before pairing a timed result with a verification pass.
 
@@ -100,11 +112,13 @@ Run `ctest --preset default -V -R '^doom[.]arty_demo1[.]tp1$'` to see the mean C
 
 The focused Verilator run preloads DDR and checks three successive TP1 frames over the simulated UART, including DDR traffic, new TP1 writes for each frame and the final completion marker. The underlying E1M1 target checks the boot handshake, cache and board integration. The host tests cover short and full playback, missing markers, corrupt data and failure before acknowledgement.
 
+The native engine also captures every palette request from the WAD. Both the guest and reference use raw PLAYPAL colors. Stock DoomGeneric applies a gamma table even at level zero, so its colors can differ slightly. Each DEMO1 frame stores 256 little-endian RGB565 entries in `palettes.bin`. The LCD simulator checks the active table at each fenced marker, including after replay. Index digests alone miss the damage tint on frames 61–66. The first-frame SPI comparison checks the scaler and wire order separately.
+
 ### Time TP1 frames in simulation
 
 See the [TP1 software results](../results/arty-demo1-software.md) for the latest headless and LCD simulations. The earlier [frame-time comparison](../results/arty-frame-time.md) tracks the original and selected guests, FPGA placements and board measurements.
 
-Use the [Doom inputs](../../README.md#benchmark-doom-drawing-directly-to-sram) and the default preset. Each target runs the cached Arty SoC in Verilator. The baseline full replays took about 48 minutes headless and 60 minutes with LCD on the development Mac. Host speed affects the wait, while the reported frame times use simulated clocks.
+Use the [Doom inputs](../guides/simulate.md#doom) and the default preset. Each target runs the cached Arty SoC in Verilator. The baseline full replays took about 48 minutes headless and 60 minutes with LCD on the development Mac. Host speed affects the wait, while the reported frame times use simulated clocks.
 
 ```sh
 cmake --build --preset default --target benchmark-arty-demo1-tp1-short
@@ -112,6 +126,8 @@ cmake --build --preset default --target benchmark-arty-demo1-tp1-full
 cmake --build --preset default --target benchmark-arty-lcd-demo1-short
 cmake --build --preset default --target benchmark-arty-lcd-demo1-full
 ```
+
+Each run writes `frames.csv` and `receipt.json` together under its target directory. The receipt records the model configuration reported by the simulator, input and output hashes, source revisions, clock and retirement totals and late frame numbers. The short checks pin clocks, retirement and cadence over frames 2–256. A full benchmark records new costs for comparison. Failed and interrupted replays keep the receipt and completed rows in `failed-*`. A digest mismatch also saves the failing row, with an empty SPI time if scanout was still running. The last passing run stays current.
 
 Both lengths send the same timed request for 5,026 frames. The short run covers the opening section and stops the simulator after frame 256, including its SPI transfer on LCD. **Use the full run to judge an optimization.** It checks all 5,026 frames and the final `DONE` message and reports frames 4,001–4,100 separately. Replaying the preceding frames preserves the game, cache and device state going into that scene.
 

@@ -62,7 +62,10 @@
 -    unsigned int xtemp, ytemp;
  
  #ifdef RANGECHECK
-@@ -632,20 +644,4 @@
+@@ -629,27 +641,11 @@
+     const lighttable_t *colormap = ds_colormap;
+
+     // We do not check for zero spans here?
      count = ds_x2 - ds_x1;
  
 -#ifdef __clang__
@@ -84,3 +87,7 @@
 -    } while (count--);
 +    draw_span_pixels(dest, source, colormap, count, position, step);
  }
+
+
+
+ // UNUSED.

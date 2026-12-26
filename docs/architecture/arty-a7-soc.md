@@ -103,3 +103,10 @@ Use the smallest test that exercises the boundary you changed.
 | Will the image clock and start? | Build the selected FPGA target, inspect `route.json` and verify [boot on hardware](arty-a7-e1m1.md#run-on-hardware). The SoC simulator models memory and bypasses the physical PLLs and calibration. |
 
 A cold reset discards queued work. Already committed SRAM writes may remain. Re-upload the executable and initialize the framebuffer and palette before reuse. Run `check-arty-ci` to exercise the [reset sequence](arty-a7-e1m1.md#clock-crossings) with interrupted traffic. Standalone FIFO proofs assume shared reset assertion and cannot establish the behavior of the entire board during loss of calibration.
+
+## Compare placements
+
+Change `SEED` in the image’s `doom_cpu_add_xc7_bitstream` call in
+[CMakeLists.txt](../../CMakeLists.txt). Keep the netlist and constraints
+fixed. Rebuild that image and compare the final clock lines in
+`build/targets/<image>/route.log` with [the recorded sweep](../results/arty.md#routed-game-images-on-2026-12-25).

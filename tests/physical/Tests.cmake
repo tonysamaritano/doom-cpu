@@ -1,4 +1,6 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+include("${CMAKE_CURRENT_LIST_DIR}/Mapped.cmake")
+
 add_test(
     NAME arty_a7.results
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_results.py"

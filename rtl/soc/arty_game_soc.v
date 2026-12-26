@@ -1,7 +1,7 @@
 // Board-independent clock domains for the bootable Arty system. A single
 // ordered data slot prevents MMIO from passing a pending cache refill.
 module arty_game_soc
-    #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, UART_CLKS_PER_BIT = 130,
+    #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, UART0_BAUD = 500000,
       parameter integer CLOCK_HZ = 65000000, I_INDEX_BITS = 10,
                         D_INDEX_BITS = 9,
       parameter [31 : 0] RESET_PC = 0)
@@ -208,7 +208,17 @@ module arty_game_soc
                    .req_data(data),
                    .rsp_valid(unused_scratch_response),
                    .rsp_data(local_data));
-    uart #(.CLKS_PER_BIT(UART_CLKS_PER_BIT))
+    localparam integer UART_DIVIDE =
+                           UART0_BAUD > 0
+                               ? (CLOCK_HZ + UART0_BAUD / 2) / UART0_BAUD
+                               : 0;
+    generate
+        if (UART_DIVIDE < 4)
+        begin : invalid_baud
+            unsupported_uart_rate invalid();
+        end
+    endgenerate
+    uart #(.CLKS_PER_BIT(UART_DIVIDE))
         console(.clk(clk),
                 .reset(reset),
                 .rx(rx),
@@ -224,7 +234,8 @@ module arty_game_soc
     arty_graphics #(.ENABLE_TP1(ENABLE_TP1),
                     .ENABLE_LCD(ENABLE_LCD),
                     .CLOCK_HZ(CLOCK_HZ),
-                    .GRAPHICS_BASE(GRAPHICS_BASE))
+                    .GRAPHICS_BASE(GRAPHICS_BASE),
+                    .GRAPHICS_MASK(GRAPHICS_MASK))
         video(.clk(clk),
               .reset(reset),
               .btn0(btn0),

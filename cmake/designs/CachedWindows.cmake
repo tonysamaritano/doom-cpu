@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/CachedTiming.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../Soc.cmake")
 
 # Capacity is a property of the physical port (byte address bits), independent
@@ -8,8 +9,8 @@ function(_doom_cpu_cached_port id block bits)
         PARSE_ARGV 3
         PORT
         "NO_FAULT"
-        "PREFIX;ENABLED_BY;DISABLED_BY;IMPLEMENTATION"
-        ""
+        "ENABLED_BY;DISABLED_BY;IMPLEMENTATION"
+        "PARAMETERS"
     )
     if(PORT_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "Invalid cached port '${id}'")
@@ -17,7 +18,7 @@ function(_doom_cpu_cached_port id block bits)
     set(key "DOOM_CPU_SOC_RTL_INSTANCE.arty_game_soc.${id}")
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_CACHED_PORTS "${id}")
     set_property(GLOBAL PROPERTY "${key}.BLOCK" "${block}")
-    foreach(field IN ITEMS PREFIX ENABLED_BY DISABLED_BY IMPLEMENTATION)
+    foreach(field IN ITEMS PARAMETERS ENABLED_BY DISABLED_BY IMPLEMENTATION)
         set_property(GLOBAL PROPERTY "${key}.${field}" "${PORT_${field}}")
     endforeach()
     set_property(GLOBAL PROPERTY "${key}.BITS" "${bits}")
@@ -27,7 +28,7 @@ _doom_cpu_cached_port(rom0 external_rom 14 IMPLEMENTATION arty_boot_rom)
 _doom_cpu_cached_port(sram0 sram 16 NO_FAULT)
 _doom_cpu_cached_port(graphics sram 18 NO_FAULT)
 _doom_cpu_cached_port(ddr arty_cache 28 NO_FAULT)
-_doom_cpu_cached_port(uart0 uart 3 PREFIX UART)
+_doom_cpu_cached_port(uart0 uart 3 PARAMETERS BAUD=${CACHED_BAUD})
 _doom_cpu_cached_port(tp1 texel_pipeline_v1 6 DISABLED_BY ENABLE_TP1=0)
 _doom_cpu_cached_port(perf arty_perf 5)
 _doom_cpu_cached_port(lcd pico_lcd 4 ENABLED_BY ENABLE_LCD=1 IMPLEMENTATION arty_lcd)

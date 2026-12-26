@@ -23,29 +23,36 @@ tools/scripts/format check --all
 
 GitHub Actions runs the host and formatting checks on pull requests to `main` and pushes to `main`. Changes to hardware, simulation, firmware or build inputs also run the RTL suite. Both workflows can be started manually from Actions.
 
-The RTL suite builds pinned Verilator and Yosys without either submodule or Docker. It runs RD32I, RD32IMD and Arty CPU programs, the cache and graphics simulations (including LCD), SoC lint and the FIFO, depth-five fetch and Arty core proofs.
+The RTL suite builds pinned Verilator and Yosys without either submodule or Docker. It runs all eligible simulator tests, including the CPU ladder and coverage checks, plus SoC lint and every registered Yosys proof. TP1 proofs cover the standalone, indexed Doom and Arty graphics memories.
+
+To reuse matching pinned Verilator and Yosys installs from another checkout, add `-DDOOM_CPU_CACHED_RTL_TOOLS=/absolute/path/to/build/toolchain` to the configure command.
+
+Register a simulator with `doom_cpu_add_simulation` and give its design a `SIM_TESTS` directory. CI builds each provider before test discovery and fails if it contributes no runnable tests. Firmware ROM providers and the Metal viewer have separate prerequisites. For any other exception, pass `RTL_CI_EXCLUDE "reason"` and name the prerequisite and the check that runs those tests. Configuration prints the exclusions.
 
 ```sh
 cmake --build --preset default --target check-rtl-ci
 ```
 
-The second CI step exercises board boot, data loads, LCD color bars, cross-domain reset and both board lints. For a local build, initialize the pinned LLVM fork. The target builds the required guest tools and downloads the pinned DDR controller on first use. It needs neither a board nor game data.
+The guest checks require both submodules, Python with PyYAML and the [pinned Doom inputs](docs/architecture/arty-a7-demo1.md#reproduce-without-hardware). The first build downloads the DDR controller and builds the guest compiler. No board is needed.
 
 ```sh
-git submodule update --init --depth 1 -- toolchain/llvm-project
-cmake --build --preset default --target check-arty-ci
+git submodule update --init --depth 1
+cmake --preset default
+cmake --build --preset default --target check-guest-ci
 ```
 
-Add a focused regression for the behavior you changed.
+CI checks all 5,026 native digests on the CPU and TP1 **interpreter** guests. The **RTL** suite checks local SRAM frame hashes and costs, then runs 256 cached frames headless and on LCD. Use the full [cached SoC benchmarks](docs/architecture/arty-a7-demo1.md#time-tp1-frames-in-simulation) for Arty performance.
+
+Add a focused regression for the behavior you changed. Unlabeled root tests join `check-host`. Assign a suite label and build dependencies beside any test needing extra inputs. The [suite audit](tests/Project.cmake) rejects labels that no CI job selects. Reserve `local-only` for documented exceptions such as Metal and the Icarus pin simulation.
 
 | Area | Additional checks |
 | --- | --- |
 | CPU or peripheral RTL | Build the affected simulators, then run their CTest suites. For core changes, cover the base and enabled extension profiles. |
-| Firmware or compiler | Run [the firmware checks](README.md#check-firmware) and relevant LLVM suites. |
-| Physical design | Run [the routing checks](AGENTS.md#run-and-verify) and inspect the DRC and verification reports. |
+| Firmware or compiler | Run [the firmware checks](README.md#pick-a-check) and relevant LLVM suites. |
+| Physical design | Run [the routing checks](docs/guides/physical.md#pick-a-layout) and inspect the DRC and verification reports. |
 | Benchmark results | Include the profile, frame interval, input revisions and the receipt verification result. |
 
-See [AGENTS.md](AGENTS.md) for build conventions and the [full verification guide](README.md#verify-the-project) for integration testing.
+See [AGENTS.md](AGENTS.md) for build conventions and the [full verification guide](README.md#pick-a-check) for integration testing.
 
 ## Send a pull request
 

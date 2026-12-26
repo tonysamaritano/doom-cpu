@@ -22,7 +22,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bison clang clang-tools ninja-build
-      - run: cmake --preset default
+      - run: cmake --preset default -DDOOM_CPU_MEDIA=ON
+      # A plain build must work from the main checkout without the guest or RTL toolchains.
+      - run: cmake --build --preset default
       - run: cmake --build --preset default --target check-host
 
   format:

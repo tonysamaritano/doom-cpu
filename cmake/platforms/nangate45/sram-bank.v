@@ -23,7 +23,9 @@ module sram
     assign rsp_valid = !reset && pending;
 
     wire access = !reset && req_valid && req_mask != 0;
-    wire [SELECT - 1 : 0] bank = BANKS > 1 ? word_address >> 10 : 0;
+    wire [SELECT - 1 : 0] bank = BANKS > 1
+                                     ? word_address[$clog2(WORDS) - 1 -: SELECT]
+                                     : {SELECT{1'b0}};
     reg [SELECT - 1 : 0] read_bank;
     always @(posedge clk)
         if (access && !req_write)
@@ -33,11 +35,17 @@ module sram
                           {8{req_mask[1]}},
                           {8{req_mask[0]}}};
     wire [32 * BANKS - 1 : 0] banks_out;
+`ifdef SRAM_BANK_FORMAL
+`include "bank_properties.svh"
+`endif
     genvar index;
     generate
         for (index = 0; index < BANKS; index = index + 1)
         begin : bank_macro
             fakeram45_1024x32 ram(.clk(clk),
+`ifdef SRAM_BANK_FORMAL
+                                  .pins(pins[108 * index +: 108]),
+`endif
                                   .ce_in(access && bank == index),
                                   .we_in(req_write),
                                   .addr_in(word_address[9 : 0]),

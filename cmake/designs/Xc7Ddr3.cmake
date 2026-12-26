@@ -40,6 +40,6 @@ block()
     doom_cpu_add_rtl_block(NAME uberddr3 SOURCES "${prepared}" ${phy})
 endblock()
 
-doom_cpu_add_rtl_block(NAME xc7_ddr3 SOURCES "../../rtl/memory/xc7_ddr3.v" DEPENDS uberddr3)
+doom_cpu_add_rtl_block(NAME xc7_ddr3 SOURCES "../../rtl/boards/xc7_ddr3.v" DEPENDS uberddr3)
 doom_cpu_add_design(NAME xc7_ddr3 ROOT xc7_ddr3 TOP xc7_ddr3 HDL verilog-2005)
 doom_cpu_add_design_config(DESIGN xc7_ddr3 NAME default)

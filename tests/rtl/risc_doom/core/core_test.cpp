@@ -16,6 +16,7 @@
 namespace
 {
 constexpr uint32_t io_word = 0x40000000u;
+constexpr uint32_t code_word = 64;
 constexpr uint32_t sram_word = 0x10000000u;
 constexpr unsigned trap_vector = 0;
 constexpr unsigned trap_pc = 1;
@@ -178,6 +179,8 @@ class CoreTest
         finish();
 
         arithmetic_timing();
+        if (!TEST_UARCH_ICACHE_INDEX_BITS)
+            enter_rewritten_code();
 
         // A one-cycle instruction ROM puts competing writers in EX/MEM/WB.
         fast_fetch = true;
@@ -1770,6 +1773,39 @@ class CoreTest
         finish();
     }
 
+    void enter_rewritten_code()
+    {
+        // Execute an unchanged indirect jump twice. Each store replaces
+        // the target word. A read already accepted retains its old data.
+        const uint32_t first = addi(5, 0, 1);
+        const uint32_t second = addi(5, 0, 2);
+        fast_fetch = true;
+        for (bool fast : {true, false})
+        {
+            fast_data = fast;
+            boot(
+                "JALR after a store to coherent executable RAM",
+                {lui(2, first), addi(2, 2, first & 0xfff),
+                 store(2, 0, 2, code_word), jalr(0, 0, code_word)},
+                {{0, 2, first & ~0xfffu}, {4, 2, first}, {8}, {12}, {64, 5, 1}},
+                {{8, true, 15, first, code_word}});
+            program(code_word, {addi(5, 0, 0), lui(2, second), jalr(0, 0, 4)});
+            finish();
+
+            // Keep the same core and predictor state for the second visit.
+            retirements.insert(retirements.end(), {{68, 2, second & ~0xfffu},
+                                                   {72},
+                                                   {4, 2, second},
+                                                   {8},
+                                                   {12},
+                                                   {64, 5, 2}});
+            data_accesses.push_back({8, true, 15, second, code_word});
+            finish();
+        }
+        fast_fetch = false;
+        fast_data = false;
+    }
+
     void boot(std::string_view name, std::initializer_list<uint32_t> words,
               std::initializer_list<Retirement> trace,
               std::initializer_list<DataAccess> accesses = {})
@@ -1938,7 +1974,10 @@ class CoreTest
         if (dut.dmem_req_ready)
         {
             const uint32_t poison = 0xdeadbeefu;
-            uint32_t &word = request.address == io_word ? io_data : ram_data;
+            uint32_t &word = request.address == code_word
+                                 ? instructions.at(code_word)
+                             : request.address == io_word ? io_data
+                                                          : ram_data;
             if (request.write && !expected.fault)
                 word = (word & ~lanes) | (request.data & lanes);
             expect(data_responses.size() < TEST_UARCH_DATA_OUTSTANDING,

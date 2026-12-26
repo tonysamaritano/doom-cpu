@@ -19,6 +19,55 @@ block()
         "${PROJECT_SOURCE_DIR}/tools/viewer/*.js"
         "${PROJECT_SOURCE_DIR}/tools/viewer/*.cjs"
     )
+    # Physical-only decoration consumes the verified bundle without changing its route.
+    set(DOOM_CPU_LAYOUT_PYTHON
+        "python3"
+        CACHE STRING
+        "Python with KLayout for signed layout export"
+    )
+    set(signed_dir "${PROJECT_BINARY_DIR}/targets/${cache_target}-signed")
+    set(DOOM_CPU_SIGNATURE_SVG
+        "${PROJECT_SOURCE_DIR}/assets/logos/risc-heavy-v2.svg"
+        CACHE FILEPATH
+        "Single-path SVG for the signed instruction-cache layout"
+    )
+    get_target_property(routed_bundle ${cache_target} DOOM_CPU_VIEWER_BUNDLE)
+    add_custom_command(
+        OUTPUT
+            "${signed_dir}/signed-viewer.zip"
+            "${signed_dir}/risc_doom_core.def"
+            "${signed_dir}/signature.gds"
+        COMMAND
+            "${DOOM_CPU_LAYOUT_PYTHON}" -B "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py"
+            "${routed_bundle}" "${signed_dir}" "${DOOM_CPU_SIGNATURE_SVG}"
+        DEPENDS
+            "${routed_bundle}"
+            "${DOOM_CPU_SIGNATURE_SVG}"
+            "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py"
+            "${PROJECT_SOURCE_DIR}/tools/layout/silicon_art.py"
+        VERBATIM
+    )
+    add_custom_target(${cache_target}-signed DEPENDS "${signed_dir}/signed-viewer.zip")
+    add_dependencies(${cache_target}-signed ${cache_target})
+
+    add_custom_target(doom-video-layouts DEPENDS rd32imd-tp1-chip-nangate45)
+    foreach(config IN LISTS video_comparison_chips)
+        add_dependencies(doom-video-layouts ${config}-nangate45)
+    endforeach()
+
+    get_target_property(chip_bundle rd32imd-tp1-chip-nangate45 DOOM_CPU_VIEWER_BUNDLE)
+    cmake_path(GET chip_bundle PARENT_PATH chip_output)
+    add_custom_command(
+        OUTPUT "${chip_output}/viewer-anchors.json"
+        COMMAND
+            node "${PROJECT_SOURCE_DIR}/tools/viewer/anchors.mjs" "${chip_bundle}"
+            "${chip_output}/viewer-anchors.json"
+        DEPENDS "${chip_bundle}" "${PROJECT_SOURCE_DIR}/tools/viewer/anchors.mjs" ${viewer_scripts}
+        VERBATIM
+    )
+    add_custom_target(rd32imd-tp1-chip-anchors DEPENDS "${chip_output}/viewer-anchors.json")
+    add_dependencies(doom-video-layouts rd32imd-tp1-chip-anchors)
+
     # The capture harness is the core program regression; build it with the
     # same configuration switches the core simulator uses for this design.
     get_target_property(core_design ${physical}-synth DOOM_CPU_DESIGN)

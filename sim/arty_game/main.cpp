@@ -122,13 +122,15 @@ enum Clock
     memory = 4,
 };
 
-// Time units are 1/CPU_MHZ ns. At 65 MHz one period of this schedule has
+// Use the smallest integer time base for all three clocks. One repeat has
 // 39 CPU, 15 graphics and 50 memory edges. Preserve coincident rising edges.
 // Only rising edges clock logic here. A falling edge may share an eval
 // with the next domain unless the same clock must rise twice in a row.
 std::vector<unsigned> clock_schedule()
 {
-    constexpr unsigned c = 1000, g = GFX_DIVIDE * CPU_MHZ, m = 12 * CPU_MHZ;
+    constexpr unsigned ticks = std::lcm(std::lcm(CPU_MHZ, GFX_MHZ), 1000);
+    constexpr unsigned c = ticks / CPU_MHZ, g = ticks / GFX_MHZ;
+    constexpr unsigned m = (ticks / 1000) * MEMORY_PERIOD_NS;
     constexpr unsigned repeat = std::lcm(std::lcm(c, g), m);
     std::vector<unsigned> result;
     for (unsigned t = 0; t < repeat; ++t)
@@ -149,14 +151,47 @@ class Board
 {
     Soc &soc;
     PicoLcd panel;
+    struct Marker
+    {
+        uint64_t clocks, instructions;
+        uint32_t digest;
+    };
+    std::vector<Marker> markers;
     std::vector<uint64_t> spi_clocks;
+    std::ofstream *timeline = nullptr;
+    size_t written = 0;
     const std::vector<unsigned> edges = clock_schedule();
     Tp1Profile *observer = nullptr;
     size_t index = 0;
     uint64_t cycles = 0, retired = 0, draws = 0;
     uint32_t last_pc = 0;
     bool allow_halt = false;
-    static constexpr unsigned bit = UART_CLKS_PER_BIT;
+    // Sample the wire at the requested rate, independently of the DUT divider.
+    static constexpr unsigned bit =
+        static_cast<unsigned>(CPU_MHZ * 1e6 / UART0_BAUD + 0.5);
+
+    // UART and the LCD finish independently. Commit each row once both
+    // observations exist, so an interrupted replay retains the complete prefix.
+    void save_markers(bool failed = false)
+    {
+        while (timeline && written < markers.size())
+        {
+            if (simulate_lcd && written >= spi_clocks.size() && !failed)
+                return;
+            const auto &m = markers[written];
+            auto &out = *timeline;
+            char hash[9];
+            std::snprintf(hash, sizeof(hash), "%08x", m.digest);
+            out << written + 1 << ',' << CPU_MHZ * 1'000'000 << ',' << hash
+                << ',' << m.clocks << ',' << m.instructions << ',';
+            if (written < spi_clocks.size())
+                out << spi_clocks[written];
+            out << std::endl;
+            if (!out)
+                fail("Cannot save DEMO1 frame times");
+            ++written;
+        }
+    }
 
     void progress() const
     {
@@ -208,7 +243,10 @@ class Board
                                      soc.lcd_din, soc.lcd_reset_n, soc.lcd_bl))
                     fail(error);
                 if (panel.frame_count() != spi_clocks.size())
+                {
                     spi_clocks.push_back(cycles + 1);
+                    save_markers();
+                }
             }
         } while (!(rising & cpu));
         if (soc.halted && !soc.reset && !allow_halt)
@@ -245,6 +283,21 @@ class Board
             send(word >> shift);
     }
 
+    void next_uart_bit()
+    {
+        // From the middle of one bit to the next, TX may change only on
+        // the boundary. Mid-bit sampling alone misses a one-clock error.
+        const auto before = soc.tx;
+        run(bit - bit / 2 - 1);
+        if (soc.tx != before)
+            fail("Early UART edge");
+        tick();
+        const auto after = soc.tx;
+        run(bit / 2);
+        if (soc.tx != after)
+            fail("Late UART edge");
+    }
+
     uint8_t receive(unsigned timeout = 2'000'000)
     {
         while (soc.tx && timeout)
@@ -260,10 +313,10 @@ class Board
         unsigned value = 0;
         for (unsigned i = 0; i < 8; ++i)
         {
-            run(bit);
+            next_uart_bit();
             value |= soc.tx << i;
         }
-        run(bit);
+        next_uart_bit();
         if (!soc.tx)
             fail("Missing UART stop bit");
         return value;
@@ -474,26 +527,71 @@ class Board
 
     static constexpr unsigned demo_frames = 5026;
 
-    std::vector<uint32_t> demo_digests(const char *reference) const
+    // The fenced marker exposes all 256 active colors. SPI checks exercise
+    // scanout separately.
+    struct DemoFrame
     {
-        std::vector<uint32_t> expected;
+        uint32_t digest = 0;
+#if SIMULATE_LCD
+        std::array<uint8_t, 512> colors;
+#endif
+    };
+
+    void check_colors(const DemoFrame &frame, unsigned number) const
+    {
+#if SIMULATE_LCD
+        const auto &colors =
+            soc.rootp
+                ->arty_game_soc__DOT__video__DOT__with_lcd__DOT__display__DOT__palette__DOT__colors;
+        for (unsigned i = 0; i < 256; ++i)
+        {
+            unsigned wanted =
+                frame.colors[2 * i] | (frame.colors[2 * i + 1] << 8);
+            if (colors[i] != wanted)
+            {
+                std::fprintf(stderr,
+                             "Frame %u palette %u expected %04x, got %04x\n",
+                             number, i, wanted, unsigned(colors[i]));
+                fail("LCD palette mismatch");
+            }
+        }
+#else
+        (void)frame;
+        (void)number;
+#endif
+    }
+
+    std::vector<DemoFrame> demo_reference(const char *reference) const
+    {
+        std::vector<DemoFrame> expected;
         if (reference)
         {
             expected.resize(demo_frames);
             std::ifstream hashes(std::filesystem::path(reference) /
                                      "hashes.bin",
                                  std::ios::binary);
-            for (auto &hash : expected)
+            for (auto &frame : expected)
             {
                 std::array<uint8_t, 4> bytes;
                 if (!hashes.read(reinterpret_cast<char *>(bytes.data()),
                                  bytes.size()))
                     fail("Missing or truncated DEMO1 hashes.bin");
                 for (unsigned i = 0; i < bytes.size(); ++i)
-                    hash |= uint32_t(bytes[i]) << (8 * i);
+                    frame.digest |= uint32_t(bytes[i]) << (8 * i);
             }
             if (hashes.peek() != EOF)
                 fail("Extra DEMO1 hashes");
+#if SIMULATE_LCD
+            std::ifstream tables(std::filesystem::path(reference) /
+                                     "palettes.bin",
+                                 std::ios::binary);
+            for (auto &frame : expected)
+                if (!tables.read(reinterpret_cast<char *>(frame.colors.data()),
+                                 frame.colors.size()))
+                    fail("Missing or truncated DEMO1 palettes.bin");
+            if (tables.peek() != EOF)
+                fail("Extra DEMO1 palettes");
+#endif
         }
 
         return expected;
@@ -501,18 +599,20 @@ class Board
 
     // Use a single DDR preload and keep the panel and all three clock
     // domains running across each replay. Observe F markers passively.
-    void check_replay(const char *reference, bool benchmark, bool full)
+    void check_replay(const char *reference, bool benchmark, bool full,
+                      bool wait)
     {
-        const auto expected = demo_digests(reference);
+        const auto expected = demo_reference(reference);
         constexpr unsigned timeout = 100'000'000;
         std::array<uint16_t, 240 * 240> first{};
         unsigned total = 0;
         auto frame = [&](unsigned number, bool fast)
         {
+            check_colors(expected[number - 1], number);
             unsigned digest = frame_digest(soc);
             unsigned marker = receive();
             marker |= unsigned(receive()) << 8;
-            if (marker != number || digest != expected[number - 1])
+            if (marker != number || digest != expected[number - 1].digest)
                 fail("Replay frame number or native digest mismatch");
             ++total;
             if (number != 1)
@@ -533,16 +633,16 @@ class Board
         expect("DEMO1\n", timeout);
         if (benchmark)
         {
-            // Queue a replay during a slow verification pass. The frame
-            // stays immutable through the final host readback and '?'.
+            // A press can arrive during verification or after readback. The
+            // frame stays immutable through the final host readback and '?'.
             send(0);
             send('V');
             send(1);
             send(0);
-            soc.btn0 = 1;
+            soc.btn0 = !wait;
             expect("F", timeout);
             frame(1, false);
-            if (receive_word() != expected[0])
+            if (receive_word() != expected[0].digest)
                 fail("Verification interrupted by button");
             send('.');
             expect("DONE\n");
@@ -552,10 +652,22 @@ class Board
             uint32_t hash = 2166136261u;
             for (unsigned i = 0; i < width * height / 4; ++i)
                 hash = (hash ^ receive_word()) * 16777619u;
-            if (hash != expected[0])
+            if (hash != expected[0].digest)
                 fail("Replay corrupted host readback");
             send('?');
             expect("DONE\n");
+            if (wait)
+            {
+                // After the last reply the guest enters the same wait loop
+                // used after frame 5026. No PLAY marker until a fresh press.
+                for (unsigned cycle = 0; cycle < CPU_MHZ * 50'000; ++cycle)
+                {
+                    tick();
+                    if (!soc.tx)
+                        fail("Automatic replay before BTN0");
+                }
+                soc.btn0 = 1;
+            }
         }
         else
         {
@@ -616,13 +728,11 @@ class Board
         // A shorter guest request would change the last frame's execution,
         // including the wait for the last LCD transfer. Stop the host only.
         const unsigned limit = prefix ? 256 : request;
-        const auto expected = demo_digests(reference);
-        struct Marker
-        {
-            uint64_t clocks, instructions;
-            uint32_t digest;
-        };
-        std::vector<Marker> markers(limit);
+        const auto expected = demo_reference(reference);
+        timeline = trace;
+        markers.reserve(limit);
+        if (trace)
+            *trace << "frame,cpu_hz,digest,uart_clocks,retired,spi_clocks\n";
         Tp1Profile profile;
         expect("DEMO1\n", 1'500'000'000);
         send(verify ? 'V' : 'T');
@@ -635,10 +745,13 @@ class Board
             // TP1 is fenced. At the first stop bit the UART's one-byte
             // queue cannot have accepted both number bytes, so the next
             // frame cannot be drawing yet. Keep timing at the third byte.
+            if (reference)
+                check_colors(expected[frame - 1], frame);
             const auto digest = trace ? frame_digest(soc) : 0;
             unsigned number = receive();
             number |= unsigned(receive()) << 8;
-            markers[frame - 1] = {cycles, retired, digest};
+            markers.push_back({cycles, retired, digest});
+            save_markers();
             if (metrics)
             {
                 profile.mark(cycles, retired);
@@ -673,10 +786,12 @@ class Board
             if (reference)
             {
                 const auto actual = verify ? receive_word() : digest;
-                if (actual != expected[frame - 1])
+                if (actual != expected[frame - 1].digest)
                 {
                     std::fprintf(stderr, "Frame %u expected %08x, got %08x\n",
-                                 frame, expected[frame - 1], actual);
+                                 frame, expected[frame - 1].digest, actual);
+                    // Leave SPI empty if a bad frame was still scanning out.
+                    save_markers(true);
                     fail("DEMO1 frame mismatch");
                 }
                 if (verify)
@@ -732,21 +847,8 @@ class Board
                     tick();
             if (simulate_lcd && spi_clocks.size() != limit)
                 fail("Missing DEMO1 LCD transfer");
-            auto &out = *trace;
-            out << "frame,cpu_hz,digest,uart_clocks,retired,spi_clocks\n";
-            for (unsigned i = 0; i < limit; ++i)
-            {
-                const auto &m = markers[i];
-                char hash[9];
-                std::snprintf(hash, sizeof(hash), "%08x", m.digest);
-                out << i + 1 << ',' << CPU_MHZ * 1'000'000 << ',' << hash << ','
-                    << m.clocks << ',' << m.instructions << ',';
-                if (simulate_lcd)
-                    out << spi_clocks[i];
-                out << '\n';
-            }
-            out.close();
-            if (!out)
+            trace->close();
+            if (!*trace || written != limit)
                 fail("Cannot save DEMO1 frame times");
             if (metrics)
             {
@@ -822,6 +924,11 @@ class Board
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && std::string_view(argv[1]) == "--model")
+    {
+        std::puts(MODEL_CONFIG);
+        return 0;
+    }
     const bool data_port =
         argc == 2 && std::string_view(argv[1]) == "--data-port";
     const bool map = (RESET_PC == 0 || simulate_lcd) && argc == 3 &&
@@ -841,7 +948,9 @@ int main(int argc, char **argv)
     const bool demo1 = (argc == 4 || (simulate_lcd && argc == 5)) &&
                        std::string_view(argv[1]) == "--demo1";
     const bool replay_full = argc == 5 && std::string_view(argv[4]) == "--full";
-    const bool replay_host = argc == 5 && std::string_view(argv[4]) == "--host";
+    const bool replay_wait = argc == 5 && std::string_view(argv[4]) == "--wait";
+    const bool replay_host =
+        replay_wait || (argc == 5 && std::string_view(argv[4]) == "--host");
     const bool replay = simulate_lcd &&
                         (argc == 4 || replay_full || replay_host) &&
                         std::string_view(argv[1]) == "--demo1-replay";
@@ -867,12 +976,11 @@ int main(int argc, char **argv)
                   "[--short]] | --demo1-profile image.bin reference_dir "
                   "frames.csv metrics.csv [--short]");
         if (simulate_lcd)
-            std::fprintf(
-                stderr,
-                "LCD options: --map image.bin | "
-                "--lcd-bars image.bin | --demo1 "
-                "image.bin reference_dir frame1.rgb565 | "
-                "--demo1-replay image.bin reference_dir [--host | --full]\n");
+            std::fprintf(stderr, "LCD options: --map image.bin | "
+                                 "--lcd-bars image.bin | --demo1 "
+                                 "image.bin reference_dir frame1.rgb565 | "
+                                 "--demo1-replay image.bin reference_dir "
+                                 "[--host | --wait | --full]\n");
         return 1;
     }
     // A failed replay must never leave a previous run looking current.
@@ -938,7 +1046,7 @@ int main(int argc, char **argv)
     if (bars)
         board.check_bars();
     else if (replay)
-        board.check_replay(argv[3], replay_host, replay_full);
+        board.check_replay(argv[3], replay_host, replay_full, replay_wait);
     else if (demo1 || timed)
         board.check_demo1(argc >= 4 ? argv[3] : nullptr,
                           demo1 && argc == 5 ? argv[4] : nullptr,

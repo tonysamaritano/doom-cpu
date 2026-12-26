@@ -23,6 +23,7 @@ block()
                 "${cells}/cells_sim.v" -v "${cells}/cells_xtra.v" ${board_SOURCES}
             WORKING_DIRECTORY "${lint}"
         )
+        set_property(TEST ${name}.lint PROPERTY LABELS arty-ci)
     endforeach()
     set(rom_dir "${PROJECT_BINARY_DIR}/targets/arty-game-rom")
     get_target_property(reset_guest arty-reset-guest DOOM_CPU_FIRMWARE_ROM)
@@ -32,7 +33,7 @@ block()
     set_tests_properties(
         arty_reset.sequence
         arty_reset.control
-        PROPERTIES WORKING_DIRECTORY "${rom_dir}" LABELS rtl-firmware TIMEOUT 180
+        PROPERTIES WORKING_DIRECTORY "${rom_dir}" LABELS "rtl-firmware;arty-ci" TIMEOUT 180
     )
     add_dependencies(rtl-firmware-test-inputs arty-reset-sim arty-reset-guest)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
@@ -45,7 +46,10 @@ block()
     set_tests_properties(
         arty_game.map
         arty_lcd.map
-        PROPERTIES WORKING_DIRECTORY "${sim_dir}/arty-map-rom" LABELS rtl-firmware TIMEOUT 30
+        PROPERTIES
+            WORKING_DIRECTORY "${sim_dir}/arty-map-rom"
+            LABELS "rtl-firmware;arty-ci"
+            TIMEOUT 30
     )
     get_target_property(smoke arty-game-smoke DOOM_CPU_FIRMWARE_ROM)
     add_test(
@@ -59,7 +63,7 @@ block()
         COMMAND "${boot}" --data-port
         WORKING_DIRECTORY "${sim_dir}/arty-game-data-rom"
     )
-    set_tests_properties(arty_game.boot arty_game.data PROPERTIES LABELS rtl-firmware)
+    set_tests_properties(arty_game.boot arty_game.data PROPERTIES LABELS "rtl-firmware;arty-ci")
     add_dependencies(
         rtl-firmware-test-inputs
         arty-game-boot-sim
@@ -95,19 +99,19 @@ block()
         COMMAND "${lcd_sim}" --lcd-bars "${bars}"
         WORKING_DIRECTORY "${rom_dir}"
     )
-    set_tests_properties(arty_lcd.bars PROPERTIES LABELS rtl-firmware TIMEOUT 180)
+    set_tests_properties(arty_lcd.bars PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 180)
     add_dependencies(rtl-firmware-test-inputs arty-lcd-bars arty-lcd-game-sim)
     # Board lint reads the prepared DDR controller and the Yosys Xilinx models.
     # Generic estimates stop below the wrapper, with no FPGA mapping or route.
     add_custom_target(
-        check-arty-ci
-        COMMAND
-            "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-            --no-tests=error -R
-            "^(arty_game[.](boot|data|lint|map)|arty_lcd[.](bars|lint|map)|arty_reset[.](sequence|control)|synthesis[.]cached[.](boot|lcd-boot|reject))$"
+        arty-ci-inputs
         DEPENDS
             verilator
             yosys
+            test-tp0-sim
+            test-tp1-sim
+            tp0-fault-rom
+            tp1-fault-rom
             ${lint_sources}
             arty-boot-logic-estimate
             arty-lcd-boot-logic-estimate
@@ -120,6 +124,13 @@ block()
             arty-map-rom
             arty-lcd-bars
             arty-lcd-game-sim
+    )
+    add_custom_target(
+        check-arty-ci
+        COMMAND
+            "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
+            --no-tests=error -L "^arty-ci$"
+        DEPENDS arty-ci-inputs
         USES_TERMINAL
         VERBATIM
     )
@@ -185,14 +196,14 @@ block()
                 doom.arty_demo1.cpu
                 doom.arty_demo1.tp1
                 doom.arty_demo1.guests
-                PROPERTIES LABELS doom TIMEOUT 300
+                PROPERTIES LABELS "doom;arty-demo1" TIMEOUT 300
             )
         endif()
         add_custom_target(
             check-arty-demo1-firmware
             COMMAND
                 "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" --output-on-failure
-                --no-tests=error -R "^doom[.]arty_demo1[.]"
+                --no-tests=error -L "^arty-demo1$"
             DEPENDS arty-demo1-test-inputs
             USES_TERMINAL
             VERBATIM
@@ -209,7 +220,7 @@ block()
             USES_TERMINAL
             VERBATIM
         )
-        function(add_arty_demo1_benchmarks name simulator firmware)
+        function(add_arty_demo1_benchmarks name simulator firmware display)
             set(benchmark "benchmark-${name}")
             get_target_property(guest "${firmware}" DOOM_CPU_FIRMWARE_ROM)
             set(runner "${sim_dir}/${simulator}/app/arty_game_sim")
@@ -229,23 +240,42 @@ block()
                 foreach(kind IN ITEMS benchmark profile)
                     set(target "${kind}-${name}-${length}")
                     set(output "${sim_dir}/${target}")
-                    set(outputs "${output}/frames.csv")
+                    set(outputs "${output}/frames.csv" "${output}/receipt.json")
+                    set(replay
+                        "${Python3_EXECUTABLE}"
+                        -B
+                        "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_arty_benchmark.py"
+                        "${runner}"
+                        "${guest}"
+                        "${demo_reference}"
+                        "${output}"
+                        ${display}
+                        ${options}
+                    )
                     if(kind STREQUAL "profile")
-                        set(mode --demo1-profile)
-                        set(report tp1_profile.py)
+                        list(APPEND replay --profile)
                         list(APPEND outputs "${output}/metrics.csv")
-                    else()
-                        set(mode --demo1-timed)
-                        set(report frame_times.py)
+                    elseif(length STREQUAL "short")
+                        add_test(
+                            NAME doom.cached.${display}
+                            COMMAND ${replay}
+                            WORKING_DIRECTORY "${rom_dir}"
+                        )
+                        set_tests_properties(
+                            doom.cached.${display}
+                            PROPERTIES LABELS "doom;cached-ci" TIMEOUT 1800
+                        )
+                        add_dependencies(
+                            doom-test-inputs
+                            ${simulator}
+                            ${firmware}
+                            arty-game-rom
+                            arty-demo1-reference
+                        )
                     endif()
                     add_custom_target(
                         ${target}
-                        COMMAND "${CMAKE_COMMAND}" -E make_directory "${output}"
-                        COMMAND
-                            "${runner}" ${mode} "${guest}" "${demo_reference}" ${outputs} ${options}
-                        COMMAND
-                            "${Python3_EXECUTABLE}" -B
-                            "${PROJECT_SOURCE_DIR}/sim/arty_game/${report}" ${outputs}
+                        COMMAND ${replay}
                         WORKING_DIRECTORY "${rom_dir}"
                         DEPENDS ${simulator} ${firmware} arty-game-rom arty-demo1-reference
                         BYPRODUCTS ${outputs}
@@ -255,7 +285,7 @@ block()
                 endforeach()
             endforeach()
         endfunction()
-        add_arty_demo1_benchmarks(arty-demo1-tp1 arty-game-sim arty-demo1-game-tp1)
+        add_arty_demo1_benchmarks(arty-demo1-tp1 arty-game-sim arty-demo1-game-tp1 headless)
         set(lcd_capture "${sim_dir}/arty-lcd-game-sim/frame-1.rgb565")
         add_custom_target(
             check-arty-lcd-demo1
@@ -268,11 +298,30 @@ block()
             USES_TERMINAL
             VERBATIM
         )
-        add_arty_demo1_benchmarks(arty-lcd-demo1 arty-lcd-game-sim arty-demo1-game-lcd)
+        add_arty_demo1_benchmarks(arty-lcd-demo1 arty-lcd-game-sim arty-demo1-game-lcd lcd)
+        add_test(
+            NAME doom.cached.mismatch
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_arty_mismatch.py" "${lcd_sim}"
+                "${lcd_guest}" "${demo_reference}"
+            WORKING_DIRECTORY "${rom_dir}"
+        )
+        # Exercise BTN0 in standalone playback even when host-driven frames match.
+        set(lcd_replay "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}")
+        add_test(NAME doom.cached.replay COMMAND ${lcd_replay} WORKING_DIRECTORY "${rom_dir}")
+        add_test(NAME doom.cached.wait COMMAND ${lcd_replay} --wait WORKING_DIRECTORY "${rom_dir}")
+        set_tests_properties(
+            doom.cached.mismatch
+            doom.cached.replay
+            doom.cached.wait
+            PROPERTIES LABELS "doom;cached-ci" TIMEOUT 600
+        )
         add_custom_target(
             check-arty-lcd-replay
-            COMMAND "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}"
-            COMMAND "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}" --host
+            COMMAND ${lcd_replay}
+            COMMAND ${lcd_replay} --host
+            COMMAND ${lcd_replay} --wait
             WORKING_DIRECTORY "${rom_dir}"
             DEPENDS arty-lcd-game-sim arty-game-rom arty-demo1-game-lcd arty-demo1-reference
             USES_TERMINAL
@@ -280,7 +329,7 @@ block()
         )
         add_custom_target(
             check-arty-lcd-replay-full
-            COMMAND "${lcd_sim}" --demo1-replay "${lcd_guest}" "${demo_reference}" --full
+            COMMAND ${lcd_replay} --full
             WORKING_DIRECTORY "${rom_dir}"
             DEPENDS arty-lcd-game-sim arty-game-rom arty-demo1-game-lcd arty-demo1-reference
             USES_TERMINAL
@@ -289,13 +338,36 @@ block()
         get_target_property(cpu_game arty-e1m1-game DOOM_CPU_FIRMWARE_ROM)
         get_target_property(game arty-e1m1-game-tp1 DOOM_CPU_FIRMWARE_ROM)
         set(reference "${sim_dir}/arty-e1m1-reference/frame.idx")
+        # E1M1 exercises single-tic startup and a DDR stack. DEMO1 uses scratch SRAM.
+        set(e1m1_inputs "${game}" "${reference}" --require-tp1)
+        set(e1m1_tp1 "${sim_dir}/arty-game-sim/app/arty_game_sim" --game ${e1m1_inputs})
+        set(e1m1_small "${sim_dir}/arty-game-small-sim/app/arty_game_sim" --game ${e1m1_inputs})
+        if(TARGET doomgeneric_e1m1_reference)
+            add_test(NAME doom.cached.e1m1 COMMAND ${e1m1_tp1} WORKING_DIRECTORY "${rom_dir}")
+            add_test(
+                NAME doom.cached.e1m1-small
+                COMMAND ${e1m1_small}
+                WORKING_DIRECTORY "${rom_dir}"
+            )
+            set_tests_properties(
+                doom.cached.e1m1
+                doom.cached.e1m1-small
+                PROPERTIES LABELS "doom;cached-ci" TIMEOUT 600
+            )
+            add_dependencies(
+                doom-test-inputs
+                arty-game-sim
+                arty-game-small-sim
+                arty-game-rom
+                arty-e1m1-game-tp1
+                arty-e1m1-reference
+            )
+        endif()
         add_custom_target(
             check-arty-e1m1-game
             COMMAND "${boot}" --boot-smoke "${smoke}"
             COMMAND "${sim_dir}/arty-game-sim/app/arty_game_sim" --game "${cpu_game}" "${reference}"
-            COMMAND
-                "${sim_dir}/arty-game-sim/app/arty_game_sim" --game "${game}" "${reference}"
-                --require-tp1
+            COMMAND ${e1m1_tp1}
             WORKING_DIRECTORY "${rom_dir}"
             DEPENDS
                 check-arty-game
@@ -308,9 +380,7 @@ block()
         )
         add_custom_target(
             check-arty-e1m1-small-cache
-            COMMAND
-                "${sim_dir}/arty-game-small-sim/app/arty_game_sim" --game "${game}" "${reference}"
-                --require-tp1
+            COMMAND ${e1m1_small}
             WORKING_DIRECTORY "${rom_dir}"
             DEPENDS arty-game-small-sim arty-e1m1-game-tp1 arty-e1m1-reference arty-game-rom
             USES_TERMINAL

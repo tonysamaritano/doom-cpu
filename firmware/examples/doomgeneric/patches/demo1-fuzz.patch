@@ -85,8 +85,15 @@
 +#include "arty_fuzz.h"
  
  //
-@@ -807,3 +808,4 @@
+@@ -804,10 +805,11 @@
+
+     lump = W_GetNumForName(DEH_String("COLORMAP"));
+     // Load into SRAM on a 256-byte boundary for the texel pipeline.
      colormaps = arty_colormaps(W_LumpLength(lump));
      W_ReadLump(lump, colormaps);
 +    arty_init_fuzz(colormaps);
  }
+
+
+
+ //

@@ -77,7 +77,12 @@ def prepare_benchmark_source(name, text):
             text,
             "void I_SetPalette (byte* palette)",
             "// Given an RGB value, find the closest matching palette index.",
-            "#ifndef ARTY_LCD\n"
+            "#ifdef DOOMGENERIC_BENCH_NATIVE\n"
+            "byte native_palette[256 * 3];\n"
+            "void I_SetPalette(byte *palette)\n{\n"
+            "    for (unsigned i = 0; i < sizeof(native_palette); ++i)\n"
+            "        native_palette[i] = palette[i];\n}\n"
+            "#elif !defined(ARTY_LCD)\n"
             "void I_SetPalette (byte* palette)\n{\n    (void)palette;\n}\n"
             "#endif\n\n",
         )

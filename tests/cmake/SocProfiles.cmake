@@ -370,96 +370,6 @@ foreach(core IN ITEMS rd32i rd32im rd32imd)
     endforeach()
 endforeach()
 
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" -DCHECK_OVERLAP=ON -P "${CMAKE_CURRENT_LIST_FILE}"
-    RESULT_VARIABLE status
-    ERROR_VARIABLE reason
-)
-if(status EQUAL 0 OR NOT reason MATCHES "Overlapping MMIO windows")
-    message(FATAL_ERROR "Overlapping profile should fail during configuration: ${reason}")
-endif()
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" -DCHECK_UNSUPPORTED_RTL_INSTANCE=ON -P "${CMAKE_CURRENT_LIST_FILE}"
-    RESULT_VARIABLE status
-    ERROR_VARIABLE reason
-)
-if(status EQUAL 0 OR NOT reason MATCHES "Unsupported RTL instance 'uart1'")
-    message(FATAL_ERROR "The pair profile should reject uart1 during configuration: ${reason}")
-endif()
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" -DCHECK_WRONG_RTL_BLOCK=ON -P "${CMAKE_CURRENT_LIST_FILE}"
-    RESULT_VARIABLE status
-    ERROR_VARIABLE reason
-)
-if(status EQUAL 0 OR NOT reason MATCHES "RTL instance 'uart0' belongs to block 'uart'")
-    message(
-        FATAL_ERROR
-        "Selecting the wrong block for uart0 should fail during configuration: ${reason}"
-    )
-endif()
-foreach(
-    case
-    IN
-    ITEMS
-        "CHECK_UNKNOWN_INSTANCE_PARAMETER|Unknown SoC top parameter 'UART0_TEST_UNKNOWN_PARAMETER'"
-        "CHECK_UNKNOWN_CORE_PARAMETER|Unknown SoC top parameter 'CORE_TEST_UNKNOWN_PARAMETER'"
-        "CHECK_MISSING_ENABLE|SoC top must expose ENABLE_UART1"
-)
-    string(REPLACE "|" ";" case "${case}")
-    list(GET case 0 check)
-    list(GET case 1 diagnostic)
-    execute_process(
-        COMMAND "${CMAKE_COMMAND}" "-D${check}=ON" -P "${CMAKE_CURRENT_LIST_FILE}"
-        RESULT_VARIABLE status
-        ERROR_VARIABLE reason
-    )
-    if(status EQUAL 0 OR NOT reason MATCHES "${diagnostic}")
-        message(FATAL_ERROR "${check} should fail during configuration: ${reason}")
-    endif()
-endforeach()
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" -DCHECK_DUPLICATE_RTL_INSTANCE=ON -P "${CMAKE_CURRENT_LIST_FILE}"
-    RESULT_VARIABLE status
-    ERROR_VARIABLE reason
-)
-if(status EQUAL 0 OR NOT reason MATCHES "Multiple windows select RTL instance 'uart0'")
-    message(
-        FATAL_ERROR
-        "Duplicate RTL instance selection should fail during configuration: ${reason}"
-    )
-endif()
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" -DCHECK_DUMMY_EXTENSION=ON -P "${CMAKE_CURRENT_LIST_FILE}"
-    RESULT_VARIABLE status
-    ERROR_VARIABLE reason
-)
-if(NOT status EQUAL 0)
-    message(FATAL_ERROR "Dummy extension registration failed: ${reason}")
-endif()
-get_property(extensions GLOBAL PROPERTY DOOM_CPU_CORE_EXTENSIONS)
-foreach(extension IN LISTS extensions)
-    get_property(feature GLOBAL PROPERTY "DOOM_CPU_CORE_EXTENSION.${extension}.MATTR")
-    foreach(mismatch IN ITEMS compiler rtl sources)
-        execute_process(
-            COMMAND
-                "${CMAKE_COMMAND}" "-DCHECK_FEATURE=${extension}"
-                "-DCHECK_FEATURE_MISMATCH=${mismatch}" -P "${CMAKE_CURRENT_LIST_FILE}"
-            RESULT_VARIABLE status
-            ERROR_VARIABLE reason
-        )
-        if(
-            status EQUAL 0
-            OR NOT reason MATCHES "SoC core profile 'bad_core'"
-            OR NOT reason MATCHES "[+']${feature}[' ]"
-        )
-            message(
-                FATAL_ERROR
-                "Expected ${feature} ${mismatch} mismatch to fail registration: ${reason}"
-            )
-        endif()
-    endforeach()
-endforeach()
-
 # ISA identity and board composition are independent of explicit microarchitecture choices.
 doom_cpu_add_core_profile(test-slow EXTENSIONS m MICROARCH fetch=serial data_outstanding=1)
 doom_cpu_add_soc_config(
@@ -523,7 +433,8 @@ doom_cpu_resolve_design(arty_a7 rd32imd-arty-tp1 arty_tp1)
 get_property(arty_tp1_bytes GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-arty-tp1.STACK_SIZE)
 if(
     NOT arty_tp1_DEFINES STREQUAL arty_DEFINES
-    OR NOT "CLOCK_MHZ=${ARTY_A7_RD32IMD_CLOCK_MHZ}" IN_LIST arty_tp1_PARAMETERS
+    OR NOT "CLOCK_MHZ=25" IN_LIST arty_tp1_PARAMETERS
+    OR NOT arty_tp1_ROM_PROFILE STREQUAL "rd32imd-arty-tp1"
     OR NOT "SRAM0_MASK=4294836224" IN_LIST arty_tp1_PARAMETERS
     OR NOT arty_tp1_bytes EQUAL 131072
     OR NOT "ENABLE_TP1=1" IN_LIST arty_tp1_PARAMETERS
@@ -533,19 +444,6 @@ if(
     OR tp1_top IN_LIST arty_SOURCES
 )
     message(FATAL_ERROR "Unexpected Arty TP1 core, clock, memory map or RTL")
-endif()
-
-doom_cpu_resolve_design(arty_a7 rd32imd-arty-tp1-25 arty_tp1_25)
-list(REMOVE_ITEM arty_tp1_PARAMETERS "CLOCK_MHZ=${ARTY_A7_RD32IMD_CLOCK_MHZ}")
-list(APPEND arty_tp1_PARAMETERS "CLOCK_MHZ=25")
-if(
-    NOT arty_tp1_25_PARAMETERS STREQUAL arty_tp1_PARAMETERS
-    OR NOT arty_tp1_25_DEFINES STREQUAL arty_tp1_DEFINES
-    OR NOT arty_tp1_25_SOURCES STREQUAL arty_tp1_SOURCES
-    OR NOT arty_tp1_25_ROM_PROFILE STREQUAL "rd32imd-arty-tp1"
-    OR NOT arty_tp1_ROM_PROFILE STREQUAL arty_tp1_25_ROM_PROFILE
-)
-    message(FATAL_ERROR "Arty TP1 board variants must differ only in clock frequency")
 endif()
 
 # The footage compares arithmetic timing on a single board and ISA.

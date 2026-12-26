@@ -82,5 +82,23 @@ int main(void)
                     return 1;
                 }
         }
+    // A short wall must erase the previous occupant of a reused slot.
+    // Poison the unread tail and both guards independently.
+    uint8_t wall[width + 1], guarded[width + 2];
+    memset(wall, 0x71, sizeof(wall));
+    for (unsigned height = 0; height <= width + 1; ++height)
+    {
+        memset(guarded, 0xe3, sizeof(guarded));
+        arty_copy_wall(guarded + 1, wall, height);
+        if (guarded[0] != 0xe3 || guarded[width + 1] != 0xe3)
+            return 1;
+        for (unsigned j = 0; j < width; ++j)
+            if (guarded[j + 1] != (j < height ? 0x71 : 0))
+            {
+                fprintf(stderr, "wrong wall byte %u for height %u\n", j,
+                        height);
+                return 1;
+            }
+    }
     return 0;
 }

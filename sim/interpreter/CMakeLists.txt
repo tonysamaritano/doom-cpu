@@ -56,7 +56,15 @@ foreach(name IN LISTS names)
         tp0
         tp1
     )
-    if(unknown OR NOT "rom0" IN_LIST instances)
+    if(NOT "${unknown}" STREQUAL "")
+        list(JOIN unknown ", " devices)
+        message(
+            STATUS
+            "Skipping interpreter profile ${name} due to unsupported devices (${devices})"
+        )
+        continue()
+    endif()
+    if(NOT "rom0" IN_LIST instances)
         continue()
     endif()
     set(texel_id TP0)

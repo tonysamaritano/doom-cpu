@@ -47,6 +47,7 @@ function(doom_cpu_add_chip_config profile)
         list(APPEND arguments PARAMETERS ${PARAMETERS})
     endif()
     doom_cpu_add_design_config(DESIGN risc_doom_chip NAME "${profile}" ${arguments})
+    set_property(GLOBAL APPEND PROPERTY DOOM_CPU_CHIP_PROFILES "${profile}")
 endfunction()
 
 foreach(

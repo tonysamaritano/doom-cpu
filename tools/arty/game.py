@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime, timezone
+from functools import partial
 import hashlib
 from pathlib import Path
 import struct
@@ -51,12 +52,18 @@ def send(port, data):
         raise RuntimeError(f"Short UART write on {port.name}. Reset before retrying.")
 
 
+GAME_RECOVERY = (
+    "Check DDR calibration (LD4), reset release (LD5) and UART baud. "
+    "LD7 lit means CPU halted. A dark LD7 is inconclusive. "
+    "Press red RESET before retrying."
+)
+
+
 def receive(port, size, stage):
     data = port.read(size)
     if len(data) != size:
         raise RuntimeError(
-            f"{stage} received {len(data)} of {size} bytes on {port.name}. "
-            "Check calibration, baud and CPU status, then reset before retrying."
+            f"{stage} received {len(data)} of {size} bytes on {port.name}. {GAME_RECOVERY}"
         )
     return data
 
@@ -79,7 +86,7 @@ def wait_for_boot(port):
             return
         if reply:
             raise RuntimeError(f"Boot ROM returned {reply!r}. Reset before retrying.")
-    raise RuntimeError("Boot ROM did not respond. Check DDR calibration, clock and UART.")
+    raise RuntimeError(f"Boot ROM did not respond. {GAME_RECOVERY}")
 
 
 def upload(port, payload, digest):
@@ -123,13 +130,27 @@ def collect(port, reference, marker):
     return frame, counters
 
 
-def run(port, image, expected, out, *, hardware=None, ask_panel=False, bars=False):
+class Guest:
+    """Freeze the image used for both the identity check and the transfer."""
+
+    def __init__(self, image, expected_sha=None):
+        data = image.read_bytes()
+        if not 0 < len(data) <= MAX_BYTES:
+            raise ValueError(f"Image size must be 1 to {MAX_BYTES} bytes")
+        sha = hashlib.sha256(data).hexdigest()
+        if expected_sha is not None and sha != expected_sha:
+            raise ValueError(f"Guest differs from the pinned image for {image.name}")
+        self.identity = dict(image=image.name, image_sha256=sha, image_bytes=len(data))
+        self.payload = data + bytes(-len(data) % 4)
+        self.digest = pixels.digest(self.payload)
+
+
+def run(port, image, expected, out, *, hardware=None, **options):
     """Use an already open UART to verify a native frame or a known pattern."""
-    data = image.read_bytes()
-    if not 0 < len(data) <= MAX_BYTES:
-        raise ValueError(f"Image size must be 1 to {MAX_BYTES} bytes")
-    payload = data + bytes(-len(data) % 4)
-    digest = pixels.digest(payload)
+    return prepare(Guest(image), expected, out, **options)(port, hardware)
+
+
+def prepare(guest, expected, out, *, ask_panel=False, bars=False):
     if bars:
         marker, reference = b"BARS\n", bars_frame()
     elif expected is None:
@@ -139,8 +160,13 @@ def run(port, image, expected, out, *, hardware=None, ask_panel=False, bars=Fals
     if len(reference) != pixels.PIXELS:
         raise ValueError(f"Expected {pixels.PIXELS} raw reference bytes, got {len(reference)}")
 
+    return partial(transfer, guest, reference, marker, out, ask_panel, bars)
+
+
+def transfer(guest, reference, marker, out, ask_panel, bars, port, hardware):
+    payload, digest = guest.payload, guest.digest
     with results.Run(out, hardware, ask_panel=ask_panel) as run:
-        run.metadata.update(image=image.name, image_sha256=hashlib.sha256(data).hexdigest())
+        run.metadata.update(guest.identity)
         old_timeout = port.timeout
         try:
             # Opening channel B can reset the board via JP2.
@@ -165,7 +191,6 @@ def run(port, image, expected, out, *, hardware=None, ask_panel=False, bars=Fals
             "utc": datetime.now(timezone.utc).isoformat(),
             "uart": port.name,
             "baud": port.baudrate,
-            "image_bytes": len(data),
             "padded_word_digest": f"{digest:08x}",
             "load_and_verify_s": launch - start,
             "launch_to_marker_s": ready - launch,

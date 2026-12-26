@@ -1,5 +1,6 @@
 """Bind an Arty run to the packaged hardware and publish complete results atomically."""
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
@@ -34,6 +35,31 @@ def snapshot(bit):
     if sha(image.read_bytes()) != digest:
         raise RuntimeError(f"Corrupt bitstream snapshot {image}")
     return image, {**hardware, "run_revision": revision()}
+
+
+@contextmanager
+def attempt(out, mode, hardware):
+    """Journal the write before the FPGA can change, including runs without a receipt."""
+    hardware["attempt_id"] = uuid4().hex
+    path = out / "attempts" / (hardware["attempt_id"] + ".json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = dict(started_utc=datetime.now(timezone.utc).isoformat(), mode=mode, status="running")
+
+    def stage(name):
+        record["stage"] = name
+        write_json(path, {**hardware, **record})
+
+    stage("program")
+    try:
+        yield stage
+    except BaseException as error:
+        record.update(status="failed", error_type=type(error).__name__, error=str(error))
+        raise
+    else:
+        record["status"] = "success"
+    finally:
+        record["finished_utc"] = datetime.now(timezone.utc).isoformat()
+        write_json(path, {**hardware, **record})
 
 
 def link(path, destination):

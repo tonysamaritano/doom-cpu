@@ -109,8 +109,6 @@ foreach(profile IN LISTS core_configs)
     doom_cpu_add_core_proof(${name}-proof ${config})
 endforeach()
 include(sim/rd32i/Runner.cmake)
-add_custom_target(rd32i-base-sim)
-add_dependencies(rd32i-base-sim rd32i-sim)
 get_property(bench_profiles GLOBAL PROPERTY DOOM_CPU_INDEX_BENCH_PROFILES)
 foreach(profile IN LISTS bench_profiles)
     doom_cpu_add_firmware_runner(
@@ -126,13 +124,6 @@ include(cmake/RD32IBuiltins.cmake)
 add_subdirectory(sim/common "${PROJECT_BINARY_DIR}/targets/rd32-sim-common")
 add_subdirectory(sim/interpreter)
 add_subdirectory(src/doom-poc)
-get_property(core_architectures GLOBAL PROPERTY DOOM_CPU_SOC_CORES)
-foreach(arch IN LISTS core_architectures)
-    get_property(rtl_only GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${arch}.RTL_ONLY")
-    if(NOT rtl_only)
-        doom_cpu_add_firmware_library(doom-poc ${arch})
-    endif()
-endforeach()
 if(BUILD_TESTING)
     include(tests/firmware/Tests.cmake)
     add_test(
@@ -201,22 +192,10 @@ doom_cpu_add_simulation(
     APP sim/arty_game
     ROM arty-game-rom
 )
-set_property(
-    TARGET arty-game-boot-sim arty-game-sim arty-game-small-sim arty-lcd-game-sim
-    PROPERTY EXCLUDE_FROM_ALL TRUE
-)
 doom_cpu_add_xc7_synthesis(
     arty-game-synth
     DESIGN arty_a7_game
     CONFIG default
-    ROM arty-game-rom
-    ABC9
-    PARTITIONS arty_graphics xc7_ddr3
-)
-doom_cpu_add_xc7_synthesis(
-    arty-game-diagnostic-synth
-    DESIGN arty_a7_game
-    CONFIG diagnostic
     ROM arty-game-rom
     ABC9
     PARTITIONS arty_graphics xc7_ddr3
@@ -231,7 +210,6 @@ doom_cpu_add_xc7_synthesis(
 )
 add_dependencies(arty-lcd-synth uberddr3)
 add_dependencies(arty-game-synth uberddr3)
-add_dependencies(arty-game-diagnostic-synth uberddr3)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
 doom_cpu_add_simulation(arty-a7-tp1-sim DESIGN arty_a7 CONFIG rd32imd-arty-tp1 ROM arty-a7-tp1-rom)
 doom_cpu_add_xc7_synthesis(
@@ -240,29 +218,23 @@ doom_cpu_add_xc7_synthesis(
     CONFIG rd32imd-arty-tp1
     ROM arty-a7-tp1-rom
 )
-doom_cpu_add_simulation(
-    arty-a7-tp1-25-sim
-    DESIGN arty_a7
-    CONFIG rd32imd-arty-tp1-25
-    ROM arty-a7-tp1-rom
-)
-doom_cpu_add_xc7_synthesis(
-    arty-a7-tp1-25-synth
-    DESIGN arty_a7
-    CONFIG rd32imd-arty-tp1-25
-    ROM arty-a7-tp1-rom
-)
-set_property(
-    TARGET arty-a7-lights-sim arty-a7-sim arty-a7-rd32imd-sim arty-a7-tp1-sim arty-a7-tp1-25-sim
-    PROPERTY EXCLUDE_FROM_ALL TRUE
-)
 doom_cpu_add_simulation(ddr3-bench-sim DESIGN ddr3_bench CONFIG small)
 doom_cpu_add_simulation(ddr3-console-sim DESIGN ddr3_console CONFIG fast)
-set_property(TARGET ddr3-bench-sim ddr3-console-sim PROPERTY EXCLUDE_FROM_ALL TRUE)
 doom_cpu_add_xc7_synthesis(arty-a7-ddr3-synth DESIGN arty_a7_ddr3 CONFIG default ABC9)
 add_dependencies(arty-a7-ddr3-synth uberddr3)
 block()
     set(board xc7a100tcsg324-1 cmake/platforms/arty-a7/arty-a7-100t.xdc)
+    set(placement
+        TIMING_WEIGHT
+        40
+        CRITICALITY_EXPONENT
+        4
+        ALT_ROUTER_WEIGHTS
+    )
+    set(ddr_mhz 83.333333)
+    set(ddr_xdc cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc)
+    set(ddr_verify cmake/platforms/arty-a7/verify_ddr3.py)
+    set(game_clocks clk=${ddr_mhz} cpu_clk=${CACHED_CPU_MHZ} gfx_clk=${CACHED_GFX_MHZ})
     doom_cpu_add_xc7_bitstream(arty-a7-100t-lights arty-a7-lights-synth ${board} 100)
     doom_cpu_add_xc7_bitstream(arty-a7-100t arty-a7-synth ${board} ${ARTY_A7_CLOCK_MHZ})
     doom_cpu_add_xc7_bitstream(
@@ -271,9 +243,7 @@ block()
         ${board}
         ${ARTY_A7_RD32IMD_CLOCK_MHZ}
         SEED 8
-        TIMING_WEIGHT 40
-        CRITICALITY_EXPONENT 4
-        ALT_ROUTER_WEIGHTS
+        ${placement}
     )
     doom_cpu_add_xc7_bitstream(
         arty-a7-100t-pixels
@@ -281,65 +251,45 @@ block()
         ${board}
         ${ARTY_A7_RD32IMD_CLOCK_MHZ}
         SEED 9
-        TIMING_WEIGHT 40
-        CRITICALITY_EXPONENT 4
-        ALT_ROUTER_WEIGHTS
+        ${placement}
     )
     doom_cpu_add_xc7_bitstream(
         arty-a7-100t-tp1
-        arty-a7-tp1-25-synth
+        arty-a7-tp1-synth
         ${board}
         ${ARTY_A7_CLOCK_MHZ}
         SEED 9
-        TIMING_WEIGHT 40
-        CRITICALITY_EXPONENT 4
-        ALT_ROUTER_WEIGHTS
-    )
-    doom_cpu_add_xc7_bitstream(
-        arty-a7-100t-tp1-65
-        arty-a7-tp1-synth
-        ${board}
-        ${ARTY_A7_RD32IMD_CLOCK_MHZ}
-        SEED 4
-        TIMING_WEIGHT 40
-        CRITICALITY_EXPONENT 4
-        ALT_ROUTER_WEIGHTS
+        ${placement}
     )
     doom_cpu_add_xc7_bitstream(
         arty-a7-100t-game
         arty-game-synth
         ${board}
-        83.333333
-        CLOCKS clk=83.333333 cpu_clk=${ARTY_GAME_MHZ} gfx_clk=25
-        EXTRA_XDC cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
-        VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
-        SEED 1
-        TIMING_WEIGHT 40
-        CRITICALITY_EXPONENT 4
-        ALT_ROUTER_WEIGHTS
+        ${ddr_mhz}
+        CLOCKS ${game_clocks}
+        EXTRA_XDC ${ddr_xdc}
+        VERIFY_IO ${ddr_verify}
+        SEED 4
+        ${placement}
     )
     doom_cpu_add_xc7_bitstream(
         arty-a7-100t-lcd
         arty-lcd-synth
         ${board}
-        83.333333
-        CLOCKS clk=83.333333 cpu_clk=${ARTY_GAME_MHZ} gfx_clk=25
-        EXTRA_XDC
-            cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
-            cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc
-        VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
+        ${ddr_mhz}
+        CLOCKS ${game_clocks}
+        EXTRA_XDC ${ddr_xdc} cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc
+        VERIFY_IO ${ddr_verify}
         SEED 4
-        TIMING_WEIGHT 40
-        CRITICALITY_EXPONENT 4
-        ALT_ROUTER_WEIGHTS
+        ${placement}
     )
     doom_cpu_add_xc7_bitstream(
         arty-a7-100t-ddr3
         arty-a7-ddr3-synth
         ${board}
-        83.333333
-        EXTRA_XDC cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc
-        VERIFY_IO cmake/platforms/arty-a7/verify_ddr3.py
+        ${ddr_mhz}
+        EXTRA_XDC ${ddr_xdc}
+        VERIFY_IO ${ddr_verify}
         SEED 4
     )
 endblock()
@@ -359,12 +309,6 @@ if(BUILD_TESTING)
         ROM arty-game-rom
     )
 endif()
-
-get_property(legacy_images GLOBAL PROPERTY DOOM_CPU_BOOT_COMPAT_IMAGES)
-get_property(legacy_targets GLOBAL PROPERTY DOOM_CPU_BOOT_COMPAT_TARGETS)
-add_custom_target(boot-ok-compat-images DEPENDS ${legacy_images})
-add_dependencies(boot-ok-compat-images ${legacy_targets})
-add_dependencies(boot-ok-sim boot-ok-compat-images)
 
 doom_cpu_add_simulation(spi-sim DESIGN spi CONFIG default)
 doom_cpu_add_simulation(tx-dma-sim DESIGN tx_dma CONFIG default)
@@ -472,6 +416,7 @@ doom_cpu_add_synthesis(
     CONFIG rd32im-icache
     PLATFORM nangate45
 )
+include(cmake/flows/Ecp5.cmake)
 doom_cpu_add_platform(logic-estimate cmake/platforms/logic-estimate/synth.ys ESTIMATE_ONLY)
 foreach(config IN ITEMS boot lcd-boot)
     doom_cpu_add_synthesis_estimate(
@@ -481,6 +426,12 @@ foreach(config IN ITEMS boot lcd-boot)
         PLATFORM logic-estimate
         ROM arty-game-rom
         HIERARCHY
+    )
+    doom_cpu_add_ecp5_map(
+        arty-${config}-ecp5-map
+        DESIGN arty_game_soc
+        CONFIG ${config}
+        ROM arty-game-rom
     )
 endforeach()
 
@@ -565,33 +516,6 @@ doom_cpu_add_physical(
     SETTINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/designs/risc-doom-cache-physical.cmake"
 )
 
-# Physical-only decoration consumes the verified bundle without changing its route.
-set(DOOM_CPU_LAYOUT_PYTHON "python3" CACHE STRING "Python with KLayout for signed layout export")
-set(signed_dir "${PROJECT_BINARY_DIR}/targets/${cache_target}-signed")
-set(DOOM_CPU_SIGNATURE_SVG
-    "${PROJECT_SOURCE_DIR}/assets/logos/risc-heavy-v2.svg"
-    CACHE FILEPATH
-    "Single-path SVG for the signed instruction-cache layout"
-)
-get_target_property(routed_bundle ${cache_target} DOOM_CPU_VIEWER_BUNDLE)
-add_custom_command(
-    OUTPUT
-        "${signed_dir}/signed-viewer.zip"
-        "${signed_dir}/risc_doom_core.def"
-        "${signed_dir}/signature.gds"
-    COMMAND
-        "${DOOM_CPU_LAYOUT_PYTHON}" -B "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py"
-        "${routed_bundle}" "${signed_dir}" "${DOOM_CPU_SIGNATURE_SVG}"
-    DEPENDS
-        "${routed_bundle}"
-        "${DOOM_CPU_SIGNATURE_SVG}"
-        "${PROJECT_SOURCE_DIR}/tools/layout/sign_die.py"
-        "${PROJECT_SOURCE_DIR}/tools/layout/silicon_art.py"
-    VERBATIM
-)
-add_custom_target(${cache_target}-signed DEPENDS "${signed_dir}/signed-viewer.zip")
-add_dependencies(${cache_target}-signed ${cache_target})
-
 doom_cpu_add_platform(
     data45
     cmake/platforms/nangate45/data-sram-assets.cmake
@@ -655,31 +579,17 @@ doom_cpu_add_physical(
     VERIFY "${PROJECT_SOURCE_DIR}/cmake/designs/chip-verify.tcl"
 )
 
-add_custom_target(doom-video-layouts DEPENDS rd32imd-tp1-chip-nangate45)
-foreach(config IN LISTS video_comparison_chips)
-    add_dependencies(doom-video-layouts ${config}-nangate45)
+# A source package can omit the film, activity and viewer tools.
+set(media_default ON)
+foreach(component IN ITEMS activity viewer film)
+    if(NOT IS_DIRECTORY "${PROJECT_SOURCE_DIR}/tools/${component}")
+        set(media_default OFF)
+    endif()
 endforeach()
-
-get_target_property(chip_bundle rd32imd-tp1-chip-nangate45 DOOM_CPU_VIEWER_BUNDLE)
-cmake_path(GET chip_bundle PARENT_PATH chip_output)
-file(
-    GLOB_RECURSE anchor_scripts
-    CONFIGURE_DEPENDS
-    "${PROJECT_SOURCE_DIR}/tools/viewer/*.js"
-    "${PROJECT_SOURCE_DIR}/tools/viewer/*.cjs"
-)
-add_custom_command(
-    OUTPUT "${chip_output}/viewer-anchors.json"
-    COMMAND
-        node "${PROJECT_SOURCE_DIR}/tools/viewer/anchors.mjs" "${chip_bundle}"
-        "${chip_output}/viewer-anchors.json"
-    DEPENDS "${chip_bundle}" "${PROJECT_SOURCE_DIR}/tools/viewer/anchors.mjs" ${anchor_scripts}
-    VERBATIM
-)
-add_custom_target(rd32imd-tp1-chip-anchors DEPENDS "${chip_output}/viewer-anchors.json")
-add_dependencies(rd32imd-tp1-chip-nangate45 rd32imd-tp1-chip-anchors)
-
-include(cmake/flows/CircuitActivity.cmake)
+option(DOOM_CPU_MEDIA "Build viewer and film targets and register their tests" ${media_default})
+if(DOOM_CPU_MEDIA)
+    include(cmake/flows/CircuitActivity.cmake)
+endif()
 
 if(BUILD_TESTING)
     include(tests/Project.cmake)

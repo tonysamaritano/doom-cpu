@@ -72,7 +72,13 @@ add_doomgeneric_reference(doomgeneric_demo1_reference "${benchmark_platform}" "$
 target_compile_definitions(doomgeneric_demo1_reference PRIVATE ARTY_DEMO1=1)
 set(demo1_reference "${PROJECT_BINARY_DIR}/targets/arty-demo1-reference")
 set(demo1_check "${CMAKE_CURRENT_SOURCE_DIR}/CheckDemo1.cmake")
-set(demo1_files hashes.bin frame-1.idx frame-40.idx frame-5026.idx)
+set(demo1_files
+    hashes.bin
+    palettes.bin
+    frame-1.idx
+    frame-40.idx
+    frame-5026.idx
+)
 list(TRANSFORM demo1_files PREPEND "${demo1_reference}/")
 file(MAKE_DIRECTORY "${demo1_reference}/pending")
 add_custom_command(
@@ -80,10 +86,22 @@ add_custom_command(
     COMMAND doomgeneric_demo1_reference "${doomgeneric_wad}" pending
     COMMAND "${CMAKE_COMMAND}" -P "${demo1_check}"
     WORKING_DIRECTORY "${demo1_reference}"
-    DEPENDS doomgeneric_demo1_reference doomgeneric-wad "${doomgeneric_wad}" "${demo1_check}"
+    DEPENDS
+        doomgeneric_demo1_reference
+        doomgeneric-wad
+        "${doomgeneric_wad}"
+        "${demo1_check}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/demo1-pins.json"
     VERBATIM
 )
 add_custom_target(arty-demo1-reference DEPENDS ${demo1_files})
+
+# Zone diagnostics embed __FILE__ in the ROM. Use the same names for
+# upstream and staged files in every checkout, including live images.
+set(doomgeneric_paths
+    "-ffile-prefix-map=${PROJECT_SOURCE_DIR}/="
+    "-ffile-prefix-map=${PROJECT_BINARY_DIR}/=build/"
+)
 
 function(add_doomgeneric_image profile image)
     cmake_parse_arguments(PARSE_ARGV 2 GAME "E1M1;DEMO1" "" "")
@@ -109,16 +127,8 @@ function(add_doomgeneric_image profile image)
     set(library doomgeneric)
     set(source_headers ${doomgeneric_port_headers})
     set(sources ${doomgeneric_sources})
-    set(image_options "")
-    if("tp1" IN_LIST instances OR GAME_DEMO1)
-        # Zone diagnostics embed __FILE__. Normalize both upstream and staged
-        # sources so the benchmark ROM and its timing receipt can be reproduced.
-        set(image_options
-            "-ffile-prefix-map=${PROJECT_SOURCE_DIR}/="
-            "-ffile-prefix-map=${PROJECT_BINARY_DIR}/=build/"
-        )
-        list(APPEND options ${image_options})
-    endif()
+    set(image_options ${doomgeneric_paths})
+    list(APPEND options ${doomgeneric_paths})
     if("tp0" IN_LIST instances)
         set(library doomgeneric-tp)
         set(sources ${doomgeneric_tp_sources})
@@ -279,7 +289,7 @@ if(BUILD_TESTING)
         PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/doom-tp1-zone-test"
     )
     add_test(NAME doom.tp1.zone-pressure COMMAND doom-tp1-zone-test)
-    set_tests_properties(doom.tp1.zone-pressure PROPERTIES LABELS doom)
+    set_tests_properties(doom.tp1.zone-pressure PROPERTIES LABELS "doom;guest-ci")
 endif()
 
 foreach(tp IN ITEMS tp tp1)
@@ -292,7 +302,7 @@ foreach(tp IN ITEMS tp tp1)
         LIBRARIES doomgeneric-${tp} libc builtins
         ASM_INCLUDES "${doomgeneric_wad}"
         C_HEADERS stdio.h stdlib.h string.h
-        C_OPTIONS -ffunction-sections -fdata-sections
+        C_OPTIONS ${doomgeneric_paths} -ffunction-sections -fdata-sections
         LINK_OPTIONS --gc-sections --defsym=__stack_reserve=65536
     )
     add_dependencies(doom-index-live-rd32imd-${tp} doomgeneric-headers doomgeneric-wad)

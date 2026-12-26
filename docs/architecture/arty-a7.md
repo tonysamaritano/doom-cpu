@@ -117,11 +117,11 @@ The CPU waits for [TP1 completion](texel-pipeline.md#tp1-wall-and-visplane-setup
 
 ```sh
 cmake --build --preset default --target check-arty-a7-tp1
-ctest --preset default -V -R '^arty_a7[.]rd32imd-arty-tp1(-25)?[.]boot$'
+ctest --preset default -V -R '^arty_a7[.]rd32imd-arty-tp1[.]boot$'
 cmake --build --preset default --target arty-a7-100t-tp1
 ```
 
-Run `python3 tools/arty/bringup.py tp1 --trials 3` to build the checks and load the **25 MHz** image into volatile FPGA memory. Both RD32IMD and TP1 run at that frequency. The 25 and 65 MHz configurations share one ROM. The pin test checks the UART signature, completion count and full-frame checksum against an independent calculation at each clock.
+Run `python3 tools/arty/bringup.py tp1 --trials 3` to build the checks and load the **25 MHz** image into volatile FPGA memory. Both RD32IMD and TP1 run at that frequency. The pin test checks the UART signature, completion count and full-frame checksum against an independent calculation.
 
 The [TP1 results](../results/arty-bringup.md#tp1-wall-and-floor-jobs) give the time for one full-screen drawing operation. The CPU pixel benchmark uses a different texture function and branch pattern. Compare output bytes and frame budgets with that difference in mind.
 
@@ -129,7 +129,7 @@ The [host](../../tools/arty/pixels.py) expects `TP1\n` after `?`. Each uppercase
 
 ### Clock and SRAM timing
 
-`check-arty-a7-tp1` synthesizes both variants and exercises their simulated pins. Routing is a separate step. To inspect the 65 MHz timing experiment without programming the board, run `cmake --build --preset default --target arty-a7-100t-tp1-65`. Compare its `route.json` and `route.log` with the [shared-clock timing results](../results/arty-bringup.md#shared-clock-timing).
+`check-arty-a7-tp1` builds `arty-a7-tp1-sim` and `arty-a7-tp1-synth` for the 25 MHz bring-up image. Routing is a separate step. The [65 MHz shared-clock experiment](../results/arty-bringup.md#shared-clock-timing) missed timing and was retired. The [game SoC](arty-a7-soc.md) uses separate clocks for the 65 MHz CPU and 25 MHz graphics engine.
 
 The [SoC](../../rtl/soc/risc_doom_soc.v) has a memory-mapped register bus for job submission and status. TP1 also issues SRAM requests and observes accepted writes to invalidate cached colormaps. All of those signals use the same clock. The [pixel engine](texel-pipeline.md) expects a read result one cycle after a grant. Moving only the command registers to a slower clock would leave the SRAM path coupled.
 

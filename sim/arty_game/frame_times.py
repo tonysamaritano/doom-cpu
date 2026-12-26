@@ -41,7 +41,7 @@ def summarize(intervals, hz, boundary):
     )
 
 
-def report(stream):
+def report(stream, expected=None):
     rows = csv.reader(stream, strict=True)
     if next(rows, None) != ["frame", "cpu_hz", "digest", "uart_clocks", "retired", "spi_clocks"]:
         raise ValueError("Unexpected DEMO1 frame CSV header")
@@ -58,6 +58,10 @@ def report(stream):
             raise ValueError(f"Invalid counter at frame {frame}")
         if not re.fullmatch("[0-9a-fA-F]{8}", digest):
             raise ValueError(f"Invalid digest format at frame {frame}")
+        if expected is not None and (
+            frame > len(expected) or int(digest, 16) != expected[frame - 1]
+        ):
+            raise ValueError(f"Wrong native digest at frame {frame}")
         if frame == 1:
             hz = int(frequency)
             lcd = bool(spi)
@@ -86,6 +90,7 @@ def report(stream):
     summarize(intervals, hz, boundary)
     if frames >= 4100:
         summarize([item for item in intervals if 4001 <= item.frame <= 4100], hz, boundary)
+    return hz, lcd, intervals
 
 
 if __name__ == "__main__":

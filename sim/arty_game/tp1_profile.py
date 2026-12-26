@@ -116,8 +116,8 @@ def summarize(m):
     )
 
 
-def report(frames, metrics):
-    frame_times.report(frames)
+def report(frames, metrics, expected=None):
+    result = frame_times.report(frames, expected)
     frames.seek(0)
     rows = csv.reader(metrics, strict=True)
     if next(rows, None) != list(Metrics._fields):
@@ -182,6 +182,7 @@ def report(frames, metrics):
     i = max(range(1, len(samples)), key=lambda i: samples[i].cpu - samples[i - 1].cpu)
     print(f"Slowest CPU interval at frame {samples[i].frame}")
     summarize(difference(samples[i - 1], samples[i]))
+    return result
 
 
 if __name__ == "__main__":

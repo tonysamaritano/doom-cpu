@@ -25,14 +25,6 @@ block()
         DEPENDS "${merge_config}" "${fork_config}/config.json" "${fork_config}/rd32i/config.json"
         VERBATIM
     )
-    add_custom_target(
-        llvm-archive-tools
-        COMMAND "${CMAKE_COMMAND}" --build "${llvm}" --parallel 4 --target llvm-ar llvm-ranlib
-        DEPENDS "${llvm}/CMakeCache.txt"
-        BYPRODUCTS "${llvm}/bin/llvm-ar" "${llvm}/bin/llvm-ranlib"
-        USES_TERMINAL
-        VERBATIM
-    )
     add_custom_command(
         OUTPUT "${rd32i_libc_build}/CMakeCache.txt" "${rd32i_libc_build}/build.ninja"
         COMMAND
@@ -52,6 +44,7 @@ block()
             "${source}/cmake/Modules/LLVMVersion.cmake"
             "${CMAKE_CURRENT_LIST_FILE}"
             "${llvm}/bin/clang"
+            "${llvm}/bin/clang++"
             "${llvm}/bin/llvm-ar"
             "${llvm}/bin/llvm-ranlib"
         VERBATIM

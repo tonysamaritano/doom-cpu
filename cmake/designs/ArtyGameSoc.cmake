@@ -24,11 +24,8 @@ doom_cpu_add_rtl_block(NAME arty_perf SOURCES "../../rtl/soc/arty_perf.v")
 doom_cpu_add_rtl_block(NAME arty_cached_system DEPENDS arty_game_soc arty_perf)
 doom_cpu_add_design(NAME arty_game_soc ROOT arty_cached_system TOP arty_game_soc HDL verilog-2005)
 set_property(GLOBAL PROPERTY DOOM_CPU_DESIGN.arty_game_soc.LAYOUT "${layout}")
-set(ARTY_GAME_BAUD 500000)
-set(ARTY_GAME_MHZ 65)
-set(ARTY_GAME_GFX_DIVIDE 40)
-math(EXPR cpu_hz "${ARTY_GAME_MHZ} * 1000000")
-math(EXPR uart_divider "${cpu_hz} / ${ARTY_GAME_BAUD}")
+include("${CMAKE_CURRENT_LIST_DIR}/CachedTiming.cmake")
+math(EXPR cpu_hz "${CACHED_CPU_MHZ} * 1000000")
 function(_doom_cpu_game_model config reset_pc)
     doom_cpu_add_soc_hardware(
         arty-${config}
@@ -36,7 +33,7 @@ function(_doom_cpu_game_model config reset_pc)
         CONFIG ${config}
         ROM_PROFILE rd32imd-arty-boot
         CORE ${ARTY_GAME_CPU}
-        PARAMETERS CLOCK_HZ=${cpu_hz} UART_CLKS_PER_BIT=${uart_divider} RESET_PC=${reset_pc} ${ARGN}
+        PARAMETERS CLOCK_HZ=${cpu_hz} RESET_PC=${reset_pc} ${ARGN}
     )
 endfunction()
 _doom_cpu_game_model(boot 0)

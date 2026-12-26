@@ -1,7 +1,6 @@
 --- a/m_fixed.c
 +++ b/m_fixed.c
-@@ -47,15 +47,4 @@
- fixed_t FixedDiv(fixed_t a, fixed_t b)
+@@ -48,14 +48,3 @@
  {
 -    if ((abs(a) >> 14) >= abs(b))
 -    {
