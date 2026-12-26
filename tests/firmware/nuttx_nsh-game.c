@@ -37,12 +37,13 @@ int doom_run(void)
     return EXIT_SUCCESS;
 }
 
-void doom_release(void)
+bool doom_release(void)
 {
     if (!player || player != getpid())
         ++foreign;
     ++releases;
     player = 0;
+    return true;
 }
 
 // Select a failure before launch. After launch, observe only.

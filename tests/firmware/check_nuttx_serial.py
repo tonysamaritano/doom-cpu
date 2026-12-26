@@ -28,7 +28,7 @@ def exchange(image, command, pcs, exchanges, expected, queued=b""):
     return check_wire(image, command, pcs, script, sent, expected, queued)
 
 
-def run_script(image, command, pcs, text, *, diagnostics=None):
+def run_script(image, command, pcs, text, *, diagnostics=None, frame_pc=None):
     rtl = "--console" in command
     script = image.with_suffix(".dialog")
     trace = image.with_suffix(".events.csv")
@@ -36,6 +36,9 @@ def run_script(image, command, pcs, text, *, diagnostics=None):
     options = ["--dialog", script]
     if rtl:
         options.extend(["--events", trace, ",".join(f"{pc:x}" for pc in pcs)])
+    if frame_pc is not None:
+        require(rtl and frame_pc in pcs, "A frame marker needs a watched RTL address")
+        options.extend(["--frame-pc", f"{frame_pc:x}"])
     index = command.index("--stop-on-line")
     command[index:index] = options
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=diagnostics)

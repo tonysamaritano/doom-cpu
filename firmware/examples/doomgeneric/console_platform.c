@@ -1,16 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "buttons.h"
 #include "console_buttons.h"
+#include "console_display.h"
 #include "console_wait.h"
 #include "game.h"
 
 #include "d_loop.h"
-#include "doom_tp1.h"
 #include "doomgeneric.h"
 #include "doomstat.h"
 #include "i_timer.h"
 #include "i_video.h"
 #include "s_sound.h"
+#include "texel_pipeline_v1.h"
 
 #include <sched.h>
 #include <stdlib.h>
@@ -38,11 +39,6 @@ int DG_GetKey(int *pressed, unsigned char *key)
     return console_get_key(&game, pressed, key);
 }
 
-void DG_DrawFrame(void)
-{
-    tp_fence();
-}
-
 void I_InitTimer(void)
 {
 }
@@ -68,7 +64,7 @@ void I_WaitVBL(int count)
     I_Sleep(count * 1000 / 70);
 }
 
-void doom_release(void)
+bool doom_release(void)
 {
     /* The hook has sampled since boot, even if startup was cancelled. */
     rd32_buttons_stop();
@@ -77,6 +73,7 @@ void doom_release(void)
         playing = false;
         console_buttons_finish();
     }
+    return console_drain_tp1(&tp1_registers[TEXEL_PIPELINE_V1_REG_STATUS / 4]);
 }
 
 int doom_run(void)

@@ -46,7 +46,13 @@ function(add_nuttx_doom target)
     foreach(define IN LISTS doomgeneric_defines)
         list(APPEND options "-D${define}")
     endforeach()
-    set(platform console_platform.c console_buttons.c console_game.c console_input.c)
+    set(platform
+        console_platform.c
+        console_buttons.c
+        console_display.c
+        console_game.c
+        console_input.c
+    )
     foreach(source IN LISTS sources platform)
         cmake_path(GET source STEM name)
         set(warnings ${doomgeneric_guest_warnings})
@@ -89,7 +95,13 @@ function(add_nuttx_doom target)
         "${output}"
         "${SCRIPT}"
         INPUTS "${output}/${target}-error.o" ${inputs}
-        OPTIONS ${LINK_OPTIONS} --wrap=doom_run --wrap=I_StartFrame --wrap=console_advance
+        OPTIONS
+            ${LINK_OPTIONS}
+            --wrap=doom_run
+            --wrap=I_StartFrame
+            --wrap=console_advance
+            --wrap=R_DrawMasked
+            --wrap=console_drain_tp1
     )
     add_custom_target(
         check-${target}

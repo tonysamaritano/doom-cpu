@@ -52,7 +52,8 @@ void __wrap__exit(int status)
     if (owner && owner == getpid())
     {
         owner = 0;
-        doom_release();
+        if (!doom_release() && status == EXIT_SUCCESS)
+            status = EXIT_FAILURE;
     }
 #endif
     rd32_serial_release();

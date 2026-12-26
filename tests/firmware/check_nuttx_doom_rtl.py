@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_boot import check_image, require
-from check_nuttx_doom import artifacts, sessions
+from check_nuttx_doom import NO_ENGINE, artifacts, sessions
 from check_nuttx_nsh import PROMPT
 from check_nuttx_serial import check_bursts, registers, run_script, wire_events
 
@@ -15,6 +15,9 @@ from check_nuttx_serial import check_bursts, registers, run_script, wire_events
 WATCH = (
     "doom_run",
     "doom_release",
+    "console_drain_tp1",
+    "rd32_serial_release",
+    "_exit",
     "rd32_buttons_stop",
     "rd32_buttons_flush",
     "console_buttons_start",
@@ -43,9 +46,20 @@ def check_lifetime(case, rows, pcs, log, hz):
         require(len(hits) == 1, f"{case}: expected one {name}, saw {len(hits)}")
         return hits[0]
 
-    early = case in ("startup", "early-error")
+    early = case == "startup" or case in NO_ENGINE
     release = once("doom_release")
     stop = once("rd32_buttons_stop")
+    drain = once("console_drain_tp1")
+    handoff = next((t for t in times("rd32_serial_release") if t > release), 0)
+    require(stop < drain < handoff, f"{case}: wrong drain order")
+    require(
+        not any(release < t < handoff for t in times("sched_yield") + times("usleep")),
+        f"{case}: scheduled during release",
+    )
+    if case == "timeout":
+        require(hz // 35 <= handoff - drain < hz // 30, "Wrong timeout for a stuck TP1")
+    else:
+        require(handoff - drain < hz // 35, f"{case}: unexpected graphics timeout")
     ticks = times("nxsched_process_timer")
     # Compare the sampled device COUNT, not the host cycle including reset.
     reads = [int(t) for t in re.findall(r"^pins read \d+ (\d+) ", log, re.M)]
@@ -86,12 +100,28 @@ def check_lifetime(case, rows, pcs, log, hz):
             )
             previous = advance
 
-    if case != "early-error":
+    if case not in NO_ENGINE:
         require(once("doom_run") < release, f"{case}: missing engine")
     else:
         require(not times("doom_run"), "Early error reached the engine")
-    cause = {"quit": "I_Quit", "startup": "cmd_kill", "playing": "cmd_kill"}.get(case, "I_Error")
-    require(once(cause) < release, f"{case}: wrong exit order")
+    if case in ("timeout", "tp1-error", "queued"):
+        require(not times("I_Error"), f"{case}: unexpected error handler")
+    else:
+        cause = {"quit": "I_Quit", "startup": "cmd_kill", "playing": "cmd_kill"}.get(
+            case, "I_Error"
+        )
+        require(once(cause) < release, f"{case}: wrong exit order")
+    if case == "queued":
+        # The marker makes the simulator check live TP1 activity. A separate
+        # count catches a missing workload or a drain that discards jobs.
+        draws = times("__wrap_R_DrawMasked")
+        require(len(draws) == 3 and draws[-1] < release, "Missing silent exit during drawing")
+        writes = {int(r["count"]): int(r["tp1_writes"]) for r in rows if r["event"] == "retire"}
+        frames = [int(r["count"]) for r in rows if r["event"] == "frame"]
+        require(frames and frames == times("_exit") and handoff < frames[0], "Wrong exit marker")
+        require(writes[drain] < writes[handoff], "TP1 already idle at drain")
+        require(writes[handoff] - writes[draws[-1]] >= 12 * 320 // 4, "Missing span writes")
+        require(writes[handoff] == writes[frames[0]], "TP1 writes after release")
     if case == "quit":
         begin, end = once("I_WaitVBL"), once("I_Quit")
         require(
@@ -131,9 +161,14 @@ def replay(simulator, image, case, pcs, regs):
         "300000000",
     ]
     text = source.with_suffix(".dialog").read_text()
+    marker_pc = (
+        next(pc for pc, name in pcs.items() if name == "_exit") if case == "queued" else None
+    )
     print(f"Replaying {case} on cached RTL, trace in {log}", flush=True)
     with log.open("wb") as diagnostics:
-        uart, rows = run_script(output, command, pcs, text, diagnostics=diagnostics)
+        uart, rows = run_script(
+            output, command, pcs, text, diagnostics=diagnostics, frame_pc=marker_pc
+        )
     require(uart == expected, f"{case}: different UART output")
     bursts = [bytes.fromhex(line.split()[1]) for line in text.splitlines()]
     # At the marker's last stop bit the shell can already be writing the
@@ -156,6 +191,8 @@ if __name__ == "__main__":
             regs = registers(image)
             symbols = check_image(objdump, image, regs["ROM0_BASE"], regs["ROM0_SIZE"])
             pcs = {symbols[name]: name for name in WATCH}
+            if "queued" in cases:
+                pcs[symbols["__wrap_R_DrawMasked"]] = "__wrap_R_DrawMasked"
             for case in cases:
                 jobs.append(pool.submit(replay, simulator, image, case, pcs, regs))
         for job in jobs:

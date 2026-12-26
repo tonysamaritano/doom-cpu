@@ -14,6 +14,8 @@ from check_nuttx_serial import registers, run_script, script_text
 
 
 READY = b"ST_Init: Init status bar." + EOL
+FAULT_PINS = {"early-error": 128, "error": 4, "queued": 2, "timeout": 1, "tp1-error": 256}
+NO_ENGINE = ("early-error", "timeout", "tp1-error")
 # Last native frame before confirming Quit. The 49 masks for doom-level-test
 # --walk are 32 idle, 2 Menu, 4 idle, 2 Forward, 3 idle, 4 Fire, 2 idle.
 QUIT_PICTURE = "2c61637b7e610e8791239371added5d3bb122b015c0be873a7468fea59961c4e"
@@ -88,7 +90,7 @@ def menu_script(hz):
 def sessions(path, errors):
     for image, cases in (
         (Path(path), ("quit", "startup", "playing")),
-        (Path(errors), ("early-error", "error")),
+        (Path(errors), tuple(FAULT_PINS)),
     ):
         yield image, cases
 
@@ -100,10 +102,10 @@ def artifacts(image, case):
 def session(image, version, command, regs, playing, stopped, case):
     marker = terminal_marker(command)
     menu = case == "quit"
-    early = case == "early-error"
+    early = case in NO_ENGINE
     output = artifacts(image, case)
     pins = output.with_suffix(".pins")
-    held = {"early-error": 1 << 7, "error": 1 << 2}.get(case, 0)
+    held = FAULT_PINS.get(case, 0)
     pins.write_text(menu_script(regs["IRQ_TIMER_HZ"]) if menu else f"initial {held}\n")
     options = ["--pins", pins]
     snapshot = output.with_suffix(".snapshot")
@@ -119,8 +121,12 @@ def session(image, version, command, regs, playing, stopped, case):
         after = READY + send(b"echo $?", b"0")
     elif held:
         before += send(b"usleep 50000") + send(b"doom")
-        phase = b"startup" if early else b"play"
-        after = b"Test error during " + phase + EOL * 2 + send(b"echo $?", b"1")
+        if case in ("early-error", "error"):
+            phase = b"startup" if early else b"play"
+            after = b"Test error during " + phase + EOL * 2
+        else:
+            after = b"" if early else READY
+        after += send(b"echo $?", b"1")
     else:
         before += send(b"doom &", b"doom [2:100]") + PROMPT
         if case == "playing":
@@ -148,7 +154,7 @@ def session(image, version, command, regs, playing, stopped, case):
     require(uart.endswith(after), f"Exit, refusal or shell recovery failed during {case}")
     startup = uart[len(before) : -len(after)]
     if early:
-        require(not startup, "Unexpected engine initialization before error")
+        require(not startup, f"Unexpected engine initialization during {case}")
     else:
         require(startup.count(b"zone memory:") == 1, "Expected one engine initialization")
         require(startup.count(b" adding doom1.wad" + EOL) == 1, "Expected one IWAD load")

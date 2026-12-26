@@ -28,43 +28,50 @@ At `f0256df`, an interpreter probe replaced `uptime` with a reading of `mallinfo
 
 ### Game task lifetime
 
-The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry and substitutes a small payload for the engine. The shared sampling guard added 16 bytes to this fixture, changing its code layout and upload time. The 130,720-byte image has SHA-256 `8470e9319c7924e071682c8f8bda6eaf98c4eb10c081ccb65db2011042435878`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.
+The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry and substitutes a small payload for the engine. Reporting the release result added 44 bytes, changing the exit path and upload time. The 130,764-byte image has SHA-256 `4ec3b4229db0f9a75627610bce4d853408a0e7a02604baa66507c8218308db42`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.
 
 | Target | Interpreter steps | Cached RTL clocks |
 |---|---:|---:|
-| `check-nuttx-nsh-game` | 17,559,876 | 189,543,485 |
-| `check-nuttx-nsh-game-error` | 17,559,863 | 189,541,302 |
-| `check-nuttx-nsh-game-return` | 17,573,481 | 189,556,213 |
-| `check-nuttx-nsh-game-startup` | 2,549,744 | 174,472,950 |
-| `check-nuttx-nsh-game-playing` | 11,000,684 | 182,924,614 |
+| `check-nuttx-nsh-game` | 17,559,887 | 189,603,777 |
+| `check-nuttx-nsh-game-error` | 17,559,874 | 189,601,531 |
+| `check-nuttx-nsh-game-return` | 17,573,481 | 189,616,445 |
+| `check-nuttx-nsh-game-startup` | 2,549,744 | 174,532,929 |
+| `check-nuttx-nsh-game-playing` | 11,000,684 | 182,984,558 |
 
 The owner released the session once on successful return, failed return, explicit exit and both signal paths. The shell refused a concurrent launch and every subsequent launch with status 1. Both `ls /` and `dmesg` still worked. Only the failed-return case rejected an interpreter build that ignored the game's return value. The active-session test rejected three separate builds that omitted release, let the refused caller release the session or released twice. These checks cover task ownership. They do not exercise the LCD.
 
 ### Headless E1M1
 
-Stopping the timer hook's pin reads on owner exit added 40 bytes to the [game image](../../firmware/nuttx/README.md#game-task). The 4,763,880-byte image includes the IWAD and has SHA-256 `98a4502ec360c23bceb4193ed57895cca96f4deaf96c5697d3a0b8c15a7dbcca`. The last two cases link the same objects with [error triggers](../../tests/firmware/nuttx_doom-error.c) (4,764,312 bytes, `e317c25712c4d11c4867036eb9811c3bccc7ca156c53d2e9764e40c8d19921b7`).
+The [game image](../../firmware/nuttx/README.md#game-task) includes the IWAD. Checking TP1 at exit and reporting release failures added 140 bytes (4,764,020 bytes, SHA-256 `a486db3955962bd45edec58022b11a42d8034f8bb0b51b8d16a69d74d42b42d4`). The last five cases link the same objects with [error triggers](../../tests/firmware/nuttx_doom-error.c). The new fault cases and exit path added 788 bytes to that link (4,765,100 bytes, `bf2acf3fc3fdcaa04c89d75c3e35589b5d10d681d643d382a2bec7ee5325de54`). Relinking and draining changed cached timings. Interpreter step counts for the original five sessions stayed the same.
 
-Each `check-nuttx-doom` case boots twice on the interpreter, once per watchpoint. Counts below are per boot. `check-nuttx-doom-rtl` preloads DDR and jumps into each corresponding image on the cached headless SoC. Terminal output matched between models in all five cases.
+Each `check-nuttx-doom` case boots twice on the interpreter, once per watchpoint. Counts below are per boot. `check-nuttx-doom-rtl` preloads DDR and jumps into each corresponding image on the cached headless SoC. All eight sessions produced identical terminal output across models.
 
 | Exit | Interpreter steps | Cached RTL clocks | UART bytes |
 |---|---:|---:|---:|
-| Menu Quit | 221,598,614 | 244,365,488 | 1,544 |
-| Killed during startup | 30,498,614 | 58,465,931 | 1,530 |
-| Killed during play | 37,648,616 | 65,615,399 | 1,553 |
-| Error before engine initialization | 8,400,134 | 9,070,831 | 274 |
-| Error after the first command | 38,298,614 | 66,268,353 | 1,543 |
+| Menu Quit | 221,598,614 | 243,715,559 | 1,544 |
+| Killed during startup | 30,498,614 | 58,465,719 | 1,530 |
+| Killed during play | 37,648,616 | 65,616,288 | 1,553 |
+| Error before engine initialization | 8,400,134 | 9,077,164 | 274 |
+| Error after the first command | 38,298,614 | 66,274,015 | 1,543 |
+| Silent exit with spans queued | 38,298,614 | 66,924,148 | 1,517 |
+| TP1 status stuck busy | 10,350,132 | 11,027,236 | 245 |
+| TP1 status reports an error | 8,400,132 | 9,077,236 | 245 |
 
 An invalid argument left the launch available. Each exit released the session once. The shell refused a second launch and ran `ls /` and `dmesg`. The error cases required a key confirmed before launch. The first command retained held movement.
 
+The silent exit queued twelve full-width spans. TP1 completed 568 more writes during the 7,585 cached clocks from drain entry to serial cleanup. The simulator checked that setup and pixels were idle at `_exit`. Ignoring busy passed on the interpreter but failed that check on cached RTL.
+
+The last two cases substitute a fixed status word and return success from the task. Cleanup changed both results to failure. A stuck busy bit took 1,857,296 clocks to reach serial cleanup. Halving the timeout failed the clock check. Both faults still allowed shell commands and refused another launch.
+
 Two interpreter variants failed the startup kill despite identical terminal output. Removing the startup yield let play begin before termination. Stopping sampling only when `playing` was set left the timer hook reading pins.
 
-The active kill on cached RTL detected a missing final input flush. The standard Quit session never missed a command deadline. The error link adds 132 bytes to delay `I_StartFrame` by 1/32 second and check the first tic. Relinking changed the early error's RTL time by 2,701 clocks without changing its interpreter count. The active error ran 1,950,000 more interpreter steps. On cached RTL the game yielded once after the first deadline and advanced without sleeping. Returning immediately when late preserved the UART bytes but failed the scheduling check.
+The active kill on cached RTL detected a missing final input flush. The standard Quit session never missed a command deadline. The active error delays `I_StartFrame` by 1/32 second. On cached RTL the game yielded once after the first deadline and advanced without sleeping. Returning immediately when late preserved the UART bytes but failed the scheduling check.
 
-The shell now sleeps for 50 ms after Quit as it does after termination by signal. Both models showed zero pin reads after release. Cached RTL recorded six subsequent scheduler ticks per case. Before the guard, every such tick after either signal still read the pins.
+The shell now sleeps for 50 ms after Quit as it does after termination by signal. Both models showed zero pin reads after release. Cached RTL recorded nine subsequent scheduler ticks during the timeout test and six in every other case. Before the guard, every such tick after either signal still read the pins.
 
 All 64,000 indices in the interpreter's final graphics snapshot matched the [native walk](../../tests/software/doom_levels.c) at tic 49, just before confirming Quit. Removing the loop's `D_Display` call preserved the terminal output and step count but failed the picture check. Omitting the final confirmation prevented the shell from returning within 250 million steps.
 
-The RTL Quit session made 47 calls to `DG_DrawFrame` and 1,135,653 TP1 writes. The quit delay from `I_WaitVBL` to `I_Quit` spanned 98,132,884 clocks and 151 scheduler ticks.
+The RTL Quit session made 47 calls to `DG_DrawFrame` and 1,135,653 TP1 writes. The quit delay from `I_WaitVBL` to `I_Quit` spanned 97,753,537 clocks and 151 scheduler ticks.
 
 The picture check covers one interpreter frame. These tests exclude ROM upload time and do not measure frame rate, cached RTL pixel accuracy or LCD output.
 
