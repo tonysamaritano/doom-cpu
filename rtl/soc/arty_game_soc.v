@@ -249,11 +249,15 @@ module arty_game_soc
             unsupported_uart_rate invalid();
         end
     endgenerate
+    wire [2 : 0] unused_uart_events;
     uart #(.CLKS_PER_BIT(UART_DIVIDE))
         console(.clk(clk),
                 .reset(reset),
                 .rx(rx),
                 .tx(tx),
+                .rx_available(unused_uart_events[0]),
+                .tx_ready(unused_uart_events[1]),
+                .rx_error(unused_uart_events[2]),
                 .req_valid(offered && serial),
                 .req_write(write),
                 .req_word(address[2]),

@@ -1,9 +1,10 @@
 // Full-duplex 8N1. req_word selects DATA (0) or STATUS (1) after chip select.
 // CLKS_PER_BIT is the rounded clock/baud ratio, at least four clocks.
 module uart
-    #(parameter integer CLKS_PER_BIT = 16)
+    #(parameter integer CLKS_PER_BIT = 16, RX_DEPTH = 1)
     (input wire clk, reset, rx,
      output wire tx,
+     output wire rx_available, tx_ready, rx_error,
      input wire req_valid, req_write, req_word,
      input wire [3 : 0] req_mask,
      input wire [31 : 0] req_data,
@@ -14,16 +15,18 @@ module uart
                        HALF_COUNT = CLKS_PER_BIT / 2 - 1;
     localparam [COUNT_BITS - 1 : 0] BIT_DELAY = FULL_COUNT[COUNT_BITS - 1 : 0];
     localparam [COUNT_BITS - 1 : 0] HALF_DELAY = HALF_COUNT[COUNT_BITS - 1 : 0];
-    reg pending, tx_full, rx_full, overrun, framing;
+    reg pending, tx_full, overrun, framing;
     reg [7 : 0] tx_byte, rx_byte;
     // The byte-wide data and status registers ignore the other bus lanes.
     wire [26 : 0] unused_upper_lanes = {req_mask[3 : 1], req_data[31 : 8]};
     wire tx_write = req_write && !req_word && req_mask[0];
     assign req_ready = !reset && !(tx_write && tx_full);
     wire accept = req_valid && req_ready;
-    wire pop = accept && !req_write && !req_word && req_mask[0];
+    wire pop = accept && !req_write && !req_word && req_mask[0] && rx_available;
     wire clear_errors = accept && req_write && req_word && req_mask[0];
     assign rsp_valid = !reset && pending;
+    assign tx_ready = !reset && !tx_full;
+    assign rx_error = !reset && (overrun || framing);
 
     reg [9 : 0] tx_shift;
     reg [3 : 0] tx_left;
@@ -50,8 +53,8 @@ module uart
                 begin
                     if (req_word)
                         rsp_data <=
-                            {28'b0, framing, overrun, rx_full, !tx_full};
-                    else if (rx_full)
+                            {28'b0, framing, overrun, rx_available, tx_ready};
+                    else if (rx_available)
                         rsp_data <= {24'b0, rx_byte};
                 end
                 if (tx_write)
@@ -101,12 +104,64 @@ module uart
     reg [2 : 0] state, bit_index;
     reg [7 : 0] rx_shift;
     reg [COUNT_BITS - 1 : 0] rx_timer;
+    localparam integer LEVEL_BITS = $clog2(RX_DEPTH + 1);
+    reg [LEVEL_BITS - 1 : 0] level;
+    assign rx_available = !reset && level != 0;
+    wire arrival = state == STOP && rx_timer == 0 && rx_sync;
+    wire room = level != RX_DEPTH[LEVEL_BITS - 1 : 0] || pop;
+    wire push = !reset && arrival && room;
+    always @(posedge clk)
+    begin
+        if (reset)
+            level <= 0;
+        else if (push != pop)
+            level <= push ? level + 1'b1 : level - 1'b1;
+    end
+
+    // Keep the oldest byte in a register for the single-cycle MMIO reply.
+    // The tail has one spare slot, so even a full simultaneous read and
+    // write never depend on a memory's read-during-write behavior.
+    localparam integer INDEX_BITS = RX_DEPTH > 1 ? $clog2(RX_DEPTH) : 1;
+    reg [7 : 0] bytes[0 : RX_DEPTH - 1];
+    reg [INDEX_BITS - 1 : 0] head;
+    generate
+        if (RX_DEPTH < 1 || (RX_DEPTH & (RX_DEPTH - 1)) != 0)
+        begin : invalid_depth
+            unsupported_rx_depth invalid();
+        end
+        else if (RX_DEPTH == 1)
+        begin : single
+            always @(posedge clk)
+                if (push)
+                    rx_byte <= rx_shift;
+        end
+        else
+        begin : buffered
+            wire [INDEX_BITS - 1 : 0] tail = head + level[INDEX_BITS - 1 : 0] -
+                                             1'b1;
+            wire direct = !rx_available || (pop && level == 1);
+            always @(posedge clk)
+            begin
+                if (reset)
+                    head <= 0;
+                else if (pop && level > 1)
+                begin
+                    rx_byte <= bytes[head];
+                    head <= head + 1'b1;
+                end
+                else if (push && direct)
+                    rx_byte <= rx_shift;
+                if (push && !direct)
+                    bytes[tail] <= rx_shift;
+            end
+        end
+    endgenerate
+
     always @(posedge clk)
     begin
         if (reset)
         begin
             state <= IDLE;
-            rx_full <= 0;
             overrun <= 0;
             framing <= 0;
             rx_timer <= 0;
@@ -114,8 +169,6 @@ module uart
         end
         else
         begin
-            if (pop)
-                rx_full <= 0;
             if (clear_errors)
             begin
                 if (req_data[2])
@@ -154,13 +207,8 @@ module uart
                                 state <= rx_sync ? IDLE : WAIT_HIGH;
                                 if (!rx_sync)
                                     framing <= 1;
-                                else if (rx_full && !pop)
+                                else if (!room)
                                     overrun <= 1;
-                                else
-                                begin
-                                    rx_byte <= rx_shift;
-                                    rx_full <= 1;
-                                end
                             end
                         endcase
                     end

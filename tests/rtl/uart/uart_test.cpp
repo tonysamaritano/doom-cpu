@@ -9,6 +9,11 @@
 namespace
 {
 constexpr int period = 16;
+#ifdef TEST_RX_DEPTH
+constexpr unsigned depth = TEST_RX_DEPTH;
+#else
+constexpr unsigned depth = 1;
+#endif
 void check(bool ok, const char *msg)
 {
     if (!ok)
@@ -44,9 +49,13 @@ class Bench
         dut.rx = 1;
         dut.reset = 1;
         tick();
-        check(dut.tx && !dut.rsp_valid && !dut.req_ready, "reset");
+        check(dut.tx && !dut.rsp_valid && !dut.req_ready && !dut.tx_ready &&
+                  !dut.rx_available && !dut.rx_error,
+              "reset");
         dut.reset = 0;
         tick();
+        check(dut.tx_ready && !dut.rx_available && !dut.rx_error,
+              "idle interrupt levels");
     }
     uint32_t bus(bool write, bool status, unsigned value = 0, unsigned mask = 1)
     {
@@ -125,18 +134,21 @@ int main(int argc, char **argv)
         bytes.push_back(v);
         b.bus(true, false, v);
         if (v == 1)
-            check(b.bus(false, true) == 0,
+            check(!b.dut.tx_ready && b.bus(false, true) == 0,
                   "TX holding register should be full");
     }
     b.idle(22 * period);
+    check(b.dut.tx_ready, "TX ready after drain");
     b.check_tx(bytes);
 
     for (unsigned v = 0; v < 256; v++)
     {
         b.frame(v);
-        check(b.bus(false, true) == 3, "RX valid");
+        check(b.dut.rx_available && b.bus(false, true) == 3, "RX valid");
         check(b.bus(false, false, 0, 2) == 0, "inactive read lane");
-        check(b.bus(false, false) == v && b.bus(false, true) == 1, "RX byte");
+        check(b.bus(false, false) == v && !b.dut.rx_available &&
+                  b.bus(false, true) == 1,
+              "RX byte");
     }
 
     b.frame(0x59);
@@ -147,7 +159,8 @@ int main(int argc, char **argv)
     b.dut.eval();
     check(b.dut.req_ready, "first stream read refused");
     b.tick();
-    check(b.dut.rsp_valid && b.dut.rsp_data == 0x59 && b.dut.req_ready,
+    check(b.dut.rsp_valid && b.dut.rsp_data == 0x59 && b.dut.req_ready &&
+              !b.dut.rx_available,
           "UART response prevented a new read");
     b.tick();
     check(b.dut.rsp_valid && b.dut.rsp_data == 0, "RX byte popped twice");
@@ -158,22 +171,25 @@ int main(int argc, char **argv)
     b.wire.clear();
     b.bus(true, false, 0xa7);
     b.bus(true, false, 0x3c);
-    b.frame(0x12);
+    for (unsigned i = 0; i < depth; ++i)
+        b.frame(0x12 + i);
     b.frame(0x34);
-    check(b.bus(false, true) == 7 && b.bus(false, false) == 0x12,
-          "overrun preserves oldest byte");
+    check(b.dut.rx_error && b.bus(false, true) == 7, "overrun level");
+    for (unsigned i = 0; i < depth; ++i)
+        check(b.bus(false, false) == ((0x12 + i) & 255),
+              "overrun changed retained bytes");
     b.check_tx({0xa7, 0x3c});
     b.bus(true, true, 4, 2);
     check(b.bus(false, true) == 5, "masked clear");
     b.bus(true, true, 4);
-    check(b.bus(false, true) == 1, "clear overrun");
+    check(!b.dut.rx_error && b.bus(false, true) == 1, "clear overrun");
     b.bit(false, 2);
     b.bit(true, period * 12);
     check(b.bus(false, true) == 1, "false start");
     b.frame(0x55, false);
     b.bit(false, period * 12);
     b.bit(true);
-    check(b.bus(false, true) == 9, "bad stop bit or break");
+    check(b.dut.rx_error && b.bus(false, true) == 9, "bad stop bit or break");
     b.frame(0x81);
     check(b.bus(false, false) == 0x81, "framing recovery");
     b.bus(true, true, 8);
@@ -200,16 +216,44 @@ int main(int argc, char **argv)
     check(b.bus(false, false) == 0x69, "coincident read returns old byte");
     check(b.bus(false, true) == 3 && b.bus(false, false) == 0x96,
           "coincident arrival retained");
-    b.frame(0x21);
+    stop_sample(0x67, true);
+    check(b.bus(false, false) == 0 && b.bus(false, false) == 0x67,
+          "empty read consumed coincident arrival");
+    // Cross the circular buffer boundary repeatedly at full and partial
+    // occupancy. The pop on a stop sample must make room immediately.
+    for (unsigned size : {depth, (depth + 1) / 2})
+    {
+        for (unsigned i = 0; i < size; ++i)
+            b.frame(i);
+        for (unsigned i = 0; i < 3 * depth; ++i)
+        {
+            stop_sample(i + size, true);
+            check(b.bus(false, false) == (i & 255) && b.dut.rx_available &&
+                      !b.dut.rx_error,
+                  "coincident pop and push");
+        }
+        for (unsigned i = 0; i < size; ++i)
+            check(b.bus(false, false) == ((3 * depth + i) & 255),
+                  "RX tail order");
+        check(!b.dut.rx_available, "queue did not drain");
+    }
+    for (unsigned i = 0; i < depth; ++i)
+        b.frame(0x21 + i);
     stop_sample(0x33, true);
     b.bus(true, true, 4);
     check(b.bus(false, true) == 7, "overrun wins over simultaneous clear");
-    check(b.bus(false, false) == 0x21, "overrun preserves byte");
+    for (unsigned i = 0; i < depth; ++i)
+        check(b.bus(false, false) == ((0x21 + i) & 255),
+              "overrun preserves byte");
     stop_sample(0, false);
     b.bus(true, true, 12);
     b.bit(true);
     check(b.bus(false, true) == 9, "new framing error wins over clear");
     b.bus(true, true, 8);
+    for (unsigned i = 0; i < depth; ++i)
+        b.frame(i);
+    b.frame(0xff);
+    check(b.dut.rx_available && b.dut.rx_error, "reset test setup");
     b.bus(true, false, 0);
     b.bus(true, false, 0xff);
     b.bit(false, period * 2);

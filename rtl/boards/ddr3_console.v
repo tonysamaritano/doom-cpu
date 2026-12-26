@@ -19,11 +19,15 @@ module ddr3_console
     wire [23 : 0] unused_data;
     wire [7 : 0] data;
     wire sending = remaining != 0;
+    wire [2 : 0] unused_events;
     uart #(.CLKS_PER_BIT(CLKS_PER_BIT))
         serial(.clk(clk),
                .reset(reset),
                .rx(rx),
                .tx(tx),
+               .rx_available(unused_events[0]),
+               .tx_ready(unused_events[1]),
+               .rx_error(unused_events[2]),
                .req_valid(!reading),
                .req_write(sending),
                .req_word(1'b0),
