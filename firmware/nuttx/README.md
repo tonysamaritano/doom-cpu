@@ -26,7 +26,9 @@ Run `check-nuttx-boot-controls` for the [simulated pin test](../../docs/results/
 
 The [button stream](boards/common/button_stream.h) qualifies each bit independently. Two matching samples at least half a tick apart confirm a change. A return to the held level cancels that candidate. The queue records one complete mask at the actual confirmation time, even when several keys change together.
 
-Use [`rd32_buttons_take`](boards/common/buttons.h) for one record per interrupt guard. After overflow, `BUTTON_RESYNC` delivers the latest confirmed state and its confirmation time. An epoch flush returns the held state and the current time, preserving pending candidates. Both paths discard stale history and count any overflow in `resyncs`, which must stay zero during deterministic play. Build `button-stream-test` and run CTest `input_levels.stream` for the [host checks](../../tests/software/button_stream.c).
+Use [`rd32_buttons_take`](boards/common/buttons.h) for one record per interrupt guard. After overflow, `BUTTON_RESYNC` delivers the latest confirmed state and its confirmation time. An epoch flush returns the held state and the current time, preserving pending candidates. Both paths discard stale history and count any overflow in `resyncs`. Build `button-stream-test` and run CTest `input_levels.stream` for the [host checks](../../tests/software/button_stream.c).
+
+[`console_buttons_start`](../examples/doomgeneric/console_buttons.h) records the counter after flushing input from before play. Deterministic play requires zero new losses across all level loads. The [native level test](../../tests/software/doom_levels.c) checks both sides of this boundary.
 
 ## NuttShell
 

@@ -1,11 +1,24 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "console_buttons.h"
 #include "buttons.h"
-#include "console_game.h"
 
 /* Keep one private copy across command cutoffs. The producer can fill
  * its entire queue while a tap is waiting for its release command. */
 static struct button_sample front;
 static bool pending;
+static unsigned initial_resyncs;
+
+void console_buttons_start(struct console_game *game, uint32_t hz)
+{
+    /* Flushing can count an overflow that happened at the shell. */
+    console_game_start(game, hz);
+    initial_resyncs = rd32_buttons_stats().resyncs;
+}
+
+unsigned console_button_losses(void)
+{
+    return rd32_buttons_stats().resyncs - initial_resyncs;
+}
 
 bool console_peek(struct input_sample *sample)
 {

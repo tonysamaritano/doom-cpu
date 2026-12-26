@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "buttons.h"
-#include "console_game.h"
+#include "console_buttons.h"
 #include "d_loop.h"
 #include "d_main.h"
 #include "doomdef.h"
@@ -60,13 +60,24 @@ struct button_stats rd32_buttons_stats(void)
 static bool intact(void)
 {
     return !game.input.dropped_tics && !game.input.discarded &&
-           !game.input.losses && !rd32_buttons_stats().resyncs;
+           !game.input.losses && !console_button_losses();
 }
 
 static void qualify(uint64_t start, uint16_t mask, uint64_t gap)
 {
     button_stream_sample(&buttons, mask, start, gap);
     button_stream_sample(&buttons, mask, start + gap, gap);
+}
+
+/* Leave an overflow pending at the current time, with all buttons up. */
+static void overflow_until_now(uint32_t hz)
+{
+    uint64_t gap = (hz + 199ull) / 200;
+    uint64_t at = now - 2 * 258 * gap;
+    CHECK(!buttons.current.held && !buttons.depth && !buttons.lost);
+    for (unsigned i = 1; i <= 258; ++i, at += 2 * gap)
+        qualify(at, i & 1, gap);
+    CHECK(buttons.depth == 256 && buttons.lost && !buttons.current.held);
 }
 
 int DG_GetKey(int *pressed, unsigned char *key)
@@ -379,10 +390,23 @@ static void check_deferred_press(void)
     CHECK(!players[0].cmd.forwardmove);
 }
 
+static void check_loss_during_load(void)
+{
+    unsigned loads = game.restarts;
+    gameaction = ga_loadlevel;
+    uint64_t poll = now + 1 + (game.hz - 1) / TICRATE;
+    now = poll + 4ull * game.hz;
+    overflow_until_now(game.hz);
+    console_advance(&game, poll);
+    CHECK(game.restarts == loads + 1 && game.input.clock.deadline == now);
+    CHECK(rd32_buttons_stats().resyncs == 2 && console_button_losses() == 1);
+    CHECK(!intact());
+}
+
 static void check_queue(bool retain, bool overflow)
 {
     buttons = (struct button_stream){0};
-    console_resync();
+    console_buttons_start(&game, game.hz);
     struct input_sample sample;
     /* Start the full queue away from index zero so its tail wraps. */
     for (unsigned i = 0; i < 8; ++i)
@@ -458,8 +482,12 @@ int main(int argc, char **argv)
     doomgeneric_Create(sizeof(args) / sizeof(*args) - 1, args);
     CHECK(gamestate == GS_LEVEL && gamemap == 1 && gameepisode == 1);
     CHECK(frames == 1 && gametic == 1 && reads == 1);
+    /* The hook can fill the queue while the player is still at the shell. */
+    overflow_until_now((uint32_t)hz);
+    CHECK(!rd32_buttons_stats().resyncs);
     live = true;
-    console_game_start(&game, (uint32_t)hz);
+    console_buttons_start(&game, (uint32_t)hz);
+    CHECK(rd32_buttons_stats().resyncs == 1 && intact());
     transition();
     for (unsigned i = 0; i < BUTTON_COUNT; ++i)
     {
@@ -474,6 +502,7 @@ int main(int argc, char **argv)
     CHECK(game.restarts == BUTTON_COUNT + 10 && intact());
     printf("%u live commands, %u level loads, no dropped tics\n", game.tics,
            game.restarts);
+    check_loss_during_load();
     check_queue(false, false);
     check_queue(true, false);
     check_queue(false, true);
