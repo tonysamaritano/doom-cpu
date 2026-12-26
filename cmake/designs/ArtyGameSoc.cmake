@@ -99,6 +99,8 @@ function(_doom_cpu_console_hardware config depth)
             RESET_PC=0
             UART0_RX_DEPTH=${depth}
             UART0_RX_TRIGGER=${CACHED_CONSOLE_RX_TRIGGER}
+            UART0_TX_DEPTH=${CACHED_CONSOLE_TX_DEPTH}
+            UART0_TX_TRIGGER=${CACHED_CONSOLE_TX_TRIGGER}
             ${ARGN}
     )
 endfunction()

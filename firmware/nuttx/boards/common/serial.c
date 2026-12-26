@@ -2,15 +2,14 @@
 #include <nuttx/arch.h>
 #include <nuttx/irq.h>
 #include <nuttx/serial/serial.h>
+#include <rd32_soc.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 
-#include "irq_timer.h"
 #include "serial.h"
 
 static volatile uint8_t *const uart = (volatile uint8_t *)(uintptr_t)UART0_BASE;
 static struct serial_icounter_s errors;
-static uint32_t last_send;
 
 static void collect_errors(void)
 {
@@ -98,14 +97,11 @@ static bool txready(uart_dev_t *dev)
 static void send_byte(uart_dev_t *dev, int ch)
 {
     uart[0] = (uint8_t)ch;
-    last_send = timer_word(IRQ_TIMER_COUNT_LO);
 }
 
 static bool txempty(uart_dev_t *dev)
 {
-    // Ready only describes the holding register.
-    return txready(dev) &&
-           rd32_tx_elapsed(last_send, timer_word(IRQ_TIMER_COUNT_LO));
+    return (uart[IRQ_UART_STATUS] & IRQ_UART_TX_IDLE) != 0;
 }
 
 static int serial_interrupt(int irq, void *context, void *arg)

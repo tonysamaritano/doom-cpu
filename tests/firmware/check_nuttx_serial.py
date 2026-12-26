@@ -11,6 +11,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_boot import check_image, require
 
 
+def registers(image):
+    header = image.with_name("soc.h").read_text()
+    return {k: int(v) for k, v in re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M)}
+
+
 def dialog(image, command, pcs, exchanges, expected):
     rtl = "--console" in command
     script = image.with_suffix(".dialog")
@@ -39,8 +44,7 @@ def dialog(image, command, pcs, exchanges, expected):
     sent = b"".join(b for _, b in exchanges)
     pushes, pops = counts("rx_push", sent), counts("rx_pop", sent)
     require(all(a < b for a, b in zip(pushes, pops)), "Read before byte arrived")
-    header = image.with_name("soc.h").read_text()
-    regs = {k: int(v) for k, v in re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M)}
+    regs = registers(image)
     period = 10 * regs["IRQ_UART_CLKS_PER_BIT"]
     budget = (regs["IRQ_UART_RX_DEPTH"] - 1) * period
     start = 0
@@ -73,8 +77,9 @@ def marker_times(rows, pcs):
 
 
 def check_driver(image, symbols, command):
-    expected = b"?g\r\nbatchABCDE\nOK\n"
-    markers = ("empty_one", "empty_pair", "drained")
+    full = bytes(ord("!") + i for i in range(registers(image)["IRQ_UART_TX_DEPTH"] + 1))
+    expected = b"?g\r\nbatchABC" + full + b"DE\nOK\n"
+    markers = ("empty_one", "empty_pair", "empty_full", "drained")
     pcs = [symbols[name] for name in markers]
     exchanges = [(b"?", b"g\r"), (b"batch", bytes(range(64)))]
     trace = dialog(image, command, pcs, exchanges, expected)
@@ -83,10 +88,11 @@ def check_driver(image, symbols, command):
     rows, ends, period = trace
     times = marker_times(rows, pcs)
     pair = expected.index(b"BC")
-    require(ends[pair + 1] - ends[pair] == period + 1, "Expected back-to-back frames")
-    for name, time, last in zip(
-        markers, times, (pair - 1, pair + 1, expected.rindex(b"\nOK")), strict=True
-    ):
+    final = pair + 1 + len(full)
+    for i in [pair, *range(pair + 2, final)]:
+        require(ends[i + 1] - ends[i] == period + 1, "Expected back-to-back frames")
+    stops = (pair - 1, pair + 1, final, expected.rindex(b"\nOK"))
+    for name, time, last in zip(markers, times, stops, strict=True):
         delay = time - ends[last]
         print(f"RTL {name} marker {delay} clocks after stop")
         require(delay >= 0, f"{name} before final stop bit")

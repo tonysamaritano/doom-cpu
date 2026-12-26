@@ -30,7 +30,9 @@ Use `tcgetattr` before changing console settings. The UART reports its fixed 8N1
 
 `check-nuttx-serial-registration` forces `uart_register` to fail. The board must report the failure through the polled UART before any task uses the console.
 
-`check-nuttx-serial-driver` [fails each IRQ attachment](../../tests/firmware/nuttx_serial-driver.c), retries the first open and exercises the last close before idle takes its permanent reference. It checks unsigned COUNT rollover and polls `txempty` directly because `tcdrain` can sleep past an early result. Cached RTL compares both paths with [stop bits observed on TX](../../docs/guides/simulate.md).
+The [UART](../../rtl/peripherals/uart/README.md) interrupts when its transmit queue needs refilling. The driver writes while there is space and reports empty only after the last stop bit. Drain the console before handing it off or resetting it.
+
+`check-nuttx-serial-driver` [fails each IRQ attachment](../../tests/firmware/nuttx_serial-driver.c), retries the first open and exercises the last close before idle takes its permanent reference. It polls `txempty` directly after one byte, two bytes and a full queue because `tcdrain` can sleep past an early result. Cached RTL compares both paths with [stop bits observed on TX](../../docs/guides/simulate.md).
 
 `check-nuttx-serial-ring` [holds the reader](../../tests/firmware/nuttx_serial-ring.c) while interrupts fill the receive ring. It verifies a full ring, counts excess bytes discarded across wrap, and checks the next read. The trace must show receive service during a log write whose contents are read back from RAM.
 

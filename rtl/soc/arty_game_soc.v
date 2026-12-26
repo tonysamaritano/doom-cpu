@@ -3,6 +3,7 @@
 module arty_game_soc
     #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, UART0_BAUD = 500000,
       parameter integer UART0_RX_DEPTH = 1, UART0_RX_TRIGGER = 1,
+                        UART0_TX_DEPTH = 1, UART0_TX_TRIGGER = 0,
                         CLOCK_HZ = 65000000, I_INDEX_BITS = 10,
                         D_INDEX_BITS = 9,
       parameter [31 : 0] RESET_PC = 0)
@@ -258,7 +259,9 @@ module arty_game_soc
     endgenerate
     uart #(.CLKS_PER_BIT(UART_DIVIDE),
            .RX_DEPTH(UART0_RX_DEPTH),
-           .RX_TRIGGER(UART0_RX_TRIGGER))
+           .RX_TRIGGER(UART0_RX_TRIGGER),
+           .TX_DEPTH(UART0_TX_DEPTH),
+           .TX_TRIGGER(UART0_TX_TRIGGER))
         console(.clk(clk),
                 .reset(reset),
                 .rx(rx),

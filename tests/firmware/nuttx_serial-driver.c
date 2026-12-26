@@ -8,7 +8,6 @@
 #include <unistd.h>
 
 #include "../../firmware/nuttx/boards/common/irq_timer.h"
-#include "../../firmware/nuttx/boards/common/serial.h"
 #include "nuttx_test.h"
 #include "nuttx_timing.h"
 
@@ -120,11 +119,6 @@ int main(int argc, char **argv)
     CHECK(tcdrain(STDOUT_FILENO) == 0);
     test_termios();
 
-    const uint32_t sent = UINT32_MAX - IRQ_UART_CLKS_PER_BIT;
-    const uint32_t end = sent + 20 * IRQ_UART_CLKS_PER_BIT;
-    CHECK(!rd32_tx_elapsed(sent, end - 1));
-    CHECK(rd32_tx_elapsed(sent, end));
-
     // Poll the actual predicate without a scheduler sleep hiding a short
     // drain. Like the upper half, issue the stores with interrupts masked.
     irqstate_t flags = up_irq_save();
@@ -143,6 +137,18 @@ int main(int argc, char **argv)
     {
     }
     MARK(empty_pair);
+    // Preload DATA directly to fit within one character time even on
+    // cold caches. The driver's final write must clear ready.
+    volatile uint8_t *const data = (volatile uint8_t *)(uintptr_t)UART0_BASE;
+    for (unsigned i = 0; i < IRQ_UART_TX_DEPTH; ++i)
+        *data = '!' + i;
+    CHECK(uart_txready(console));
+    uart_send(console, '!' + IRQ_UART_TX_DEPTH);
+    CHECK(!uart_txready(console));
+    while (!uart_txempty(console))
+    {
+    }
+    MARK(empty_full);
     up_irq_restore(flags);
 
     CHECK(write(STDOUT_FILENO, "DE\n", 3) == 3);

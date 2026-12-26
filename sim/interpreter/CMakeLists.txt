@@ -141,6 +141,7 @@ foreach(name IN LISTS names)
     list(INSERT windows 6 "${baud}" "${half}")
     if(name STREQUAL console)
         list(APPEND windows "${CACHED_CONSOLE_RX_DEPTH}" "${CACHED_CONSOLE_RX_TRIGGER}")
+        list(APPEND windows "${CACHED_CONSOLE_TX_DEPTH}" "${CACHED_CONSOLE_TX_TRIGGER}")
     endif()
     list(JOIN windows "," fields)
     string(

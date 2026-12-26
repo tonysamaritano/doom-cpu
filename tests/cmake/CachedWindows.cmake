@@ -56,6 +56,13 @@ if(NOT CASE)
         OR NOT header MATCHES "#define IRQ_TIMER_HZ \\(65000000\\)"
         OR NOT header MATCHES "#define IRQ_UART_RX_DEPTH \\(64\\)"
         OR NOT header MATCHES "#define IRQ_UART_RX_TRIGGER \\(8\\)"
+        OR NOT header MATCHES "#define IRQ_UART_TX_DEPTH \\(32\\)"
+        OR NOT header MATCHES "#define IRQ_UART_TX_TRIGGER \\(8\\)"
+        OR NOT header MATCHES "#define IRQ_UART_TX_IDLE \\(16\\)"
+        OR NOT "UART0_TX_DEPTH=32" IN_LIST irq_PARAMETERS
+        OR NOT "UART0_TX_TRIGGER=8" IN_LIST irq_PARAMETERS
+        OR NOT "UART0_TX_DEPTH=32" IN_LIST shallow_PARAMETERS
+        OR NOT "UART0_TX_TRIGGER=8" IN_LIST shallow_PARAMETERS
         OR NOT "UART0_RX_TRIGGER=8" IN_LIST irq_PARAMETERS
         OR NOT "UART0_RX_TRIGGER=8" IN_LIST shallow_PARAMETERS
         OR NOT "UART0_RX_DEPTH=32" IN_LIST shallow_PARAMETERS
