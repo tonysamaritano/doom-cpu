@@ -83,20 +83,25 @@ add_custom_target(
 function(nuttx_sim_test name marker image cycles)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
     if(name STREQUAL "fault")
-        set(expect_halt
+        set(checker halt)
+    elseif(name STREQUAL "registers")
+        set(checker registers)
+    endif()
+    if(checker)
+        set(check_output
             "${Python3_EXECUTABLE}"
             -I
             -B
-            "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_halt.py"
+            "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_${checker}.py"
         )
     endif()
     add_custom_target(
         check-nuttx-${name}
         COMMAND
-            ${expect_halt} "$<TARGET_FILE:rd32-interpreter>" --profile "${profile}" --max-steps
+            ${check_output} "$<TARGET_FILE:rd32-interpreter>" --profile "${profile}" --max-steps
             2000000 --stop-on-line "${marker}" "${image}"
         COMMAND
-            ${expect_halt} "${CMAKE_COMMAND}" -E chdir "${sim_dir}/arty-game-rom"
+            ${check_output} "${CMAKE_COMMAND}" -E chdir "${sim_dir}/arty-game-rom"
             "${sim_dir}/arty-console-sim/app/arty_game_sim" --console "${image}" --stop-on-line
             "${marker}" --cycles ${cycles}
         DEPENDS nuttx-${name} rd32-interpreter arty-console-sim arty-game-rom
@@ -119,6 +124,7 @@ set(report_ok CONSOLE UART_TX ASM_INCLUDES "${PROJECT_SOURCE_DIR}/tests/firmware
 nuttx_guest_test(uart board UARTOK)
 nuttx_guest_test(delay board OK ${report_ok})
 nuttx_guest_test(snapshot arch OK ${report_ok})
+nuttx_guest_test(registers arch OK nuttx-board ${report_ok})
 set(boot_script "${CMAKE_CURRENT_SOURCE_DIR}/arch/rd32i/src/boot.ld")
 set(boot_flags --orphan-handling=error)
 set(boot_link LINKER_SCRIPT "${boot_script}" LINK_OPTIONS ${boot_flags})

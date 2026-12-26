@@ -17,6 +17,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+static inline uintptr_t up_getusrsp(const void *context)
+{
+    return ((const uintreg_t *)context)[REG_SP];
+}
+
 struct xcptcontext
 {
     uintreg_t *regs;
