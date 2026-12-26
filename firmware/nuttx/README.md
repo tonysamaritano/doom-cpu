@@ -24,6 +24,8 @@ Run `check-nuttx-serial` for the [interrupt-driven profile](boards/arty-a7-100t/
 
 The [guest](../../tests/firmware/nuttx_serial.c) reads a line sent at handoff, prompts, reads another line and checks the RAM log. The [host](../../tests/firmware/check_nuttx_serial.py) verifies the complete echo and compares the transmitted bytes with FIFO arrivals and reads in cached RTL. `TIOCGICOUNT` distinguishes software ring drops from hardware overrun and framing flags. A sticky flag can represent several faults.
 
+Use `tcgetattr` before changing console settings. The UART reports its fixed 8N1 format and baud rate. Hardware changes return `EINVAL`. The NuttX upper half handles echo, line editing, `VMIN` and `VTIME`. A raw read waiting on an empty ring can request a batch. If data is already available, handle short reads.
+
 `check-nuttx-serial-registration` forces `uart_register` to fail. The board must report the failure through the polled UART before any task uses the console.
 
 `check-nuttx-serial-driver` [fails each IRQ attachment](../../tests/firmware/nuttx_serial-driver.c), retries the first open and exercises the last close before idle takes its permanent reference. It checks unsigned COUNT rollover and polls `txempty` directly because `tcdrain` can sleep past an early result. Cached RTL compares both paths with [stop bits observed on TX](../../docs/guides/simulate.md).

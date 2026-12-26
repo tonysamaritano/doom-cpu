@@ -73,10 +73,11 @@ def marker_times(rows, pcs):
 
 
 def check_driver(image, symbols, command):
-    expected = b"?g\r\nABCDE\nOK\n"
+    expected = b"?g\r\nbatchABCDE\nOK\n"
     markers = ("empty_one", "empty_pair", "drained")
     pcs = [symbols[name] for name in markers]
-    trace = dialog(image, command, pcs, [(b"?", b"g\r")], expected)
+    exchanges = [(b"?", b"g\r"), (b"batch", bytes(range(64)))]
+    trace = dialog(image, command, pcs, exchanges, expected)
     if trace is None:
         return
     rows, ends, period = trace

@@ -3,6 +3,7 @@
 #include <nuttx/irq.h>
 #include <nuttx/serial/serial.h>
 #include <sys/ioctl.h>
+#include <termios.h>
 
 #include "irq_timer.h"
 #include "serial.h"
@@ -27,6 +28,18 @@ static void collect_errors(void)
 
 static int serial_ioctl(struct file *file, int cmd, unsigned long arg)
 {
+    // The upper half adds the software flags and VMIN/VTIME. It forwards
+    // TCSETS only when the requested wire settings differ from TCGETS.
+    if (cmd == TCGETS)
+    {
+        struct termios *settings = (struct termios *)arg;
+        if (!settings)
+            return -EINVAL;
+        *settings = (struct termios){.c_cflag = CS8 | CREAD | CLOCAL};
+        return cfsetspeed(settings, IRQ_TIMER_HZ / IRQ_UART_CLKS_PER_BIT);
+    }
+    if (cmd == TCSETS)
+        return -EINVAL;
     if (cmd != TIOCGICOUNT)
         return -ENOTTY;
     if (!arg)

@@ -3,6 +3,7 @@
 #include <nuttx/fs/fs.h>
 #include <nuttx/irq.h>
 #include <nuttx/serial/serial.h>
+#include <sched.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -63,6 +64,52 @@ int __wrap_uart_register(const char *path, uart_dev_t *dev)
     return 0;
 }
 
+static int prompt(int argc, char **argv)
+{
+    CHECK(write(STDOUT_FILENO, "batch", 5) == 5);
+    return 0;
+}
+
+static void test_termios(void)
+{
+    struct termios settings = {0};
+    CHECK(tcgetattr(STDIN_FILENO, &settings) == 0);
+    CHECK(settings.c_cc[VMIN] == 1 && settings.c_cc[VTIME] == 0);
+    CHECK(cfgetspeed(&settings) == IRQ_TIMER_HZ / IRQ_UART_CLKS_PER_BIT);
+    CHECK((settings.c_cflag & (CSIZE | PARENB | CSTOPB | CRTSCTS)) == CS8);
+
+    cfmakeraw(&settings);
+    settings.c_cc[VMIN] = 64;
+    settings.c_cc[VTIME] = 2;
+    CHECK(tcsetattr(STDIN_FILENO, TCSANOW, &settings) == 0);
+    struct termios actual = {0};
+    CHECK(tcgetattr(STDIN_FILENO, &actual) == 0);
+    CHECK(actual.c_cc[VMIN] == 64 && actual.c_cc[VTIME] == 2);
+    CHECK(!(actual.c_lflag & (ICANON | ECHO)));
+
+    // Reject hardware changes before applying any software fields.
+    actual.c_cc[VMIN] = 1;
+    actual.c_cflag |= PARENB;
+    CHECK(tcsetattr(STDIN_FILENO, TCSANOW, &actual) < 0 && errno == EINVAL);
+    actual.c_cflag &= ~PARENB;
+    CHECK(cfsetspeed(&actual, B9600) == 0);
+    CHECK(tcsetattr(STDIN_FILENO, TCSANOW, &actual) < 0 && errno == EINVAL);
+    CHECK(tcgetattr(STDIN_FILENO, &actual) == 0);
+    CHECK(actual.c_cc[VMIN] == 64 &&
+          cfgetspeed(&actual) == cfgetspeed(&settings));
+
+    settings.c_cc[VTIME] = 0;
+    CHECK(tcsetattr(STDIN_FILENO, TCSANOW, &settings) == 0);
+    // Only send the prompt once this reader blocks on an empty ring.
+    // Otherwise the upper half can legitimately return a short read.
+    CHECK(task_create("prompt", CONFIG_INIT_PRIORITY - 1, 2048, prompt, NULL) >
+          0);
+    unsigned char data[64];
+    CHECK(read(STDIN_FILENO, data, sizeof(data)) == sizeof(data));
+    for (unsigned i = 0; i < sizeof(data); ++i)
+        CHECK(data[i] == i);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(attached == lines);
@@ -71,10 +118,7 @@ int main(int argc, char **argv)
     CHECK(read(STDIN_FILENO, input, sizeof(input)) == 2);
     CHECK(input[0] == 'g' && input[1] == '\n');
     CHECK(tcdrain(STDOUT_FILENO) == 0);
-    struct termios attributes = {0};
-    CHECK(tcgetattr(STDOUT_FILENO, &attributes) == 0);
-    attributes.c_oflag &= ~OPOST;
-    CHECK(tcsetattr(STDOUT_FILENO, TCSANOW, &attributes) == 0);
+    test_termios();
 
     const uint32_t sent = UINT32_MAX - IRQ_UART_CLKS_PER_BIT;
     const uint32_t end = sent + 20 * IRQ_UART_CLKS_PER_BIT;
