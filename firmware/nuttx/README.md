@@ -9,6 +9,7 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 - The [stack test](../../tests/firmware/nuttx_stack.c) links the release's TLS and argument setup routines. It wraps `nx_start` and substitutes a test allocator to check stack ownership, bounds and restart.
 - The [diagnostic snapshot](../../tests/firmware/nuttx_snapshot.S) checks every register, the return PC and the interrupt mask saved by `up_saveusercontext` with interrupts enabled and disabled.
 - The [register dump](../../tests/firmware/nuttx_registers.S) sends a known frame through the low console. The [output check](../../tests/firmware/check_nuttx_registers.py) verifies every field, including the saved stack pointer used by the scheduler's overflow check.
+- The [trap test](../../tests/firmware/nuttx_trap.S) substitutes an assembly dispatcher to check every saved and restored register, both mask states and the stack selected for dispatch.
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
 
@@ -19,6 +20,8 @@ The loader places code in DDR. The [SoC map](../../cmake/designs/ArtyGameMap.cma
 The [entry point](arch/rd32i/src/start.S) masks interrupts and installs an early fault vector. It copies initialized data from the image and clears BSS before entering `nx_start`. Until the kernel installs its handler, the vector triggers a nested fault to halt the CPU with the original trap registers intact.
 
 The [linker script](arch/rd32i/src/boot.ld) reserves the idle stack at the top of scratch and the interrupt stack below it. A 16-byte guard sits immediately below each allocation, outside the space NuttX uses for TLS. Startup fills both stacks and guards with `0xdeadbeef` before using the stack. The [heap](arch/rd32i/src/heap.c) gets the remaining writable DDR after BSS.
+
+[Trap entry](arch/rd32i/src/trap.S) saves the frame on the interrupted stack and passes its address, cause and value to `rd32_dispatch` with interrupts masked. Dispatch starts at the interrupt stack top unless the original SP was already on that stack, including its top. In that case it runs below the saved frame to preserve live calls. The returned frame chooses the registers, PC and interrupt mask restored by the return path.
 
 [Thread stacks](arch/rd32i/src/stack.c) grow down. Thread-local storage (TLS) starts at the allocation address, followed by the argument vector. Caller-supplied stacks must be aligned. A bottom allocation must leave at least the execution space of a minimum-sized pthread after TLS. [Restart](arch/rd32i/src/context.c) rebuilds the saved registers at the top, preserving TLS and arguments.
 

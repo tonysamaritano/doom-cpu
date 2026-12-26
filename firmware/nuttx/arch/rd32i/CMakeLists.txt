@@ -8,4 +8,5 @@ target_sources(
         src/heap.c
         src/stack.c
         src/start.S
+        src/trap.S
 )

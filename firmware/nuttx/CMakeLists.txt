@@ -135,6 +135,7 @@ set(boot_script "${CMAKE_CURRENT_SOURCE_DIR}/arch/rd32i/src/boot.ld")
 set(boot_flags --orphan-handling=error)
 set(boot_link LINKER_SCRIPT "${boot_script}" LINK_OPTIONS ${boot_flags})
 nuttx_guest_test(start arch OK ${report_ok} ${boot_link})
+nuttx_guest_test(trap arch OK ${report_ok} ${boot_link})
 nuttx_guest_test(fault arch UNREACHABLE ${boot_link})
 
 # Kernel fixtures use the real TCB layout and scheduler helpers from the
