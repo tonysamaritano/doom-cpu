@@ -101,16 +101,21 @@ add_custom_target(
     DEPENDS nuttx-configure
     VERBATIM
 )
-function(nuttx_sim_test name marker image cycles)
+function(
+    nuttx_sim_test
+    name
+    marker
+    image
+    steps
+    cycles
+)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
-    set(steps 2000000)
     if(name STREQUAL "fault")
         set(checker halt)
     elseif(name STREQUAL "registers")
         set(checker registers)
     elseif(name MATCHES "^boot(-|$)")
         set(checker boot)
-        set(steps 4000000)
         set(check_args
             "${name}"
             "${nuttx_version}"
@@ -159,7 +164,7 @@ function(nuttx_guest_test name library marker)
         LIBRARIES nuttx-${library} ${ARGN}
     )
     get_target_property(image nuttx-${name} DOOM_CPU_FIRMWARE_ROM)
-    nuttx_sim_test("${name}" "${marker}" "${image}" 5000000)
+    nuttx_sim_test("${name}" "${marker}" "${image}" 2000000 5000000)
 endfunction()
 set(report_ok CONSOLE UART_TX ASM_INCLUDES "${PROJECT_SOURCE_DIR}/tests/firmware/report_ok.inc")
 nuttx_guest_test(uart board UARTOK)
@@ -192,8 +197,15 @@ function(nuttx_kernel_object name suffix)
     get_target_property(libraries nuttx-libraries${suffix} NUTTX_ARCHIVES)
     set_property(TARGET ${target}-object PROPERTY NUTTX_ARCHIVES "${libraries}")
 endfunction()
-function(nuttx_kernel_image name source cycles marker)
-    cmake_parse_arguments(PARSE_ARGV 4 test "" "APPLICATION" "")
+function(
+    nuttx_kernel_image
+    name
+    source
+    steps
+    cycles
+    marker
+)
+    cmake_parse_arguments(PARSE_ARGV 5 test "" "APPLICATION" "")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
     file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
@@ -223,11 +235,11 @@ function(nuttx_kernel_image name source cycles marker)
     )
     add_custom_target(${target} DEPENDS "${output}/${target}.bin")
     add_dependencies(${target} ${inputs})
-    nuttx_sim_test("${name}" "${marker}" "${output}/${target}.bin" ${cycles})
+    nuttx_sim_test("${name}" "${marker}" "${output}/${target}.bin" ${steps} ${cycles})
 endfunction()
 function(nuttx_kernel_test name suffix)
     nuttx_kernel_object("${name}" "${suffix}")
-    nuttx_kernel_image("${name}" "${name}" 16000000 OK ${ARGN})
+    nuttx_kernel_image("${name}" "${name}" 2000000 16000000 OK ${ARGN})
 endfunction()
 nuttx_kernel_test(stack -release)
 nuttx_kernel_test(irq "" --wrap=rd32_dispatch)
@@ -249,6 +261,7 @@ foreach(
     nuttx_kernel_image(
         "reject-${case}"
         reject
+        2000000
         16000000
         REJECTED
         --wrap=nxtask_exit
@@ -259,15 +272,23 @@ endforeach()
 
 nuttx_kernel_object(boot "")
 function(nuttx_boot_test name startup task)
+    cmake_parse_arguments(PARSE_ARGV 3 run "" "STEPS;CYCLES" "")
+    if(NOT run_STEPS)
+        set(run_STEPS 4000000)
+    endif()
+    if(NOT run_CYCLES)
+        set(run_CYCLES 144000000)
+    endif()
     nuttx_kernel_image(
         "${name}"
         boot
-        144000000
+        ${run_STEPS}
+        ${run_CYCLES}
         OK
         --wrap=_assert
         "--defsym=boot_action=${startup}"
         "--defsym=task_action=${task}"
-        ${ARGN}
+        ${run_UNPARSED_ARGUMENTS}
     )
 endfunction()
 nuttx_boot_test(boot boot_continue awake)
@@ -275,3 +296,13 @@ nuttx_boot_test(boot-panic boot_panic awake)
 nuttx_boot_test(boot-task-panic boot_continue boot_panic)
 nuttx_boot_test(boot-fault boot_continue bad_load)
 nuttx_boot_test(boot-signals boot_continue test_signals APPLICATION boot-signals)
+nuttx_boot_test(
+    boot-lifetime
+    boot_continue
+    test_lifetime
+    APPLICATION
+    boot-lifetime
+    --wrap=mm_free
+    STEPS 40000000
+    CYCLES 550000000
+)

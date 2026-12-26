@@ -10,6 +10,8 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 `check-nuttx-boot-signals` [sends two signals between tasks](../../tests/firmware/nuttx_boot-signals.c). A higher-priority sender preempts the first handler to send the second signal. NuttX queues it until the first handler returns. The test checks delivery order, enabled interrupts and signal masks inside both handlers, and restoration of the original mask and `errno`.
 
+`check-nuttx-boot-lifetime` [restarts a task on caller-owned storage](../../tests/firmware/nuttx_boot-lifetime.c), then creates and retires 1,000 tasks and 1,000 detached pthreads. Each task leaves a console file open for teardown. The test checks that the kernel retires each ID, preserves the supplied stack guards and recovers the same free heap after each group. NuttX drains deferred frees during the `mallinfo` walk.
+
 ## Component tests
 
 - [Delay](../../tests/firmware/nuttx_delay.S) measures the NuttX board driver against the hardware counter.

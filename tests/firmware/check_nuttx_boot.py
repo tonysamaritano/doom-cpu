@@ -61,7 +61,11 @@ def check_uart(name, version, output, symbols):
         require(0 < int(used, 16) < symbols[f"__{key}_size"], f"Invalid {key} depth")
 
     banner = ["AppBringUp", f"NuttX {version}"]
-    success = {"boot": "Awake", "boot-signals": "Signals delivered"}
+    success = {
+        "boot": "Awake",
+        "boot-signals": "Signals delivered",
+        "boot-lifetime": "Lifetimes verified",
+    }
     if name in success:
         require(lines[:-2] == [*banner, success[name]], "Unexpected kernel output")
         return
