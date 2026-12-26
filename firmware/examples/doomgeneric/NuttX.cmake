@@ -89,7 +89,7 @@ function(add_nuttx_doom target)
         "${output}"
         "${SCRIPT}"
         INPUTS "${output}/${target}-error.o" ${inputs}
-        OPTIONS ${LINK_OPTIONS} --wrap=doom_run --wrap=console_advance
+        OPTIONS ${LINK_OPTIONS} --wrap=doom_run --wrap=I_StartFrame --wrap=console_advance
     )
     add_custom_target(
         check-${target}

@@ -42,7 +42,7 @@ The owner released the session once on successful return, failed return, explici
 
 ### Headless E1M1
 
-Stopping the timer hook's pin reads on owner exit added 40 bytes to the [game image](../../firmware/nuttx/README.md#game-task). The 4,763,880-byte image includes the IWAD and has SHA-256 `98a4502ec360c23bceb4193ed57895cca96f4deaf96c5697d3a0b8c15a7dbcca`. The last two cases link the same objects with [error triggers](../../tests/firmware/nuttx_doom-error.c) (4,764,180 bytes, `1919f29b3cf1ff9359aad0d186de0ce86082e40f5c1b4aea7b29daa853711198`).
+Stopping the timer hook's pin reads on owner exit added 40 bytes to the [game image](../../firmware/nuttx/README.md#game-task). The 4,763,880-byte image includes the IWAD and has SHA-256 `98a4502ec360c23bceb4193ed57895cca96f4deaf96c5697d3a0b8c15a7dbcca`. The last two cases link the same objects with [error triggers](../../tests/firmware/nuttx_doom-error.c) (4,764,312 bytes, `e317c25712c4d11c4867036eb9811c3bccc7ca156c53d2e9764e40c8d19921b7`).
 
 Each `check-nuttx-doom` case boots twice on the interpreter, once per watchpoint. Counts below are per boot. `check-nuttx-doom-rtl` preloads DDR and jumps into each corresponding image on the cached headless SoC. Terminal output matched between models in all five cases.
 
@@ -51,14 +51,14 @@ Each `check-nuttx-doom` case boots twice on the interpreter, once per watchpoint
 | Menu Quit | 221,598,614 | 244,365,488 | 1,544 |
 | Killed during startup | 30,498,614 | 58,465,931 | 1,530 |
 | Killed during play | 37,648,616 | 65,615,399 | 1,553 |
-| Error before engine initialization | 8,400,134 | 9,068,130 | 274 |
-| Error after the first command | 36,348,614 | 64,314,804 | 1,543 |
+| Error before engine initialization | 8,400,134 | 9,070,831 | 274 |
+| Error after the first command | 38,298,614 | 66,268,353 | 1,543 |
 
 An invalid argument left the launch available. Each exit released the session once. The shell refused a second launch and ran `ls /` and `dmesg`. The error cases required a key confirmed before launch. The first command retained held movement.
 
 Two interpreter variants failed the startup kill despite identical terminal output. Removing the startup yield let play begin before termination. Stopping sampling only when `playing` was set left the timer hook reading pins.
 
-The active kill on cached RTL detected a missing final input flush. The standard Quit session never ran out of time between commands. A separate simulation delayed the first command by 1/32 second. The normal wait still yielded. Returning immediately when late preserved the UART bytes but failed the scheduling check.
+The active kill on cached RTL detected a missing final input flush. The standard Quit session never missed a command deadline. The error link adds 132 bytes to delay `I_StartFrame` by 1/32 second and check the first tic. Relinking changed the early error's RTL time by 2,701 clocks without changing its interpreter count. The active error ran 1,950,000 more interpreter steps. On cached RTL the game yielded once after the first deadline and advanced without sleeping. Returning immediately when late preserved the UART bytes but failed the scheduling check.
 
 The shell now sleeps for 50 ms after Quit as it does after termination by signal. Both models showed zero pin reads after release. Cached RTL recorded six subsequent scheduler ticks per case. Before the guard, every such tick after either signal still read the pins.
 

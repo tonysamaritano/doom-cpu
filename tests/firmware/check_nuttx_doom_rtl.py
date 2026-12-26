@@ -69,6 +69,15 @@ def check_lifetime(case, rows, pcs, log, hz):
         previous = start
         advances = times("console_advance")
         require(advances, f"{case}: never ran the game loop")
+        if case == "error":
+            # The error link deliberately overruns the first 35 Hz deadline.
+            first = once("console_advance")
+            yields = [t for t in times("sched_yield") if start < t < first]
+            require(
+                len(yields) == 1 and (yields[0] - start) * 35 >= hz,
+                "Expected one yield for the overdue first command",
+            )
+            require(not any(start < t < first for t in times("usleep")), "Slept while overdue")
         waits = iter(t for t, call in calls if call in ("sched_yield", "usleep"))
         for advance in advances:
             wait = next((t for t in waits if t > previous), None)
