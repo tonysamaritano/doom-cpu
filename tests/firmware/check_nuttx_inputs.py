@@ -38,8 +38,10 @@ def check(cmake, script, downloads, work):
     prepare(bad, "Unexpected SHA512")
     prepare(downloads)
 
-    # A tool that loads the host's Python environment will import this stub.
-    (work / "kconfiglib.py").write_text("raise RuntimeError('unexpected host import')\n")
+    # The wheel precedes PYTHONPATH. Also shadow a dependency outside the wheel
+    # so this fails even when the right Kconfiglib runs without Python -I.
+    for module in ("kconfiglib", "glob"):
+        (work / f"{module}.py").write_text("raise RuntimeError('unexpected host import')\n")
     (work / "Kconfig").write_text('config PROBE\n    bool "Probe"\n    default n\n')
     config = work / ".config"
     config.write_text("")
