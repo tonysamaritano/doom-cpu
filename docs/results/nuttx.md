@@ -42,12 +42,21 @@ The owner released the session once on successful return, failed return, explici
 
 ### Headless E1M1
 
-The [game image](../../firmware/nuttx/README.md#game-task) is 4,763,840 bytes including the IWAD. Its SHA-256 is `ba46a5caa9d9e545924e3f09eccda7edd088f5bb51f11b29c9618513d1038ba2`. Both models returned the same 1,522 terminal bytes. An invalid argument left the launch available. The game opened E1M1, exited through the menu and refused a second launch. The shell then ran `ls /` and `dmesg`.
+The [game image](../../firmware/nuttx/README.md#game-task) is 4,763,840 bytes including the IWAD. Its SHA-256 is `ba46a5caa9d9e545924e3f09eccda7edd088f5bb51f11b29c9618513d1038ba2`. Each `check-nuttx-doom` case runs on the interpreter from a fresh boot. A local cached RTL experiment preloaded DDR and jumped into the same image. Terminal output matched between models in all three cases.
 
-- `check-nuttx-doom` completed in 217,784,140 interpreter steps. All 64,000 indices in the final graphics snapshot matched the [native walk](../../tests/software/doom_levels.c) at tic 49, just before confirming Quit. Removing the loop's `D_Display` call preserved the terminal output and step count but failed the picture check. Omitting the final confirmation prevented the shell from returning within 250 million steps.
-- A local cached RTL experiment preloaded DDR and jumped into the same image. The session took 239,993,751 CPU clocks, with 47 calls to `DG_DrawFrame` and 1,135,653 TP1 writes. The quit delay from `I_WaitVBL` to `I_Quit` spanned 97,741,653 clocks and 151 scheduler ticks. The task released the session once.
+| Exit | Interpreter steps | Cached RTL clocks | UART bytes |
+|---|---:|---:|---:|
+| Menu Quit | 217,784,140 | 239,993,751 | 1,522 |
+| Killed during startup | 30,498,641 | 58,466,436 | 1,530 |
+| Killed during play | 37,648,643 | 65,615,895 | 1,553 |
 
-The picture check covers one interpreter frame. These tests exclude ROM upload time and do not measure frame rate, cached RTL pixel accuracy or LCD output.
+An invalid argument left the launch available. All three exits released the session once. The shell refused a second launch and ran `ls /` and `dmesg`. Without the startup yield, the first signal landed during play on both models. The terminal output stayed identical, but the interpreter detected the late kill. The RTL trace showed input start and finish calls in that case too.
+
+All 64,000 indices in the interpreter's final graphics snapshot matched the [native walk](../../tests/software/doom_levels.c) at tic 49, just before confirming Quit. Removing the loop's `D_Display` call preserved the terminal output and step count but failed the picture check. Omitting the final confirmation prevented the shell from returning within 250 million steps.
+
+The RTL Quit session made 47 calls to `DG_DrawFrame` and 1,135,653 TP1 writes. The quit delay from `I_WaitVBL` to `I_Quit` spanned 97,741,653 clocks and 151 scheduler ticks.
+
+The timer hook still read the pins on all six ticks after each signal release in cached RTL. The picture check covers one interpreter frame. These tests exclude ROM upload time and do not measure frame rate, cached RTL pixel accuracy or LCD output.
 
 ### Child assertion recovery
 

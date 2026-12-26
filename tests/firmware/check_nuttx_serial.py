@@ -18,13 +18,17 @@ def registers(image):
     return {k: int(v) for k, v in re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M)}
 
 
+def script_text(exchanges):
+    return "".join(f"{p.hex() or '-'} {b.hex()}\n" for p, b in exchanges)
+
+
 def exchange(image, command, pcs, exchanges, expected, queued=b""):
-    script = "".join(f"{p.hex() or '-'} {b.hex()}\n" for p, b in exchanges)
+    script = script_text(exchanges)
     sent = b"".join(b for _, b in exchanges)
     return check_wire(image, command, pcs, script, sent, expected, queued)
 
 
-def run_script(image, command, pcs, text):
+def run_script(image, command, pcs, text, *, diagnostics=None):
     rtl = "--console" in command
     script = image.with_suffix(".dialog")
     trace = image.with_suffix(".events.csv")
@@ -34,7 +38,7 @@ def run_script(image, command, pcs, text):
         options.extend(["--events", trace, ",".join(f"{pc:x}" for pc in pcs)])
     index = command.index("--stop-on-line")
     command[index:index] = options
-    result = subprocess.run(command, stdout=subprocess.PIPE)
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=diagnostics)
     print(
         repr(result.stdout) if len(result.stdout) < 256 else f"{len(result.stdout)} bytes",
         flush=True,
