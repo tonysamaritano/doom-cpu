@@ -11,6 +11,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from stage import digest, write_if_changed
 
 
+def guest_environment(tools):
+    # CMake caches some overrides on first configure. Clang consults others
+    # on every invocation, including incremental builds under Ninja.
+    overrides = (
+        "CFLAGS",
+        "CXXFLAGS",
+        "CPPFLAGS",
+        "ASMFLAGS",
+        "LDFLAGS",
+        "CPATH",
+        "C_INCLUDE_PATH",
+        "CPLUS_INCLUDE_PATH",
+        "OBJC_INCLUDE_PATH",
+        "LIBRARY_PATH",
+        "COMPILER_PATH",
+        "CCC_OVERRIDE_OPTIONS",
+    )
+    conflicts = [name for name in overrides if os.environ.get(name)]
+    if conflicts:
+        sys.exit(f"Unset {', '.join(conflicts)} before building the NuttX guest")
+    return dict(os.environ, PATH=tools + os.pathsep + os.environ["PATH"])
+
+
 def build_directory(src, settings):
     # NuttX reads the defconfig and links arch headers only on first configure.
     # Keep ordinary source edits incremental but invalidate on membership changes.
@@ -22,7 +45,9 @@ def build_directory(src, settings):
         config = Path(name).name
         affects_config = config.startswith("Kconfig") or config in ("defconfig", "CMakeLists.txt")
         port[name] = tree[name] if affects_config or name.endswith(".cmake") else None
-    key = digest(json.dumps([settings, port], sort_keys=True).encode())[:20]
+    # Never inherit a CMake cache made by an older configuration policy.
+    policy = Path(__file__).read_bytes()
+    key = digest(policy + json.dumps([settings, port], sort_keys=True).encode())[:20]
     return generation / "build" / key
 
 
@@ -40,11 +65,11 @@ def release_header(os_dir, output, cc, version):
 
 
 def configure(work, cmake, cc, tools, llvm, march, version, board, *host_flags):
+    env = guest_environment(tools)
     src = Path((work / "source.txt").read_text())
     compiler = subprocess.check_output([Path(llvm) / "clang", "--version"], text=True)
     output = build_directory(src, [board, llvm, compiler, march])
     release_header(src / "nuttx", output, [cc, *host_flags], version)
-    env = dict(os.environ, PATH=tools + os.pathsep + os.environ["PATH"])
     subprocess.run(
         [
             cmake,

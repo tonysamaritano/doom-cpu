@@ -18,6 +18,18 @@ import configure
 import stage
 
 
+def check_host_flags():
+    for variable in ("CFLAGS", "CPPFLAGS", "LDFLAGS", "CPATH", "C_INCLUDE_PATH"):
+        with patch.dict(os.environ, {variable: "unexpected"}):
+            try:
+                configure.guest_environment(str(tools))
+            except SystemExit as error:
+                if variable in str(error):
+                    continue
+                raise
+            sys.exit(f"Accepted host {variable} in the guest build")
+
+
 def check_registration(original):
     patch = (port / "patches/0001-rd32i.patch").read_bytes()
     for source, delta in (
@@ -203,6 +215,7 @@ def check_config(src):
         sys.exit(f"Incorrect RD32I Kconfig defaults. Missing {sorted(required - actual)}")
 
 
+check_host_flags()
 source = Path((work / "source.txt").read_text())
 check_config(source)
 check_release(source)
