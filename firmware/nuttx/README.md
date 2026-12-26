@@ -18,6 +18,14 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 `check-nuttx-boot-irq-race` [changes the UART receive mask](../../tests/firmware/nuttx_boot-irq-race.c) while the transmit handler disables its own interrupt. The task tries both changes at each of 1,024 instruction offsets. Each pair of bytes must cause exactly one transmit interrupt and leave the timer enabled.
 
+## NuttShell
+
+Build `nuttx-nsh` for a flat image with the release's `nsh_main` as the initial task. Run `cmake --build --preset default --target check-nuttx-nsh` to drive the [same dialog](../../tests/firmware/check_nuttx_nsh.py) on the interpreter and the cached RTL console. The RTL run uploads `build/targets/nuttx-nsh/nuttx-nsh.bin` through the [simulated ROM](../../docs/results/nuttx.md#nuttshell).
+
+The [shell profile](boards/arty-a7-100t/configs/boot/nsh.config) uses the serial console below. Wait for `nsh> ` before typing. Use `help` to list commands, `uname -srm` to check the release and `dmesg` to read the RAM log. The terminal echoes input. Readline handles erase and backspace. The [line adapter](apps/console_line.c) rejects the entire command if it cannot fit with its newline and terminator. It builds under the release's `apps/external` hook and links only into the shell.
+
+Build all NuttX code with the [port flags](arch/rd32i/src/cmake/platform.cmake). Plain `char` is unsigned throughout the OS and Apps so the release's readline can promote `0xff` to `int` without confusing it with EOF. The bare-metal compiler default remains signed.
+
 ## Serial console
 
 Run `check-nuttx-serial` for the [interrupt-driven profile](boards/arty-a7-100t/configs/boot/serial.config). The ROM owns the UART until it acknowledges `G`. Once startup has initialized RAM, the [board](boards/arty-a7-100t/initialize.c) seeds the receive ring with bytes already in the FIFO. Only the [lower half](boards/common/serial.c) owns the ring at this point. Once the kernel is running, the board registers `/dev/console` and drains any further arrivals through the serial upper half before idle opens stdio. Syslog goes to `/dev/kmsg` in RAM.

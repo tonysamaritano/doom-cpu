@@ -62,7 +62,8 @@ _Static_assert(NR_IRQS == 4 && (1U << IRQ_TIMER_LINE) == IRQ_TIMER &&
                "IRQ routing");
 
 _Static_assert(CHAR_BIT == 8 && sizeof(void *) == 4, "RD32I data model");
-_Static_assert(CHAR_MIN == -128 && CHAR_MAX == 127, "plain char");
+_Static_assert(CHAR_MIN == 0 && CHAR_MAX == 255 && (char)0xff == 255,
+               "NuttX must promote every byte without sign extension");
 _Static_assert(WCHAR_MIN == -2147483647 - 1 && WCHAR_MAX == 2147483647,
                "wide char");
 #define CHECK_RANGE(prefix, max, umax)                                         \

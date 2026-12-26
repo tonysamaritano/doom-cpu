@@ -18,7 +18,7 @@ def registers(image):
     return {k: int(v) for k, v in re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M)}
 
 
-def exchange(image, command, pcs, exchanges, expected):
+def exchange(image, command, pcs, exchanges, expected, queued=b""):
     rtl = "--console" in command
     script = image.with_suffix(".dialog")
     trace = image.with_suffix(".events.csv")
@@ -50,14 +50,14 @@ def exchange(image, command, pcs, exchanges, expected):
         return [int(row["count"]) for row in entries]
 
     sent = b"".join(b for _, b in exchanges)
-    counts("tx_push", result.stdout)
+    counts("tx_push", result.stdout + queued)
     pushes, pops = counts("rx_push", sent), counts("rx_pop", sent)
     require(all(a < b for a, b in zip(pushes, pops)), "Read before byte arrived")
     return rows, pushes, pops, counts("tx_end", result.stdout[:-1])
 
 
-def dialog(image, command, pcs, exchanges, expected):
-    trace = exchange(image, command, pcs, exchanges, expected)
+def dialog(image, command, pcs, exchanges, expected, queued=b""):
+    trace = exchange(image, command, pcs, exchanges, expected, queued)
     if trace is None:
         return
     rows, pushes, pops, ends = trace

@@ -1,19 +1,29 @@
-# RD32I NuttX scheduling in simulation
+# RD32I NuttX scheduling and console in simulation
 
-NuttX 13.1.1 on the cached headless console. The three scheduler tests use the kernel at `d0c5296`. The serial tests identify their drivers below. All times use simulated CPU clocks. Hardware frequency with interrupts remains unverified.
+NuttX 13.1.1 on the cached headless console. All times use simulated CPU clocks. Hardware frequency with interrupts remains unverified.
+
+The [NuttX port](../../firmware/nuttx/README.md#nuttshell) now builds the kernel and Apps with unsigned `char` so that a received byte cannot equal EOF. This changed code generation and placement. The tables use rebuilt images unless marked otherwise. See this file at `93fe50c` for the signed builds.
+
+## NuttShell
+
+`check-nuttx-nsh` uses `system/nsh/nsh_main.c` from the [pinned Apps archive](../../firmware/nuttx/Inputs.cmake). Its SHA-256 is `205c97e0f9ed94182635b94887bfe2ad1ac3825f41b2368ca3429f3ee78e2e16`. The 105,676-byte guest has SHA-256 `138c2565139c0610ff072a427fe8c4a9045c6ba018287a379fe87a1ddd58ab4f`.
+
+Both models matched all 1,178 terminal bytes for 587 bytes of input. The interpreter took 3,686,410 steps from DDR. Cached RTL took 144,503,582 CPU clocks including the ROM upload. Of the 80 bytes sent at handoff, the first waited 29,783 clocks for service against an 81,900-clock limit. Peak RX occupancy was 23 of 64. During a long echo the receiver accepted all 39 bytes of the next three commands.
+
+The shell accepted 62 characters, rejected longer lines through Enter and stayed usable after `0xff` alone, inside an argument and after a full fragment. The test stops halfway through the last LF stop bit with the next prompt and erase sequence queued. It does not measure interactive response on a board.
 
 ## Semaphore handoff
 
-Rebuild with `cmake --build --preset default --target check-nuttx-boot-handoff`. Guest SHA-256 `93d7e73f02923b3f57f10c619eaa972222b384936b384c03a7e65f8a3e7423a8`. Sharing the displacement routine with the tick test changed data placement and shortened BSS by 16 bytes. Startup now clears four fewer words, saving 12 instructions. The table uses the rebuilt guest.
+Rebuild with `cmake --build --preset default --target check-nuttx-boot-handoff`. Guest SHA-256 `2d92c734febd8742360034f9f94513b7cd974956a219f4235fb5c513f443a547`.
 
 The test requires fewer than 1,000 switch clocks with warm caches or either cache displaced alone. **Displacing both missed the goal on every sample.** The table shows minimum / median / maximum across 32 handoffs per row, excluding one timer interruption in the instruction row. The display and TP1 were idle and no other workload used DDR.
 
 | Cache displaced before posting | Switch | Post to first retirement | Post to caller | DDR reads during switch |
 |---|---:|---:|---:|---:|
-| Neither | 564 / 564 / 564 | 1,229 / 1,229 / 1,230 | 1,359 / 1,359 / 1,360 | 0 |
-| Data | 684 / 684 / 686 | 1,550 / 1,550 / 1,553 | 1,700 / 1,700 / 1,703 | 24 |
-| Instructions | 891 / 893 / 896 | 1,970 / 1,974 / 1,980 | 2,290 / 2,294 / 2,300 | 88 |
-| Both | 1,015 / 1,017.5 / 1,020 | 2,297 / 2,300.5 / 2,304 | 2,637 / 2,641 / 2,646 | 112 |
+| Neither | 557 / 557 / 557 | 1,178 / 1,178 / 1,179 | 1,308 / 1,308 / 1,309 | 0 |
+| Data | 677 / 677 / 678 | 1,499 / 1,499 / 1,501 | 1,649 / 1,649 / 1,651 | 24 |
+| Instructions | 895 / 897 / 900 | 2,000 / 2,005 / 2,008 | 2,301 / 2,306 / 2,312 | 84 |
+| Both | 1,018 / 1,018 / 1,021 | 2,323 / 2,325.5 / 2,330 | 2,644 / 2,646.5 / 2,652 | 108 |
 
 The [guest](../../tests/firmware/nuttx_boot-handoff.c) primes four handoffs to a higher-priority waiter. Before each measured post it optionally reads one word per 64-byte line over 32 KiB, runs a [jump per line](../../tests/firmware/nuttx_displace.S) over 64 KiB, or does both in that order. The path through `sem_post` can refill lines before the switch. Each DDR read transfers 16 bytes.
 
@@ -21,27 +31,27 @@ The [observer](../guides/simulate.md#cached-console) times the switch from issue
 
 ## Periodic tick
 
-Rebuild with `cmake --build --preset default --target check-nuttx-boot-idle`. Guest SHA-256 `e029c6e9d6185f1245c2465f4f11ca9096642f338f5558197695a77380d16450`.
+Rebuild with `cmake --build --preset default --target check-nuttx-boot-idle`. Guest SHA-256 `d8cd26e3474aa084a6f8bc8ad8a748e895d388246e58244206b4bb3f7016cbb3`.
 
 | Foreground | Ticks | Masked clocks | Enabled clocks | Extra clocks per tick | CPU share | Latency min / median / max |
 |---|---:|---:|---:|---:|---:|---:|
-| Small loop | 10 | 6,600,033 | 6,609,703 | 967 | 0.149% | 386 / 386 / 406 |
-| Repeated cache sweeps | 17 | 11,623,570 | 11,671,579 | 2,824.1 | 0.434% | 740 / 760 / 764 |
+| Small loop | 10 | 6,600,013 | 6,609,436 | 942.3 | 0.145% | 386 / 386 / 400 |
+| Repeated cache sweeps | 18 | 11,679,856 | 11,730,653 | 2,822.1 | 0.434% | 788 / 788 / 796 |
 
 The [guest](../../tests/firmware/nuttx_boot-idle.c) runs the same work twice after warming each path. Only the second run delivers timer interrupts. The difference includes refills after return. The [check](../../tests/firmware/nuttx_latency.py) subtracts handler retirements to verify equal foreground work and requires tick cost below 1% of the 650,000-clock period. Latency runs from the programmed deadline to the first accepted COUNT read in the handler.
 
 ## Tick latency under load
 
-Rebuild with `cmake --build --preset default --target check-nuttx-boot-load`. Guest SHA-256 `cb5f155bca88ace3d8b56600e6448294561c670061b5d3e00ff9d1aebd3abe1b`.
+Rebuild with `cmake --build --preset default --target check-nuttx-boot-load`. Guest SHA-256 `486f04a791cee7dd2761d542a3ce112ff1be30b40a2f5445a51462d564bd61e0`.
 
 | Foreground | Ticks | Latency min / median / max | Instruction at worst deadline |
 |---|---:|---:|---|
-| Read one word per line over 16 KiB | 12 | 465 / 466 / 468 | Add |
-| Write and verify one word per line over 128 KiB | 12 | 465 / 473 / 489 | Store |
-| DDR and TP1, wait every eight columns | 64 | 414 / 436 / 482 | Load |
-| Negative control, wait after all 32 columns | 64 | 408 / 565.5 / 3,256 | STATUS read |
+| Read one word per line over 16 KiB | 12 | 465 / 465.5 / 468 | Add |
+| Write and verify one word per line over 128 KiB | 12 | 465 / 471 / 489 | Store |
+| DDR and TP1, wait every eight columns | 64 | 417 / 453.5 / 495 | Load |
+| Negative control, wait after all 32 columns | 64 | 423 / 589 / 3,295 | STATUS read |
 
-The [guest](../../tests/firmware/nuttx_boot-load.c) varies when it starts 32 full-height columns relative to the next tick. Between submissions it writes and reads back five DDR words on separate lines. The checker verifies 1,600 pixel writes per eight-column batch. In the control the longest STATUS stall delayed trap entry by 2,810 clocks.
+The [guest](../../tests/firmware/nuttx_boot-load.c) varies when it starts 32 full-height columns relative to the next tick. Between submissions it writes and reads back five DDR words on separate lines. The checker verifies 1,600 pixel writes per eight-column batch. In the control the longest STATUS stall delayed trap entry by 2,833 clocks.
 
 The idle and loaded tests allow up to 1,000 clocks to the first COUNT read. The control must delay trap entry by more than 1,000 clocks at STATUS. These sample maxima cover synthetic column traffic only. Walls, planes and LCD transfers remain unmeasured here.
 
@@ -53,22 +63,23 @@ Run `check-nuttx-serial-deadline` on the NuttX 13.1.1 serial profile. The [guest
 |---|---:|---:|---:|---:|
 | Unbounded at `5624be7` | 13,131 | 26 | 7,470 | 4 |
 | Up to 32 bytes at `c616269`, check the timer every four | 5,327 | 0 | 4,711 | 0 |
+| Same bound with unsigned `char` | 5,338 | 0 | 4,673 | 0 |
 
-The same test source produced guest SHA-256 `3d2ae00fc589686187438782ddb1ada5ad37afa1b49589765fa1d538057c7ed1` with the earlier driver and `acd259c88bfdaf1f36db6a7d13ffd9139cc7d29123be07bc48b520b2f6033228` with bounded service. Both used a receive trigger of 16. These samples cover queued I/O. Synchronous writes inside callbacks can extend the masked interval.
+The unsigned build has guest SHA-256 `37dafc64fda45392b3c07805fe4f38bf5cce0c76b71aaaa153aa83b3979c05f8`. All three runs used a receive trigger of 16. These samples cover queued I/O. Synchronous writes inside callbacks can extend the masked interval.
 
 ## Serial throughput
 
-`check-nuttx-serial-load` ran the driver at `c616269` with guest SHA-256 `610f419bb729c37d1ffadbc874f94250dd8155f7426364af0b295f4fbd40b900`. The interpreter and cached RTL delivered all 4,096 bytes in each active direction without errors. The figures below are RTL simulation at 500,000 baud, 8N1.
+`check-nuttx-serial-load` ran the driver at `c616269` with guest SHA-256 `91e25e2453025a0de77d6dcdf600dcaebee38246b5f535b3b54e3723dc9f0c66`. The interpreter and cached RTL delivered all 4,096 bytes in each active direction without errors. The figures below are RTL simulation at 500,000 baud, 8N1.
 
 | Workload | VMIN | TX line rate | TX bytes during RX | Spare CPU |
 |---|---:|---:|---:|---:|
-| Single write | — | 99.92% | — | 65.73% |
-| Paste | 1 | — | — | 28.17% |
-| Paste | 64 | — | — | 55.37% |
-| Higher-priority reader and separate writer | 1 | 88.83% | 3,581 | 0.32% |
-| Higher-priority reader and separate writer | 64 | 99.77% | 4,032 | 24.59% |
-| One task echoing each read | 1 | 99.86% | 4,060 | 0.39% |
+| Single write | — | 99.92% | — | 66.03% |
+| Paste | 1 | — | — | 28.21% |
+| Paste | 64 | — | — | 55.53% |
+| Higher-priority reader and separate writer | 1 | 92.62% | 3,769 | 0.32% |
+| Higher-priority reader and separate writer | 64 | 99.78% | 4,032 | 25.08% |
+| One task echoing each read | 1 | 99.85% | 4,060 | 0.39% |
 
-TX rate uses the 4,095 intervals between payload stop bits. With separate tasks the paste starts after 64 TX bytes. Spare CPU compares progress of a low-priority loop with its tick-on calibration during RX, or during TX for the single write. **Continuous echo and the higher-priority reader at VMIN 1 leave almost no CPU for other work.** The worst tick latency was 3,322 clocks across 76 ticks.
+TX rate uses the 4,095 intervals between payload stop bits. With separate tasks the paste starts after 64 TX bytes. Spare CPU compares progress of a low-priority loop with its tick-on calibration during RX, or during TX for the single write. **Continuous echo and the higher-priority reader at VMIN 1 leave almost no CPU for other work.** The worst tick latency was 3,307 clocks across 75 ticks.
 
-At RX trigger 8 the same guest delivered every byte but paused TX for 5,261,051 clocks during the first duplex paste. Trigger 16 cut that gap to 21,321. Trigger 24 lost 11 of 6,000 bytes in the separate [LCD snapshot test](../../tests/firmware/arty_console_load.S). The console keeps 16.
+In the earlier signed build, RX trigger 8 delivered every byte but paused TX for 5,261,051 clocks during the first duplex paste. Trigger 16 cut that gap to 21,321. Trigger 24 lost 11 of 6,000 bytes in the separate [LCD snapshot test](../../tests/firmware/arty_console_load.S). The console keeps 16.

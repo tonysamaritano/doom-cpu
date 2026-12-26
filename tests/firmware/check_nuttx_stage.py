@@ -164,6 +164,7 @@ def check_release(src):
     for root, dest in (
         ("arch/rd32i", "nuttx/arch/rd32i"),
         ("libc/rd32i", "nuttx/libs/libc/machine/rd32i"),
+        ("apps", "apps/external"),
         ("boards", "boards"),
     ):
         expected[dest] = "directory"

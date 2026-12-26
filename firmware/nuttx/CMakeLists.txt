@@ -77,6 +77,13 @@ function(nuttx_variant suffix fragments)
 endfunction()
 nuttx_variant("" "polled.config;diagnostics.config" ${boot_libs})
 nuttx_variant(-serial "serial.config;diagnostics.config" ${boot_libs})
+nuttx_variant(
+    -nsh
+    "serial.config;diagnostics.config;nsh.config"
+    ${boot_libs}
+    apps/libapps.a
+    apps/system/nsh/libapps_nsh.a
+)
 # The oversized argument test must reach the release error return past DEBUGASSERT.
 nuttx_variant(-release polled.config ${port_libs})
 foreach(lib IN ITEMS board arch)
@@ -115,7 +122,7 @@ function(
         set(checker halt)
     elseif(name STREQUAL "registers")
         set(checker registers)
-    elseif(name MATCHES "^(boot|serial)(-|$)")
+    elseif(name MATCHES "^(boot|serial|nsh)(-|$)")
         set(checker "${CMAKE_MATCH_1}")
         set(check_args
             "${name}"
@@ -207,13 +214,21 @@ function(
     cycles
     marker
 )
-    cmake_parse_arguments(PARSE_ARGV 5 test "KERNEL" "APPLICATION" "ASM;INCLUDES")
+    cmake_parse_arguments(PARSE_ARGV 5 test "KERNEL;APPS_INIT" "APPLICATION" "ASM;INCLUDES")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
     file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
-    get_target_property(libraries nuttx-${source}-object NUTTX_ARCHIVES)
-    set(objects "${PROJECT_BINARY_DIR}/targets/nuttx-${source}/test.o")
-    set(inputs nuttx-${source}-object)
+    if(test_APPS_INIT)
+        # The release supplies the entry point. No fixture object in this image.
+        set(test_KERNEL TRUE)
+        set(provider nuttx-libraries-${source})
+        set(objects "")
+    else()
+        set(provider nuttx-${source}-object)
+        set(objects "${PROJECT_BINARY_DIR}/targets/nuttx-${source}/test.o")
+    endif()
+    get_target_property(libraries ${provider} NUTTX_ARCHIVES)
+    set(inputs ${provider})
     if(test_KERNEL)
         file(CONFIGURE OUTPUT "${output}/soc.h" CONTENT "@soc_header@" @ONLY)
     endif()
@@ -239,7 +254,7 @@ function(
     set(flags "")
     if(test_KERNEL)
         list(APPEND libraries "${rd32i_builtins_archive}")
-        add_dependencies(nuttx-${source}-object rd32i-builtins)
+        add_dependencies(${provider} rd32i-builtins)
     else()
         # Pre-kernel fixtures replace nx_start and link only the port subset.
         list(FILTER libraries INCLUDE REGEX "${port_pattern}")
@@ -328,6 +343,9 @@ nuttx_kernel_image(
 )
 nuttx_serial_test(serial-driver --wrap=uart_register --wrap=irq_attach --wrap=uart_datareceived)
 nuttx_serial_test(serial-ring)
+# Keep the last response on the wire long enough for readline to queue
+# the next prompt and its VT100 erase sequence before the stop byte.
+nuttx_kernel_image(nsh nsh 12000000 210000000 NSH-session-complete APPS_INIT --wrap=readline_fd)
 nuttx_kernel_object(serial-load "-serial")
 nuttx_kernel_image(serial-load serial-load 85000000 360000000 OK KERNEL)
 nuttx_kernel_object(serial-deadline "-serial")

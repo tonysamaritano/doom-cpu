@@ -168,6 +168,7 @@ def stage(work, os_archive, apps_archive):
     overlays = {
         PORT / "arch/rd32i": "nuttx/arch/rd32i",
         PORT / "libc/rd32i": "nuttx/libs/libc/machine/rd32i",
+        PORT / "apps": "apps/external",
         PORT / "boards": "boards",
     }
     # Only the pinned inputs and registration patch require a new extraction.
