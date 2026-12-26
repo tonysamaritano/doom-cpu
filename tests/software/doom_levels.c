@@ -190,12 +190,43 @@ static void advance(uint16_t keys, enum step step)
 
 void D_Display(void);
 
-static void record_frame(void)
+/* Independent of the guest's palette conversion and the RTL scaler.
+ * The panel includes two black borders around a 240 by 180 image. */
+static void record_panel(void)
+{
+    extern byte native_palette[256 * 3];
+    uint16_t colors[256];
+    uint32_t palette = 2166136261u;
+    for (unsigned i = 0; i < 256; ++i)
+    {
+        const byte *rgb = native_palette + 3 * i;
+        colors[i] = (rgb[0] >> 3) << 11 | (rgb[1] >> 2) << 5 | (rgb[2] >> 3);
+        palette = (palette ^ colors[i]) * 16777619u;
+    }
+    uint32_t picture = 2166136261u;
+    for (unsigned y = 0; y < 240; ++y)
+        for (unsigned x = 0; x < 240; ++x)
+        {
+            uint16_t rgb = 0;
+            if (y >= 30 && y < 210)
+            {
+                unsigned row = (y - 30) * SCREENHEIGHT / 180;
+                unsigned col = x * SCREENWIDTH / 240;
+                rgb = colors[doom_framebuffer[row * SCREENWIDTH + col]];
+            }
+            picture = (picture ^ rgb) * 16777619u;
+        }
+    printf("P %u %08x %08x\n", game.tics, (unsigned)palette, (unsigned)picture);
+}
+
+static void record_frame(bool lcd)
 {
     CHECK(frames == game.tics + 1);
     struct doom_state state = capture_state(&game);
     print_state(&state);
     printf(" %08x\n", (unsigned)frame_digest(doom_framebuffer));
+    if (lcd)
+        record_panel();
 }
 
 static uint16_t read_mask(char **text)
@@ -208,11 +239,11 @@ static uint16_t read_mask(char **text)
 
 /* One held mask per command. A load takes trigger:held because the input
  * can change during setup. Always draw, including the startup frame. */
-static void walk(uint32_t hz)
+static void walk(uint32_t hz, bool lcd)
 {
     live = true;
     console_buttons_start(&game, hz);
-    record_frame();
+    record_frame(lcd);
     char line[sizeof("511:511\n")];
     while (fgets(line, sizeof(line), stdin))
     {
@@ -231,7 +262,7 @@ static void walk(uint32_t hz)
         S_UpdateSounds(players[consoleplayer].mo);
         CHECK(screenvisible);
         D_Display();
-        record_frame();
+        record_frame(lcd);
     }
     CHECK(feof(stdin) && !ferror(stdin) && game.tics);
     CHECK(!console_buttons_finish() && intact());
@@ -542,7 +573,9 @@ static void check_queue(bool retain, bool overflow)
 
 int main(int argc, char **argv)
 {
-    CHECK(argc == 3 || (argc == 4 && !strcmp(argv[3], "--walk")));
+    CHECK(argc == 3 ||
+          ((argc == 4 || argc == 5) && !strcmp(argv[3], "--walk")));
+    CHECK(argc != 5 || !strcmp(argv[4], "--lcd"));
     char *end;
     unsigned long hz = strtoul(argv[2], &end, 10);
     CHECK(!*end && hz >= TICRATE && hz <= UINT32_MAX);
@@ -562,9 +595,9 @@ int main(int argc, char **argv)
     doomgeneric_Create(sizeof(args) / sizeof(*args) - 1, args);
     CHECK(gamestate == GS_LEVEL && gamemap == 1 && gameepisode == 1);
     CHECK(frames == 1 && gametic == 1 && reads == 1);
-    if (argc == 4)
+    if (argc >= 4)
     {
-        walk((uint32_t)hz);
+        walk((uint32_t)hz, argc == 5);
         return 0;
     }
     /* The hook can fill the queue while the player is still at the shell. */

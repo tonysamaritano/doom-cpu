@@ -10,6 +10,10 @@ import sys
 # separate so a renderer regression cannot be mistaken for an input error.
 STATE = "39f74c5857a537ec9d17689ebe3d5712b5003c467b7d8e1b7be5818571527995"
 PICTURES = "a79e29ebae3d96c1d8d6f5dbcf72e7bc00aa17399b380fa183f4330ab93ba1e5"
+# Derived from a separate capture of all indices and the active RGB888
+# palette at each draw, including the initial frame.
+LCD = "ed29049b65dff004569fa84ddc1c27c7da70bcc1ce9d19f7e577291ef4dd7047"
+PICKUP_LCD = "25748af785bfeb127212511111c8f04435ad817f69bc879bf25e6518a10962af"
 
 
 def walk():
@@ -33,15 +37,23 @@ def walk():
     return masks[:598] + [0, 0]
 
 
-def render_walk(binary, wad, frequency, masks, *, loads=None):
+def pickup():
+    # Turn right toward the health bonus, walk through it and coast.
+    return [64] * 22 + [4] * 48 + [0] * 15
+
+
+def render_console(binary, wad, frequency, masks, *, loads=None, lcd=False):
     """Render each command. A load maps its tic to the held mask after setup."""
     loads = loads or {}
     commands = [
         f"{mask}:{loads[tic]}\n" if tic in loads else f"{mask}\n"
         for tic, mask in enumerate(masks, 1)
     ]
+    args = [binary, wad, frequency, "--walk"]
+    if lcd:
+        args.append("--lcd")
     output = subprocess.run(
-        [binary, wad, frequency, "--walk"],
+        args,
         input="".join(commands),
         stdout=subprocess.PIPE,
         text=True,
@@ -56,6 +68,20 @@ def render_walk(binary, wad, frequency, masks, *, loads=None):
         if not fields.startswith(f"{tic} {loads.get(tic, mask)} {tic + 1} "):
             raise ValueError(f"Unexpected command at tic {tic}: {row}")
         frames.append((fields, int(digest, 16)))
+    panels = []
+    for line in output.splitlines():
+        if line.startswith("P "):
+            _, tic, palette, picture = line.split()
+            if int(tic) != len(panels):
+                raise ValueError(f"Unexpected display tic: {line}")
+            panels.append((int(palette, 16), int(picture, 16)))
+    if len(panels) != (len(frames) if lcd else 0):
+        raise ValueError("Wrong native display count")
+    return frames, panels
+
+
+def render_walk(binary, wad, frequency, masks, *, loads=None):
+    frames, _ = render_console(binary, wad, frequency, masks, loads=loads)
     return frames
 
 
@@ -73,8 +99,26 @@ def native_trace(binary, wad, frequency):
     return frames
 
 
+def check_display(panels, expected, bonus=()):
+    digest = hashlib.sha256()
+    for tic, (palette, picture) in enumerate(panels):
+        if palette != (0xA84F2315 if tic in bonus else 0x5719C99F):
+            raise ValueError(f"Wrong native palette at tic {tic}")
+        digest.update(picture.to_bytes(4, "little"))
+    if digest.hexdigest() != expected:
+        raise ValueError(f"Native RGB565 pictures changed ({digest.hexdigest()})")
+
+
 if __name__ == "__main__":
     frames = native_trace(*sys.argv[1:])
+    states, panels = render_console(*sys.argv[1:], walk(), lcd=True)
+    if states != frames:
+        raise ValueError("Display reporting changed the native walk")
+    check_display(panels, LCD)
+    states, panels = render_console(*sys.argv[1:], pickup(), lcd=True)
+    if [int(states[i][0].split()[11]) for i in (59, 60)] != [100, 101]:
+        raise ValueError("Expected a health bonus at tic 60")
+    check_display(panels, PICKUP_LCD, range(60, 66))
     # A millisecond clock exposes cumulative rounding of the 35 Hz deadlines.
     native_trace(*sys.argv[1:3], "1000")
-    print(f"Matched {len(frames)} native states and indexed pictures")
+    print(f"Matched {len(frames)} native states and pictures, plus {len(panels)} pickup pictures")

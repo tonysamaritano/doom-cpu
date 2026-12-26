@@ -130,6 +130,8 @@ ctest --test-dir build -R '^doom[.]console[.](levels|walk)$' --no-tests=error --
 
 The [walk](../../tests/software/check_doom_walk.py) drives all nine controls and compares the native state and indexed picture streams with [pins from an interpreted NuttX run](../results/nuttx.md#live-input-reference). To inspect another sequence, pass `--walk` after the IWAD path and clock frequency. Feed one decimal held mask per line. Each `T` row reports the command, player and world state, pause, menu, automap and picture digest. Row zero is the opening frame.
 
+Use `--walk --lcd` to add a `P` row after each draw. It gives the tic, the RGB565 palette digest and the digest of the entire 240×240 panel, including the black borders. The native test also walks through a health bonus to check the temporary palette change and its reversal.
+
 The [logical bindings](../../firmware/examples/doomgeneric/console_game.c) restore held movement, fire and use when the game clears its keys on load. Pause, menu and automap require a fresh press. In menus, forward and back move the cursor, fire selects or confirms, and menu cancels. Hold fire through a menu restart and the player waits for a fresh press before shooting.
 
 The adapter keeps one sample private until its command can use it. A level load discards that sample and the queued history, then starts a new clock at the flush time. The test holds forward across a reload with a second fire press deferred. Forward must resume once and the stale press must disappear. An overflow counts as lost input even if recovery restores the same held state.
