@@ -250,6 +250,16 @@ int main(int argc, char **argv)
         for (unsigned i = 1; i < trigger; ++i)
             check(b.dut.rx_irq && b.bus(false, false) == i, "late drain order");
 
+        if (trigger < depth)
+        {
+            for (unsigned i = 0; i <= trigger; ++i)
+                b.frame(i);
+            check(b.dut.rx_irq, "RX interrupt lost above threshold");
+            check(b.bus(false, false) == 0 && b.dut.rx_irq,
+                  "RX interrupt lost on return to threshold");
+            for (unsigned i = 1; i <= trigger; ++i)
+                check(b.bus(false, false) == i, "above-threshold drain order");
+        }
         b.frame(0x45);
         b.idle(period);
         b.reset();
