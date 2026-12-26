@@ -24,7 +24,7 @@ endmodule
 
     # Resolve the normal include paths and defines, including cached_windows.vh.
     # Check the real scratch arrays before replacing the endpoint with
-    # arbitrary replies. Other endpoints only need their port declarations.
+    # arbitrary replies. Keep the console timer and inspect its port wiring.
     get_property(system GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_system.SOURCES)
     get_property(sram GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.sram.SOURCES)
     set(checks "")
@@ -38,10 +38,17 @@ endmodule
             REGEX "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf|arty_boot_rom)[.]v$"
         )
         set(timer "")
+        set(timer_ports "")
         set(console 0)
         if(config MATCHES "^console")
             set(console 1)
             get_property(timer GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.irq_timer.SOURCES)
+            set(timer_ports
+                "connect -nounset -set f_timer_data interrupts.req_data
+connect -nounset -set f_timer_word interrupts.req_word
+connect -nounset -set f_timer_mask interrupts.req_mask
+connect -nounset -set f_timer_write interrupts.req_write"
+            )
         endif()
         list(APPEND inputs ${cells} ${model_HEADERS} ${timer})
         list(TRANSFORM model_INCLUDE_DIRS PREPEND "-I")
@@ -75,6 +82,7 @@ expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf c:b
 cd arty_game_soc
 connect -nounset -set f_lcd 1'b${lcd}
 connect -nounset -set f_console 1'b${console}
+${timer_ports}
 connect -nounset -set f_irq processor.core.irq_external
 connect -nounset -set f_can_fault processor.core.dmem_req_can_fault
 connect -nounset -set f_fetch cache.i_valid

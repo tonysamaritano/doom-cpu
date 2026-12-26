@@ -36,6 +36,20 @@ wire f_timer_ok =
                         (write ? (f_word_index == 2 || f_word_index == 3)
                                : (f_word_index < 2 || f_word_index == 4)));
 wire f_timer_request = offered && f_held[8];
+`ifdef CACHED_CONSOLE
+wire [31 : 0] f_timer_data;
+wire [2 : 0] f_timer_word;
+wire [3 : 0] f_timer_mask;
+wire f_timer_write;
+always @*
+    if (f_timer_request && accepted)
+    begin
+        assert ({f_timer_word, f_timer_mask, f_timer_write} ==
+                {f_word_index, mask, write});
+        if (write)
+            assert (f_timer_data == data);
+    end
+`endif
 wire f_invalid = !(|f_held) || (f_held[6] && write);
 wire f_display = f_held[2] || f_held[5] || f_held[7];
 wire f_bad_fetch = fetching && !f_pc[0] && !f_pc[3];
