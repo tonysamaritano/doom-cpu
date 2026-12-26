@@ -38,4 +38,5 @@ _start:
 .Lready:
     jal   r1, nx_start
 .Lhalt:
-    jal   r0, .Lhalt
+    /* Fault again to halt with the original trap registers intact. */
+    .long 0

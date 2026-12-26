@@ -85,13 +85,21 @@ function(nuttx_guest_test name library marker)
     )
     get_target_property(image nuttx-${name} DOOM_CPU_FIRMWARE_ROM)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
+    if(name STREQUAL "fault")
+        set(expect_halt
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_halt.py"
+        )
+    endif()
     add_custom_target(
         check-nuttx-${name}
         COMMAND
-            rd32-interpreter --profile "${profile}" --max-steps 2000000 --stop-on-line "${marker}"
-            "${image}"
+            ${expect_halt} "$<TARGET_FILE:rd32-interpreter>" --profile "${profile}" --max-steps
+            2000000 --stop-on-line "${marker}" "${image}"
         COMMAND
-            "${CMAKE_COMMAND}" -E chdir "${sim_dir}/arty-game-rom"
+            ${expect_halt} "${CMAKE_COMMAND}" -E chdir "${sim_dir}/arty-game-rom"
             "${sim_dir}/arty-console-sim/app/arty_game_sim" --console "${image}" --stop-on-line
             "${marker}" --cycles 5000000
         DEPENDS nuttx-${name} rd32-interpreter arty-console-sim arty-game-rom
@@ -102,13 +110,11 @@ endfunction()
 set(report_ok CONSOLE UART_TX ASM_INCLUDES "${PROJECT_SOURCE_DIR}/tests/firmware/report_ok.inc")
 nuttx_guest_test(uart board UARTOK)
 nuttx_guest_test(delay board OK ${report_ok})
-nuttx_guest_test(
-    start
-    arch
-    OK
-    ${report_ok}
+set(boot_link
     LINKER_SCRIPT
     "${CMAKE_CURRENT_SOURCE_DIR}/arch/rd32i/src/boot.ld"
     LINK_OPTIONS
     --orphan-handling=error
 )
+nuttx_guest_test(start arch OK ${report_ok} ${boot_link})
+nuttx_guest_test(fault arch UNREACHABLE ${boot_link})
