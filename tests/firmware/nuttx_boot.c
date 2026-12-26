@@ -40,14 +40,27 @@ static void report(void)
     up_puts("OK\n");
 }
 
+static void panic_report(void)
+{
+    up_puts("\nPANIC");
+    report();
+}
+
+// PANIC_TASK runs before the dump. Only a task assertion returns from
+// _assert. Fatal assertions report through the final notifier instead.
+extern void __real__assert(const char *file, int line, const char *msg,
+                           void *regs);
+void __wrap__assert(const char *file, int line, const char *msg, void *regs)
+{
+    __real__assert(file, line, msg, regs);
+    panic_report();
+}
+
 static int panic_event(struct notifier_block *block, unsigned long action,
                        void *data)
 {
-    if (action == PANIC_KERNEL_FINAL || action == PANIC_TASK)
-    {
-        up_puts("\nPANIC");
-        report();
-    }
+    if (action == PANIC_KERNEL_FINAL)
+        panic_report();
     return 0;
 }
 

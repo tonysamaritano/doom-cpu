@@ -264,6 +264,7 @@ function(nuttx_boot_test name startup task)
         boot
         144000000
         OK
+        --wrap=_assert
         "--defsym=boot_action=${startup}"
         "--defsym=task_action=${task}"
         ${ARGN}
@@ -271,5 +272,6 @@ function(nuttx_boot_test name startup task)
 endfunction()
 nuttx_boot_test(boot boot_continue awake)
 nuttx_boot_test(boot-panic boot_panic awake)
+nuttx_boot_test(boot-task-panic boot_continue boot_panic)
 nuttx_boot_test(boot-fault boot_continue bad_load)
 nuttx_boot_test(boot-signals boot_continue test_signals APPLICATION boot-signals)

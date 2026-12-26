@@ -67,18 +67,18 @@ def check_uart(name, version, output, symbols):
         return
 
     # A bare OK must never count as a successful panic test.
-    require(name in ("boot-panic", "boot-fault"), "Unknown kernel test")
-    require(lines[-4:-2] == ["", "PANIC"], "Missing fatal notifier")
+    require(name in ("boot-panic", "boot-task-panic", "boot-fault"), "Unknown kernel test")
+    require(lines[-4:-2] == ["", "PANIC"], "Missing panic marker")
     fault = name == "boot-fault"
+    kernel = name == "boot-panic"
+    prefix = [] if kernel else banner
+    task = "AppBringUp process: Kernel" if kernel else "main process: main"
     if fault:
         pc = symbols["bad_load"]
-        prefix = [*banner, f"Trap cause=00000005 value=fffffffc PC={pc:08x}"]
+        prefix.append(f"Trap cause=00000005 value=fffffffc PC={pc:08x}")
         source = "Unexpected trap: at file: /arch/rd32i/src/dispatch.c"
-        task = "main process: main"
     else:
-        prefix = []
         source = "panic: at file: /tests/firmware/nuttx_boot.c"
-        task = "AppBringUp process: Kernel"
     require(lines[: len(prefix)] == prefix, "Unexpected output before assertion")
     dump = lines[len(prefix) : -4]
     require(len(dump) == 11, "Expected version, assertion, frame and eight register rows")
