@@ -42,6 +42,9 @@ The [decode proof](../../tests/rtl/arty_decode/decode_properties.svh) checks eve
 | `0x40000040` | `0x4000007f` | 64 B | [TP1](texel-pipeline.md#tp1-wall-and-visplane-setup). Command submission and status. |
 | `0x40000080` | `0x4000009f` | 32 B | [Performance counters](arty-a7-e1m1.md). Reading word zero snapshots all eight read-only words. Counting continues. |
 | `0x400000a0` | `0x400000af` | 16 B | [LCD build only](arty-a7-lcd.md#register-contract). Configuration, palette, PRESENT and completed transfers. |
+| `0x400000c0` | `0x400000df` | 32 B | [Console simulations only](../guides/simulate.md#cached-console). [Cycle timer and interrupt levels](memory.md#cycle-timer-and-interrupt-levels). |
+
+The `console` and `console-lcd` variants add a ninth decoder slot. Only the timer drives an interrupt today. The generated UART masks reserve three external inputs, currently tied low. The game profiles keep their original eight slots and the CPU interrupt input tied low.
 
 Only ROM and DDR supply instructions. Other fetches return an illegal zero word. Unmapped data accesses fault. The LSU checks alignment. Only legal scratch, graphics SRAM and DDR data requests carry the [no-fault guarantee](memory.md#data-reads-and-writes). That guarantee lets the CPU issue younger work and requires the decoder to keep all potentially faulting devices outside these ranges.
 

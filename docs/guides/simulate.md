@@ -19,6 +19,25 @@ build/targets/rd32-interpreter/rd32-interpreter --profile rd32i-base \
 
 `--profile` picks the memory map, devices and instructions. Text sent to the UART appears on stdout. Profiles are declared in [RiscDoomSoc.cmake](../../cmake/designs/RiscDoomSoc.cmake). The interpreter accepts only profiles with local memory.
 
+## Cached console
+
+Run the [timer guest](../../tests/firmware/arty_console_timer.S) through the existing UART loader on the cached BTB core. Both simulations check precise access faults, masked delivery and interrupt return during DDR traffic.
+
+```sh
+cmake --build --preset default --target arty-console-sim arty-console-lcd-sim arty-console-timer
+ctest --preset default -R '^arty_console(_lcd)?\.timer$' --no-tests=error
+```
+
+To run another DDR guest, link it for `rd32imd-console` or `rd32imd-console-lcd` and substitute its binary and success line below.
+
+```sh
+cd build/targets/arty-game-rom
+../arty-console-sim/app/arty_game_sim --console ../arty-console-timer/arty-console-timer.bin \
+  --stop-on-line OK --cycles 3000000
+```
+
+The runner reads `boot.mem` in its working directory. It verifies the upload, starts DDR execution and prints guest UART output. Omit the binary to run a custom ROM directly. The cycle budget includes reset and upload. Success requires an exact newline-terminated marker before the limit. These simulations use the [console memory map](../architecture/arty-a7-soc.md#cpu-address-map). Hardware timing with interrupts remains unverified.
+
 ## Doom
 
 Start with a single [wall column](../learning.md). Build `benchmark-wall-poc`

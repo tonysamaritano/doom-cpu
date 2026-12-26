@@ -16,6 +16,48 @@ function(expect_rejection case pattern)
 endfunction()
 
 if(NOT CASE)
+    # Preserve all eight original slots and the byte-for-byte output of
+    # the bare-metal linker, assembly and C maps from before the console.
+    get_property(layout GLOBAL PROPERTY DOOM_CPU_MAP.arty.HEADER)
+    string(SHA256 rtl_digest "${layout}")
+    if(NOT rtl_digest STREQUAL "ba5ce9cbbbbc40e568e15d58ad1c028adc9f6e6d60860c39e96af9cd3ef14a80")
+        message(FATAL_ERROR "Changed bare-metal cached window table")
+    endif()
+    set(maps "")
+    foreach(
+        profile
+        IN
+        ITEMS arty-boot e1m1 e1m1-tp1 demo1 demo1-tp1 demo1-lcd
+    )
+        foreach(field IN ITEMS C_HEADER ASM REGIONS)
+            get_property(text GLOBAL PROPERTY "DOOM_CPU_SOC.rd32imd-${profile}.${field}")
+            string(APPEND maps "${text}")
+        endforeach()
+    endforeach()
+    string(SHA256 software_digest "${maps}")
+    if(
+        NOT software_digest STREQUAL "4c0ad3605180bf709d4a9cef38eaf14ab3215f6f93b79c2e21825b5fc991cffd"
+    )
+        message(FATAL_ERROR "Changed bare-metal firmware maps")
+    endif()
+    get_property(console GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console.INSTANCES)
+    get_property(console_lcd GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console-lcd.INSTANCES)
+    get_property(header GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console.C_HEADER)
+    doom_cpu_resolve_design(arty_game_soc console irq)
+    if(
+        NOT irq_timer IN_LIST console
+        OR NOT CACHED_CONSOLE IN_LIST irq_DEFINES
+        OR lcd IN_LIST console
+        OR NOT lcd IN_LIST console_lcd
+        OR NOT irq_timer IN_LIST console_lcd
+        OR NOT header MATCHES "#define IRQ_TIMER_BASE \\(1073742016\\)"
+        OR NOT header MATCHES "#define IRQ_TIMER \\(1\\)"
+        OR NOT header MATCHES "#define IRQ_UART_RX \\(2\\)"
+        OR NOT header MATCHES "#define IRQ_UART_TX \\(4\\)"
+        OR NOT header MATCHES "#define IRQ_UART_ERROR \\(8\\)"
+    )
+        message(FATAL_ERROR "Incorrect console interrupt binding")
+    endif()
     get_property(headless GLOBAL PROPERTY DOOM_CPU_SOC.arty-game.INSTANCES)
     get_property(panel GLOBAL PROPERTY DOOM_CPU_SOC.arty-lcd.INSTANCES)
     get_property(software GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-demo1.INSTANCES)
@@ -23,6 +65,9 @@ if(NOT CASE)
     doom_cpu_resolve_design(arty_game_soc boot boot)
     if(
         lcd IN_LIST headless
+        OR irq_timer IN_LIST headless
+        OR irq_timer IN_LIST panel
+        OR CACHED_CONSOLE IN_LIST boot_DEFINES
         OR NOT lcd IN_LIST panel
         OR NOT tp1 IN_LIST headless
         OR tp1 IN_LIST software
@@ -40,6 +85,8 @@ if(NOT CASE)
     expect_rejection(repeated "Duplicate SoC top parameter")
     expect_rejection(alias "absent from hardware")
     expect_rejection(panel "absent from hardware")
+    expect_rejection(timer "absent from hardware")
+    expect_rejection(variant "Unknown map variant")
     expect_rejection(link "Unknown hardware profile")
     expect_rejection(binding "does not bind")
     expect_rejection(unknown "Unknown MMIO instance")
@@ -78,6 +125,16 @@ elseif(CASE STREQUAL "alias")
     doom_cpu_add_soc_view(bad HARDWARE arty-game MEMORIES sram0)
 elseif(CASE STREQUAL "panel")
     doom_cpu_add_soc_view(bad HARDWARE arty-game PERIPHERALS lcd)
+elseif(CASE STREQUAL "timer")
+    doom_cpu_add_soc_view(bad HARDWARE arty-game PERIPHERALS irq_timer)
+elseif(CASE STREQUAL "variant")
+    doom_cpu_add_soc_hardware(
+        bad
+        DESIGN arty_game_soc
+        CONFIG bad
+        CORE ${ARTY_GAME_CPU}
+        MAP_VARIANT unknown
+    )
 elseif(CASE STREQUAL "link")
     doom_cpu_add_soc_view(bad HARDWARE rd32imd-demo1 MEMORIES scratch)
 elseif(CASE STREQUAL "binding")

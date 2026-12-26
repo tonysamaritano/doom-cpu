@@ -3,6 +3,7 @@
 wire f_boot;
 wire [11 : 0] f_word;
 wire f_lcd, f_can_fault, f_fetch, f_ddr, f_sram, f_uart, f_perf;
+wire f_console, f_irq;
 wire f_video, f_control, f_panel, f_video_write;
 wire [31 : 0] f_video_address, f_video_data;
 wire [3 : 0] f_video_mask;
@@ -10,7 +11,7 @@ wire [13 : 0] f_scratch_word;
 
 // Check the published byte ranges independently of the generated masks.
 // No alignment, mask, direction or request-valid assumptions.
-function [7 : 0] f_windows;
+function [8 : 0] f_windows;
     input [31 : 0] a;
     begin
         f_windows[0] = a < 32'h00004000;
@@ -21,18 +22,34 @@ function [7 : 0] f_windows;
         f_windows[5] = a >= 32'h40000040 && a < 32'h40000080;
         f_windows[6] = a >= 32'h40000080 && a < 32'h400000a0;
         f_windows[7] = f_lcd && a >= 32'h400000a0 && a < 32'h400000b0;
+        f_windows[8] = f_console && a >= 32'h400000c0 && a < 32'h400000e0;
     end
 endfunction
 
-wire [7 : 0] f_live = f_windows(data_address);
-wire [7 : 0] f_held = f_windows(address);
-wire [7 : 0] f_pc = f_windows(pc);
-wire [7 : 0] f_retire = f_windows(retire_pc);
+wire [8 : 0] f_live = f_windows(data_address);
+wire [8 : 0] f_held = f_windows(address);
+wire [8 : 0] f_pc = f_windows(pc);
+wire [8 : 0] f_retire = f_windows(retire_pc);
+wire [2 : 0] f_word_index = address[4 : 2];
+wire f_timer_ok =
+         mask == 15 && (f_word_index == 5 ||
+                        (write ? (f_word_index == 2 || f_word_index == 3)
+                               : (f_word_index < 2 || f_word_index == 4)));
+wire f_timer_request = offered && f_held[8];
 wire f_invalid = !(|f_held) || (f_held[6] && write);
 wire f_display = f_held[2] || f_held[5] || f_held[7];
 wire f_bad_fetch = fetching && !f_pc[0] && !f_pc[3];
 always @*
 begin
+    assert (WINDOW_COUNT == (f_console ? 9 : 8));
+    assert (f_irq == irq);
+    if (!f_console)
+        assert (!f_irq && !timer_response);
+    assert (timer == f_held[8]);
+    if (f_timer_request)
+        assert (accepted == !reset);
+    if (timer_response)
+        assert (answered && other_response && ready);
     assert (live == f_live && held == f_held && instruction_map == f_pc);
     assert ({early_ddr, live[GRAPHICS_SLOT], early_scratch} == f_live[3 : 1]);
     assert (f_can_fault == !(|f_live[3 : 1]));
@@ -101,8 +118,21 @@ begin
         assert (immediate ==
                 $past(offered && (f_held[0] || f_held[6] || f_invalid)));
         assert (response == $past(answered));
+        assert (timer_response == (!reset && $past(f_timer_request)));
+        if (timer_response)
+        begin
+            assert (timer_fault == !$past(f_timer_ok));
+            if ($past(write && f_word_index == 3 && f_timer_ok))
+                assert (!f_irq);
+        end
         if (response)
-            assert (fault == $past(f_invalid || (gfx_response && gfx_fault)));
+        begin
+            assert (fault == $past(f_invalid || (gfx_response && gfx_fault) ||
+                                   (timer_response && timer_fault)));
+            if ($past(timer_response && !d_response && !local_response &&
+                      !uart_response))
+                assert (load == $past(timer_data));
+        end
         if ($past(fetch_ready && fetch))
             assert (fetching && pc == $past(fetch_address));
         if ($past(f_bad_fetch && !take_boot))

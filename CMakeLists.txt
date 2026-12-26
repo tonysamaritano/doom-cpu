@@ -180,6 +180,15 @@ doom_cpu_add_simulation(
     APP sim/arty_game
     ROM arty-game-rom
 )
+foreach(config IN ITEMS console console-lcd)
+    doom_cpu_add_simulation(
+        arty-${config}-sim
+        DESIGN arty_game_soc
+        CONFIG ${config}
+        APP sim/arty_game
+        ROM arty-game-rom
+    )
+endforeach()
 doom_cpu_add_simulation(
     arty-game-sim
     DESIGN arty_game_soc

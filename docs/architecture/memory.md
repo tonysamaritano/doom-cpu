@@ -110,7 +110,7 @@ The [base SoC](../../rtl/soc/risc_doom_soc.v) synchronous SRAM, shared ROM, UART
 
 ## Cycle timer and interrupt levels
 
-The standalone [irq_timer](../../rtl/peripherals/irq_timer/irq_timer.v) accepts one aligned full word per clock and replies one cycle later. Its [register list](../../cmake/designs/IrqTimer.cmake) generates byte offsets for software and word indices for RTL. Partial accesses, wrong directions and unused words fault without effects. Reads sample state before the accepting edge. Reset cancels requests and replies.
+The [irq_timer](../../rtl/peripherals/irq_timer/irq_timer.v) accepts one aligned full word per clock and replies one cycle later. Its [register list](../../cmake/designs/IrqTimer.cmake) generates byte offsets for software and word indices for RTL. Partial accesses, wrong directions and unused words fault without effects. Reads sample state before the accepting edge. Reset cancels requests and replies.
 
 | Offset | Register | Access | Effect |
 |---|---|---|---|

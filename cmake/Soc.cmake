@@ -113,7 +113,13 @@ endfunction()
 # A physical configuration owns every device. Local windows become top
 # parameters. A fixed layout uses the generated constants in the adapter.
 function(doom_cpu_add_soc_hardware name)
-    cmake_parse_arguments(PARSE_ARGV 1 SOC "" "CORE;DESIGN;CONFIG;ROM_PROFILE" "WINDOWS;PARAMETERS")
+    cmake_parse_arguments(
+        PARSE_ARGV 1
+        SOC
+        ""
+        "CORE;DESIGN;CONFIG;ROM_PROFILE;MAP_VARIANT"
+        "WINDOWS;PARAMETERS"
+    )
     if(
         NOT SOC_CORE
         OR NOT SOC_DESIGN
@@ -136,9 +142,18 @@ function(doom_cpu_add_soc_hardware name)
     get_property(core_parameters GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${SOC_CORE}.PARAMETERS")
     list(TRANSFORM core_parameters PREPEND "CORE_" OUTPUT_VARIABLE parameters)
     set(optional_blocks "")
-    # A fixed adapter consumes one generated header shared by every
-    # configuration. Only the device enables can differ between them.
+    # A variant selects its generated header and dependencies together.
     get_property(SOC_LAYOUT GLOBAL PROPERTY "DOOM_CPU_DESIGN.${SOC_DESIGN}.LAYOUT")
+    if(SOC_MAP_VARIANT)
+        set(variant "DOOM_CPU_MAP.${SOC_LAYOUT}.VARIANT.${SOC_MAP_VARIANT}")
+        get_property(SOC_LAYOUT GLOBAL PROPERTY "${variant}.LAYOUT")
+        if(NOT SOC_LAYOUT)
+            message(FATAL_ERROR "Unknown map variant '${SOC_MAP_VARIANT}' for '${SOC_DESIGN}'")
+        endif()
+        get_property(extra GLOBAL PROPERTY "${variant}.DEFINES")
+        list(APPEND defines ${extra})
+        get_property(optional_blocks GLOBAL PROPERTY "${variant}.DEPENDS")
+    endif()
     if(SOC_LAYOUT)
         if(SOC_WINDOWS)
             message(FATAL_ERROR "Fixed layout and explicit windows conflict in '${name}'")
@@ -374,6 +389,13 @@ function(doom_cpu_add_soc_view name)
         set_property(GLOBAL PROPERTY "${profile}.WINDOW.${id}.BASE" "${first}")
         set_property(GLOBAL PROPERTY "${profile}.WINDOW.${id}.SIZE" "${size}")
         list(APPEND symbols "${id}_BASE=${first}" "${id}_SIZE=${size}")
+        get_property(block GLOBAL PROPERTY "${key}.BLOCK")
+        get_property(registers GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.${block}.REGISTERS")
+        foreach(register IN LISTS registers)
+            list(APPEND symbols "${id}_${register}")
+        endforeach()
+        get_property(fields GLOBAL PROPERTY "${key}.SYMBOLS")
+        list(APPEND symbols ${fields})
         if(instance STREQUAL SOC_DATA_REGION)
             string(APPEND regions "    SRAM (rw) : ORIGIN = ${first}, LENGTH = ${size}\n")
         elseif(instance STREQUAL SOC_STACK_REGION)

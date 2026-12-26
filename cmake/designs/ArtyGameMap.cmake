@@ -16,6 +16,7 @@ doom_cpu_add_soc_alias(game_code game rom0)
 doom_cpu_add_soc_alias(scratch arty_sram scratch)
 doom_cpu_add_mmio_instance(perf arty_perf 0x40000080 32)
 doom_cpu_add_mmio_instance(lcd pico_lcd 0x400000a0 16)
+doom_cpu_add_mmio_instance(irq_timer irq_timer 0x400000c0 32)
 doom_cpu_add_mmio_instance(graphics sram 0x10040000 262144)
 doom_cpu_cached_windows(
     arty
@@ -28,3 +29,18 @@ doom_cpu_cached_windows(
     perf
     lcd
 )
+get_property(base_windows GLOBAL PROPERTY DOOM_CPU_MAP.arty.WINDOWS)
+doom_cpu_cached_windows(arty_console ${base_windows} irq_timer)
+block()
+    get_property(header GLOBAL PROPERTY DOOM_CPU_MAP.arty_console.HEADER)
+    set(sources TIMER UART_RX UART_TX UART_ERROR)
+    foreach(source IN LISTS sources)
+        list(FIND sources "${source}" bit)
+        math(EXPR mask "1 << ${bit}")
+        string(APPEND header "localparam integer IRQ_${source}_BIT = ${bit};\n")
+        set_property(GLOBAL APPEND PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_${source}=${mask}")
+    endforeach()
+    list(LENGTH sources count)
+    string(APPEND header "localparam integer IRQ_SOURCE_COUNT = ${count} - 1;\n")
+    set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty_console.HEADER "${header}")
+endblock()

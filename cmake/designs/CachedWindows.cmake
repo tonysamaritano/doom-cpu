@@ -8,7 +8,7 @@ function(_doom_cpu_cached_port id block bits)
     cmake_parse_arguments(
         PARSE_ARGV 3
         PORT
-        "NO_FAULT"
+        "NO_FAULT;OPTIONAL"
         "ENABLED_BY;DISABLED_BY;IMPLEMENTATION"
         "PARAMETERS"
     )
@@ -17,6 +17,9 @@ function(_doom_cpu_cached_port id block bits)
     endif()
     set(key "DOOM_CPU_SOC_RTL_INSTANCE.arty_game_soc.${id}")
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_CACHED_PORTS "${id}")
+    if(PORT_OPTIONAL)
+        set_property(GLOBAL APPEND PROPERTY DOOM_CPU_CACHED_OPTIONAL_PORTS "${id}")
+    endif()
     set_property(GLOBAL PROPERTY "${key}.BLOCK" "${block}")
     foreach(field IN ITEMS PARAMETERS ENABLED_BY DISABLED_BY IMPLEMENTATION)
         set_property(GLOBAL PROPERTY "${key}.${field}" "${PORT_${field}}")
@@ -32,9 +35,10 @@ _doom_cpu_cached_port(uart0 uart 3 PARAMETERS BAUD=${CACHED_BAUD})
 _doom_cpu_cached_port(tp1 texel_pipeline_v1 6 DISABLED_BY ENABLE_TP1=0)
 _doom_cpu_cached_port(perf arty_perf 5)
 _doom_cpu_cached_port(lcd pico_lcd 4 ENABLED_BY ENABLE_LCD=1 IMPLEMENTATION arty_lcd)
+_doom_cpu_cached_port(irq_timer irq_timer 5 OPTIONAL)
 
-# Both cached variants share the same physical layout. The optional LCD
-# has a reserved address, which decodes as a hole when disabled.
+# The LCD slot decodes as a hole when disabled. Optional ports can be
+# omitted entirely from a layout, preserving existing slot numbers.
 function(doom_cpu_cached_windows name)
     doom_cpu_validate_windows("${name}" ${ARGN})
     get_property(required GLOBAL PROPERTY DOOM_CPU_CACHED_PORTS)
@@ -90,6 +94,8 @@ function(doom_cpu_cached_windows name)
             list(PREPEND enables "1'b1")
         endif()
     endforeach()
+    get_property(optional GLOBAL PROPERTY DOOM_CPU_CACHED_OPTIONAL_PORTS)
+    list(REMOVE_ITEM required ${optional})
     if(required)
         message(FATAL_ERROR "Missing cached ports in '${name}': ${required}")
     endif()

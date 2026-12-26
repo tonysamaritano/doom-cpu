@@ -25,38 +25,44 @@ endmodule
     # Resolve the normal include paths and defines, including cached_windows.vh.
     # Check the real scratch arrays before replacing the endpoint with
     # arbitrary replies. Other endpoints only need their port declarations.
-    doom_cpu_resolve_design(arty_game_soc game model)
     get_property(system GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_system.SOURCES)
     get_property(sram GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.sram.SOURCES)
-    set(cells ${model_SOURCES})
-    list(
-        FILTER cells
-        INCLUDE
-        REGEX "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf|arty_boot_rom)[.]v$"
-    )
-    list(TRANSFORM model_INCLUDE_DIRS PREPEND "-I")
-    list(TRANSFORM model_DEFINES PREPEND "-D")
-    string(JOIN " " flags ${model_INCLUDE_DIRS} ${model_DEFINES})
-    string(JOIN "\" \"" inputs ${cells})
     set(checks "")
-    foreach(config IN ITEMS game lcd)
+    set(inputs "")
+    foreach(config IN ITEMS game lcd console console-lcd)
+        doom_cpu_resolve_design(arty_game_soc ${config} model)
+        set(cells ${model_SOURCES})
+        list(
+            FILTER cells
+            INCLUDE
+            REGEX "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf|arty_boot_rom)[.]v$"
+        )
+        set(timer "")
+        set(console 0)
+        if(config MATCHES "^console")
+            set(console 1)
+            get_property(timer GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.irq_timer.SOURCES)
+        endif()
+        list(APPEND inputs ${cells} ${model_HEADERS} ${timer})
+        list(TRANSFORM model_INCLUDE_DIRS PREPEND "-I")
+        list(TRANSFORM model_DEFINES PREPEND "-D")
+        string(JOIN " " flags ${model_INCLUDE_DIRS} ${model_DEFINES})
+        string(JOIN "\" \"" endpoints ${cells})
+        string(JOIN "\" \"" modules "${system}" "${sram}" ${timer} "${dir}/soc.sv")
         # Compare the elaborated instance, before eversion, with its aperture.
         get_property(bytes GLOBAL PROPERTY "DOOM_CPU_SOC.arty-${config}.WINDOW.SRAM0.SIZE")
         math(EXPR words "${bytes} / 4")
-        get_property(
-            parameters
-            GLOBAL
-            PROPERTY "DOOM_CPU_DESIGN.arty_game_soc.CONFIG.${config}.PARAMETERS"
-        )
-        list(TRANSFORM parameters REPLACE "=" " ")
-        list(JOIN parameters " -set " params)
+        list(TRANSFORM model_PARAMETERS REPLACE "=" " ")
+        list(JOIN model_PARAMETERS " -set " params)
         set(lcd 0)
-        if(config STREQUAL "lcd")
+        if(config MATCHES "lcd$")
             set(lcd 1)
         endif()
         string(
             APPEND checks
-            "design -load source
+            "design -reset
+read_verilog -sv -lib ${flags} \"${endpoints}\"
+read_verilog -formal -sv ${flags} \"${modules}\"
 chparam -set ${params} arty_game_soc
 hierarchy -check -top arty_game_soc
 proc
@@ -68,6 +74,8 @@ select -assert-count 1 c:processor.core
 expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf c:boot_rom
 cd arty_game_soc
 connect -nounset -set f_lcd 1'b${lcd}
+connect -nounset -set f_console 1'b${console}
+connect -nounset -set f_irq processor.core.irq_external
 connect -nounset -set f_can_fault processor.core.dmem_req_can_fault
 connect -nounset -set f_fetch cache.i_valid
 connect -nounset -set f_boot boot_rom.read
@@ -95,28 +103,12 @@ sat -verify -prove-asserts -seq 3 -tempinduct -maxsteps 4 -timeout 30
 "
         )
     endforeach()
-    file(
-        CONFIGURE
-        OUTPUT "${dir}/run.ys"
-        CONTENT
-            "read_verilog -sv -lib @flags@ \"@inputs@\"
-read_verilog -formal -sv @flags@ \"@system@\" \"@sram@\" \"@dir@/soc.sv\"
-design -save source
-@checks@"
-        @ONLY
-    )
+    file(CONFIGURE OUTPUT "${dir}/run.ys" CONTENT "@checks@" @ONLY)
     doom_cpu_add_yosys_proof(
         arty-decode-proof
         arty_decode.proof
         "${dir}/run.ys"
-        DEPENDS
-            "${soc}"
-            "${dir}/soc.sv"
-            "${properties}"
-            "${system}"
-            "${sram}"
-            ${cells}
-            ${model_HEADERS}
+        DEPENDS "${soc}" "${dir}/soc.sv" "${properties}" "${system}" "${sram}" ${inputs}
         COMMENT "Proving Arty fetch, data routing and fault classification"
     )
 endblock()

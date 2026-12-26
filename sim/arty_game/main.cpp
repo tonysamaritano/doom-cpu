@@ -3,8 +3,10 @@
 #include "pico_lcd.h"
 #include "rom_image.h"
 #include "tp1_profile.h"
+#include "uart_stop_line.h"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
@@ -164,6 +166,7 @@ class Board
     Tp1Profile *observer = nullptr;
     size_t index = 0;
     uint64_t cycles = 0, retired = 0, draws = 0;
+    const uint64_t cycle_limit;
     uint32_t last_pc = 0;
     bool allow_halt = false;
     // Sample the wire at the requested rate, independently of the DUT divider.
@@ -211,6 +214,8 @@ class Board
 
     void tick()
     {
+        if (cycles == cycle_limit)
+            fail("Console cycle limit reached");
         unsigned rising;
         do
         {
@@ -298,7 +303,7 @@ class Board
             fail("Late UART edge");
     }
 
-    uint8_t receive(unsigned timeout = 2'000'000)
+    uint8_t receive(uint64_t timeout = 2'000'000)
     {
         while (soc.tx && timeout)
         {
@@ -410,10 +415,35 @@ class Board
   public:
     Ddr ddr;
 
-    explicit Board(Soc &model) : soc(model)
+    explicit Board(Soc &model, uint64_t limit = UINT64_MAX)
+        : soc(model), cycle_limit(limit)
     {
         soc.clk = soc.gfx_clk = soc.mem_clk = 0;
         reset();
+    }
+
+    void console(const Image &image, std::string_view marker)
+    {
+        if (!image.empty())
+        {
+            expect_boot();
+            upload(image, false);
+            send('G');
+            expect("+");
+        }
+        UartStopLine stop(marker);
+        for (;;)
+        {
+            const auto byte = receive(UINT64_MAX);
+            std::putchar(byte);
+            if (byte == '\n')
+                std::fflush(stdout);
+            if (stop.consume(byte))
+                break;
+        }
+        if (!image.empty() && !soc.executing)
+            fail("Guest did not execute from DDR");
+        progress();
     }
 
     void check_map(const Image &image)
@@ -931,6 +961,29 @@ int main(int argc, char **argv)
     }
     const bool data_port =
         argc == 2 && std::string_view(argv[1]) == "--data-port";
+    uint64_t limit = UINT64_MAX;
+    const bool console =
+        RESET_PC == 0 && argc >= 2 && std::string_view(argv[1]) == "--console";
+    if (console)
+    {
+        std::string_view count(argv[argc - 1]);
+        const auto end = count.data() + count.size();
+        const auto parsed = std::from_chars(count.data(), end, limit);
+        if ((argc != 6 && argc != 7) ||
+            std::string_view(argv[argc - 4]) != "--stop-on-line" ||
+            !*argv[argc - 3] ||
+            std::string_view(argv[argc - 3]).find_first_of("\r\n") !=
+                std::string_view::npos ||
+            std::string_view(argv[argc - 2]) != "--cycles" ||
+            parsed.ec != std::errc{} || parsed.ptr != end || !limit)
+        {
+            std::fprintf(stderr,
+                         "Usage: %s --console [image.bin] --stop-on-line LINE "
+                         "--cycles N\n",
+                         argv[0]);
+            return 1;
+        }
+    }
     const bool map = (RESET_PC == 0 || simulate_lcd) && argc == 3 &&
                      std::string_view(argv[1]) == "--map";
     const bool handshake_only = argc == 4 &&
@@ -962,14 +1015,15 @@ int main(int argc, char **argv)
                            ? (argc == 6 || prefix)
                            : (argc == 3 || argc == 5 || prefix) &&
                                  std::string_view(argv[1]) == "--demo1-timed";
-    if (!map && !((smoke || data_port) && RESET_PC == 0) &&
+    if (!console && !map && !((smoke || data_port) && RESET_PC == 0) &&
         !((game || demo1 || timed || bars || replay) && RESET_PC == DDR_BASE))
     {
         std::fprintf(
             stderr, "Usage: %s %s\n", argv[0],
             RESET_PC == 0
                 ? "--boot-smoke image.bin [--handshake-only] | --data-port | "
-                  "--map image.bin"
+                  "--map image.bin | --console [image.bin] --stop-on-line LINE "
+                  "--cycles N"
                 : "--game image.bin frame.idx [--require-tp1] | "
                   "--demo1 image.bin reference_dir | "
                   "--demo1-timed image.bin [reference_dir frames.csv "
@@ -1003,8 +1057,9 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    auto image = data_port ? Image{} : load_rom(argv[2], IMAGE_SIZE);
-    if ((!data_port && image.empty()) || !std::ifstream("boot.mem"))
+    const bool rom_only = data_port || (console && argc == 6);
+    auto image = rom_only ? Image{} : load_rom(argv[2], IMAGE_SIZE);
+    if ((!rom_only && image.empty()) || !std::ifstream("boot.mem"))
     {
         std::fprintf(stderr, "Missing boot.mem or required game image\n");
         return 1;
@@ -1034,8 +1089,10 @@ int main(int argc, char **argv)
     VerilatedContext context;
     context.threads(1);
     Soc soc(&context);
-    Board board(soc);
-    if (map)
+    Board board(soc, limit);
+    if (console)
+        board.console(image, argv[argc - 3]);
+    else if (map)
         board.check_map(image);
     else if (data_port)
         board.check_data_port();

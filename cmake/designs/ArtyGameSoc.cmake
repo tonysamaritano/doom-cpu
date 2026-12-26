@@ -2,6 +2,7 @@ include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyGameMap.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyCache.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyGraphics.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/IrqTimer.cmake")
 
 get_property(arty_core_blocks GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_GAME_CPU}.BLOCKS")
 get_property(arty_core_defines GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_GAME_CPU}.DEFINES")
@@ -10,7 +11,17 @@ set(layout arty)
 get_property(header GLOBAL PROPERTY "DOOM_CPU_MAP.${layout}.HEADER")
 if(NOT CMAKE_SCRIPT_MODE_FILE)
     file(CONFIGURE OUTPUT "${map_dir}/cached_windows.vh" CONTENT "@header@" @ONLY)
+    get_property(header GLOBAL PROPERTY DOOM_CPU_MAP.arty_console.HEADER)
+    file(CONFIGURE OUTPUT "${map_dir}/console_windows.vh" CONTENT "@header@" @ONLY)
 endif()
+doom_cpu_add_rtl_block(
+    NAME arty_console_map
+    HEADERS "${map_dir}/console_windows.vh"
+    DEPENDS irq_timer
+)
+set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.LAYOUT arty_console)
+set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.DEFINES CACHED_CONSOLE)
+set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.DEPENDS arty_console_map)
 doom_cpu_add_rtl_block(NAME arty_boot_rom SOURCES "../../rtl/memory/arty_boot_rom.v")
 doom_cpu_add_memory_macro(arty_boot_rom BLOCK arty_boot_rom)
 doom_cpu_add_rtl_block(
@@ -74,3 +85,34 @@ _doom_cpu_game_application(rd32imd-e1m1-tp1 arty-game game_data tp1)
 _doom_cpu_game_application(rd32imd-demo1 arty-game scratch)
 _doom_cpu_game_application(rd32imd-demo1-tp1 arty-game scratch tp1)
 _doom_cpu_game_application(rd32imd-demo1-lcd arty-lcd scratch tp1 lcd)
+
+# Both console variants start in the same UART loader.
+function(_doom_cpu_console_model config)
+    set(options "")
+    set(devices "")
+    if(config STREQUAL "console-lcd")
+        set(options ENABLE_LCD=1)
+        set(devices lcd)
+    endif()
+    doom_cpu_add_soc_hardware(
+        arty-${config}
+        DESIGN arty_game_soc
+        CONFIG ${config}
+        MAP_VARIANT console
+        ROM_PROFILE rd32imd-arty-boot
+        CORE ${ARTY_GAME_CPU}
+        PARAMETERS CLOCK_HZ=${cpu_hz} RESET_PC=0 ${options}
+    )
+    doom_cpu_add_soc_view(
+        rd32imd-${config}
+        HARDWARE arty-${config}
+        BSP rd32i-base
+        ROM_REGION game_code
+        DATA_REGION game_data
+        STACK_REGION scratch
+        MEMORIES game_code game_data graphics scratch
+        PERIPHERALS uart0 perf tp1 irq_timer ${devices}
+    )
+endfunction()
+_doom_cpu_console_model(console)
+_doom_cpu_console_model(console-lcd)

@@ -26,7 +26,12 @@ module arty_game_soc
     wire retire_valid;
     wire [31 : 0] retire_pc;
 `endif
+`ifdef CACHED_CONSOLE
+`include "console_windows.vh"
+`else
 `include "cached_windows.vh"
+`endif
+    wire irq;
     wire [WINDOW_COUNT - 1 : 0] live, held, instruction_map;
     reg [31 : 0] pc, address;
     wire fetch, fetch_ready;
@@ -67,7 +72,7 @@ module arty_game_soc
                        .NO_FAULT(WINDOW_POLICY))
         processor(.clk(clk),
                   .reset(reset),
-                  .irq(1'b0),
+                  .irq(irq),
                   .pc(pc),
                   .held_address(address),
                   .code(instruction_map),
@@ -111,8 +116,34 @@ module arty_game_soc
     wire display = graphics || control || lcd;
     wire serial = held[UART0_SLOT];
     wire counters = held[PERF_SLOT] && !write;
+    wire timer, timer_response, timer_fault, timer_ready;
+    wire [31 : 0] timer_data;
+`ifdef CACHED_CONSOLE
+    assign timer = held[IRQ_TIMER_SLOT];
+    irq_timer #(.SOURCE_COUNT(IRQ_SOURCE_COUNT))
+        interrupts(.clk(clk),
+                   .reset(reset),
+                   .sources({IRQ_SOURCE_COUNT{1'b0}}),
+                   .irq(irq),
+                   .req_valid(offered && timer),
+                   .req_write(write),
+                   .req_word(address[4 : 2]),
+                   .req_mask(mask),
+                   .req_data(data),
+                   .req_ready(timer_ready),
+                   .rsp_valid(timer_response),
+                   .rsp_fault(timer_fault),
+                   .rsp_data(timer_data));
+`else
+    assign irq = 0;
+    assign timer = 0;
+    assign timer_ready = 1;
+    assign timer_response = 0;
+    assign timer_fault = 0;
+    assign timer_data = 0;
+`endif
     wire invalid = !(external_data || rom || scratch || display || serial ||
-                     counters);
+                     counters || timer);
     wire i_ready, i_response, d_response, i_miss, d_miss;
     wire [31 : 0] i_data, d_data;
     wire i_accepted = fetching && code && i_ready;
@@ -298,10 +329,11 @@ module arty_game_soc
     reg immediate;
     wire accepted = external_data ? d_ready
                     : serial      ? uart_ready
+                    : timer       ? timer_ready
                     : display     ? gfx_ready
                                   : 1'b1;
-    assign other_response =
-               d_response || local_response || uart_response || immediate;
+    assign other_response = d_response || local_response || uart_response ||
+                            timer_response || immediate;
     assign answered = other_response || gfx_response;
     always @(posedge clk)
     begin
@@ -322,10 +354,12 @@ module arty_game_soc
             if (answered)
             begin
                 busy <= 0;
-                fault <= invalid || (gfx_response && gfx_fault);
+                fault <= invalid || (gfx_response && gfx_fault) ||
+                         (timer_response && timer_fault);
                 load <= d_response       ? d_data
                         : local_response ? local_data
                         : uart_response  ? uart_data
+                        : timer_response ? timer_data
                         : gfx_response   ? gfx_data
                         : counters       ? perf_data
                                          : boot_word;
