@@ -1,9 +1,14 @@
 --- a/i_input.c
 +++ b/i_input.c
-@@ -319,6 +319,5 @@
+@@ -317,11 +317,10 @@
+ 
+             if (event.data1 != 0)
              {
                  D_PostEvent(&event);
              }
 -            break;
          }
      }
+ 
+ 
+                 /*
