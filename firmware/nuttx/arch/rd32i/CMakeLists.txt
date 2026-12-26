@@ -1,1 +1,1 @@
-target_sources(arch PRIVATE src/${CONFIG_ARCH_CHIP}/idle.c)
+target_sources(arch PRIVATE src/${CONFIG_ARCH_CHIP}/idle.c src/control.S src/context.c)

@@ -20,7 +20,10 @@ add_custom_target(
     DEPENDS nuttx-inputs
     VERBATIM
 )
-get_property(core GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console.CORE)
+set(profile rd32imd-console)
+get_property(core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
+get_property(soc_header GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.C_HEADER")
+file(CONFIGURE OUTPUT "${boot_work}/generated/rd32_soc.h" CONTENT "@soc_header@" @ONLY)
 get_property(march GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.MARCH")
 if(CMAKE_OSX_SYSROOT)
     set(host_sdk -isysroot "${CMAKE_OSX_SYSROOT}")

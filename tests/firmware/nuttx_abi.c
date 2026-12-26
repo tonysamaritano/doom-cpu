@@ -1,5 +1,6 @@
 #include <inttypes.h>
 #include <limits.h>
+#include <nuttx/irq.h>
 #include <sys/types.h>
 
 #ifndef CONFIG_ARCH_SIZET_LONG
@@ -33,6 +34,16 @@ CHECK_TYPE(uintreg_t, uint32_t);
 CHECK_TYPE(__typeof__(UINT32_C(0)), uint32_t);
 CHECK_TYPE(__typeof__(INT64_C(0)), int64_t);
 CHECK_TYPE(__typeof__(UINT64_C(0)), uint64_t);
+
+// Match the two-stack simulation in arty_console_switch.S.
+_Static_assert(XCPTCONTEXT_SIZE == 144 && STACKFRAME_ALIGN == 16, "trap frame");
+_Static_assert(REG_SP == 2 && REG_PC * 4 == 128 && REG_IE * 4 == 132,
+               "trap slots");
+_Static_assert(NR_IRQS == 4 && (1U << IRQ_TIMER_LINE) == IRQ_TIMER &&
+                   (1U << IRQ_UART_RX_LINE) == IRQ_UART_RX &&
+                   (1U << IRQ_UART_TX_LINE) == IRQ_UART_TX &&
+                   (1U << IRQ_UART_ERROR_LINE) == IRQ_UART_ERROR,
+               "IRQ routing");
 
 _Static_assert(CHAR_BIT == 8 && sizeof(void *) == 4, "RD32I data model");
 _Static_assert(CHAR_MIN == -128 && CHAR_MAX == 127, "plain char");

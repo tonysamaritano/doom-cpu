@@ -47,8 +47,14 @@ block()
         math(EXPR mask "1 << ${bit}")
         string(APPEND header "localparam integer IRQ_${source}_BIT = ${bit};\n")
         set_property(GLOBAL APPEND PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_${source}=${mask}")
+        set_property(
+            GLOBAL
+            APPEND
+            PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_${source}_LINE=${bit}"
+        )
     endforeach()
     list(LENGTH sources count)
+    set_property(GLOBAL APPEND PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_LINE_COUNT=${count}")
     string(APPEND header "localparam integer IRQ_SOURCE_COUNT = ${count} - 1;\n")
     set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty_console.HEADER "${header}")
 endblock()

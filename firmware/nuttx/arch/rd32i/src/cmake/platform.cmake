@@ -3,6 +3,7 @@ if(NOT RD32_MARCH)
 endif()
 add_compile_options(
     "-march=${RD32_MARCH}"
+    "-I${RD32_GENERATED}"
     -ffreestanding
     -fno-builtin
     -fno-stack-protector

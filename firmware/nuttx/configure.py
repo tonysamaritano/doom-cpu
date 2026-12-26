@@ -57,6 +57,7 @@ def configure(work, cmake, cc, tools, llvm, march, version, board, *host_flags):
             f"-DBOARD_CONFIG={src / 'boards' / board}",
             f"-DRD32_LLVM={llvm}",
             f"-DRD32_MARCH={march}",
+            f"-DRD32_GENERATED={work / 'generated'}",
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
             "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
