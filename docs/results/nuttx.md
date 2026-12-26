@@ -26,6 +26,17 @@ An interpreter probe replaced `uptime` with a reading of `mallinfo().uordblks` a
 
 `check-nuttx-nsh-reset` pasted `sh -c "help -v"` followed by `echo STALE`. The uninterrupted interpreter control executed both commands in a session of 1,429,220 steps. Cached RTL reset at the end of the help heading, 41,111 clocks after entry to `sh_main`. The driver had read all 27 input bytes and 20 output bytes remained queued. After a second verified ROM upload the shell printed a fresh prompt, reported PID 2 absent and ran the help command again. No stale output appeared. Both boots together took 326,493,879 clocks.
 
+### Shell stack use
+
+`check-nuttx-nsh-stack` used the instrumented guest with SHA-256 `3dcdf28a8ba5e23cf273c8d4b3a4f20922ca15a561ca185aa3ab517b858d5738`. Both stacks had 8,128 usable bytes from 8,192 allocated. The [fixture](../../tests/firmware/nuttx_nsh-stack.c) scanned for the deepest changed word when the child exited and when the parent ran the reporting command. These are observations for `help -v` in this session. Untouched reservations and writes matching the fill word can escape the scan.
+
+| Model | Shell bytes | Child bytes | Session including both help commands |
+|---|---:|---:|---:|
+| Interpreter | 1,232 | 1,232 | 1,476,708 steps |
+| Cached RTL | 1,136 | 1,136 | 159,370,460 clocks including upload |
+
+On the interpreter both tasks reached their deepest word during a context switch while waiting for space in the UART transmit ring. Cached RTL ran both commands without calling `nxsem_wait` from `uart_putxmitchar`. A second interpreter run with a different fill word gave the same depths. Adding a live 1 KiB array to the child increased its measured depth by 1,040 bytes and left the parent's depth unchanged.
+
 ## Semaphore handoff
 
 Rebuild with `cmake --build --preset default --target check-nuttx-boot-handoff`. Guest SHA-256 `2d92c734febd8742360034f9f94513b7cd974956a219f4235fb5c513f443a547`.

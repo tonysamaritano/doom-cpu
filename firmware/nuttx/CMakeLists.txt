@@ -347,19 +347,25 @@ nuttx_serial_test(serial-ring)
 # Keep the last response on the wire long enough for readline to queue
 # the next prompt and its VT100 erase sequence before the stop byte.
 set(nsh_marker NSH-session-complete)
-nuttx_kernel_image(
-    nsh
-    nsh
-    12000000
-    210000000
-    "${nsh_marker}"
-    APPS_INIT
-    --wrap=readline_fd
-    --wrap=_exit
-)
+set(nsh_hooks --wrap=readline_fd --wrap=_exit)
+nuttx_kernel_image(nsh nsh 12000000 210000000 "${nsh_marker}" APPS_INIT ${nsh_hooks})
 # Waiting 200 ms for surviving writers costs 13M steps at idle.
 nuttx_sim_test(nsh-writers "${nsh_marker}" 22000000 210000000 IMAGE nsh)
 nuttx_sim_test(nsh-reset "${nsh_marker}" 12000000 360000000 IMAGE nsh)
+function(nuttx_nsh_fixture name)
+    nuttx_kernel_object("${name}" "-nsh")
+    nuttx_kernel_image(
+        "${name}"
+        "${name}"
+        12000000
+        210000000
+        "${nsh_marker}"
+        KERNEL
+        ${nsh_hooks}
+        ${ARGN}
+    )
+endfunction()
+nuttx_nsh_fixture(nsh-stack --wrap=up_initial_state --wrap=up_release_stack --wrap=cmd_uptime)
 nuttx_kernel_object(serial-load "-serial")
 nuttx_kernel_image(serial-load serial-load 85000000 360000000 OK KERNEL)
 nuttx_kernel_object(serial-deadline "-serial")

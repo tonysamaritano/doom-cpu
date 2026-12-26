@@ -2,6 +2,7 @@
 
 from collections import Counter
 from pathlib import Path
+import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -247,9 +248,59 @@ def reset(image, version, symbols, command):
     print(f"RTL reset interrupted a live child with {queued} TX bytes queued")
 
 
+def fixture(image, version, symbols, command, commands, calls, check_replies):
+    marker = terminal_marker(command)
+    lines = [*commands, b"echo " + marker]
+    turns = [(PROMPT, line + b"\r") for line in lines]
+
+    def output(data):
+        banner, *responses = data.split(PROMPT)
+        require(banner == greeting(version.encode()), "Bad shell greeting")
+        require(len(responses) == len(lines), "Unexpected prompt count")
+        replies = []
+        for line, response in zip(lines, responses, strict=True):
+            require(response.startswith(line + EOL), f"Missing command echo {line!r}")
+            replies.append(response[len(line) + len(EOL) :])
+        require(replies.pop() == marker + EOL, "Missing final reply")
+        check_replies(*replies)
+
+    calls = ["nsh_main", *calls, "cmd_echo"]
+    pcs = {symbols[name]: name for name in calls}
+    trace = dialog(image, command, pcs, turns, output, PROMPT)
+    if trace:
+        rows, _, _ = trace
+        retired = [pcs[int(row["pc"])] for row in rows if row["event"] == "retire"]
+        require(retired == calls, f"Unexpected shell dispatch {retired}")
+
+
+def stack(image, version, symbols, command):
+    def measurements(line):
+        match = re.fullmatch(rb"shell=(\d+)/(\d+) child=(\d+)/(\d+) exits=(\d+)\r\n", line)
+        require(match, "Missing stack measurements")
+        return tuple(map(int, match.groups()))
+
+    def check_depths(first, direct, child, last):
+        require(
+            direct == child
+            and direct.startswith(b"NSH command forms:")
+            and b"Builtin Apps:" in direct,
+            "Incomplete help command",
+        )
+        start, size, *empty = measurements(first)
+        used, capacity, sh_used, sh_capacity, exits = measurements(last)
+        require(empty == [0, 0, 0] and exits == 1, "Expected one completed child")
+        require(size == capacity and 0 < start <= used < size, "Invalid shell stack use")
+        require(0 < sh_used < sh_capacity, "Invalid child stack use")
+        print(f"Stack bytes: shell {used}/{size}, sh {sh_used}/{sh_capacity}")
+
+    commands = [b"uptime", b"help -v", b'sh -c "help -v"', b"uptime"]
+    calls = ["__wrap_cmd_uptime", "sh_main", "__wrap_up_release_stack", "__wrap_cmd_uptime"]
+    fixture(image, version, symbols, command, commands, calls, check_depths)
+
+
 if __name__ == "__main__":
     case, version, base, size, objdump, path, *command = sys.argv[1:]
     image = Path(path)
     symbols = check_image(objdump, image, int(base, 0), int(size, 0))
-    tests = {"nsh": check, "nsh-writers": writers, "nsh-reset": reset}
+    tests = {"nsh": check, "nsh-writers": writers, "nsh-reset": reset, "nsh-stack": stack}
     tests[case](image, version, symbols, command)
