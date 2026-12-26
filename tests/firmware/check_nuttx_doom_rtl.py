@@ -68,17 +68,17 @@ def quit_reference(native, wad, hz):
     return render(QUIT_MASKS), render([0, *QUIT_MASKS[:-1]])
 
 
-def check_quit_frames(rows, calls, pcs, reference):
+def completed_frames(rows, calls, pcs, masks):
     draw = ["DG_DrawFrame", "tp_fence", "draw_return"]
     expected = [*draw, "console_buttons_start"]
     previous = 0
-    for tic, mask in enumerate([*QUIT_MASKS, QUIT_LEVELS[-2]], 1):
+    for tic, mask in enumerate([*masks, QUIT_LEVELS[-2]], 1):
         expected.append("console_advance")
         if previous != mask:
             expected.append("console_pop")
         previous = mask
         expected.append("TryRunTics")
-        if tic <= len(QUIT_MASKS):
+        if tic <= len(masks):
             expected.extend(draw)
     expected.extend(("I_WaitVBL", "I_Quit", "doom_release"))
     watched = set(expected)
@@ -92,12 +92,16 @@ def check_quit_frames(rows, calls, pcs, reference):
             continue
         if call in watched:
             actual.append(call)
-    require(actual == expected, "Wrong Quit input, command or draw fence order")
+    require(actual == expected, "Input phase moved or wrong command or draw fence order")
 
     frames = [row for row in rows if row["event"] == "frame"]
     markers = [(int(r["count"]), pcs[int(r["pc"])]) for r in frames]
     require(markers == [c for c in calls if c[1] == "draw_return"], "Wrong Quit markers")
-    pictures = [int(row["value"]) for row in frames]
+    return [int(row["value"]) for row in frames]
+
+
+def check_quit_frames(rows, calls, pcs, reference):
+    pictures = completed_frames(rows, calls, pcs, QUIT_MASKS)
     native, delayed = reference
     require(len(pictures) == len(native) == len(delayed) == 47, "Wrong Quit frame count")
 

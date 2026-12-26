@@ -3,6 +3,7 @@
 #include "console_buttons.h"
 #include "d_loop.h"
 #include "d_main.h"
+#include "doom_state.h"
 #include "doomdef.h"
 #include "doomgeneric.h"
 #include "doomkeys.h"
@@ -187,19 +188,14 @@ static void advance(uint16_t keys, enum step step)
     advance_to(keys, step, keys);
 }
 
-extern int prndindex;
 void D_Display(void);
 
 static void record_frame(void)
 {
-    const player_t *p = &players[0];
     CHECK(frames == game.tics + 1);
-    printf("T %u %u %d %d %d %d %u %d %d %d %u %d %d %d %d %d %d %d %08x\n",
-           game.tics, (unsigned)game.input.held, gametic, p->cmd.forwardmove,
-           p->cmd.sidemove, p->cmd.angleturn, (unsigned)p->cmd.buttons,
-           p->mo->x, p->mo->y, p->mo->z, (unsigned)p->mo->angle, p->health,
-           p->ammo[am_clip], leveltime, prndindex, paused, menuactive,
-           automapactive, (unsigned)frame_digest(doom_framebuffer));
+    struct doom_state state = capture_state(&game);
+    print_state(&state);
+    printf(" %08x\n", (unsigned)frame_digest(doom_framebuffer));
 }
 
 /* One held mask per command. Always draw, including the startup frame,

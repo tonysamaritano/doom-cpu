@@ -75,6 +75,18 @@ On cached RTL, startup took more clocks, so the same timed script reached Menu a
 
 The RTL Quit session made 1,135,653 TP1 writes. The delay from `I_WaitVBL` to `I_Quit` spanned 97,753,537 clocks and 151 scheduler ticks. These sessions exclude ROM upload time and do not measure frame rate or LCD output.
 
+### Live movement
+
+The [walk](../../tests/firmware/check_nuttx_walk.py) ran on the same headless game and a test link with SHA-256 `554d542c6eb0190fb47d95d9f396a581b04ec3e0c537f918fe7753d3ce4c6ba7`. The test link reserves a buffer for player state and reports it at Quit. The original game and error image hashes above stayed unchanged.
+
+| Simulation | First forward tic | Matching native states | Matching native picture digests | Distinct digests |
+|---|---:|---:|---:|---:|
+| Interpreter, test link | 33 | 113/113 | — | — |
+| Cached RTL, test link | 29 | 110/110 | 110/110 | 67 |
+| Cached RTL, game | 29 | — | 110/110 | 67 |
+
+The same UART trigger reached different game tics, so each reference used the confirmed pin reads from that run. A 17.9 ms Left press registered once. Two shorter Map pulses in one tic produced no command. Forward cleared on release under both Pause and Menu. A press during Pause took effect on resume. The player turned and fired, spending two rounds. Both cached runs made 3,291,301 TP1 writes.
+
 ### Child assertion recovery
 
 `check-nuttx-nsh-assert` used the [diagnostic guest](../../tests/firmware/nuttx_nsh-assert.c) with SHA-256 `5e042c6129f38746909c1a08c5e78605fc6b3916326d47ba209ffad4737728ec`. Both models returned the same 968 bytes in 1,057,650 interpreter steps and 164,439,822 cached RTL clocks including upload. The child printed all 32 registers and exited with status 1. Two reads of the RAM log around a successful `echo` identified the same assertion, source line and child entry point.

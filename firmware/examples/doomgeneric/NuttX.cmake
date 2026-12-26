@@ -81,27 +81,33 @@ function(add_nuttx_doom target)
     add_dependencies(${target} ${provider} rd32i-builtins llvm-mc doomgeneric-wad)
     set_property(TARGET ${target} PROPERTY DOOM_CPU_FIRMWARE_ROM "${output}/${target}.bin")
 
-    # Only the regression links the error triggers. Reuse the game objects.
-    doom_cpu_compile_source(
-        "${target}-error"
-        "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_doom-error.c"
-        "${output}"
-        O2
-        OPTIONS ${options}
-        DEPENDS ${provider} "${FLAGS}"
-    )
-    doom_cpu_link_rom(
-        "${target}-error"
-        "${output}"
-        "${SCRIPT}"
-        INPUTS "${output}/${target}-error.o" ${inputs}
-        OPTIONS
-            ${LINK_OPTIONS}
-            --wrap=doom_run
-            --wrap=I_StartFrame
-            --wrap=console_advance
-            --wrap=R_DrawMasked
-            --wrap=console_drain_tp1
+    # Link test hooks separately against the unmodified game objects.
+    function(link_game_test name)
+        set(image "${target}-${name}")
+        list(TRANSFORM ARGN PREPEND "--wrap=" OUTPUT_VARIABLE hooks)
+        doom_cpu_compile_source(
+            "${image}"
+            "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_doom-${name}.c"
+            "${output}"
+            O2
+            OPTIONS ${options} "-I${PROJECT_SOURCE_DIR}/tests/software"
+            DEPENDS ${provider} "${FLAGS}"
+        )
+        doom_cpu_link_rom(
+            "${image}"
+            "${output}"
+            "${SCRIPT}"
+            INPUTS "${output}/${image}.o" ${inputs}
+            OPTIONS ${LINK_OPTIONS} ${hooks}
+        )
+    endfunction()
+    link_game_test(
+        error
+        doom_run
+        I_StartFrame
+        console_advance
+        R_DrawMasked
+        console_drain_tp1
     )
     add_custom_target(
         check-${target}
@@ -118,6 +124,31 @@ function(add_nuttx_doom target)
         return()
     endif()
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
+    link_game_test(walk console_buttons_start D_Display I_WaitVBL)
+    set(walk
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_walk.py"
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+        "${output}/${target}.bin"
+        "${output}/${target}-walk.bin"
+        "$<TARGET_FILE:doom-level-test>"
+        "${doomgeneric_wad}"
+    )
+    add_custom_target(
+        check-${target}-walk
+        COMMAND ${walk} "$<TARGET_FILE:rd32-interpreter>" --profile "${PROFILE}"
+        DEPENDS check-${target} "${output}/${target}-walk.bin" doom-level-test
+        VERBATIM
+    )
+    add_custom_target(
+        check-${target}-walk-rtl
+        COMMAND ${walk} "${sim_dir}/arty-console-sim/app/arty_game_sim"
+        WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
+        DEPENDS check-${target}-walk arty-console-sim arty-console-preload-rom
+        VERBATIM
+    )
     add_custom_target(
         check-${target}-rtl
         COMMAND
