@@ -40,6 +40,8 @@ The [serial interrupt handler](boards/common/serial.c) limits queued transfers p
 
 `check-nuttx-serial-deadline` [masks one serial source](../../tests/firmware/nuttx_serial-deadline.c) to fill its queue, displaces both caches and releases the source at different offsets before the next tick. The [RTL check](../../tests/firmware/nuttx_serial_deadline.py) requires a blocked task to wake and measures from each actual deadline to the first COUNT high read. The active RX service check starts at release in this deliberate backlog test.
 
+`check-nuttx-serial-load` sends, receives and exchanges 4 KiB through the [real serial driver](boards/common/serial.c). The [guest](../../tests/firmware/nuttx_serial-load.c) checks each received byte and reports short reads and drops. The [checker](../../tests/firmware/nuttx_serial_load.py) compares pin traffic with the application report, measures low-priority task progress and flags tick delays. See the [simulation results](../../docs/results/nuttx.md#serial-throughput).
+
 ## Scheduler timing
 
 Use the [simulation results](../../docs/results/nuttx.md) for measured costs. The [checker](../../tests/firmware/nuttx_timing.py) saves raw events and sample tables beside each guest image. Only cached RTL supplies clocks.

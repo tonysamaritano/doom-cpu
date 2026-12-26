@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_boot import check_image, require
 import nuttx_serial_deadline as sweep
+import nuttx_serial_load as load
 
 
 def registers(image):
@@ -33,7 +34,10 @@ def exchange(image, command, pcs, exchanges, expected):
         flush=True,
     )
     result.check_returncode()
-    require(result.stdout == expected, "Unexpected serial console output")
+    if callable(expected):
+        expected(result.stdout)
+    else:
+        require(result.stdout == expected, "Unexpected serial console output")
     if not rtl:
         return
     with trace.open() as source:
@@ -46,10 +50,10 @@ def exchange(image, command, pcs, exchanges, expected):
         return [int(row["count"]) for row in entries]
 
     sent = b"".join(b for _, b in exchanges)
-    counts("tx_push", expected)
+    counts("tx_push", result.stdout)
     pushes, pops = counts("rx_push", sent), counts("rx_pop", sent)
     require(all(a < b for a, b in zip(pushes, pops)), "Read before byte arrived")
-    return rows, pushes, pops, counts("tx_end", expected[:-1])
+    return rows, pushes, pops, counts("tx_end", result.stdout[:-1])
 
 
 def dialog(image, command, pcs, exchanges, expected):
@@ -191,6 +195,11 @@ if __name__ == "__main__":
         check_driver(image, symbols, command)
     elif name == "serial-deadline":
         check_deadline(image, symbols, command)
+    elif name == "serial-load":
+        pcs = [symbols[key] for key in load.MARKERS]
+        trace = dialog(image, command, pcs, load.EXCHANGES, load.report)
+        if trace is not None:
+            load.check(trace[0], registers(image), symbols)
     elif name == "serial-ring":
         check_ring(image, symbols, command)
     else:

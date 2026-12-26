@@ -328,6 +328,8 @@ nuttx_kernel_image(
 )
 nuttx_serial_test(serial-driver --wrap=uart_register --wrap=irq_attach --wrap=uart_datareceived)
 nuttx_serial_test(serial-ring)
+nuttx_kernel_object(serial-load "-serial")
+nuttx_kernel_image(serial-load serial-load 85000000 360000000 OK KERNEL)
 nuttx_kernel_object(serial-deadline "-serial")
 nuttx_kernel_image(
     serial-deadline

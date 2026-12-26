@@ -1,6 +1,6 @@
 # RD32I NuttX scheduling in simulation
 
-NuttX 13.1.1 on the cached headless console with the kernel at `d0c5296`. All times use simulated CPU clocks. Hardware frequency with interrupts remains unverified.
+NuttX 13.1.1 on the cached headless console. The three scheduler tests use the kernel at `d0c5296`. The serial tests identify their drivers below. All times use simulated CPU clocks. Hardware frequency with interrupts remains unverified.
 
 ## Semaphore handoff
 
@@ -52,6 +52,23 @@ Run `check-nuttx-serial-deadline` on the NuttX 13.1.1 serial profile. The [guest
 | Driver | Worst RX | RX misses | Worst TX | TX misses |
 |---|---:|---:|---:|---:|
 | Unbounded at `5624be7` | 13,131 | 26 | 7,470 | 4 |
-| Up to 32 bytes, check the timer every four | 5,327 | 0 | 4,711 | 0 |
+| Up to 32 bytes at `c616269`, check the timer every four | 5,327 | 0 | 4,711 | 0 |
 
 The same test source produced guest SHA-256 `3d2ae00fc589686187438782ddb1ada5ad37afa1b49589765fa1d538057c7ed1` with the earlier driver and `acd259c88bfdaf1f36db6a7d13ffd9139cc7d29123be07bc48b520b2f6033228` with bounded service. Both used a receive trigger of 16. These samples cover queued I/O. Synchronous writes inside callbacks can extend the masked interval.
+
+## Serial throughput
+
+`check-nuttx-serial-load` ran the driver at `c616269` with guest SHA-256 `610f419bb729c37d1ffadbc874f94250dd8155f7426364af0b295f4fbd40b900`. The interpreter and cached RTL delivered all 4,096 bytes in each active direction without errors. The figures below are RTL simulation at 500,000 baud, 8N1.
+
+| Workload | VMIN | TX line rate | TX bytes during RX | Spare CPU |
+|---|---:|---:|---:|---:|
+| Single write | — | 99.92% | — | 65.73% |
+| Paste | 1 | — | — | 28.17% |
+| Paste | 64 | — | — | 55.37% |
+| Higher-priority reader and separate writer | 1 | 88.83% | 3,581 | 0.32% |
+| Higher-priority reader and separate writer | 64 | 99.77% | 4,032 | 24.59% |
+| One task echoing each read | 1 | 99.86% | 4,060 | 0.39% |
+
+TX rate uses the 4,095 intervals between payload stop bits. With separate tasks the paste starts after 64 TX bytes. Spare CPU compares progress of a low-priority loop with its tick-on calibration during RX, or during TX for the single write. **Continuous echo and the higher-priority reader at VMIN 1 leave almost no CPU for other work.** The worst tick latency was 3,322 clocks across 76 ticks.
+
+At RX trigger 8 the same guest delivered every byte but paused TX for 5,261,051 clocks during the first duplex paste. Trigger 16 cut that gap to 21,321. Trigger 24 lost 11 of 6,000 bytes in the separate [LCD snapshot test](../../tests/firmware/arty_console_load.S). The console keeps 16.
