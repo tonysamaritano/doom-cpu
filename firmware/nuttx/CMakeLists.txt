@@ -331,3 +331,13 @@ nuttx_boot_test(
     CYCLES 240000000
 )
 nuttx_boot_test(boot-critical boot_continue test_critical APPLICATION boot-critical STEPS 8000000)
+nuttx_boot_test(
+    boot-handoff
+    boot_continue
+    test_handoff
+    APPLICATION
+    boot-handoff
+    ASM
+    nuttx_displace.S
+    CYCLES 250000000
+)

@@ -17,7 +17,7 @@ def check_image(objdump, image, base, size):
     )
     symbols = {
         name: int(value, 16)
-        for value, name in re.findall(r"^([0-9a-f]+) g\s+\S+\s+\w+ (\w+)$", info, re.M)
+        for value, name in re.findall(r"^([0-9a-f]+) g\s+(?:F )?\S+\s+\w+ (\w+)$", info, re.M)
     }
     entry = int(re.search(r"start address: (0x\w+)", info)[1], 16)
     require(entry == symbols["_start"] == base, "Entry does not match ROM loader")
@@ -67,6 +67,7 @@ def check_uart(name, version, output, symbols):
         "boot-lifetime": "Lifetimes verified",
         "boot-preempt": "Preemption verified",
         "boot-critical": "Critical sections verified",
+        "boot-handoff": "Handoffs verified",
     }
     if name in success:
         require(lines[:-2] == [*banner, success[name]], "Unexpected kernel output")
@@ -116,7 +117,15 @@ def check_uart(name, version, output, symbols):
 if __name__ == "__main__":
     name, version, base, size, objdump, image, *command = sys.argv[1:]
     symbols = check_image(objdump, Path(image), int(base, 0), int(size, 0))
+    measure = name == "boot-handoff" and "--console" in command
+    if measure:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import nuttx_timing
+
+        trace = nuttx_timing.observe(command, Path(image), symbols)
     result = subprocess.run(command, stdout=subprocess.PIPE)
     sys.stdout.buffer.write(result.stdout)
     result.check_returncode()
     check_uart(name, version, result.stdout, symbols)
+    if measure:
+        nuttx_timing.handoffs(trace, symbols)
