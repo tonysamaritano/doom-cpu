@@ -1,10 +1,12 @@
 # RD32I console port
 
-Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI, then runs a [delay test](../../tests/firmware/nuttx_delay.S) against the NuttX board archive on the interpreter and cached RTL. Kernel execution is still untested.
+Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs two tests on the interpreter and cached RTL. The [delay test](../../tests/firmware/nuttx_delay.S) calls the NuttX board driver. The [startup test](../../tests/firmware/nuttx_start.S) substitutes a test for `nx_start`, dirties memory and enters startup again. Kernel execution is still untested.
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
 
 The loader places code in DDR. The [SoC map](../../cmake/designs/ArtyGameMap.cmake) supplies the executable window (`ROM0`) as NuttX primary RAM. The generated `memory.ld` describes that window, writable DDR (`SRAM`) and on-chip scratch (`STACK`). A change to any region selects a new build directory. Hardware permits writes to the code window.
+
+The [entry point](arch/rd32i/src/start.S) masks interrupts, installs an early fault loop and fills the idle stack for later measurement. It copies initialized data from the image and clears BSS before entering `nx_start`. The [linker script](arch/rd32i/src/boot.ld) reserves the configured idle stack at the top of scratch and gives the [heap](arch/rd32i/src/heap.c) the remaining writable DDR after BSS.
 
 - `nuttx-inputs` checks the [pinned downloads](Inputs.cmake) on every invocation. It reuses cached files offline and refuses a bad digest. The Kconfig commands import directly from the verified wheel with Python site packages disabled.
 - `nuttx-stage` extracts the [release pair](Release.cmake) under `build/targets/nuttx-arty-a7-100t-boot/`. Its `source.txt` points to the active source tree. A pin or patch change selects a separate tree. Port edits reuse it. Removed port files move to `retired-*` beside `src`. After an interruption, rerun the same command to finish the update. Unexpected changes stop the build.

@@ -10,10 +10,10 @@ from configure import guest_environment
 from stage import write_if_changed
 
 
-def build(work, cmake, tools, target, *files):
+def build(work, cmake, tools, *files):
     output = Path((work / "build.txt").read_text())
     subprocess.run(
-        [cmake, "--build", output, "--target", target],
+        [cmake, "--build", output, "--target", *files],
         env=guest_environment(tools),
         check=True,
     )
