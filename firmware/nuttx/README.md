@@ -24,6 +24,8 @@ Build `nuttx-nsh` for a flat image with the release's `nsh_main` as the initial 
 
 The [shell profile](boards/arty-a7-100t/configs/boot/nsh.config) uses the serial console below. Wait for `nsh> ` before typing. Use `help` to list commands, `uname -srm` to check the release and `dmesg` to read the RAM log. The terminal echoes input. Readline handles erase and backspace. The [line adapter](apps/console_line.c) rejects the entire command if it cannot fit with its newline and terminator. It builds under the release's `apps/external` hook and links only into the shell.
 
+Run `sleep 30 &` to start a background task. If the shell prints `sh [2:100]`, the PID is 2 and the priority is 100. Use that PID in `kill -0 2` to check the task, then `kill 2` to stop it. Use `echo $?` immediately after a command to see its status. **Keep the printed PID.** In this release a foreground command can replace `$!` with the shell's own PID.
+
 Build all NuttX code with the [port flags](arch/rd32i/src/cmake/platform.cmake). Plain `char` is unsigned throughout the OS and Apps so the release's readline can promote `0xff` to `int` without confusing it with EOF. The bare-metal compiler default remains signed.
 
 ## Serial console

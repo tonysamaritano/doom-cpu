@@ -68,6 +68,19 @@ def session(version, marker):
     say(b"a\xffb")
     say(b"after-word")
     send(full + b"\xff", b"Line too long", echo=full + ERASE + b"\xff")
+
+    # With a fresh boot, the first background sh is task 2. NSH replaces
+    # $! on the next foreground command, so keep using the reported PID.
+    send(b"sleep 4 &", b"sh [2:100]", handler="sh_main")
+    handlers.extend(("nsh_session", "cmd_sleep"))
+    send(b"echo $!", b"2", handler="cmd_echo")
+    send(b"kill -0 2", handler="cmd_kill")
+    send(b"echo $?", b"0", handler="cmd_echo")
+    send(b"kill 2", handler="cmd_kill")
+    handlers.append("nxsched_release_tcb")
+    send(b"kill -0 2", b"nsh: kill: no such task: 2", handler="cmd_kill")
+    send(b"echo $?", b"1", handler="cmd_echo")
+    send(b"echo $?", b"0", handler="cmd_echo")
     say(marker)
     return turns, bytes(transcript), handlers, (output_end - len(longest), output_end)
 
@@ -77,6 +90,8 @@ def check(image, version, symbols, command):
     turns, expected, handlers, (start, end) = session(version.encode(), command[index].encode())
     command[index] += "\r"
     tick = "nxsched_process_timer"
+    missing = set([*handlers, tick]) - symbols.keys()
+    require(not missing, f"Missing shell symbols: {sorted(missing)}")
     names = {symbols[name]: name for name in [*handlers, tick]}
     # NSH already queued the following prompt when the final LF reached the pin.
     trace = dialog(image, command, names, turns, expected, queued=PROMPT)
@@ -90,7 +105,10 @@ def check(image, version, symbols, command):
     times = dict(retired)
     sleep, wake = times["cmd_usleep"], times["cmd_dmesg"]
     ticks = sum(name == tick and sleep < t < wake for name, t in retired)
-    require(ticks >= 2 and wake - sleep >= registers(image)["IRQ_TIMER_HZ"] // 50, "Short sleep")
+    hz = registers(image)["IRQ_TIMER_HZ"]
+    require(ticks >= 2 and wake - sleep >= hz // 50, "Short sleep")
+    lifetime = times["nxsched_release_tcb"] - times["cmd_sleep"]
+    require(0 < lifetime < 4 * hz, "Background sleep expired before termination")
     overlap = sum(
         r["event"] == "rx_push" and stops[start] < int(r["count"]) < stops[end - 1] for r in rows
     )

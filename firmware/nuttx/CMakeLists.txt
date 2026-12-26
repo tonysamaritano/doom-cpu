@@ -83,6 +83,8 @@ nuttx_variant(
     ${boot_libs}
     apps/libapps.a
     apps/system/nsh/libapps_nsh.a
+    apps/system/nsh/libapps_sh.a
+    apps/builtin/libapps_builtin.a
 )
 # The oversized argument test must reach the release error return past DEBUGASSERT.
 nuttx_variant(-release polled.config ${port_libs})

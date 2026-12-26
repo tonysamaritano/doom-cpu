@@ -6,9 +6,17 @@ The [NuttX port](../../firmware/nuttx/README.md#nuttshell) now builds the kernel
 
 ## NuttShell
 
-`check-nuttx-nsh` uses `system/nsh/nsh_main.c` from the [pinned Apps archive](../../firmware/nuttx/Inputs.cmake). Its SHA-256 is `205c97e0f9ed94182635b94887bfe2ad1ac3825f41b2368ca3429f3ee78e2e16`. The 105,676-byte guest has SHA-256 `138c2565139c0610ff072a427fe8c4a9045c6ba018287a379fe87a1ddd58ab4f`.
+`check-nuttx-nsh` uses two entry points from the [pinned Apps archive](../../firmware/nuttx/Inputs.cmake). Background commands add the built-in registry, `sh`, signal actions and task management to the interactive guest.
 
-Both models matched all 1,178 terminal bytes for 587 bytes of input. The interpreter took 3,686,410 steps from DDR. Cached RTL took 144,503,582 CPU clocks including the ROM upload. Of the 80 bytes sent at handoff, the first waited 29,783 clocks for service against an 81,900-clock limit. Peak RX occupancy was 23 of 64. During a long echo the receiver accepted all 39 bytes of the next three commands.
+| Input or output | SHA-256 |
+|---|---|
+| `system/nsh/nsh_main.c` | `205c97e0f9ed94182635b94887bfe2ad1ac3825f41b2368ca3429f3ee78e2e16` |
+| `system/nsh/sh_main.c` | `fa3ed7217c6e53d2006d102a450a8c749f8cf33f090556c848f2dcea2ef8547f` |
+| Guest, 123,568 bytes | `fd87f9b80f03962f890699cb5584b1bef5854a9d25681c5f5fd1466d2799cb3f` |
+
+Both models matched all 1,371 terminal bytes for 656 bytes of input. The interpreter took 4,129,863 steps from DDR. Cached RTL took 169,350,456 CPU clocks including the ROM upload. Of the 80 bytes sent at handoff, the first waited 29,956 clocks for service against an 81,900-clock limit. Peak RX occupancy was 24 of 64. During a long echo the receiver accepted all 39 bytes of the next three commands.
+
+The [test](../../tests/firmware/check_nuttx_nsh.py) started `sleep 4 &`, checked that the child existed and terminated it. In RTL the scheduler released its task control block 373,727 clocks after entry to `cmd_sleep`. A second probe reported no such task and status 1. The next successful command restored status 0.
 
 The shell accepted 62 characters, rejected longer lines through Enter and stayed usable after `0xff` alone, inside an argument and after a full fragment. The test stops halfway through the last LF stop bit with the next prompt and erase sequence queued. It does not measure interactive response on a board.
 
