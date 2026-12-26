@@ -330,3 +330,4 @@ nuttx_boot_test(
     STEPS 20000000
     CYCLES 240000000
 )
+nuttx_boot_test(boot-critical boot_continue test_critical APPLICATION boot-critical STEPS 8000000)

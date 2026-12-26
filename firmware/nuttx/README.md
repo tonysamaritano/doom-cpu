@@ -14,6 +14,8 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 `check-nuttx-boot-preempt` [sweeps timer deadlines](../../tests/firmware/nuttx_boot-preempt.c) while a minimum-stack pthread [holds register values across voluntary switches](../../tests/firmware/nuttx_preempt.S). The timer handler processes elapsed ticks before waking a higher-priority waiter. The waiter checks the saved frame and worker progress before the worker resumes. The test also compares elapsed counter time with kernel ticks after periodic operation resumes.
 
+`check-nuttx-boot-critical` [blocks a waiter inside nested critical sections](../../tests/firmware/nuttx_boot-critical.c). The first timer wakeup waits for the outer interrupt restore. The second arrives while scheduling is locked and switches tasks only after the last unlock. The waiter exits with interrupts masked. Its successor must resume with interrupts enabled.
+
 ## Component tests
 
 - [Delay](../../tests/firmware/nuttx_delay.S) measures the NuttX board driver against the hardware counter.
