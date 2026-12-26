@@ -71,9 +71,9 @@ The shell now sleeps for 50 ms after Quit as it does after termination by signal
 
 All 64,000 indices in the interpreter's final graphics snapshot matched the [native walk](../../tests/software/doom_levels.c) at tic 49, just before confirming Quit. Removing the loop's `D_Display` call preserved the terminal output and step count but failed the picture check. Omitting the final confirmation prevented the shell from returning within 250 million steps.
 
-The RTL Quit session made 47 calls to `DG_DrawFrame` and 1,135,653 TP1 writes. The quit delay from `I_WaitVBL` to `I_Quit` spanned 97,753,537 clocks and 151 scheduler ticks.
+On cached RTL, startup took more clocks, so the same timed script reached Menu at tic 29. The native reference used 28 idle tics, then three each for Menu, release, Forward, release, Fire and release. Confirmation at tic 47 exited before the next draw. The opening picture and all 46 subsequent frame digests matched (20 distinct). Delaying the inputs by one tic changed eight digests, starting at tic 29.
 
-The picture check covers one interpreter frame. These tests exclude ROM upload time and do not measure frame rate, cached RTL pixel accuracy or LCD output.
+The RTL Quit session made 1,135,653 TP1 writes. The delay from `I_WaitVBL` to `I_Quit` spanned 97,753,537 clocks and 151 scheduler ticks. These sessions exclude ROM upload time and do not measure frame rate or LCD output.
 
 ### Child assertion recovery
 

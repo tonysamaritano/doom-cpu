@@ -14,6 +14,8 @@ from check_nuttx_serial import registers, run_script, script_text
 
 
 READY = b"ST_Init: Init status bar." + EOL
+QUIT_LEVELS = (1 << 7, 0, 1 << 2, 0, 1, 0, 1, 0)
+HOLD_TICS = 3
 FAULT_PINS = {"early-error": 128, "error": 4, "queued": 2, "timeout": 1, "tp1-error": 256}
 NO_ENGINE = ("early-error", "timeout", "tp1-error")
 # Last native frame before confirming Quit. The 49 masks for doom-level-test
@@ -82,8 +84,7 @@ def menu_script(hz):
     # Allow one second for the initial draw after the status bar starts.
     # Hold each press and release for three Doom tics. Escape, Up (wrap
     # to Quit), select, confirm. Both actions use the Fire button.
-    levels = [1 << 7, 0, 1 << 2, 0, 1, 0, 1, 0]
-    edges = [f"{1 + hz + i * 3 * hz // 35} {mask}" for i, mask in enumerate(levels)]
+    edges = [f"{1 + hz + i * HOLD_TICS * hz // 35} {mask}" for i, mask in enumerate(QUIT_LEVELS)]
     return "\n".join(["initial 0", "after " + READY.hex(), *edges]) + "\n"
 
 

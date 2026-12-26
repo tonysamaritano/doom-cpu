@@ -33,8 +33,8 @@ def walk():
     return masks[:598] + [0, 0]
 
 
-def native_trace(binary, wad, frequency):
-    masks = walk()
+def render_walk(binary, wad, frequency, masks):
+    """Render the startup picture followed by one picture per command."""
     output = subprocess.run(
         [binary, wad, frequency, "--walk"],
         input="".join(f"{mask}\n" for mask in masks),
@@ -45,19 +45,27 @@ def native_trace(binary, wad, frequency):
     rows = [line[2:] for line in output.splitlines() if line.startswith("T ")]
     if len(rows) != len(masks) + 1:
         raise ValueError(f"Expected startup and {len(masks)} tics, got {len(rows)} rows")
-    state = hashlib.sha256()
-    pictures = hashlib.sha256()
+    frames = []
     for tic, (row, mask) in enumerate(zip(rows, [0, *masks])):
         fields, digest = row.rsplit(" ", 1)
         if not fields.startswith(f"{tic} {mask} {tic + 1} "):
             raise ValueError(f"Unexpected command at tic {tic}: {row}")
+        frames.append((fields, int(digest, 16)))
+    return frames
+
+
+def native_trace(binary, wad, frequency):
+    frames = render_walk(binary, wad, frequency, walk())
+    state = hashlib.sha256()
+    pictures = hashlib.sha256()
+    for fields, digest in frames:
         state.update((fields + "\n").encode("ascii"))
-        pictures.update(int(digest, 16).to_bytes(4, "little"))
+        pictures.update(digest.to_bytes(4, "little"))
     if state.hexdigest() != STATE:
         raise ValueError(f"Command or game state changed ({state.hexdigest()})")
     if pictures.hexdigest() != PICTURES:
         raise ValueError(f"Indexed pictures changed ({pictures.hexdigest()})")
-    return rows
+    return frames
 
 
 if __name__ == "__main__":

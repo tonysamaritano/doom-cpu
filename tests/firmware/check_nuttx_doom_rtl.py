@@ -3,11 +3,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "software"))
+from check_doom_walk import render_walk
 from check_nuttx_boot import check_image, require
-from check_nuttx_doom import NO_ENGINE, artifacts, sessions
+from check_nuttx_doom import HOLD_TICS, NO_ENGINE, QUIT_LEVELS, artifacts, sessions
 from check_nuttx_nsh import PROMPT
 from check_nuttx_serial import check_bursts, registers, run_script, wire_events
 
@@ -35,7 +38,79 @@ WATCH = (
 )
 
 
-def check_lifetime(case, rows, pcs, log, hz):
+# In the cached image the first confirmed input arrives between cutoffs
+# 28 and 29. Confirming Quit exits inside TryRunTics without another draw.
+IDLE_TICS = 28
+QUIT_MASKS = [0] * IDLE_TICS + [m for m in QUIT_LEVELS[:-2] for _ in range(HOLD_TICS)]
+
+
+def draw_return(objdump, image):
+    code = subprocess.check_output(
+        [
+            objdump,
+            "-d",
+            "--disassemble-symbols=DG_DrawFrame",
+            "--no-show-raw-insn",
+            image.with_suffix(".elf"),
+        ],
+        text=True,
+    )
+    hits = re.findall(r"^([0-9a-f]+):\s+jalr\s+r0, r1, (?:0x)?0$", code, re.M)
+    require(len(hits) == 1, "Expected one return from DG_DrawFrame")
+    return int(hits[0], 16)
+
+
+def quit_reference(native, wad, hz):
+    def render(masks):
+        return [digest for _, digest in render_walk(native, wad, str(hz), masks)]
+
+    # Delay the inputs by a tic without changing the number of pictures.
+    return render(QUIT_MASKS), render([0, *QUIT_MASKS[:-1]])
+
+
+def check_quit_frames(rows, calls, pcs, reference):
+    draw = ["DG_DrawFrame", "tp_fence", "draw_return"]
+    expected = [*draw, "console_buttons_start"]
+    previous = 0
+    for tic, mask in enumerate([*QUIT_MASKS, QUIT_LEVELS[-2]], 1):
+        expected.append("console_advance")
+        if previous != mask:
+            expected.append("console_pop")
+        previous = mask
+        expected.append("TryRunTics")
+        if tic <= len(QUIT_MASKS):
+            expected.extend(draw)
+    expected.extend(("I_WaitVBL", "I_Quit", "doom_release"))
+    watched = set(expected)
+    actual = []
+    for _, call in calls:
+        # The renderer also fences outside DG_DrawFrame. The engine runs
+        # TryRunTics during initialization before it starts reading buttons.
+        if call == "tp_fence" and (not actual or actual[-1] not in ("DG_DrawFrame", "tp_fence")):
+            continue
+        if call == "TryRunTics" and not actual:
+            continue
+        if call in watched:
+            actual.append(call)
+    require(actual == expected, "Wrong Quit input, command or draw fence order")
+
+    frames = [row for row in rows if row["event"] == "frame"]
+    markers = [(int(r["count"]), pcs[int(r["pc"])]) for r in frames]
+    require(markers == [c for c in calls if c[1] == "draw_return"], "Wrong Quit markers")
+    pictures = [int(row["value"]) for row in frames]
+    native, delayed = reference
+    require(len(pictures) == len(native) == len(delayed) == 47, "Wrong Quit frame count")
+
+    def mismatch(digests):
+        return next((i for i, (a, b) in enumerate(zip(pictures, digests)) if a != b), None)
+
+    first = mismatch(native)
+    require(first is None, f"Wrong Quit picture at tic {first}")
+    require(mismatch(delayed) == IDLE_TICS + 1, "Missed one-tic delay at Menu")
+    print(f"Matched {len(pictures)} native Quit pictures. Rejected delayed Menu.", flush=True)
+
+
+def check_lifetime(case, rows, pcs, log, hz, reference):
     calls = [(int(r["count"]), pcs[int(r["pc"])]) for r in rows if r["event"] == "retire"]
 
     def times(name):
@@ -129,18 +204,10 @@ def check_lifetime(case, rows, pcs, log, hz):
             "Short Quit delay",
         )
         require(any(begin < t < end for t in times("usleep")), "Quit delay did not block")
-        draws = [
-            call
-            for _, call in calls
-            if call in ("DG_DrawFrame", "tp_fence", "console_advance", "doom_release")
-        ]
-        require("DG_DrawFrame" in draws, "Missing frame")
-        for i, call in enumerate(draws):
-            if call == "DG_DrawFrame":
-                require(i + 1 < len(draws) and draws[i + 1] == "tp_fence", "Missing draw fence")
+        check_quit_frames(rows, calls, pcs, reference)
 
 
-def replay(simulator, image, case, pcs, regs):
+def replay(simulator, image, case, pcs, regs, reference):
     source = artifacts(image, case)
     output = source.parent / "rtl" / source.name
     output.parent.mkdir(exist_ok=True)
@@ -161,9 +228,8 @@ def replay(simulator, image, case, pcs, regs):
         "300000000",
     ]
     text = source.with_suffix(".dialog").read_text()
-    marker_pc = (
-        next(pc for pc, name in pcs.items() if name == "_exit") if case == "queued" else None
-    )
+    marker_name = {"queued": "_exit", "quit": "draw_return"}.get(case)
+    marker_pc = next(pc for pc, name in pcs.items() if name == marker_name) if marker_name else None
     print(f"Replaying {case} on cached RTL, trace in {log}", flush=True)
     with log.open("wb") as diagnostics:
         uart, rows = run_script(
@@ -179,21 +245,27 @@ def replay(simulator, image, case, pcs, regs):
     check_bursts(regs, pushes, pops, bursts)
     trace = log.read_text()
     require(trace.count("DDR preloaded, upload skipped") == 1, "Expected direct DDR launch")
-    check_lifetime(case, rows, pcs, trace, regs["IRQ_TIMER_HZ"])
+    check_lifetime(case, rows, pcs, trace, regs["IRQ_TIMER_HZ"], reference)
     print(f"Verified cached RTL {case}: {trace.splitlines()[-1]}", flush=True)
 
 
 if __name__ == "__main__":
-    objdump, path, errors, simulator = sys.argv[1:]
+    objdump, path, errors, simulator, native, wad = sys.argv[1:]
     jobs = []
     with ThreadPoolExecutor(max_workers=2) as pool:
         for image, cases in sessions(path, errors):
             regs = registers(image)
             symbols = check_image(objdump, image, regs["ROM0_BASE"], regs["ROM0_SIZE"])
-            pcs = {symbols[name]: name for name in WATCH}
-            if "queued" in cases:
-                pcs[symbols["__wrap_R_DrawMasked"]] = "__wrap_R_DrawMasked"
             for case in cases:
-                jobs.append(pool.submit(replay, simulator, image, case, pcs, regs))
+                pcs = {symbols[name]: name for name in WATCH}
+                reference = None
+                if case == "queued":
+                    pcs[symbols["__wrap_R_DrawMasked"]] = "__wrap_R_DrawMasked"
+                if case == "quit":
+                    for name in ("TryRunTics", "console_pop"):
+                        pcs[symbols[name]] = name
+                    pcs[draw_return(objdump, image)] = "draw_return"
+                    reference = quit_reference(native, wad, regs["IRQ_TIMER_HZ"])
+                jobs.append(pool.submit(replay, simulator, image, case, pcs, regs, reference))
         for job in jobs:
             job.result()

@@ -125,8 +125,9 @@ function(add_nuttx_doom target)
             "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_doom_rtl.py"
             "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${output}/${target}.bin"
             "${output}/${target}-error.bin" "${sim_dir}/arty-console-sim/app/arty_game_sim"
+            "$<TARGET_FILE:doom-level-test>" "${doomgeneric_wad}"
         WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
-        DEPENDS check-${target} arty-console-sim arty-console-preload-rom
+        DEPENDS check-${target} arty-console-sim arty-console-preload-rom doom-level-test
         VERBATIM
     )
 endfunction()
