@@ -29,3 +29,18 @@ Rebuild with `cmake --build --preset default --target check-nuttx-boot-idle`. Gu
 | Repeated cache sweeps | 17 | 11,623,570 | 11,671,579 | 2,824.1 | 0.434% | 740 / 760 / 764 |
 
 The [guest](../../tests/firmware/nuttx_boot-idle.c) runs the same work twice after warming each path. Only the second run delivers timer interrupts. The difference includes refills after return. The [check](../../tests/firmware/nuttx_latency.py) subtracts handler retirements to verify equal foreground work and requires tick cost below 1% of the 650,000-clock period. Latency runs from the programmed deadline to the first accepted COUNT read in the handler.
+
+## Tick latency under load
+
+Rebuild with `cmake --build --preset default --target check-nuttx-boot-load`. Guest SHA-256 `cb5f155bca88ace3d8b56600e6448294561c670061b5d3e00ff9d1aebd3abe1b`.
+
+| Foreground | Ticks | Latency min / median / max | Instruction at worst deadline |
+|---|---:|---:|---|
+| Read one word per line over 16 KiB | 12 | 465 / 466 / 468 | Add |
+| Write and verify one word per line over 128 KiB | 12 | 465 / 473 / 489 | Store |
+| DDR and TP1, wait every eight columns | 64 | 414 / 436 / 482 | Load |
+| Negative control, wait after all 32 columns | 64 | 408 / 565.5 / 3,256 | STATUS read |
+
+The [guest](../../tests/firmware/nuttx_boot-load.c) varies when it starts 32 full-height columns relative to the next tick. Between submissions it writes and reads back five DDR words on separate lines. The checker verifies 1,600 pixel writes per eight-column batch. In the control the longest STATUS stall delayed trap entry by 2,810 clocks.
+
+The idle and loaded tests allow up to 1,000 clocks to the first COUNT read. The control must delay trap entry by more than 1,000 clocks at STATUS. These sample maxima cover synthetic column traffic only. Walls, planes and LCD transfers remain unmeasured here.

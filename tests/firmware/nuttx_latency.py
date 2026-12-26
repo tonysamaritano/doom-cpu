@@ -5,13 +5,15 @@ import re
 from statistics import median
 import subprocess
 
+LATENCY_LIMIT = 1000
 
-def windows(events, start, stop):
+
+def windows(events, starts, stop):
     first = None
     for index, row in enumerate(events):
         if row.event != "retire":
             continue
-        if row.pc == start:
+        if row.pc in starts:
             if first is not None:
                 raise ValueError("Missing end marker")
             first = index
@@ -51,6 +53,9 @@ def ticks(phase, rows, regs, period):
         expected += period
         if resume.deadline != expected:
             raise ValueError("Tick drift")
+        latency = reads[2].count - due.count
+        if phase != "control" and latency > LATENCY_LIMIT:
+            raise ValueError(f"{phase} tick took {latency} clocks to read COUNT")
         samples.append(
             dict(
                 phase=phase,
@@ -61,7 +66,7 @@ def ticks(phase, rows, regs, period):
                 saved_pc=hex(trap.pc),
                 first_count=reads[2].count,
                 resume=resume.count,
-                latency=reads[2].count - due.count,
+                latency=latency,
                 handler_retired=resume.retired - trap.retired,
             )
         )
@@ -72,7 +77,7 @@ def ticks(phase, rows, regs, period):
 
 def tick_cost(phase, events, symbols, regs, period):
     prefix = "bench_walk_" if phase == "walk" else "bench_"
-    warm1, off, warm2, on = windows(events, symbols[prefix + "begin"], symbols[prefix + "end"])
+    warm1, off, warm2, on = windows(events, [symbols[prefix + "begin"]], symbols[prefix + "end"])
     for window in (warm1, off, warm2):
         if any(e.event == "trap" for e in window):
             raise ValueError("Interrupt during warmup or masked work")
@@ -97,6 +102,55 @@ def tick_cost(phase, events, symbols, regs, period):
     return samples
 
 
+def loaded(events, symbols, regs, period):
+    traffic = {}
+    for phase in ("hot", "stream"):
+        prefix = f"bench_{phase}_"
+        [rows] = windows(events, [symbols[prefix + "begin"]], symbols[prefix + "end"])
+        samples = ticks(phase, rows, regs, period)
+        if len(samples) != 12:
+            raise ValueError("Missing memory load ticks")
+        traffic[phase] = rows[-1].ddr_reads - rows[0].ddr_reads
+        yield phase, samples
+    if traffic["stream"] <= traffic["hot"]:
+        raise ValueError("Memory stream did not add DDR traffic")
+
+    starts = {symbols["bench_paced"]: "paced", symbols["bench_control"]: "control"}
+    bursts = list(windows(events, starts, symbols["bench_done"]))
+    if [starts[b[0].pc] for b in bursts] != ["paced"] * 64 + ["control"] * 64:
+        raise ValueError("Expected both complete TP1 sweeps")
+    for phase in starts.values():
+        samples = []
+        offsets = []
+        for rows in bursts:
+            if starts[rows[0].pc] != phase:
+                continue
+            fences = [
+                e.tp1_writes - rows[0].tp1_writes
+                for e in rows
+                if e.event == "retire" and e.pc == symbols["bench_fence"]
+            ]
+            expected = [1600, 3200, 4800, 6400] if phase == "paced" else [6400]
+            if fences != expected or rows[-1].tp1_writes - rows[0].tp1_writes != 6400:
+                raise ValueError("Incorrect TP1 output or fence spacing")
+            offsets.append(rows[0].deadline - rows[0].count)
+            [sample] = ticks(phase, rows, regs, period)
+            samples.append(sample)
+        # Target 480 clocks per step. Allow jitter but reject repeats and gaps.
+        if offsets[-1] - offsets[0] < 29000 or any(
+            not 0 < b - a < 960 for a, b in zip(offsets, offsets[1:])
+        ):
+            raise ValueError("Insufficient TP1 deadline coverage")
+        held = [
+            s
+            for s in samples
+            if int(s["waiting"], 16) == symbols["bench_status"] and not s["retiring"]
+        ]
+        if phase == "control" and not any(s["trap"] - s["deadline"] > LATENCY_LIMIT for s in held):
+            raise ValueError("Unpaced control never delayed a trap behind STATUS")
+        yield phase, samples
+
+
 def check(name, events, symbols, objdump, image):
     header = image.with_name("soc.h").read_text()
     regs = {k: int(v) for k, v in re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M)}
@@ -106,8 +160,13 @@ def check(name, events, symbols, objdump, image):
     )
     instructions = {int(a, 16): op for a, op in re.findall(r"^([0-9a-f]+):\s+(.+)$", code, re.M)}
     samples = []
-    for phase in ("idle", "walk"):
-        rows = tick_cost(phase, events, symbols, regs, period)
+    if name == "boot-idle":
+        groups = (
+            (phase, tick_cost(phase, events, symbols, regs, period)) for phase in ("idle", "walk")
+        )
+    else:
+        groups = loaded(events, symbols, regs, period)
+    for phase, rows in groups:
         samples.extend(rows)
         worst = max(rows, key=lambda s: s["latency"])
         values = [s["latency"] for s in rows]

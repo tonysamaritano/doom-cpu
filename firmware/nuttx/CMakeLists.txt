@@ -190,6 +190,7 @@ function(nuttx_kernel_object name suffix)
         COMMAND
             "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_abi.py"
             "${result}" "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_${name}.c" "${output}/test.o"
+            ${ARGN}
         BYPRODUCTS "${output}/test.o"
         DEPENDS nuttx-libraries${suffix}
         VERBATIM
@@ -205,7 +206,7 @@ function(
     cycles
     marker
 )
-    cmake_parse_arguments(PARSE_ARGV 5 test "" "APPLICATION" "ASM")
+    cmake_parse_arguments(PARSE_ARGV 5 test "" "APPLICATION" "ASM;INCLUDES")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
     file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
@@ -214,7 +215,7 @@ function(
     set(inputs nuttx-${source}-object)
     if(test_APPLICATION)
         file(CONFIGURE OUTPUT "${output}/soc.h" CONTENT "@soc_header@" @ONLY)
-        nuttx_kernel_object("${test_APPLICATION}" "")
+        nuttx_kernel_object("${test_APPLICATION}" "" "${output}" ${test_INCLUDES})
         list(APPEND objects "${PROJECT_BINARY_DIR}/targets/nuttx-${test_APPLICATION}/test.o")
         list(APPEND inputs nuttx-${test_APPLICATION}-object)
     endif()
@@ -355,4 +356,16 @@ nuttx_boot_test(
     nuttx_displace.S
     STEPS 34000000
     CYCLES 270000000
+)
+nuttx_boot_test(
+    boot-load
+    boot_continue
+    test_load
+    APPLICATION
+    boot-load
+    INCLUDES
+    "${PROJECT_SOURCE_DIR}/firmware/platforms/tp1"
+    "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
+    STEPS 230000000
+    CYCLES 380000000
 )

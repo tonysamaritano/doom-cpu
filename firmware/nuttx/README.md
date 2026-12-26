@@ -22,6 +22,7 @@ Use the [simulation results](../../docs/results/nuttx.md) for measured costs. Th
 
 - `check-nuttx-boot-handoff` [wakes a higher-priority waiter](../../tests/firmware/nuttx_boot-handoff.c) with warm caches, then displaces the data cache, the instruction cache and both. `handoffs.csv` separates the switch from scheduler and semaphore work.
 - `check-nuttx-boot-idle` [runs identical work](../../tests/firmware/nuttx_boot-idle.c) with the periodic timer masked and enabled. The [latency check](../../tests/firmware/nuttx_latency.py) verifies equal foreground instruction counts and writes `ticks.csv` with the deadline, interrupted instruction, handler timing and return for each tick.
+- `check-nuttx-boot-load` [moves the deadline across TP1 column bursts](../../tests/firmware/nuttx_boot-load.c) during DDR traffic. It compares regular waits for idle with one long burst that stalls a STATUS read. It also checks latency during cached reads and streaming writes.
 
 ## Component tests
 
