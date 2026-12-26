@@ -4,7 +4,7 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 
 ## Boot the kernel in simulation
 
-Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The interpreter starts in DDR. The cached RTL receives the flat image over UART through the ROM loader. The [boot test](../../tests/firmware/nuttx_boot.c) registers a panic notifier on the board initialization thread. The first application writes the release to stdout, sleeps and checks that the kernel clock advanced. The boot profile routes console output through SYSLOG. It has no console input yet.
+Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The interpreter starts in DDR. The cached RTL receives the flat image over UART through the ROM loader. The [boot test](../../tests/firmware/nuttx_boot.c) registers a panic notifier on the board initialization thread. The first application writes the release to stdout, sleeps and checks that the kernel clock advanced. These tests use the [output-only console](boards/arty-a7-100t/configs/boot/polled.config).
 
 `check-nuttx-boot-panic` raises a kernel panic during board initialization. After the application wakes, `check-nuttx-boot-task-panic` raises a task assertion and `check-nuttx-boot-fault` triggers a load fault. The boot tests wait for the final kernel notifier or for the real task assertion handler to return before printing the stop line. The [host check](../../tests/firmware/check_nuttx_boot.py) verifies the ELF, loader bounds and full UART transcript, including all registers on each failure path. Every run must preserve both stack guards.
 
@@ -17,6 +17,14 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 `check-nuttx-boot-critical` [blocks a waiter inside nested critical sections](../../tests/firmware/nuttx_boot-critical.c). The first timer wakeup waits for the outer interrupt restore. The second arrives while scheduling is locked and switches tasks only after the last unlock. The waiter exits with interrupts masked. Its successor must resume with interrupts enabled.
 
 `check-nuttx-boot-irq-race` [changes the UART receive mask](../../tests/firmware/nuttx_boot-irq-race.c) while the transmit handler disables its own interrupt. The task tries both changes at each of 1,024 instruction offsets. Each pair of bytes must cause exactly one transmit interrupt and leave the timer enabled.
+
+## Serial console
+
+Run `check-nuttx-serial` for the [interrupt-driven profile](boards/arty-a7-100t/configs/boot/serial.config). The ROM owns the UART until it acknowledges `G`. The [board hook](boards/arty-a7-100t/initialize.c) registers `/dev/console` before idle opens stdio. The [lower half](boards/common/serial.c) keeps early input by draining the hardware FIFO into the NuttX receive ring at registration. Syslog goes to `/dev/kmsg` in RAM.
+
+The [guest](../../tests/firmware/nuttx_serial.c) reads a line sent at handoff, prompts, reads another line and checks the RAM log. The [host](../../tests/firmware/check_nuttx_serial.py) verifies the complete echo and compares the transmitted bytes with FIFO arrivals and reads in cached RTL. `TIOCGICOUNT` distinguishes software ring drops from hardware overrun and framing flags. A sticky flag can represent several faults.
+
+`check-nuttx-serial-registration` forces `uart_register` to fail. The board must report the failure through the polled UART before any task uses the console.
 
 ## Scheduler timing
 

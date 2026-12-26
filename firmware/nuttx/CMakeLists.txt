@@ -46,7 +46,7 @@ set(boot_libs
 set(port_pattern "/lib(arch|board|sched|c)[.]a$")
 set(port_libs ${boot_libs})
 list(FILTER port_libs INCLUDE REGEX "${port_pattern}")
-function(nuttx_variant suffix fragment)
+function(nuttx_variant suffix fragments)
     set(result "${boot_work}${suffix}")
     set(outputs "")
     foreach(library IN LISTS ARGN)
@@ -57,7 +57,7 @@ function(nuttx_variant suffix fragment)
         nuttx-configure${suffix}
         COMMAND
             "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/configure.py" "${boot_work}"
-            "${result}" "${fragment}" "${CMAKE_COMMAND}" "${CMAKE_C_COMPILER}" "${kconfig_bin}"
+            "${result}" "${fragments}" "${CMAKE_COMMAND}" "${CMAKE_C_COMPILER}" "${kconfig_bin}"
             "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin" "${march}" "${nuttx_version}"
             arty-a7-100t/configs/boot "${code_base}" "${code_size}" ${host_sdk}
         DEPENDS nuttx-stage clang llvm-archive-tools lld llvm-objcopy llvm-objdump
@@ -75,9 +75,10 @@ function(nuttx_variant suffix fragment)
     )
     set_property(TARGET nuttx-libraries${suffix} PROPERTY NUTTX_ARCHIVES "${outputs}")
 endfunction()
-nuttx_variant("" diagnostics.config ${boot_libs})
+nuttx_variant("" "polled.config;diagnostics.config" ${boot_libs})
+nuttx_variant(-serial "serial.config;diagnostics.config" ${boot_libs})
 # The oversized argument test must reach the release error return past DEBUGASSERT.
-nuttx_variant(-release "" ${port_libs})
+nuttx_variant(-release polled.config ${port_libs})
 foreach(lib IN ITEMS board arch)
     add_custom_target(${core}-nuttx-${lib} DEPENDS nuttx-libraries)
     set_target_properties(
@@ -114,8 +115,8 @@ function(
         set(checker halt)
     elseif(name STREQUAL "registers")
         set(checker registers)
-    elseif(name MATCHES "^boot(-|$)")
-        set(checker boot)
+    elseif(name MATCHES "^(boot|serial)(-|$)")
+        set(checker "${CMAKE_MATCH_1}")
         set(check_args
             "${name}"
             "${nuttx_version}"
@@ -206,15 +207,17 @@ function(
     cycles
     marker
 )
-    cmake_parse_arguments(PARSE_ARGV 5 test "" "APPLICATION" "ASM;INCLUDES")
+    cmake_parse_arguments(PARSE_ARGV 5 test "KERNEL" "APPLICATION" "ASM;INCLUDES")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
     file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
     get_target_property(libraries nuttx-${source}-object NUTTX_ARCHIVES)
     set(objects "${PROJECT_BINARY_DIR}/targets/nuttx-${source}/test.o")
     set(inputs nuttx-${source}-object)
-    if(test_APPLICATION)
+    if(test_KERNEL)
         file(CONFIGURE OUTPUT "${output}/soc.h" CONTENT "@soc_header@" @ONLY)
+    endif()
+    if(test_APPLICATION)
         nuttx_kernel_object("${test_APPLICATION}" "" "${output}" ${test_INCLUDES})
         list(APPEND objects "${PROJECT_BINARY_DIR}/targets/nuttx-${test_APPLICATION}/test.o")
         list(APPEND inputs nuttx-${test_APPLICATION}-object)
@@ -234,7 +237,7 @@ function(
         list(APPEND inputs llvm-mc)
     endif()
     set(flags "")
-    if(source STREQUAL "boot")
+    if(test_KERNEL)
         list(APPEND libraries "${rd32i_builtins_archive}")
         add_dependencies(nuttx-${source}-object rd32i-builtins)
     else()
@@ -301,12 +304,24 @@ function(nuttx_boot_test name startup task)
         ${run_STEPS}
         ${run_CYCLES}
         OK
+        KERNEL
         --wrap=_assert
         "--defsym=boot_action=${startup}"
         "--defsym=task_action=${task}"
         ${run_UNPARSED_ARGUMENTS}
     )
 endfunction()
+nuttx_kernel_object(serial "-serial")
+nuttx_kernel_image(serial serial 8000000 190000000 OK KERNEL)
+nuttx_kernel_image(
+    serial-registration
+    serial
+    8000000
+    190000000
+    "Console registration failed"
+    KERNEL
+    --wrap=uart_register
+)
 nuttx_boot_test(boot boot_continue awake)
 nuttx_boot_test(boot-panic boot_panic awake)
 nuttx_boot_test(boot-task-panic boot_continue boot_panic)

@@ -1,0 +1,181 @@
+#include <errno.h>
+#include <nuttx/arch.h>
+#include <nuttx/irq.h>
+#include <nuttx/serial/serial.h>
+#include <sys/ioctl.h>
+
+#include "irq_timer.h"
+#include "serial.h"
+
+static volatile uint8_t *const uart = (volatile uint8_t *)(uintptr_t)UART0_BASE;
+static struct serial_icounter_s errors;
+static uint32_t last_send;
+
+static void collect_errors(void)
+{
+    uint8_t flags =
+        uart[IRQ_UART_STATUS] & (IRQ_UART_OVERRUN | IRQ_UART_FRAMING);
+    if (flags)
+    {
+        uart[IRQ_UART_STATUS] = flags;
+        if (flags & IRQ_UART_OVERRUN)
+            ++errors.overrun;
+        if (flags & IRQ_UART_FRAMING)
+            ++errors.frame;
+    }
+}
+
+static int serial_ioctl(struct file *file, int cmd, unsigned long arg)
+{
+    if (cmd != TIOCGICOUNT)
+        return -ENOTTY;
+    if (!arg)
+        return -EINVAL;
+    irqstate_t flags = up_irq_save();
+    collect_errors();
+    *(struct serial_icounter_s *)arg = errors;
+    up_irq_restore(flags);
+    return 0;
+}
+
+static void rxint(uart_dev_t *dev, bool enable)
+{
+    if (enable)
+    {
+        up_enable_irq(IRQ_UART_RX_LINE);
+        up_enable_irq(IRQ_UART_ERROR_LINE);
+    }
+    else
+    {
+        up_disable_irq(IRQ_UART_RX_LINE);
+        up_disable_irq(IRQ_UART_ERROR_LINE);
+    }
+}
+
+static bool rxavailable(uart_dev_t *dev)
+{
+    return (uart[IRQ_UART_STATUS] & IRQ_UART_RX_VALID) != 0;
+}
+
+static int receive_byte(uart_dev_t *dev, unsigned *status)
+{
+    // uart_recvchars consumes even when the upper ring will discard this
+    // byte. The hardware's sticky faults are independent of individual bytes.
+    const struct uart_buffer_s *ring = &dev->recv;
+    int next = ring->head + 1;
+    if ((next == ring->size ? 0 : next) == ring->tail)
+        ++errors.buf_overrun;
+    *status = 0;
+    return uart[0];
+}
+
+static void txint(uart_dev_t *dev, bool enable)
+{
+    if (enable)
+        up_enable_irq(IRQ_UART_TX_LINE);
+    else
+        up_disable_irq(IRQ_UART_TX_LINE);
+}
+
+static bool txready(uart_dev_t *dev)
+{
+    return (uart[IRQ_UART_STATUS] & IRQ_UART_TX_READY) != 0;
+}
+
+static void send_byte(uart_dev_t *dev, int ch)
+{
+    uart[0] = (uint8_t)ch;
+    last_send = timer_word(IRQ_TIMER_COUNT_LO);
+}
+
+static bool txempty(uart_dev_t *dev)
+{
+    // Ready only describes the holding register. Allow one 8N1 character
+    // in the shifter and one waiting, measured after the last accepted byte.
+    return txready(dev) && timer_word(IRQ_TIMER_COUNT_LO) - last_send >=
+                               20 * IRQ_UART_CLKS_PER_BIT;
+}
+
+static int serial_interrupt(int irq, void *context, void *arg)
+{
+    if (irq == IRQ_UART_RX_LINE)
+        uart_recvchars(arg);
+    else if (irq == IRQ_UART_TX_LINE)
+        uart_xmitchars(arg);
+    else
+        collect_errors();
+    return 0;
+}
+
+static const int lines[] = {IRQ_UART_RX_LINE, IRQ_UART_TX_LINE,
+                            IRQ_UART_ERROR_LINE};
+
+static void shutdown_uart(uart_dev_t *dev)
+{
+    rxint(dev, false);
+    txint(dev, false);
+}
+
+static int setup(uart_dev_t *dev)
+{
+    shutdown_uart(dev);
+    // Keep input that arrived after the ROM acknowledged the jump.
+    collect_errors();
+    return 0;
+}
+
+static int attach(uart_dev_t *dev)
+{
+    for (unsigned i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i)
+    {
+        int result = irq_attach(lines[i], serial_interrupt, dev);
+        if (result < 0)
+        {
+            while (i)
+                irq_detach(lines[--i]);
+            return result;
+        }
+    }
+    return 0;
+}
+
+static void detach(uart_dev_t *dev)
+{
+    shutdown_uart(dev);
+    for (unsigned i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i)
+        irq_detach(lines[i]);
+}
+
+static const struct uart_ops_s operations = {
+    .setup = setup,
+    .shutdown = shutdown_uart,
+    .attach = attach,
+    .detach = detach,
+    .ioctl = serial_ioctl,
+    .receive = receive_byte,
+    .rxint = rxint,
+    .rxavailable = rxavailable,
+    .send = send_byte,
+    .txint = txint,
+    .txready = txready,
+    .txempty = txempty,
+};
+
+int rd32_serial_register(void)
+{
+    static char rx[256], tx[256];
+    static uart_dev_t console = {
+        .isconsole = true,
+        .recv = {.size = sizeof(rx), .buffer = rx},
+        .xmit = {.size = sizeof(tx), .buffer = tx},
+        .ops = &operations,
+    };
+    // NuttX skips setup on first open for a console.
+    setup(&console);
+    int result = uart_register("/dev/console", &console);
+    // The ring and semaphores are ready, but idle stdio has not opened
+    // the device yet. Drain the handoff burst before that work fills RX.
+    if (result == 0 && rxavailable(&console))
+        uart_recvchars(&console);
+    return result;
+}

@@ -83,7 +83,7 @@ def check_updates(root, original):
     output = build()
     arch = local / "arch/rd32i"
     boot = local / "boards/arty-a7-100t/configs/boot"
-    for setting in (arch / "Kconfig", boot / "defconfig", boot / "diagnostics.config"):
+    for setting in (arch / "Kconfig", boot / "defconfig", *sorted(boot.glob("*.config"))):
         with setting.open("a") as stream:
             stream.write("\n# configuration edit\n")
         updated = build()
@@ -187,6 +187,7 @@ def check_config(src):
     shutil.copyfile(board / "Kconfig", out / "boards/dummy/Kconfig")
     boot = board / "configs/boot"
     lines = (boot / "defconfig").read_text().splitlines(keepends=True)
+    lines += (boot / "polled.config").read_text().splitlines(keepends=True)
     lines += (boot / "diagnostics.config").read_text().splitlines(keepends=True)
     # Do not let the explicit names used by the CMake bootstrap hide bad defaults.
     config.write_text(
@@ -212,6 +213,7 @@ def check_config(src):
         "CONFIG_ARCH_BOARD_CUSTOM=y",
         "CONFIG_ARCH_RD32I=y",
         "CONFIG_ARCH_LOWPUTC=y",
+        "CONFIG_CONSOLE_SYSLOG=y",
         "CONFIG_ARCH_HAVE_INTERRUPTSTACK=y",
         "CONFIG_ARCH_INTERRUPTSTACK=8192",
         "CONFIG_ARCH_TOOLCHAIN_CLANG=y",

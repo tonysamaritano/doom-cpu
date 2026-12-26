@@ -3,3 +3,9 @@ config RD32_CONSOLE_TIMER
 	default y
 	select ARCH_HAVE_UDELAY
 	select ARCH_HAVE_DYNAMIC_UDELAY
+
+config RD32_CONSOLE_SERIAL
+	bool "Interrupt-driven RD32 console"
+	depends on SERIAL && RD32_CONSOLE_TIMER
+	select OTHER_UART_SERIALDRIVER
+	select BOARD_EARLY_INITIALIZE
