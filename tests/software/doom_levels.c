@@ -4,6 +4,7 @@
 #include "d_main.h"
 #include "doomdef.h"
 #include "doomgeneric.h"
+#include "doomkeys.h"
 #include "doomstat.h"
 #include "g_game.h"
 #include "i_timer.h"
@@ -27,6 +28,7 @@
 static struct console_game game;
 static struct input_sample samples[3];
 static unsigned head, tail, frames, reads;
+static unsigned fire_down, fire_up;
 static uint64_t now = UINT64_MAX - 44;
 static uint16_t held;
 static bool live;
@@ -57,7 +59,16 @@ struct input_sample console_resync(void)
 int DG_GetKey(int *pressed, unsigned char *key)
 {
     CHECK(live || !game.changed);
-    return console_get_key(&game, pressed, key);
+    if (!console_get_key(&game, pressed, key))
+        return 0;
+    if (*key == KEY_FIRE)
+    {
+        if (*pressed)
+            ++fire_down;
+        else
+            ++fire_up;
+    }
+    return 1;
 }
 
 int I_GetTime(void)
@@ -255,6 +266,60 @@ static void check_toggle(enum console_button button, uint16_t key)
     CHECK(!paused && !menuactive && !automapactive);
 }
 
+static void tap(enum console_button button)
+{
+    advance(1u << button, PLAY);
+    CHECK(!players[0].cmd.buttons);
+    advance(0, PLAY);
+    CHECK(!players[0].cmd.buttons);
+}
+
+static void open_skills(void)
+{
+    tap(BUTTON_MENU);
+    tap(BUTTON_FIRE); /* New Game */
+    tap(BUTTON_FIRE); /* Episode 1 */
+    CHECK(menuactive);
+}
+
+static void select_skill(skill_t skill)
+{
+    unsigned presses = fire_down, releases = fire_up;
+    uint16_t fire = 1u << BUTTON_FIRE;
+    advance(fire, LOAD);
+    CHECK(!menuactive && gameskill == skill && gamemap == 1 &&
+          gameepisode == 1 && gamestate == GS_LEVEL);
+    advance(fire, PLAY);
+    CHECK(!players[0].cmd.buttons);
+    advance(0, PLAY);
+    CHECK(fire_down == presses + 1 && fire_up == releases + 1);
+    CHECK(!players[0].cmd.buttons && !players[0].cmd.forwardmove);
+    advance(fire, PLAY);
+    CHECK(players[0].cmd.buttons == BT_ATTACK);
+    advance(0, PLAY);
+    CHECK(!players[0].cmd.buttons);
+}
+
+static void check_menu(void)
+{
+    CHECK(gameskill == sk_medium);
+    open_skills();
+    tap(BUTTON_BACK); /* down from Hurt Me Plenty */
+    select_skill(sk_hard);
+
+    open_skills();
+    tap(BUTTON_BACK); /* down from the previous selection */
+    tap(BUTTON_FIRE);
+    CHECK(menuactive);
+    tap(BUTTON_MENU); /* cancel Nightmare */
+    CHECK(!menuactive && gameskill == sk_hard);
+
+    open_skills();
+    tap(BUTTON_FIRE);
+    CHECK(menuactive);
+    select_skill(sk_nightmare);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 3);
@@ -287,7 +352,10 @@ int main(int argc, char **argv)
         else
             check_level(i, 1u << i);
     }
-    CHECK(game.restarts == BUTTON_COUNT + 4);
+    check_menu();
+    CHECK(game.restarts == BUTTON_COUNT + 6);
+    /* A fresh gameplay press must still survive a normal reload. */
+    check_level(BUTTON_FIRE, 1u << BUTTON_FIRE);
     printf("%u live commands, %u level loads, no dropped tics\n", game.tics,
            game.restarts);
     return 0;

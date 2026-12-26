@@ -23,12 +23,14 @@ struct console_game
     struct console_input input;
     uint32_t hz, tics, restarts;
     uint16_t delivered, changed;
+    bool menu_fire;
 };
 
 /* The provider discards old samples and takes one coherent snapshot. */
 struct input_sample console_resync(void);
 
-/* Start after the engine's initial frame. Set singletics before startup. */
+/* Zero-initialize once. Set singletics before engine startup, then call
+ * console_game_start after the initial frame. */
 void console_game_start(struct console_game *game, uint32_t hz);
 void console_advance(struct console_game *game, uint64_t now);
 int console_get_key(struct console_game *game, int *pressed,

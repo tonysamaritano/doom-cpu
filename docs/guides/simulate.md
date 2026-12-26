@@ -96,7 +96,9 @@ cmake --build --preset default --target doom-level-test
 ctest --test-dir build -R '^doom[.]console[.]levels$' --no-tests=error --output-on-failure
 ```
 
-The [logical bindings](../../firmware/examples/doomgeneric/console_game.c) restore held movement, fire and use when the game clears its keys on load. Pause, menu and automap require a fresh press. These tests provide key samples directly, before any assignment to board pins.
+The [logical bindings](../../firmware/examples/doomgeneric/console_game.c) restore held movement, fire and use when the game clears its keys on load. Pause, menu and automap require a fresh press. In menus, forward and back move the cursor, fire selects or confirms, and menu cancels. Hold fire through a menu restart and the player waits for a fresh press before shooting.
+
+The tests inject key samples directly. Board pins remain unassigned. Weapon selection is automatic until a manual control is assigned.
 
 Rendering targets download the v1.9 shareware IWAD and check its SHA-256. To use your own copy, configure with `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad`.
 

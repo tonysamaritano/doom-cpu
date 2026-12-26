@@ -4,6 +4,7 @@
 #include "doomkeys.h"
 #include "doomstat.h"
 #include "i_timer.h"
+#include "m_controls.h"
 
 enum behavior
 {
@@ -33,16 +34,20 @@ _Static_assert(sizeof(bindings) / sizeof(bindings[0]) == BUTTON_COUNT &&
 
 void console_game_start(struct console_game *game, uint32_t hz)
 {
+    /* The engine routes the same key to the menu before gameplay. */
+    key_menu_forward = key_menu_confirm = bindings[BUTTON_FIRE].key;
     struct input_sample start = console_resync();
     game->hz = hz;
     console_start(&game->input, tic_clock_start(start.at, hz, TICRATE),
                   start.held);
 
     /* G_DoLoadLevel clears gamekeydown. Replay movement and held actions.
-     * A held toggle must be released before it can trigger again. */
+     * A held toggle or menu selection must be released before reuse. */
     game->delivered = game->changed = 0;
+    game->menu_fire = game->menu_fire && (start.held & (1u << BUTTON_FIRE));
     for (unsigned i = 0; i < BUTTON_COUNT; ++i)
-        if (bindings[i].behavior == PRESS)
+        if (bindings[i].behavior == PRESS ||
+            (i == BUTTON_FIRE && game->menu_fire))
             game->delivered |= start.held & (1u << i);
 }
 
@@ -53,6 +58,8 @@ int console_get_key(struct console_game *game, int *pressed, unsigned char *key)
     int index = __builtin_ctz(game->changed);
     *key = bindings[index].key;
     *pressed = (game->delivered >> index) & 1;
+    if (index == BUTTON_FIRE)
+        game->menu_fire = *pressed && menuactive;
     game->changed &= game->changed - 1;
     return 1;
 }
