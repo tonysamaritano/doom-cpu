@@ -106,24 +106,32 @@ def marker_times(rows, pcs):
 def check_errors(image, symbols, command):
     regs = registers(image)
     full = bytes(i & 255 for i in range(regs["IRQ_UART_RX_DEPTH"]))
-    pcs = [symbols["fifo_release"]]
+    pcs = [symbols[key] for key in ("fifo_release", "reader_wait", "reader_done")]
     script = (
         f"{b'frame'.hex()} ff bad-stop\n{b'next'.hex()} a5\n"
         f"{b'fill'.hex()} {full.hex()}ee\n{b'next'.hex()} 5a\n"
+        f"{b'wait'.hex()} 00 bad-stop\n{b'wake'.hex()} 7e\n"
     )
-    accepted = b"\xa5" + full + b"\x5a"
-    trace = check_wire(image, command, pcs, script, accepted, b"framenextfillnext\nOK\n")
+    accepted = b"\xa5" + full + b"\x5a\x7e"
+    expected = b"framenextfillnextwaitwake\nOK\n"
+    trace = check_wire(image, command, pcs, script, accepted, expected)
     if trace is None:
         return
-    rows, pushes, pops, _ = trace
-    (release,) = marker_times(rows, pcs)
+    rows, pushes, pops, ends = trace
+    release, wait, done = marker_times(rows, pcs)
     period = 10 * regs["IRQ_UART_CLKS_PER_BIT"]
-    require(pushes[-2] + period < release < pops[1], "FIFO drained before overflow")
+    last = len(full)
+    require(pushes[last] + period < release < pops[1], "FIFO drained before overflow")
+    require(
+        pops[-2] < wait < ends[expected.index(b"wait")] < pushes[-1] < pops[-1] < done,
+        "Read did not span the framing error and recovery",
+    )
     # Only the deliberate overrun runs with RX masked. Start its service
     # budget at release, as in the scheduler backlog test.
     sweep.receive_gaps(regs, pushes[:1], pops[:1])
-    gap, _ = sweep.receive_gaps(regs, pushes[1:-1], pops[1:-1], release)
-    sweep.receive_gaps(regs, pushes[-1:], pops[-1:])
+    gap, _ = sweep.receive_gaps(regs, pushes[1 : last + 1], pops[1 : last + 1], release)
+    for i in range(last + 1, len(pushes)):
+        sweep.receive_gaps(regs, [pushes[i]], [pops[i]])
     print(f"RTL retained {len(full)} bytes through overflow, maximum service gap {gap}")
 
 
