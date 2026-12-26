@@ -202,7 +202,7 @@ add_custom_target(check-nuttx-reject)
 foreach(
     case
     IN
-    ITEMS resume request restore site word cause bounds sp load teardown
+    ITEMS resume request restore number site word cause bounds sp load teardown
 )
     nuttx_kernel_image(
         "reject-${case}"

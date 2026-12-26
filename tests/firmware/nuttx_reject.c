@@ -68,6 +68,23 @@ void reject_restore(void)
     rd32_switch(1);
 }
 
+// Reproduce the restore site with only the request number wrong.
+extern void wrong_number(void);
+__asm__(".text\n"
+        ".globl wrong_number\n"
+        "wrong_number:\n"
+        "la sp, __irq_top\n"
+        "li r3, 7\n"
+        "jal r1, rd32_switch\n"
+        ".long 0\n");
+
+void reject_number(void)
+{
+    reason = "Unexpected trap on IRQ stack";
+    published = false;
+    wrong_number();
+}
+
 void reject_load(void)
 {
     faulting_load(NULL);
