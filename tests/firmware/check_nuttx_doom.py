@@ -1,6 +1,8 @@
 """Launch the real TP1 game from NSH and quit through the input pins."""
 
+from hashlib import sha256
 from pathlib import Path
+from struct import Struct
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -10,6 +12,23 @@ from check_nuttx_serial import dialog, registers
 
 
 READY = b"ST_Init: Init status bar." + EOL
+# Last native frame before confirming Quit. The 49 masks for doom-level-test
+# --walk are 32 idle, 2 Menu, 4 idle, 2 Forward, 3 idle, 4 Fire, 2 idle.
+QUIT_PICTURE = "2c61637b7e610e8791239371added5d3bb122b015c0be873a7468fea59961c4e"
+
+
+def check_picture(snapshot, regs):
+    # RDSNAP1 stores PC and 32 registers before the SRAM window.
+    header = Struct("<8s132xII")
+    data = snapshot.read_bytes()
+    require(len(data) == header.size + regs["GRAPHICS_SIZE"], "Wrong graphics snapshot size")
+    require(
+        header.unpack_from(data) == (b"RDSNAP1\0", regs["GRAPHICS_BASE"], regs["GRAPHICS_SIZE"]),
+        "Expected a snapshot of graphics SRAM",
+    )
+    frame = data[header.size : header.size + 320 * 200]
+    digest = sha256(frame).hexdigest()
+    require(digest == QUIT_PICTURE, f"Wrong Quit picture {digest}")
 
 
 def check_game(image, objdump, wad, regs):
@@ -25,8 +44,9 @@ def check_game(image, objdump, wad, regs):
     require("system" not in symbols, "Desktop error dialogs must not invoke a shell")
 
 
-def quit_game(image, version, command, hz):
+def quit_game(image, version, command, regs):
     marker = terminal_marker(command)
+    hz = regs["IRQ_TIMER_HZ"]
     # Allow one second for the initial draw after the status bar starts.
     # Hold each press and release for three Doom tics. Escape, Up (wrap
     # to Quit), select, confirm. Both actions use the Fire button.
@@ -35,7 +55,8 @@ def quit_game(image, version, command, hz):
     edges = [f"{1 + hz + i * 3 * hz // 35} {mask}" for i, mask in enumerate(levels)]
     pins.write_text("\n".join(["initial 0", "after " + READY.hex(), *edges]) + "\n")
     index = command.index("--stop-on-line")
-    command[index:index] = ["--pins", pins]
+    snapshot = image.with_suffix(".snapshot")
+    command[index:index] = ["--pins", pins, "--snapshot", snapshot]
 
     turns = []
 
@@ -61,7 +82,8 @@ def quit_game(image, version, command, hz):
         )
 
     dialog(image, command, {}, turns, check, queued=PROMPT)
-    print("Verified E1M1 startup, menu Quit and NSH recovery")
+    check_picture(snapshot, regs)
+    print("Verified E1M1 startup, Quit picture and NSH recovery")
 
 
 if __name__ == "__main__":
@@ -69,4 +91,4 @@ if __name__ == "__main__":
     image = Path(path)
     regs = registers(image)
     check_game(image, objdump, Path(wad), regs)
-    quit_game(image, version, command, regs["IRQ_TIMER_HZ"])
+    quit_game(image, version, command, regs)

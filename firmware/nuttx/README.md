@@ -56,7 +56,7 @@ Run `sleep 30 &` to start a background task. If the shell prints `sh [2:100]`, t
 
 The [shell exit wrapper](apps/console_session.c) handles return, `exit` and termination by signal. If the task died waiting for space in the transmit ring, the [serial driver](boards/common/serial.c) resumes the transmitter and releases only that task's locks. Direct deletion of another task would bypass this wrapper. The shell uses signals and the game has no sibling threads.
 
-Build all NuttX code with the [port flags](arch/rd32i/src/cmake/platform.cmake). Plain `char` is unsigned throughout the OS and Apps so the release's readline can promote `0xff` to `int` without confusing it with EOF. The bare-metal compiler default remains signed.
+Build all NuttX code with the [port flags](arch/rd32i/src/cmake/platform.cmake). Plain `char` is unsigned throughout the OS and Apps so the release's readline can promote `0xff` to `int` without confusing it with EOF. The game and its native live reference use the same unsigned convention to keep byte handling consistent. The bare-metal compiler default remains signed.
 
 ### Game task
 
@@ -64,7 +64,7 @@ Build `nuttx-doom` for the headless console. The [image](../examples/doomgeneric
 
 At the prompt, run `doom` for E1M1. Use New Game to restart before quitting. Quit returns to the shell. Reload the image to launch again. Save games and LCD output are unavailable in this image.
 
-Run `cmake --build --preset default --target check-nuttx-doom` for the [interpreter test](../../tests/firmware/check_nuttx_doom.py). It checks the linked IWAD, rejects extra arguments, drives the menu through simulated control pins and verifies shell recovery. This test is separate from `check-nuttx` so kernel tests need no game data. See the [simulation results](../../docs/results/nuttx.md#headless-e1m1).
+Run `cmake --build --preset default --target check-nuttx-doom` for the [interpreter test](../../tests/firmware/check_nuttx_doom.py). It checks the linked IWAD, rejects extra arguments, drives the menu through simulated control pins and verifies shell recovery. The final graphics SRAM snapshot must match the native Quit prompt. This test is separate from `check-nuttx` so kernel tests need no game data. See the [simulation results](../../docs/results/nuttx.md#headless-e1m1).
 
 Run `check-nuttx-game-config` to build the shell libraries with controls and check the resolved settings. The [game fragment](boards/arty-a7-100t/configs/boot/game.config) adds NuttX math support for `fabs` and FILE streams for standard I/O. It keeps the small shell's [floating-point parser settings](../../docs/guides/extend.md#change-the-compiler). This target needs no game data.
 
