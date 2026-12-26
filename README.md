@@ -55,6 +55,7 @@ Run each with `cmake --build --preset default --target <name>`. None needs a boa
 | `check-doom-index[-<profile>]` | Indexed game regression for a [local SRAM profile](docs/guides/simulate.md#doom) | Both submodules and the game inputs |
 | `check-arty-a7[-<image>]` | Bring-up checks for a selected image | LLVM and board tools for that image |
 | `check-rd32-interpreter`, `check-firmware`, `check-rtl-firmware` | Focused interpreter or firmware runs | LLVM for firmware |
+| `check-nuttx` | Verify the [NuttX inputs](firmware/nuttx/Inputs.cmake) and test Kconfig offline | Opt-in download on first use |
 | `check-arty-ci` | Board logic, memory checks, reset, boot and LCD bars | LLVM and pinned DDR sources |
 | `check-arty-demo1-firmware`, `check-doom-index-rd32imd-tp1` | All DEMO1 frames on the interpreter or 40 indexed frames on RTL | Both submodules and the game inputs |
 

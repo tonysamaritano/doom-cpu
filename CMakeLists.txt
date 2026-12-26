@@ -136,6 +136,7 @@ if(BUILD_TESTING)
     include(tests/cmake/SocProfileCases.cmake)
 endif()
 include(firmware/Images.cmake)
+add_subdirectory(firmware/nuttx)
 
 include(cmake/flows/Xc7.cmake)
 doom_cpu_add_simulation(arty-a7-lights-sim DESIGN arty_a7_lights CONFIG default)

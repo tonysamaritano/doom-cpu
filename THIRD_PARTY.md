@@ -15,6 +15,10 @@ The [engine patches](firmware/examples/doomgeneric/patches/) modify GPL-covered 
 
 The Doom v1.9 shareware IWAD is separate game data. The [build step](firmware/examples/doomgeneric/PrepareWad.cmake) verifies a local copy or downloads it when a Doom target needs it. The game data and Doom branding are outside this project's MIT grant. The firmware ROMs and ELFs embed the IWAD. Keep them out of source contributions and release archives.
 
+## Console dependencies
+
+The optional [console inputs](firmware/nuttx/Inputs.cmake) include [Apache NuttX and Apps](https://nuttx.apache.org/download/). Each release archive carries its own LICENSE and NOTICE. The configuration tools run directly from the [Kconfiglib](https://github.com/ulfalizer/Kconfiglib) wheel under the ISC license.
+
 ## Toolchain and physical design
 
 - The [Arty flow](docs/architecture/arty-a7.md) downloads a [pinned openXC7 distribution](cmake/OpenXC7.cmake). The [distribution scripts](https://github.com/openXC7/distribution#license) use GPL-3.0. The package components retain their individual licenses, including [nextpnr](https://github.com/openXC7/nextpnr), [Project X-Ray](https://github.com/openXC7/prjxray), its [device database](https://github.com/openXC7/prjxray-db) and [FASM](https://github.com/openXC7/fasm). The board pin assignments follow [Digilent’s Arty A7-100 master XDC](https://github.com/Digilent/digilent-xdc/blob/master/Arty-A7-100-Master.xdc).
