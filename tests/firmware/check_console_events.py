@@ -37,19 +37,36 @@ def check(simulator, image):
         )
         return result.stdout, result.stderr
 
+    def reject(message, *options):
+        try:
+            run("--events", trace, *options)
+        except subprocess.CalledProcessError as error:
+            require(message in error.stderr, f"Unexpected failure: {error.stderr!r}")
+        else:
+            raise ValueError(f"Expected rejection of {options!r}")
+
     baseline = run()
     trace.write_text("Missing trace\n")
-    try:
-        run("--events", trace, f"{entry:x},{entry + 1:x}")
-    except subprocess.CalledProcessError as error:
-        require(b"Invalid event path or PC list" in error.stderr, "Unexpected failure")
-    else:
-        raise ValueError("Unaligned PC accepted")
+    invalid = b"Invalid event path or PC list"
+    reject(invalid, f"{entry:x},{entry + 1:x}")
+    reject(invalid, f"{entry:x}", "--frame-pc", f"{entry + 4:x}")
+    reject(invalid, f"{entry:x}", "--frame-pc", f"{entry:x},0")
     require(trace.read_text() == "Missing trace\n", "Invalid arguments replaced the trace")
-    watched = run("--events", trace, f"{entry:x},{entry + 4:x}")
+    reject(b"Frame PC never retired", "fffffffc", "--frame-pc", "fffffffc")
+    pcs = f"{entry:x},{entry + 4:x}"
+    require(run("--events", trace, pcs) == baseline, "Events changed the run")
+    with trace.open() as source:
+        ordinary = list(csv.DictReader(source))
+    watched = run("--events", trace, pcs, "--frame-pc", f"{entry:x}")
     require(watched == baseline, "Observation changed UART or final simulator counters")
     with trace.open() as source:
         rows = list(csv.DictReader(source))
+    require([r for r in rows if r["event"] != "frame"] == ordinary, "Frames changed other events")
+    # The timer guest starts with 320 x 200 zero bytes. Hash little-endian words.
+    digest = 2166136261 * pow(16777619, 320 * 200 // 4, 2**32) % 2**32
+    [retirement] = [r for r in rows if r["event"] == "retire" and int(r["pc"]) == entry]
+    [frame] = [r for r in rows if r["event"] == "frame"]
+    require(frame == dict(retirement, event="frame", value=str(digest)), "Wrong frame sample")
     counts = [int(row["count"]) for row in rows]
     require(counts == sorted(counts), "Timer samples out of order")
 

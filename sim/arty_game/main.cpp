@@ -55,6 +55,14 @@ uint32_t frame_digest(const Soc &soc)
     return hash;
 }
 
+uint32_t completed_frame_digest(const Soc &soc)
+{
+    const auto [setup, pixel] = tp1_activity(soc);
+    if (setup || pixel)
+        throw std::runtime_error("TP1 busy at frame retirement");
+    return frame_digest(soc);
+}
+
 // A calibrated controller port with an 11-edge latency and occasional
 // backpressure. Both reads and masked writes retire in acceptance order.
 class Ddr
@@ -247,7 +255,8 @@ class Board
                 observer->sample_cpu(soc, cycles);
             if constexpr (ConsoleEvents::available)
                 if ((rising & cpu) && events)
-                    events->sample(soc, retired, ddr.reads, ddr.writes, draws);
+                    events->sample(soc, retired, ddr.reads, ddr.writes, draws,
+                                   completed_frame_digest);
             if ((rising & cpu) && soc.retire_valid)
             {
                 ++retired;
@@ -1092,6 +1101,7 @@ int main(int argc, char **argv)
          (argc == 6 || (argc >= 3 && std::string_view(argv[2]) == "--pins")));
     bool preload = false;
     int event_arg = 0;
+    const char *frame_pc = nullptr;
     if (console)
     {
         int i = rom_only ? 2 : 3;
@@ -1122,11 +1132,16 @@ int main(int argc, char **argv)
             dialog_file = argv[i + 1];
             i += 2;
         }
-        if (!rom_only && ConsoleEvents::available && i + 3 == stop &&
+        if (!rom_only && ConsoleEvents::available && i + 3 <= stop &&
             std::string_view(argv[i]) == "--events")
         {
             event_arg = i;
             i += 3;
+            if (i + 2 == stop && std::string_view(argv[i]) == "--frame-pc")
+            {
+                frame_pc = argv[i + 1];
+                i += 2;
+            }
         }
         std::string_view count(argv[argc - 1]);
         const auto end = count.data() + count.size();
@@ -1145,8 +1160,9 @@ int main(int argc, char **argv)
                 "--cycles N\n",
                 argv[0],
                 ConsoleEvents::available ? "[--preload] [--pins FILE] " : "",
-                ConsoleEvents::available ? " [--events FILE HEX_PC[,HEX_PC...]]"
-                                         : "");
+                ConsoleEvents::available
+                    ? " [--events FILE HEX_PC[,HEX_PC...] [--frame-pc HEX_PC]]"
+                    : "");
             return 1;
         }
     }
@@ -1280,7 +1296,8 @@ int main(int argc, char **argv)
             return 1;
         }
         ConsoleEvents events;
-        if (event_arg && !events.open(argv[event_arg + 1], argv[event_arg + 2]))
+        if (event_arg &&
+            !events.open(argv[event_arg + 1], argv[event_arg + 2], frame_pc))
         {
             std::fprintf(stderr, "Invalid event path or PC list\n");
             return 1;
@@ -1289,15 +1306,12 @@ int main(int argc, char **argv)
         {
             board.console(image, argv[argc - 3], prompt, burst,
                           event_arg ? &events : nullptr, dialog, preload);
+            if (event_arg)
+                events.close();
         }
-        catch (const std::overflow_error &e)
+        catch (const std::runtime_error &e)
         {
             std::fprintf(stderr, "%s\n", e.what());
-            return 1;
-        }
-        if (event_arg && !events.close())
-        {
-            std::fprintf(stderr, "Could not save console events\n");
             return 1;
         }
     }

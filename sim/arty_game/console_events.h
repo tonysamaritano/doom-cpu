@@ -4,6 +4,8 @@
 #include <charconv>
 #include <cstdint>
 #include <fstream>
+#include <optional>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -12,9 +14,21 @@ class ConsoleEvents
 {
     std::ofstream out;
     std::vector<uint32_t> watch;
+    std::optional<uint32_t> frame_pc;
+    bool sampled_frame = false;
     bool handler = false, resuming = false, uart = false;
     unsigned stop_samples = 0;
     uint8_t tx_byte = 0;
+
+    static std::optional<uint32_t> address(std::string_view field)
+    {
+        const auto end = field.data() + field.size();
+        uint32_t pc;
+        auto result = std::from_chars(field.data(), end, pc, 16);
+        if (result.ec != std::errc{} || result.ptr != end || (pc & 3))
+            return std::nullopt;
+        return pc;
+    }
 
     bool watched(uint32_t pc) const
     {
@@ -28,21 +42,24 @@ class ConsoleEvents
     static constexpr bool available = false;
 #endif
 
-    bool open(const char *path, std::string_view pcs)
+    bool open(const char *path, std::string_view pcs, const char *frame)
     {
         for (;;)
         {
             const auto comma = pcs.find(',');
-            const auto field = pcs.substr(0, comma);
-            const auto end = field.data() + field.size();
-            uint32_t pc;
-            auto result = std::from_chars(field.data(), end, pc, 16);
-            if (result.ec != std::errc{} || result.ptr != end || (pc & 3))
+            const auto pc = address(pcs.substr(0, comma));
+            if (!pc)
                 return false;
-            watch.push_back(pc);
+            watch.push_back(*pc);
             if (comma == pcs.npos)
                 break;
             pcs.remove_prefix(comma + 1);
+        }
+        if (frame)
+        {
+            frame_pc = address(frame);
+            if (!frame_pc || !watched(*frame_pc))
+                return false;
         }
         out.open(path);
         out << "count,event,pc,value,deadline,retired,"
@@ -50,10 +67,13 @@ class ConsoleEvents
         return bool(out);
     }
 
-    bool close()
+    void close()
     {
         out.close();
-        return bool(out);
+        if (!out)
+            throw std::runtime_error("Could not save console events");
+        if (frame_pc && !sampled_frame)
+            throw std::runtime_error("Frame PC never retired");
     }
 
     void start_dialog()
@@ -75,7 +95,8 @@ class ConsoleEvents
     // Only the console models instantiate the timer.
     template <class Model>
     void sample(const Model &soc, uint64_t retired, uint64_t reads,
-                uint64_t writes, uint64_t draws)
+                uint64_t writes, uint64_t draws,
+                uint32_t (*snapshot)(const Model &))
     {
         const auto &root = *soc.rootp;
 #define SOC(net) root.arty_game_soc__DOT__##net
@@ -140,7 +161,14 @@ class ConsoleEvents
                 resuming = false;
             }
             if (watched(soc.retire_pc))
+            {
                 record("retire", soc.retire_pc);
+                if (frame_pc == soc.retire_pc)
+                {
+                    record("frame", soc.retire_pc, snapshot(soc));
+                    sampled_frame = true;
+                }
+            }
         }
 #undef TIMER
 #undef CORE

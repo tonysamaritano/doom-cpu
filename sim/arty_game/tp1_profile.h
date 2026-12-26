@@ -8,6 +8,20 @@
 #include <stdexcept>
 #include <vector>
 
+struct Tp1Activity
+{
+    bool setup, pixel;
+};
+
+inline Tp1Activity tp1_activity(const Varty_game_soc &soc)
+{
+#define TP1(net)                                                               \
+    soc.rootp->arty_game_soc__DOT__video__DOT__with_tp1__DOT__tp1__DOT__##net
+    return {bool(TP1(setup_busy)),
+            TP1(pixels__DOT__active) || TP1(pixels__DOT__queue_level) != 0};
+#undef TP1
+}
+
 // Passive observer of the Verilated Arty graphics domain. Capture the
 // accepted operation before each rising edge, even on coincident clocks.
 class Tp1Profile
@@ -89,8 +103,7 @@ class Tp1Profile
 #define TP1(net) VIDEO(with_tp1__DOT__tp1__DOT__##net)
 #define PIXEL(net) TP1(pixels__DOT__##net)
         auto &m = current;
-        const bool setup = TP1(setup_busy);
-        const bool pixel = PIXEL(active) || PIXEL(queue_level) != 0;
+        const auto [setup, pixel] = tp1_activity(soc);
         if (first_poll && PIXEL(active))
             ++(PIXEL(column) ? columns : spans);
         ++m.gfx;
