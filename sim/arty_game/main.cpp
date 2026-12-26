@@ -2,6 +2,7 @@
 #include "Varty_game_soc___024root.h"
 #include "console_events.h"
 #include "pico_lcd.h"
+#include "pin_script.h"
 #include "rom_image.h"
 #include "tp1_profile.h"
 #include "uart_dialog.h"
@@ -15,7 +16,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <numeric>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -167,6 +170,7 @@ class Board
     const std::vector<unsigned> edges = clock_schedule();
     Tp1Profile *observer = nullptr;
     ConsoleEvents *events = nullptr;
+    PinScript *pins;
     size_t index = 0;
     uint64_t cycles = 0, retired = 0, draws = 0;
     const uint64_t cycle_limit;
@@ -243,10 +247,29 @@ class Board
                 ++retired;
                 last_pc = soc.retire_pc;
             }
+#ifdef CACHED_CONSOLE
+            const bool drive = pins && (rising & cpu);
+            uint64_t count = 0;
+            if (drive)
+            {
+                count = soc.rootp->arty_game_soc__DOT__interrupts__DOT__count;
+                soc.buttons = pins->advance(cycles + 1);
+            }
+#endif
             soc.clk = (rising & cpu) != 0;
             soc.gfx_clk = (rising & graphics) != 0;
             soc.mem_clk = (rising & memory) != 0;
             soc.eval();
+#ifdef CACHED_CONSOLE
+            // The registered reply immediately after this edge belongs to
+            // the request accepted on it. COUNT was sampled before the edge.
+            if (drive &&
+                soc.rootp->arty_game_soc__DOT__controls__DOT__rsp_valid &&
+                !soc.rootp->arty_game_soc__DOT__controls__DOT__fault)
+                pins->record_read(
+                    cycles, count,
+                    soc.rootp->arty_game_soc__DOT__controls__DOT__rsp_data);
+#endif
             if (simulate_lcd && (rising & cpu))
             {
                 if (const char *error =
@@ -365,11 +388,14 @@ class Board
         return word;
     }
 
-    void expect(std::string_view text, uint64_t timeout = 2'000'000)
+    void expect(std::string_view text, uint64_t timeout = 2'000'000,
+                PinScript *guest = nullptr)
     {
         for (unsigned char expected : text)
         {
             auto actual = receive(timeout);
+            if (guest)
+                guest->consume(cycles, actual);
             if (actual != expected)
             {
                 std::fprintf(stderr, "Expected UART 0x%02x, got 0x%02x\n",
@@ -409,6 +435,8 @@ class Board
         soc.eval();
         run(24);
         soc.reset = soc.gfx_reset = soc.mem_reset = 0;
+        if (pins)
+            pins->reset(cycles);
     }
 
     void expect_boot()
@@ -445,12 +473,12 @@ class Board
   public:
     Ddr ddr;
 
-    explicit Board(Soc &model, uint64_t limit = UINT64_MAX)
-        : soc(model), cycle_limit(limit)
+    explicit Board(Soc &model, uint64_t limit, PinScript *script)
+        : soc(model), pins(script), cycle_limit(limit)
     {
         soc.clk = soc.gfx_clk = soc.mem_clk = 0;
 #ifdef CACHED_CONSOLE
-        soc.buttons = 0;
+        soc.buttons = pins ? pins->advance(0) : 0;
 #endif
         reset();
     }
@@ -481,8 +509,8 @@ class Board
         {
             // A console may initialize the panel before accepting input.
             // Only the first prompt byte gets the remaining cycle budget.
-            expect(prompt, cycle_limit - cycles);
-            expect("\n");
+            expect(prompt, cycle_limit - cycles, pins);
+            expect("\n", 2'000'000, pins);
             for (unsigned char byte : burst)
                 send(byte);
         }
@@ -490,6 +518,8 @@ class Board
         for (;;)
         {
             const auto byte = receive(UINT64_MAX);
+            if (pins)
+                pins->consume(cycles, byte);
             if (events)
                 events->stop_bit(byte, bit - bit / 2);
             if (std::putchar(byte) == EOF ||
@@ -516,6 +546,8 @@ class Board
         }
         if (!dialog.done() || !outgoing.bytes.empty())
             fail("Incomplete UART dialog");
+        if (pins && !pins->done())
+            fail("Incomplete pin script");
         if (!image.empty() && !soc.executing)
             fail("Guest did not execute from DDR");
         events = nullptr;
@@ -1041,38 +1073,60 @@ int main(int argc, char **argv)
     const bool console =
         RESET_PC == 0 && argc >= 2 && std::string_view(argv[1]) == "--console";
     std::string_view prompt, burst;
-    const bool scripted =
-        console && argc >= 9 && std::string_view(argv[3]) == "--dialog";
-    const int event_arg = scripted ? 5 : 3;
-    const bool trace_console = console && ConsoleEvents::available &&
-                               argc == event_arg + 7 &&
-                               std::string_view(argv[event_arg]) == "--events";
+    const char *pin_file = nullptr, *dialog_file = nullptr;
+    const bool rom_only =
+        data_port ||
+        (console &&
+         (argc == 6 || (argc >= 3 && std::string_view(argv[2]) == "--pins")));
+    int event_arg = 0;
     if (console)
     {
-        if (argc == 10 && std::string_view(argv[3]) == "--exchange")
+        int i = rom_only ? 2 : 3;
+        const int stop = argc - 4;
+        if (ConsoleEvents::available && i + 2 <= stop &&
+            std::string_view(argv[i]) == "--pins" && *argv[i + 1])
         {
-            prompt = argv[4];
-            burst = argv[5];
+            pin_file = argv[i + 1];
+            i += 2;
+        }
+        if (!rom_only && i + 3 == stop &&
+            std::string_view(argv[i]) == "--exchange" && *argv[i + 1] &&
+            *argv[i + 2])
+        {
+            prompt = argv[i + 1];
+            burst = argv[i + 2];
+            i += 3;
+        }
+        if (!rom_only && i + 2 <= stop &&
+            std::string_view(argv[i]) == "--dialog")
+        {
+            dialog_file = argv[i + 1];
+            i += 2;
+        }
+        if (!rom_only && ConsoleEvents::available && i + 3 == stop &&
+            std::string_view(argv[i]) == "--events")
+        {
+            event_arg = i;
+            i += 3;
         }
         std::string_view count(argv[argc - 1]);
         const auto end = count.data() + count.size();
         const auto parsed = std::from_chars(count.data(), end, limit);
-        if ((argc != 6 && argc != 7 && !trace_console &&
-             !(scripted && argc == 9) && (prompt.empty() || burst.empty())) ||
+        if (i != stop ||
             prompt.find_first_of("\r\n") != std::string_view::npos ||
             std::string_view(argv[argc - 4]) != "--stop-on-line" ||
             !UartStopLine::valid(argv[argc - 3]) ||
             std::string_view(argv[argc - 2]) != "--cycles" ||
             parsed.ec != std::errc{} || parsed.ptr != end || !limit)
         {
-            std::fprintf(stderr,
-                         "Usage: %s --console [image.bin [--exchange PROMPT "
-                         "BYTES | [--dialog FILE]%s]] --stop-on-line LINE "
-                         "--cycles N\n",
-                         argv[0],
-                         ConsoleEvents::available
-                             ? " [--events FILE HEX_PC[,HEX_PC...]]"
-                             : "");
+            std::fprintf(
+                stderr,
+                "Usage: %s --console [image.bin] %s[--exchange PROMPT "
+                "BYTES | [--dialog FILE]%s] --stop-on-line LINE "
+                "--cycles N\n",
+                argv[0], ConsoleEvents::available ? "[--pins FILE] " : "",
+                ConsoleEvents::available ? " [--events FILE HEX_PC[,HEX_PC...]]"
+                                         : "");
             return 1;
         }
     }
@@ -1149,7 +1203,6 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    const bool rom_only = data_port || (console && argc == 6);
     auto image = rom_only ? Image{} : load_rom(argv[2], IMAGE_SIZE);
     if ((!rom_only && image.empty()) || !std::ifstream("boot.mem"))
     {
@@ -1181,25 +1234,48 @@ int main(int argc, char **argv)
     VerilatedContext context;
     context.threads(1);
     Soc soc(&context);
-    Board board(soc, limit);
+    std::optional<PinScript> pins;
+#ifdef CACHED_CONSOLE
+    if (pin_file)
+    {
+        std::ifstream input(pin_file);
+        try
+        {
+            pins.emplace(input, INPUTS_BITS, std::cerr);
+        }
+        catch (const std::invalid_argument &e)
+        {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 1;
+        }
+    }
+#endif
+    Board board(soc, limit, pins ? &*pins : nullptr);
     if (console)
     {
         UartDialog dialog;
-        if (scripted && !dialog.open(argv[4], true))
+        if (dialog_file && !dialog.open(dialog_file, true))
         {
             std::fputs("Invalid UART dialog\n", stderr);
             return 1;
         }
         ConsoleEvents events;
-        if (trace_console &&
-            !events.open(argv[event_arg + 1], argv[event_arg + 2]))
+        if (event_arg && !events.open(argv[event_arg + 1], argv[event_arg + 2]))
         {
             std::fprintf(stderr, "Invalid event path or PC list\n");
             return 1;
         }
-        board.console(image, argv[argc - 3], prompt, burst,
-                      trace_console ? &events : nullptr, dialog);
-        if (trace_console && !events.close())
+        try
+        {
+            board.console(image, argv[argc - 3], prompt, burst,
+                          event_arg ? &events : nullptr, dialog);
+        }
+        catch (const std::overflow_error &e)
+        {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 1;
+        }
+        if (event_arg && !events.close())
         {
             std::fprintf(stderr, "Could not save console events\n");
             return 1;

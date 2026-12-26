@@ -173,14 +173,16 @@ doom_cpu_add_firmware_image(
     SOURCES arty_console_batch.S
     ASM_INCLUDES report_ok.inc
 )
-doom_cpu_add_firmware_image(
-    arty-console-dialog
-    PROFILE rd32imd-console
-    STARTUP OWN
-    CONSOLE UART_TX
-    SOURCES arty_console_dialog.S
-    ASM_INCLUDES report_ok.inc
-)
+foreach(device IN ITEMS dialog pins)
+    doom_cpu_add_firmware_image(
+        arty-console-${device}
+        PROFILE rd32imd-console
+        STARTUP OWN
+        CONSOLE UART_TX
+        SOURCES arty_console_${device}.S
+        ASM_INCLUDES report_ok.inc
+    )
+endforeach()
 doom_cpu_add_firmware_image(
     arty-console-load
     PROFILE rd32imd-console-lcd

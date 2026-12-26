@@ -26,7 +26,7 @@ Run the [timer guest](../../tests/firmware/arty_console_timer.S) and [switch swe
 ```sh
 cmake --build --preset default --target rd32-interpreter arty-console-sim arty-console-lcd-sim \
   arty-console-shallow-lcd-sim arty-console-timer arty-console-switch arty-console-uart \
-  arty-console-batch arty-console-dialog arty-console-load arty-console-inputs
+  arty-console-batch arty-console-dialog arty-console-load arty-console-inputs arty-console-pins
 ctest --preset default -R '^arty_console(_lcd|_functional)?\.' --no-tests=error
 ```
 
@@ -66,7 +66,7 @@ Put `--dialog FILE` before `--events` to include both UART directions after load
 
 ### Pin scripts
 
-The [script reader](../../sim/common/pin_script.h) takes an initial nine-bit mask followed by optional sections. Use one space between fields. Each `after` waits for fresh guest UART bytes in hex. Follow it with one or more positive, increasing CPU clock offsets and replacement masks, both decimal. This example presses bits 0 and 2 together after `PLAY\r\n`, then releases them.
+Add `--pins FILE` before `--dialog`, `--exchange`, `--events` or `--stop-on-line` on a console run. Without a script, all controls stay released. The [script reader](../../sim/common/pin_script.h) takes an initial nine-bit mask followed by optional sections. Use one space between fields. Each `after` waits for fresh guest UART bytes in hex. Follow it with one or more positive, increasing CPU clock offsets and replacement masks, both decimal. This example presses bits 0 and 2 together after `PLAY\r\n`, then releases them.
 
 ```text
 initial 0
@@ -77,7 +77,9 @@ after 504c41590d0a
 
 If the last byte arrives at COUNT `o`, offset `n` drives the edge after COUNT `o + n - 1`. The first read that can see it has COUNT `o + n + 1`. A section ignores bytes until the preceding section finishes. Reset discards a partial match and clears the synchronizer. External time, scheduled changes and held levels continue.
 
-Keep changes outside level loads. End a section with the press that starts the load and release it first in the next section, after the new prompt. Run the [host checks](../../tests/software/pin_script.cpp) with `pin-script-test` and CTest `input_levels.script`.
+Keep changes outside level loads. End a section with the press that starts the load and release it first in the next section, after the new prompt. The success line must arrive after every change.
+
+On stderr, `pins epoch` records the external clock at reset release, `pins origin` the clock and section number, and `pins edge` the drive edge and mask. Edge zero gives the initial mask. Each `pins read` gives the external clock and COUNT just before acceptance, then the returned word. The [pin test](../../tests/firmware/check_console_pins.py) checks these against the script and [guest echo](../../tests/firmware/arty_console_pins.S). Run the [host checks](../../tests/software/pin_script.cpp) with `pin-script-test` and CTest `input_levels.script`.
 
 A `reset` row records the first reset edge. Its `value` is the TX FIFO occupancy just before reset clears it. Split the trace there before computing intervals because the timer restarts. The trace excludes UART traffic during each upload.
 

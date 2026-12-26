@@ -160,6 +160,11 @@ class Bus
     std::function<void(uint8_t)> uart_output;
     // Raw input levels at a CPU edge, numbered from one after reset.
     std::function<uint32_t(uint64_t)> input_pins;
+    std::function<void(uint64_t, uint32_t)> input_read;
+    uint64_t device_time() const
+    {
+        return now;
+    }
 
   private:
     enum class SerialAccess

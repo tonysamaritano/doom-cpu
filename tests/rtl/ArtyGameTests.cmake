@@ -85,24 +85,29 @@ block()
     add_console_guest(uart 1000000 3000000 --exchange RX "@${payload}!#")
     string(REPEAT "a" ${CACHED_CONSOLE_RX_TRIGGER} batch)
     add_console_guest(batch 1000000 3000000 --exchange RX "${batch}b")
-    get_target_property(dialog_image arty-console-dialog DOOM_CPU_FIRMWARE_ROM)
     foreach(engine IN ITEMS functional console console-lcd)
         if(engine STREQUAL "functional")
-            set(dialog_sim "$<TARGET_FILE:rd32-interpreter>")
+            set(runner "$<TARGET_FILE:rd32-interpreter>")
             set(suite "arty_console_functional")
         else()
-            set(dialog_sim "${sim_dir}/arty-${engine}-sim/app/arty_game_sim")
+            set(runner "${sim_dir}/arty-${engine}-sim/app/arty_game_sim")
             string(REPLACE "-" "_" suite "arty_${engine}")
         endif()
-        add_test(
-            NAME ${suite}.dialog
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_console_dialog.py" "${engine}"
-                "${dialog_sim}" "${dialog_image}"
-            WORKING_DIRECTORY "${rom_dir}"
-        )
-        set_tests_properties(${suite}.dialog PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 60)
+        foreach(case IN ITEMS dialog pins)
+            get_target_property(image arty-console-${case} DOOM_CPU_FIRMWARE_ROM)
+            add_test(
+                NAME ${suite}.${case}
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_console_${case}.py" "${engine}"
+                    "${runner}" "${image}"
+                WORKING_DIRECTORY "${rom_dir}"
+            )
+            set_tests_properties(
+                ${suite}.${case}
+                PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 60
+            )
+        endforeach()
     endforeach()
     get_target_property(load_guest arty-console-load DOOM_CPU_FIRMWARE_ROM)
     foreach(workload IN ITEMS idle shallow busy)
@@ -135,6 +140,7 @@ block()
         arty-console-uart
         arty-console-batch
         arty-console-dialog
+        arty-console-pins
         arty-console-load
     )
     add_dependencies(rtl-firmware-test-inputs ${console_inputs})

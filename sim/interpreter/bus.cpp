@@ -38,7 +38,11 @@ std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
         // COUNT is the number of completed edges. A read at COUNT c
         // accepts on edge c + 1 and sees the pins from edge c - 1.
         constexpr uint32_t mask = UINT32_MAX >> (32 - INPUTS_BITS);
-        return now > 1 && input_pins ? input_pins(now - 1) & mask : 0u;
+        const auto value =
+            now > 1 && input_pins ? input_pins(now - 1) & mask : 0u;
+        if (input_read)
+            input_read(now, value);
+        return value;
     }
     if (profile.timer.contains(address))
     {

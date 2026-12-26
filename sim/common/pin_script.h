@@ -90,9 +90,15 @@ class PinScript
         trace << "pins edge 0 " << changes.front().mask << '\n';
     }
 
-    void reset()
+    void reset(uint64_t clock)
     {
         marker.reset();
+        trace << "pins epoch " << clock << '\n';
+    }
+
+    void record_read(uint64_t clock, uint64_t count, uint32_t value) const
+    {
+        trace << "pins read " << clock << ' ' << count << ' ' << value << '\n';
     }
 
     // Drive the RTL on each edge. The interpreter can skip intervening clocks.

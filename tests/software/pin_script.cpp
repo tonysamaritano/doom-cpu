@@ -62,7 +62,7 @@ void sections()
     pins.consume(3, 'a');
     pins.consume(4, 'b');
     check(pins.advance(4) == 4 && pins.advance(5) == 3, "First drive edge");
-    pins.reset();
+    pins.reset(5);
     check(pins.advance(6) == 4, "Reset lost scheduled release");
     pins.consume(7, 'a');
     pins.consume(8, 'a');
@@ -73,22 +73,38 @@ void sections()
     check(pins.advance(15) == 0 && !pins.done(), "Reused early prompt bytes");
     pins.consume(16, 'a');
     pins.consume(17, 'a');
-    pins.reset();
+    pins.reset(17);
     pins.consume(18, 'b');
     check(pins.advance(19) == 0, "Spliced prompt across reset");
     pins.consume(20, 'a');
     pins.consume(21, 'a');
     pins.consume(22, 'b');
-    pins.reset();
+    pins.reset(22);
     check(pins.advance(23) == 256 && !pins.done(), "Reset rewound a section");
     pins.consume(24, 0);
     pins.consume(25, 255);
     check(pins.advance(26) == 256 && !pins.done(), "Ignored pending change");
     check(pins.advance(27) == 0 && pins.done(), "Missed final release");
     check(trace.str() == "pins edge 0 4\npins origin 4 1\npins edge 5 3\n"
-                         "pins edge 6 4\npins edge 14 0\npins origin 22 2\n"
+                         "pins epoch 5\npins edge 6 4\npins edge 14 0\n"
+                         "pins epoch 17\npins origin 22 2\npins epoch 22\n"
                          "pins edge 23 256\npins origin 25 3\npins edge 27 0\n",
           "Wrong origin or change trace");
+}
+
+void fresh_bytes()
+{
+    std::istringstream input("initial 0\nafter 6161\n4 1\nafter 6161\n1 2\n");
+    std::ostringstream trace;
+    PinScript pins(input, 9, trace);
+    pins.consume(1, 'a');
+    pins.consume(2, 'a');
+    // No intervening calls to advance. Accept the first fresh byte on the
+    // last drive edge, discarding both bytes of the previous match.
+    pins.consume(6, 'a');
+    check(pins.advance(7) == 1 && !pins.done(), "Reused a matched byte");
+    pins.consume(8, 'a');
+    check(pins.advance(9) == 2 && pins.done(), "Lost byte on final edge");
 }
 
 void stalls()
@@ -142,6 +158,7 @@ int main()
 {
     syntax();
     sections();
+    fresh_bytes();
     stalls();
     overflow();
 }
