@@ -409,6 +409,15 @@ nuttx_boot_test(
 )
 nuttx_boot_test(boot-critical boot_continue test_critical APPLICATION boot-critical STEPS 8000000)
 nuttx_boot_test(
+    boot-game-clock
+    boot_continue
+    test_game_clock
+    APPLICATION
+    boot-game-clock
+    STEPS 24000000
+    CYCLES 180000000
+)
+nuttx_boot_test(
     boot-irq-race
     boot_continue
     test_irq_race
