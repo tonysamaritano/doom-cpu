@@ -1,10 +1,11 @@
 // Full-duplex 8N1. req_word selects DATA (0) or STATUS (1) after chip select.
 // CLKS_PER_BIT is the rounded clock/baud ratio, at least four clocks.
 module uart
-    #(parameter integer CLKS_PER_BIT = 16, RX_DEPTH = 1, RX_TRIGGER = 1)
+    #(parameter integer CLKS_PER_BIT = 16, RX_DEPTH = 1, RX_TRIGGER = 1,
+                        TX_DEPTH = 1, TX_TRIGGER = 0)
     (input wire clk, reset, rx,
      output wire tx,
-     output wire rx_available, rx_irq, tx_ready, rx_error,
+     output wire rx_available, rx_irq, tx_ready, tx_irq, rx_error,
      input wire req_valid, req_write, req_word,
      input wire [3 : 0] req_mask,
      input wire [31 : 0] req_data,
@@ -15,9 +16,11 @@ module uart
                        HALF_COUNT = CLKS_PER_BIT / 2 - 1;
     localparam [COUNT_BITS - 1 : 0] BIT_DELAY = FULL_COUNT[COUNT_BITS - 1 : 0];
     localparam [COUNT_BITS - 1 : 0] HALF_DELAY = HALF_COUNT[COUNT_BITS - 1 : 0];
-    reg pending, tx_full, overrun, framing;
-    reg [7 : 0] tx_byte;
-    wire [7 : 0] rx_byte;
+    reg pending, overrun, framing;
+    wire [7 : 0] tx_byte, rx_byte;
+    localparam integer TX_BITS = $clog2(TX_DEPTH + 1);
+    wire [TX_BITS - 1 : 0] tx_level;
+    wire tx_full = tx_level == TX_DEPTH[TX_BITS - 1 : 0];
     // The byte-wide data and status registers ignore the other bus lanes.
     wire [26 : 0] unused_upper_lanes = {req_mask[3 : 1], req_data[31 : 8]};
     wire tx_write = req_write && !req_word && req_mask[0];
@@ -32,6 +35,35 @@ module uart
     reg [9 : 0] tx_shift;
     reg [3 : 0] tx_left;
     reg [COUNT_BITS - 1 : 0] tx_timer;
+    // A full queue keeps DATA stalled on the transfer edge. Space becomes
+    // visible on the following cycle, just as for the one-byte register.
+    wire tx_pop = !reset && tx_left == 0 && tx_level != 0;
+    wire tx_push = accept && tx_write;
+    uart_byte_queue #(.DEPTH(TX_DEPTH))
+        transmit(.clk(clk),
+                 .reset(reset),
+                 .push(tx_push),
+                 .data(req_data[7 : 0]),
+                 .pop(tx_pop),
+                 .front(tx_byte),
+                 .level(tx_level));
+    wire tx_idle;
+    generate
+        if (TX_TRIGGER < 0 || TX_TRIGGER >= TX_DEPTH)
+        begin : invalid_tx_trigger
+            unsupported_tx_trigger invalid();
+        end
+        else if (TX_DEPTH == 1)
+        begin : holding
+            assign tx_irq = tx_ready;
+            assign tx_idle = 0;
+        end
+        else
+        begin : queued
+            assign tx_irq = !reset && tx_level <= TX_TRIGGER[TX_BITS - 1 : 0];
+            assign tx_idle = tx_level == 0 && tx_left == 0;
+        end
+    endgenerate
     assign tx = tx_shift[0];
     always @(posedge clk)
     begin
@@ -39,7 +71,6 @@ module uart
         begin
             pending <= 0;
             rsp_data <= 0;
-            tx_full <= 0;
             tx_shift <= 10'h3ff;
             tx_left <= 0;
             tx_timer <= 0;
@@ -53,25 +84,19 @@ module uart
                 if (!req_write && req_mask[0])
                 begin
                     if (req_word)
-                        rsp_data <=
-                            {28'b0, framing, overrun, rx_available, tx_ready};
+                        rsp_data <= {27'b0,   tx_idle,      framing,
+                                     overrun, rx_available, tx_ready};
                     else if (rx_available)
                         rsp_data <= {24'b0, rx_byte};
-                end
-                if (tx_write)
-                begin
-                    tx_byte <= req_data[7 : 0];
-                    tx_full <= 1;
                 end
             end
             if (tx_left == 0)
             begin
-                if (tx_full)
+                if (tx_level != 0)
                 begin
                     tx_shift <= {1'b1, tx_byte, 1'b0};
                     tx_left <= 10;
                     tx_timer <= BIT_DELAY;
-                    tx_full <= 0;
                 end
             end
             else if (tx_timer != 0)

@@ -119,11 +119,12 @@ module arty_game_soc
     wire counters = held[PERF_SLOT] && !write;
     wire timer, timer_response, timer_fault, timer_ready;
     wire [31 : 0] timer_data;
-    wire unused_rx_available, uart_rx_irq, uart_tx_ready, uart_rx_error;
+    wire unused_rx_available, unused_tx_ready;
+    wire uart_rx_irq, uart_tx_irq, uart_rx_error;
 `ifdef CACHED_CONSOLE
     wire [IRQ_SOURCE_COUNT : 1] sources;
     assign sources[IRQ_UART_RX_BIT] = uart_rx_irq;
-    assign sources[IRQ_UART_TX_BIT] = uart_tx_ready;
+    assign sources[IRQ_UART_TX_BIT] = uart_tx_irq;
     assign sources[IRQ_UART_ERROR_BIT] = uart_rx_error;
     assign timer = held[IRQ_TIMER_SLOT];
     irq_timer #(.SOURCE_COUNT(IRQ_SOURCE_COUNT))
@@ -264,7 +265,8 @@ module arty_game_soc
                 .tx(tx),
                 .rx_available(unused_rx_available),
                 .rx_irq(uart_rx_irq),
-                .tx_ready(uart_tx_ready),
+                .tx_ready(unused_tx_ready),
+                .tx_irq(uart_tx_irq),
                 .rx_error(uart_rx_error),
                 .req_valid(offered && serial),
                 .req_write(write),

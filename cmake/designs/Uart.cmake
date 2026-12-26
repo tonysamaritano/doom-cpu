@@ -8,8 +8,12 @@ doom_cpu_add_rtl_block(
 doom_cpu_add_design(NAME uart ROOT uart TOP uart HDL verilog-2005 SIM_TESTS "../../tests/rtl/uart")
 doom_cpu_add_design_config(DESIGN uart NAME default)
 doom_cpu_add_design_config(DESIGN uart NAME buffered PARAMETERS RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH})
-doom_cpu_add_design_config(
-    DESIGN uart
-    NAME batched
-    PARAMETERS RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH} RX_TRIGGER=${CACHED_CONSOLE_RX_TRIGGER}
-)
+block()
+    set(rx RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH} RX_TRIGGER=${CACHED_CONSOLE_RX_TRIGGER})
+    doom_cpu_add_design_config(DESIGN uart NAME batched PARAMETERS ${rx})
+    doom_cpu_add_design_config(
+        DESIGN uart
+        NAME duplex
+        PARAMETERS ${rx} TX_DEPTH=${CACHED_CONSOLE_TX_DEPTH} TX_TRIGGER=${CACHED_CONSOLE_TX_TRIGGER}
+    )
+endblock()

@@ -247,7 +247,7 @@ module risc_doom_soc
         end
         if (ENABLE_UART0 != 0)
         begin : with_uart0
-            wire [3 : 0] unused_events;
+            wire [4 : 0] unused_events;
             uart #(.CLKS_PER_BIT(UART0_CLKS_PER_BIT))
                 serial(.clk(clk),
                        .reset(reset),
@@ -257,6 +257,7 @@ module risc_doom_soc
                        .tx_ready(unused_events[1]),
                        .rx_error(unused_events[2]),
                        .rx_irq(unused_events[3]),
+                       .tx_irq(unused_events[4]),
                        .req_valid(io_valid && io_uart),
                        .req_write(io_write),
                        .req_word(io_word[0]),

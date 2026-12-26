@@ -3,7 +3,7 @@
 reg f_past = 0;
 wire f_valid = level <= RX_DEPTH && state <= WAIT_HIGH;
 wire f_tx = req_write && !req_word && req_mask[0];
-wire f_accept = !reset && req_valid && !(tx_full && f_tx);
+wire f_accept = !reset && req_valid && !(tx_level == TX_DEPTH && f_tx);
 wire f_read = req_valid && !req_write && req_mask[0];
 wire f_clear = req_valid && req_write && req_word && req_mask[0];
 wire f_pop = f_read && !req_word && level != 0;
@@ -12,13 +12,21 @@ wire f_overrun = f_sample && rx_sync && level == RX_DEPTH && !f_pop;
 wire f_put = f_sample && rx_sync && !f_overrun;
 wire f_refill = f_pop && level > 1;
 wire f_front = f_put && (level == 0 || (level == 1 && f_pop));
-wire [3 : 0] f_status = {framing, overrun, level != 0, !tx_full};
+wire f_idle = TX_DEPTH > 1 && tx_level == 0 && tx_left == 0;
+wire [4 : 0] f_status = {f_idle, framing, overrun, level != 0,
+                         tx_level != TX_DEPTH};
 
 always @(posedge clk)
 begin
     f_past <= 1;
+    assert (tx_full == (tx_level == TX_DEPTH));
     assert (req_ready == (!reset && !(tx_full && f_tx)));
     assert (tx_ready == (!reset && !tx_full));
+    assert (tx_irq == (!reset && tx_level <= TX_TRIGGER));
+    assert (tx_push == (f_accept && f_tx));
+    assert (tx_pop == (!reset && tx_left == 0 && tx_level != 0));
+    assert (tx_idle == f_idle);
+    assert (tx == tx_shift[0]);
     assert (push == (!reset && f_put));
     assert (pop == (!reset && f_pop));
     assert (rx_available == (!reset && level != 0));
@@ -29,13 +37,15 @@ begin
         if ($past(reset))
         begin
             assert (level == 0 && state == IDLE && !tx_full);
+            assert (tx_level == 0 && tx_left == 0 && tx && tx_timer == 0);
             assert (!overrun && !framing);
         end
         else if ($past(f_valid))
         begin
             assert (f_valid);
-            assert (tx_full ==
-                    $past((f_accept && f_tx) || (tx_full && tx_left != 0)));
+            if (TX_DEPTH == 1)
+                assert (tx_full ==
+                        $past((f_accept && f_tx) || (tx_full && tx_left != 0)));
             assert (level + $past(f_pop) == $past(level) + $past(f_put));
             assert (overrun ==
                     $past(f_overrun || (overrun && !(f_clear && req_data[2]))));
@@ -54,6 +64,40 @@ begin
                 else
                     assert (rsp_data == 0);
             end
+        end
+    end
+end
+
+// STATUS samples the pre-edge state. A write must clear idle before the
+// next read, and handing the final byte to the shifter must keep it clear.
+always @(posedge clk)
+begin
+    if (f_past && $past(!reset && tx_level <= TX_DEPTH))
+    begin
+        assert (tx_level + $past(tx_pop) == $past(tx_level) + $past(tx_push));
+        if ($past(tx_push))
+        begin
+            assert (!tx_idle && tx_level != 0);
+            if ($past(tx_level == 0 || (tx_level == 1 && tx_pop)))
+                assert (tx_byte == $past(req_data[7 : 0]));
+        end
+        if ($past(tx_pop))
+        begin
+            assert (!tx_idle && tx_left == 10 && tx_timer == CLKS_PER_BIT - 1);
+            assert (tx_shift == {1'b1, $past(tx_byte), 1'b0});
+        end
+        else if ($past(tx_left) == 0)
+            assert (tx_left == 0 && tx_shift == $past(tx_shift));
+        else if ($past(tx_timer) != 0)
+        begin
+            assert (tx_timer + 1 == $past(tx_timer));
+            assert (tx_left == $past(tx_left) && tx_shift == $past(tx_shift));
+        end
+        else
+        begin
+            assert (tx_left + 1 == $past(tx_left) &&
+                    tx_timer == CLKS_PER_BIT - 1);
+            assert (tx_shift == {1'b1, $past(tx_shift[9 : 1])});
         end
     end
 end
