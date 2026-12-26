@@ -11,16 +11,18 @@ struct UartBurst
 {
     std::string_view bytes;
     bool bad_stop = false;
+    bool reset = false;
 };
 
-// Each prompt triggers one burst. The simulator owns wire timing and the
-// caller checks the entire transcript, including output during transmission.
+// Each prompt triggers a burst or, on RTL, a reset. The simulator owns wire
+// timing and the caller checks the transcript, including concurrent output.
 class UartDialog
 {
     struct Turn
     {
         std::string prompt, reply;
         bool bad_stop = false;
+        bool reset = false;
     };
     std::vector<Turn> turns;
     std::size_t next = 0;
@@ -29,7 +31,7 @@ class UartDialog
     UartBurst take()
     {
         const auto &turn = turns[next++];
-        return {turn.reply, turn.bad_stop};
+        return {turn.reply, turn.bad_stop, turn.reset};
     }
 
     static bool decode(std::string_view hex, std::string &bytes)
@@ -50,7 +52,7 @@ class UartDialog
     }
 
   public:
-    bool open(const char *path)
+    bool open(const char *path, bool allow_reset = false)
     {
         std::ifstream input(path);
         std::string line;
@@ -65,12 +67,17 @@ class UartDialog
                 row.remove_suffix(fault.size());
             const auto space = row.find(' ');
             const auto prompt = row.substr(0, space);
-            const bool immediate = turns.empty() && prompt == "-";
+            const bool immediate =
+                prompt == "-" && (turns.empty() || turns.back().reset);
             auto &turn = turns.emplace_back();
             if (space == row.npos ||
-                (!immediate && !decode(prompt, turn.prompt)) ||
-                !decode(row.substr(space + 1), turn.reply) ||
-                (bad_stop && turn.reply.size() != 1))
+                (!immediate && !decode(prompt, turn.prompt)))
+                return false;
+            const auto reply = row.substr(space + 1);
+            if (allow_reset && !immediate && !bad_stop && reply == "reset")
+                turn.reset = true;
+            else if (!decode(reply, turn.reply) ||
+                     (bad_stop && turn.reply.size() != 1))
                 return false;
             turn.bad_stop = bad_stop;
         }

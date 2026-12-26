@@ -44,6 +44,8 @@ For full duplex, use `--dialog FILE` before `--stop-on-line`. Each line contains
 
 Append ` bad-stop` to a single-byte reply to inject a framing error. For example, `3e20 ff bad-stop` drives the stop bit low for one bit period after sending `ff`, then returns RX to idle. The UART discards the byte and sets its framing flag. The interpreter models the same error at frame reception.
 
+In an RTL dialog, `3e20 reset` resets the SoC after the last stop bit of `> `. The runner keeps the DDR model, verifies a fresh upload through the ROM and continues the script under the original cycle limit. Use `-` again for input at the new handoff. A reset requires an actual prompt and an idle host transmitter. The interpreter starts the guest directly and rejects reset actions.
+
 The [LCD load guest](../../tests/firmware/arty_console_load.S) initializes the panel before its prompt. The RTL runner allows the first prompt byte to use the remaining cycle budget. Run `ctest --preset default -V -R '^arty_console_lcd\.load\.'` to see receive gaps, timer ticks and cache misses. The [checks](../../tests/firmware/check_console_load.py) require ordered reception with an idle panel. Halving the FIFO or skipping the idle check must each produce a reported overrun and a normal exit.
 
 To run another DDR guest, link it for `rd32imd-console` or `rd32imd-console-lcd` and substitute its binary and success line below.
@@ -59,6 +61,8 @@ The runner reads `boot.mem` in its working directory. It verifies the upload, st
 To [trace CPU events](../../sim/arty_game/console_events.h), insert `--events events.csv 20000000,20000004` before `--stop-on-line` in the example. Supply aligned hexadecimal PCs without prefixes. This option and `--exchange` are mutually exclusive. Each CSV row uses the timer count just before a CPU edge. The [timer regression](../../tests/firmware/check_console_events.py) compares observed and ordinary runs.
 
 Put `--dialog FILE` before `--events` to include both UART directions after loader handoff. Compare the bytes sent by the host with FIFO arrivals, reads and the count delivered to the application. Unread bytes can leave the output transcript unchanged. On transmit, `tx_push` marks acceptance into the queue and `tx_end` marks the end of a stop bit. The runner stops at the middle of the final marker's stop bit, so that byte has no completion row.
+
+A `reset` row records the first reset edge. Split the trace there before computing intervals because the timer restarts. The trace excludes UART traffic during each upload.
 
 | Event | Meaning |
 |---|---|

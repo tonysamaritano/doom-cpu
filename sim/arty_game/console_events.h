@@ -99,6 +99,15 @@ class ConsoleEvents
                 stop_samples = 0;
             }
         }
+        if (soc.reset)
+        {
+            // The first reset edge ends this part of the dialog. Exclude
+            // loader UART traffic until the next handoff.
+            if (uart)
+                record("reset", 0);
+            uart = handler = resuming = false;
+            return;
+        }
         // FIFO events have no retirement PC. Sample the old head even on a
         // simultaneous arrival. An empty DATA read does not consume a byte.
         if (uart && SOC(console__DOT__pop))

@@ -49,8 +49,10 @@ def check(engine, simulator, image):
         f"21 {up.hex()}\n{prompt.hex()} {down.hex()}\n",
         transcript=b"!U" + prompt + b"!" + up + prompt + down + b"\nOK\n",
     )
-    for invalid in ("55 bad", "00ff bad-stop", "ff bad-stop ", " bad-stop"):
+    for invalid in ("55 bad", "00ff bad-stop", "ff bad-stop ", " bad-stop", "reset"):
         run(f"- {invalid}\n", b"Invalid UART dialog")
+    for invalid in ("reset bad-stop", "reset ", "reset 55"):
+        run(f"55 {invalid}\n", b"Invalid UART dialog")
     # Each marker must ignore the other line ending, even when it comes first.
     for marker, reply in (("OK\r", b"\nOK\nOK\r\n"), ("OK", b"\nOK\r\nOK\n")):
         run(
@@ -70,12 +72,30 @@ def check(engine, simulator, image):
         b"UART marker timed out" if engine == "functional" else b"Console cycle limit reached",
     )
     baseline = run(both)
+    reboot = f"- 55\n{prompt.hex()} reset\n" + both
     if engine == "functional":
+        run(reboot, b"Invalid UART dialog")
         return
 
     trace = script.with_suffix(".csv")
     entry = re.search(r"#define ROM0_BASE \((\d+)\)", image.with_name("soc.h").read_text())
     events = ["--events", trace, f"{int(entry[1]):x}"]
+    run(first + "00 reset\n", b"Overlapping UART burst")
+    restarted = b"U" + prompt + expected
+    plain = run(reboot, transcript=restarted)
+    if run(reboot, events=events, transcript=restarted) != plain:
+        raise ValueError("Tracing changed reset timing")
+    with trace.open() as source:
+        rows = list(csv.DictReader(source))
+    resets = [i for i, r in enumerate(rows) if r["event"] == "reset"]
+    if len(resets) != 1:
+        raise ValueError("Expected one console reset")
+    before, after = rows[: resets[0]], rows[resets[0] + 1 :]
+    for epoch, output in ((before, b"U" + prompt), (after, expected[:-1])):
+        if bytes(int(r["value"]) for r in epoch if r["event"] == "tx_end") != output:
+            raise ValueError("Incorrect TX stop bits around reset")
+        if not any(r["event"] == "retire" for r in epoch):
+            raise ValueError("Guest did not restart")
     model = subprocess.check_output([simulator, "--model"], text=True)
     params = dict(re.findall(r"(\w+)=(\d+)", model))
     baud = int(params["UART0_BAUD"])

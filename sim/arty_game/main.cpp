@@ -457,13 +457,21 @@ class Board
                  ConsoleEvents *trace, UartDialog &dialog)
     {
         events = trace;
-        if (!image.empty())
+        const bool trace_uart = events && !dialog.done();
+        auto boot_guest = [&]()
         {
-            expect_boot();
-            upload(image, false);
-            send('G');
-            expect("+");
-        }
+            if (!image.empty())
+            {
+                expect_boot();
+                upload(image, false);
+                send('G');
+                expect("+");
+            }
+            if (trace_uart)
+                events->start_dialog();
+            outgoing = dialog.initial();
+        };
+        boot_guest();
         // A half-duplex exchange. Host bytes arrive back to back. The
         // guest waits until the last byte before replying.
         if (!burst.empty())
@@ -476,9 +484,6 @@ class Board
                 send(byte);
         }
         UartStopLine stop(marker);
-        if (events && !dialog.done())
-            events->start_dialog();
-        outgoing = dialog.initial();
         for (;;)
         {
             const auto byte = receive(UINT64_MAX);
@@ -487,14 +492,24 @@ class Board
             if (std::putchar(byte) == EOF ||
                 (byte == '\n' && std::fflush(stdout)))
                 fail("UART output failed");
-            if (auto reply = dialog.consume(byte); !reply.bytes.empty())
-            {
-                if (!outgoing.bytes.empty())
-                    fail("Overlapping UART burst");
-                outgoing = reply;
-            }
             if (stop.consume(byte))
                 break;
+            const auto reply = dialog.consume(byte);
+            if (!reply.reset && reply.bytes.empty())
+                continue;
+            if (!outgoing.bytes.empty())
+                fail("Overlapping UART burst");
+            if (reply.reset)
+            {
+                // Finish this stop bit before asserting all reset inputs.
+                // Keep the same DDR model, clocks and total cycle budget.
+                advance_uart(bit - bit / 2);
+                reset();
+                stop = UartStopLine(marker);
+                boot_guest();
+            }
+            else
+                outgoing = reply;
         }
         if (!dialog.done() || !outgoing.bytes.empty())
             fail("Incomplete UART dialog");
@@ -1167,7 +1182,7 @@ int main(int argc, char **argv)
     if (console)
     {
         UartDialog dialog;
-        if (scripted && !dialog.open(argv[4]))
+        if (scripted && !dialog.open(argv[4], true))
         {
             std::fputs("Invalid UART dialog\n", stderr);
             return 1;
