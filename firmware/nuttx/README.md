@@ -8,7 +8,7 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 `check-nuttx-boot-panic` raises a kernel panic during board initialization. After the application wakes, `check-nuttx-boot-task-panic` raises a task assertion and `check-nuttx-boot-fault` triggers a load fault. The boot tests wait for the final kernel notifier or for the real task assertion handler to return before printing the stop line. The [host check](../../tests/firmware/check_nuttx_boot.py) verifies the ELF, loader bounds and full UART transcript, including all registers on each failure path. Every run must preserve both stack guards.
 
-`check-nuttx-boot-signals` [sends two signals between tasks](../../tests/firmware/nuttx_boot-signals.c). A higher-priority sender preempts the first handler to send the second signal. NuttX queues it until the first handler returns. The test checks delivery order, the masks inside both handlers and restoration of the original mask and `errno`.
+`check-nuttx-boot-signals` [sends two signals between tasks](../../tests/firmware/nuttx_boot-signals.c). A higher-priority sender preempts the first handler to send the second signal. NuttX queues it until the first handler returns. The test checks delivery order, enabled interrupts and signal masks inside both handlers, and restoration of the original mask and `errno`.
 
 ## Component tests
 

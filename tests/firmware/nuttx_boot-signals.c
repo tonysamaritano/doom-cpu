@@ -15,6 +15,8 @@ static void receive(int signo)
 {
     sigset_t active;
     CHECK(getpid() == recipient && !up_interrupt_context());
+    CHECK(up_irq_save() == 1);
+    up_irq_enable();
     CHECK(sigprocmask(SIG_SETMASK, NULL, &active) == 0);
     CHECK(sigismember(&active, SIGTERM) && sigismember(&active, SIGALRM));
     CHECK(sigismember(&active, signo));
