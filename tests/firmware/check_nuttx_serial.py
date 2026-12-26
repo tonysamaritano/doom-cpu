@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_boot import check_image, require
+import nuttx_serial_deadline as sweep
 
 
 def registers(image):
@@ -57,26 +58,18 @@ def dialog(image, command, pcs, exchanges, expected):
         return
     rows, pushes, pops, ends = trace
     regs = registers(image)
-    period = 10 * regs["IRQ_UART_CLKS_PER_BIT"]
-    budget = (regs["IRQ_UART_RX_DEPTH"] - 1) * period
     start = 0
     for _, burst in exchanges:
         end = start + len(burst)
-        arrivals = pushes[start:end]
-        require(all(b - a == period for a, b in zip(arrivals, arrivals[1:])), "Wrong RX rate")
-        service = [pushes[start], *pops[start:end]]
-        gaps = [b - a for a, b in zip(service, service[1:])]
-        require(min(gaps) > 0, "Out-of-order RX service")
-        gap = max(gaps)
-        print(f"RTL {len(burst)} bytes, maximum service gap {gap} clocks")
-        require(gap < budget, "UART service gap outside receive budget")
+        gap, latency = sweep.receive_gaps(regs, pushes[start:end], pops[start:end])
+        print(
+            f"RTL {len(burst)} bytes, maximum service gap {gap}, interrupt to read {latency} clocks"
+        )
         start = end
-    return rows, ends, period
+    return rows, ends, 10 * regs["IRQ_UART_CLKS_PER_BIT"]
 
 
 def check_deadline(image, symbols, command):
-    import nuttx_serial_deadline as sweep
-
     regs = registers(image)
     pcs = [symbols[name] for name in sweep.MARKERS]
     exchanges = [(b">", bytes(range(regs["IRQ_UART_RX_DEPTH"])))] * sweep.SAMPLES

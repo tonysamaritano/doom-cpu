@@ -18,6 +18,29 @@ MARKERS = (
 )
 
 
+def receive_gaps(regs, arrivals, reads, release=None):
+    """Bound a continuous burst from first arrival and from the interrupt level."""
+    period = 10 * regs["IRQ_UART_CLKS_PER_BIT"]
+    depth = regs["IRQ_UART_RX_DEPTH"]
+    trigger = regs["IRQ_UART_RX_TRIGGER"]
+    require(all(b - a == period for a, b in zip(arrivals, arrivals[1:])), "Wrong RX rate")
+    previous = arrivals[0] if release is None else release
+    timeout = arrivals[-1] + 2 * period
+    gap = latency = 0
+    for index, read in enumerate(reads):
+        require(read > previous, "Out-of-order RX service")
+        gap = max(gap, read - previous)
+        # After index pops the next threshold needs index + trigger
+        # arrivals. A shorter tail signals after two idle characters.
+        threshold = index + trigger - 1
+        due = arrivals[threshold] if threshold < len(arrivals) else timeout
+        latency = max(latency, read - max(previous, due))
+        previous = read
+    require(gap < (depth - 1) * period, "UART service gap outside receive budget")
+    require(latency < (depth - trigger) * period, "UART interrupt service outside receive budget")
+    return gap, latency
+
+
 def check(trace, regs, symbols, burst):
     rows, pushes, pops, stops = trace
     names = {symbols[name]: name for name in MARKERS}
@@ -57,7 +80,6 @@ def check(trace, regs, symbols, burst):
     require(len(releases) == len(times["sweep_done"]) == 2 * SAMPLES, "Missing serial trial")
 
     depth = regs["IRQ_UART_RX_DEPTH"]
-    frame = 10 * regs["IRQ_UART_CLKS_PER_BIT"]
     for receive in (True, False):
         handler = "uart_recvchars" if receive else "uart_xmitchars"
         ready = times["sweep_received" if receive else "sweep_sent"]
@@ -80,22 +102,11 @@ def check(trace, regs, symbols, burst):
                 # RX alone is deliberately masked until the FIFO is full.
                 # Keep the normal active-reader service bound after release.
                 a, b = i * depth, (i + 1) * depth
-                arrivals = pushes[a:b]
                 require(
-                    all(y - x == frame for x, y in zip(arrivals, arrivals[1:])), "Wrong RX rate"
-                )
-                require(
-                    arrivals[-1] < start < pops[a] and pops[b - 1] < completion,
+                    pushes[b - 1] < start < pops[a] and pops[b - 1] < completion,
                     "Did not release a full RX queue",
                 )
-                service_times = [start, *pops[a:b]]
-                require(
-                    all(
-                        0 < y - x < (depth - 1) * frame
-                        for x, y in zip(service_times, service_times[1:])
-                    ),
-                    "RX service gap after release",
-                )
+                receive_gaps(regs, pushes[a:b], pops[a:b], release=start)
             else:
                 first = SAMPLES + i * burst
                 require(stops[first - 1] < start < stops[first], "TX escaped before release")
