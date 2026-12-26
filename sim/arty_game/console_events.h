@@ -1,0 +1,103 @@
+#pragma once
+
+#include <algorithm>
+#include <charconv>
+#include <cstdint>
+#include <fstream>
+#include <string_view>
+#include <vector>
+
+// Observe the inputs to each CPU edge without a guest probe or another eval.
+class ConsoleEvents
+{
+    std::ofstream out;
+    std::vector<uint32_t> watch;
+    bool handler = false, resuming = false;
+
+    bool watched(uint32_t pc) const
+    {
+        return std::find(watch.begin(), watch.end(), pc) != watch.end();
+    }
+
+  public:
+#ifdef CACHED_CONSOLE
+    static constexpr bool available = true;
+#else
+    static constexpr bool available = false;
+#endif
+
+    bool open(const char *path, std::string_view pcs)
+    {
+        for (;;)
+        {
+            const auto comma = pcs.find(',');
+            const auto field = pcs.substr(0, comma);
+            const auto end = field.data() + field.size();
+            uint32_t pc;
+            auto result = std::from_chars(field.data(), end, pc, 16);
+            if (result.ec != std::errc{} || result.ptr != end || (pc & 3))
+                return false;
+            watch.push_back(pc);
+            if (comma == pcs.npos)
+                break;
+            pcs.remove_prefix(comma + 1);
+        }
+        out.open(path);
+        out << "count,event,pc,value,deadline,retired,"
+               "ddr_reads,ddr_writes,tp1_writes\n";
+        return bool(out);
+    }
+
+    bool close()
+    {
+        out.close();
+        return bool(out);
+    }
+
+    // Only the console models instantiate the timer.
+    template <class Model>
+    void sample(const Model &soc, uint64_t retired, uint64_t reads,
+                uint64_t writes, uint64_t draws)
+    {
+        const auto &root = *soc.rootp;
+#define SOC(net) root.arty_game_soc__DOT__##net
+#define CORE(net) SOC(processor__DOT__core__DOT__##net)
+#define TIMER(net) SOC(interrupts__DOT__##net)
+        auto record = [&](const char *event, uint32_t pc, uint32_t value = 0)
+        {
+            out << TIMER(count) << ',' << event << ',' << pc << ',' << value
+                << ',' << TIMER(deadline) << ',' << retired << ',' << reads
+                << ',' << writes << ',' << draws << '\n';
+        };
+
+        // WB retains the next architectural PC even when the stage is empty.
+        if (TIMER(count) == TIMER(deadline))
+            record("deadline", soc.retire_pc, soc.retire_valid);
+        const bool active = CORE(commit__DOT__trap_active);
+        if (active && !handler)
+            record("trap", CORE(commit__DOT__trap_pc),
+                   CORE(commit__DOT__trap_cause));
+        if (!active && handler)
+            resuming = true;
+        handler = active;
+        if (active && SOC(__Vcellinp__interrupts__req_valid) && TIMER(legal) &&
+            !TIMER(store))
+            record("read", soc.retire_pc, SOC(address));
+        if (CORE(d_ready) && CORE(fetch__DOT__out_valid) &&
+            watched(CORE(fetch__DOT__delivery_pc)))
+            record("issue", CORE(fetch__DOT__delivery_pc));
+        if (soc.retire_valid)
+        {
+            if (!active && resuming)
+            {
+                record("resume", soc.retire_pc);
+                resuming = false;
+            }
+            if (watched(soc.retire_pc))
+                record("retire", soc.retire_pc);
+        }
+#undef TIMER
+#undef CORE
+#undef SOC
+    }
+};

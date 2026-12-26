@@ -1,0 +1,81 @@
+"""Cross-check passive event samples against the cached console timer guest."""
+
+import csv
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def check(simulator, image):
+    header = image.with_name("soc.h").read_text()
+    constants = dict(re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M))
+    entry = int(constants["ROM0_BASE"])
+    pending = int(constants["IRQ_TIMER_BASE"]) + int(constants["IRQ_TIMER_PENDING"])
+    trace = image.with_suffix(".csv")
+
+    def run(*options):
+        result = subprocess.run(
+            [
+                simulator,
+                "--console",
+                image,
+                *options,
+                "--stop-on-line",
+                "OK",
+                "--cycles",
+                "3000000",
+            ],
+            check=True,
+            capture_output=True,
+        )
+        return result.stdout, result.stderr
+
+    baseline = run()
+    trace.write_text("Missing trace\n")
+    try:
+        run("--events", trace, f"{entry:x},{entry + 1:x}")
+    except subprocess.CalledProcessError as error:
+        require(b"Invalid event path or PC list" in error.stderr, "Unexpected failure")
+    else:
+        raise ValueError("Unaligned PC accepted")
+    require(trace.read_text() == "Missing trace\n", "Invalid arguments replaced the trace")
+    watched = run("--events", trace, f"{entry:x},{entry + 4:x}")
+    require(watched == baseline, "Observation changed UART or final simulator counters")
+    with trace.open() as source:
+        rows = list(csv.DictReader(source))
+    counts = [int(row["count"]) for row in rows]
+    require(counts == sorted(counts), "Timer samples out of order")
+
+    def values(event, field):
+        return [int(row[field]) for row in rows if row["event"] == event]
+
+    for event in ("issue", "retire"):
+        require(values(event, "pc") == [entry, entry + 4], f"Wrong {event} PCs")
+    for issued, retired in zip(values("issue", "count"), values("retire", "count"), strict=True):
+        require(issued < retired, "Issue must precede retirement")
+
+    # Five rejected accesses, two masked deadlines in the past and one live deadline.
+    causes = [5, 7, 7, 5, 5] + [0x8000000B] * 3
+    require(values("trap", "value") == causes, "Wrong trap sequence")
+    for cause, pc, resume in zip(causes, values("trap", "pc"), values("resume", "pc"), strict=True):
+        require(resume == pc + (12 if cause in (5, 7) else 0), "Wrong first resumed PC")
+    require(values("read", "value") == [pending] * 3, "Missing or duplicate handler reads")
+    [deadline] = values("deadline", "count")
+    require(values("trap", "deadline")[-3:] == [0, 0, deadline], "Wrong active compare")
+    require(
+        deadline
+        < values("trap", "count")[-1]
+        < values("read", "count")[-1]
+        < values("resume", "count")[-1],
+        "Wrong live IRQ boundaries",
+    )
+
+
+if __name__ == "__main__":
+    check(sys.argv[1], Path(sys.argv[2]))

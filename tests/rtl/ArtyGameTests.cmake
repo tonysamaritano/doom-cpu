@@ -67,6 +67,16 @@ block()
         )
     endfunction()
     add_console_guest(timer 1000000 3000000)
+    get_target_property(timer_image arty-console-timer DOOM_CPU_FIRMWARE_ROM)
+    add_test(
+        NAME arty_console.events
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_console_events.py"
+            "${sim_dir}/arty-console-sim/app/arty_game_sim" "${timer_image}"
+        WORKING_DIRECTORY "${rom_dir}"
+    )
+    set_tests_properties(arty_console.events PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 60)
     add_console_guest(switch 2000000 6500000)
     # The pin test consumes one byte, fills the queue, then overruns it.
     math(EXPR repeats "${CACHED_CONSOLE_RX_DEPTH} / 8")

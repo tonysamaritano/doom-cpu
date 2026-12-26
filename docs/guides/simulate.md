@@ -45,6 +45,16 @@ cd build/targets/arty-game-rom
 
 The runner reads `boot.mem` in its working directory. It verifies the upload, starts DDR execution and prints guest UART output. Omit the binary to run a custom ROM directly. The cycle budget includes reset and upload. Success requires an exact newline-terminated marker before the limit. These simulations use the [console memory map](../architecture/arty-a7-soc.md#cpu-address-map). Hardware timing with interrupts remains unverified.
 
+To [trace CPU events](../../sim/arty_game/console_events.h), insert `--events events.csv 20000000,20000004` before `--stop-on-line` in the example. Supply aligned hexadecimal PCs without prefixes. This option and `--exchange` are mutually exclusive. Each CSV row uses the timer count just before a CPU edge. The [timer regression](../../tests/firmware/check_console_events.py) compares observed and ordinary runs.
+
+| Event | Meaning |
+|---|---|
+| `issue`, `retire` | Decode hands a watched PC to execute, or writeback retires it. A speculative issue can be discarded. |
+| `deadline` | COUNT equals the active compare. PC is the next architectural instruction. Value says whether it retires on this edge. |
+| `trap` | First sample after entry. PC and value are the saved PC and cause. |
+| `read` | The timer accepts a legal read inside a handler. Value is the byte address. |
+| `resume` | First retirement outside the handler after trap return. |
+
 ## Doom
 
 Start with a single [wall column](../learning.md). Build `benchmark-wall-poc`

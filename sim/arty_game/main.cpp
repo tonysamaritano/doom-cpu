@@ -1,5 +1,6 @@
 #include "Varty_game_soc.h"
 #include "Varty_game_soc___024root.h"
+#include "console_events.h"
 #include "pico_lcd.h"
 #include "rom_image.h"
 #include "tp1_profile.h"
@@ -164,6 +165,7 @@ class Board
     size_t written = 0;
     const std::vector<unsigned> edges = clock_schedule();
     Tp1Profile *observer = nullptr;
+    ConsoleEvents *events = nullptr;
     size_t index = 0;
     uint64_t cycles = 0, retired = 0, draws = 0;
     const uint64_t cycle_limit;
@@ -232,6 +234,9 @@ class Board
             }
             if ((rising & cpu) && observer)
                 observer->sample_cpu(soc, cycles);
+            if constexpr (ConsoleEvents::available)
+                if ((rising & cpu) && events)
+                    events->sample(soc, retired, ddr.reads, ddr.writes, draws);
             if ((rising & cpu) && soc.retire_valid)
             {
                 ++retired;
@@ -423,8 +428,10 @@ class Board
     }
 
     void console(const Image &image, std::string_view marker,
-                 std::string_view prompt, std::string_view burst)
+                 std::string_view prompt, std::string_view burst,
+                 ConsoleEvents *trace)
     {
+        events = trace;
         if (!image.empty())
         {
             expect_boot();
@@ -455,6 +462,7 @@ class Board
         }
         if (!image.empty() && !soc.executing)
             fail("Guest did not execute from DDR");
+        events = nullptr;
         progress();
     }
 
@@ -977,6 +985,9 @@ int main(int argc, char **argv)
     const bool console =
         RESET_PC == 0 && argc >= 2 && std::string_view(argv[1]) == "--console";
     std::string_view prompt, burst;
+    const bool trace_console = console && ConsoleEvents::available &&
+                               argc == 10 &&
+                               std::string_view(argv[3]) == "--events";
     if (console)
     {
         if (argc == 10 && std::string_view(argv[3]) == "--exchange")
@@ -987,7 +998,8 @@ int main(int argc, char **argv)
         std::string_view count(argv[argc - 1]);
         const auto end = count.data() + count.size();
         const auto parsed = std::from_chars(count.data(), end, limit);
-        if ((argc != 6 && argc != 7 && (prompt.empty() || burst.empty())) ||
+        if ((argc != 6 && argc != 7 && !trace_console &&
+             (prompt.empty() || burst.empty())) ||
             prompt.find_first_of("\r\n") != std::string_view::npos ||
             std::string_view(argv[argc - 4]) != "--stop-on-line" ||
             !*argv[argc - 3] ||
@@ -998,9 +1010,12 @@ int main(int argc, char **argv)
         {
             std::fprintf(stderr,
                          "Usage: %s --console [image.bin [--exchange PROMPT "
-                         "BYTES]] --stop-on-line LINE "
+                         "BYTES%s]] --stop-on-line LINE "
                          "--cycles N\n",
-                         argv[0]);
+                         argv[0],
+                         ConsoleEvents::available
+                             ? " | --events FILE HEX_PC[,HEX_PC...]"
+                             : "");
             return 1;
         }
     }
@@ -1111,7 +1126,21 @@ int main(int argc, char **argv)
     Soc soc(&context);
     Board board(soc, limit);
     if (console)
-        board.console(image, argv[argc - 3], prompt, burst);
+    {
+        ConsoleEvents events;
+        if (trace_console && !events.open(argv[4], argv[5]))
+        {
+            std::fprintf(stderr, "Invalid event path or PC list\n");
+            return 1;
+        }
+        board.console(image, argv[argc - 3], prompt, burst,
+                      trace_console ? &events : nullptr);
+        if (trace_console && !events.close())
+        {
+            std::fprintf(stderr, "Could not save console events\n");
+            return 1;
+        }
+    }
     else if (map)
         board.check_map(image);
     else if (data_port)
