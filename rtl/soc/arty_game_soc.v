@@ -2,8 +2,8 @@
 // ordered data slot prevents MMIO from passing a pending cache refill.
 module arty_game_soc
     #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, UART0_BAUD = 500000,
-      parameter integer CLOCK_HZ = 65000000, I_INDEX_BITS = 10,
-                        D_INDEX_BITS = 9,
+      parameter integer UART0_RX_DEPTH = 1, CLOCK_HZ = 65000000,
+                        I_INDEX_BITS = 10, D_INDEX_BITS = 9,
       parameter [31 : 0] RESET_PC = 0)
     (input wire clk, reset, gfx_clk, gfx_reset, mem_clk, mem_reset, rx, btn0,
      output wire tx, halted, executing,
@@ -118,12 +118,17 @@ module arty_game_soc
     wire counters = held[PERF_SLOT] && !write;
     wire timer, timer_response, timer_fault, timer_ready;
     wire [31 : 0] timer_data;
+    wire uart_rx_available, uart_tx_ready, uart_rx_error;
 `ifdef CACHED_CONSOLE
+    wire [IRQ_SOURCE_COUNT : 1] sources;
+    assign sources[IRQ_UART_RX_BIT] = uart_rx_available;
+    assign sources[IRQ_UART_TX_BIT] = uart_tx_ready;
+    assign sources[IRQ_UART_ERROR_BIT] = uart_rx_error;
     assign timer = held[IRQ_TIMER_SLOT];
     irq_timer #(.SOURCE_COUNT(IRQ_SOURCE_COUNT))
         interrupts(.clk(clk),
                    .reset(reset),
-                   .sources({IRQ_SOURCE_COUNT{1'b0}}),
+                   .sources(sources),
                    .irq(irq),
                    .req_valid(offered && timer),
                    .req_write(write),
@@ -249,15 +254,15 @@ module arty_game_soc
             unsupported_uart_rate invalid();
         end
     endgenerate
-    wire [2 : 0] unused_uart_events;
-    uart #(.CLKS_PER_BIT(UART_DIVIDE))
+    uart #(.CLKS_PER_BIT(UART_DIVIDE),
+           .RX_DEPTH(UART0_RX_DEPTH))
         console(.clk(clk),
                 .reset(reset),
                 .rx(rx),
                 .tx(tx),
-                .rx_available(unused_uart_events[0]),
-                .tx_ready(unused_uart_events[1]),
-                .rx_error(unused_uart_events[2]),
+                .rx_available(uart_rx_available),
+                .tx_ready(uart_tx_ready),
+                .rx_error(uart_rx_error),
                 .req_valid(offered && serial),
                 .req_write(write),
                 .req_word(address[2]),

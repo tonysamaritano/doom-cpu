@@ -37,6 +37,14 @@ wire f_timer_ok =
                                : (f_word_index < 2 || f_word_index == 4)));
 wire f_timer_request = offered && f_held[8];
 `ifdef CACHED_CONSOLE
+wire [2 : 0] f_sources;
+wire f_rx, f_tx, f_error, f_due;
+wire [3 : 0] f_enabled;
+always @*
+begin
+    assert (f_sources == {f_error, f_tx, f_rx});
+    assert (f_irq == (!reset && |(f_enabled & {f_error, f_tx, f_rx, f_due})));
+end
 wire [31 : 0] f_timer_data;
 wire [2 : 0] f_timer_word;
 wire [3 : 0] f_timer_mask;
@@ -136,8 +144,15 @@ begin
         if (timer_response)
         begin
             assert (timer_fault == !$past(f_timer_ok));
+`ifdef CACHED_CONSOLE
+            // A compare commit acknowledges the timer alone. Enabled UART
+            // levels must keep the external interrupt asserted.
             if ($past(write && f_word_index == 3 && f_timer_ok))
-                assert (!f_irq);
+            begin
+                assert (!f_due);
+                assert (f_irq == |(f_enabled[3 : 1] & f_sources));
+            end
+`endif
         end
         if (response)
         begin

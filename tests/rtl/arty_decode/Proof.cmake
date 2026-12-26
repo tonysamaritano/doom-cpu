@@ -44,7 +44,13 @@ endmodule
             set(console 1)
             get_property(timer GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.irq_timer.SOURCES)
             set(timer_ports
-                "connect -nounset -set f_timer_data interrupts.req_data
+                "connect -nounset -set f_sources interrupts.sources
+connect -nounset -set f_due interrupts.due
+connect -nounset -set f_enabled interrupts.enabled
+connect -nounset -set f_rx console.rx_available
+connect -nounset -set f_tx console.tx_ready
+connect -nounset -set f_error console.rx_error
+connect -nounset -set f_timer_data interrupts.req_data
 connect -nounset -set f_timer_word interrupts.req_word
 connect -nounset -set f_timer_mask interrupts.req_mask
 connect -nounset -set f_timer_write interrupts.req_write"

@@ -422,7 +422,8 @@ class Board
         reset();
     }
 
-    void console(const Image &image, std::string_view marker)
+    void console(const Image &image, std::string_view marker,
+                 std::string_view prompt, std::string_view burst)
     {
         if (!image.empty())
         {
@@ -430,6 +431,15 @@ class Board
             upload(image, false);
             send('G');
             expect("+");
+        }
+        // A half-duplex exchange. Host bytes arrive back to back. The
+        // guest waits until the last byte before replying.
+        if (!burst.empty())
+        {
+            expect(prompt);
+            expect("\n");
+            for (unsigned char byte : burst)
+                send(byte);
         }
         UartStopLine stop(marker);
         for (;;)
@@ -964,12 +974,19 @@ int main(int argc, char **argv)
     uint64_t limit = UINT64_MAX;
     const bool console =
         RESET_PC == 0 && argc >= 2 && std::string_view(argv[1]) == "--console";
+    std::string_view prompt, burst;
     if (console)
     {
+        if (argc == 10 && std::string_view(argv[3]) == "--exchange")
+        {
+            prompt = argv[4];
+            burst = argv[5];
+        }
         std::string_view count(argv[argc - 1]);
         const auto end = count.data() + count.size();
         const auto parsed = std::from_chars(count.data(), end, limit);
-        if ((argc != 6 && argc != 7) ||
+        if ((argc != 6 && argc != 7 && (prompt.empty() || burst.empty())) ||
+            prompt.find_first_of("\r\n") != std::string_view::npos ||
             std::string_view(argv[argc - 4]) != "--stop-on-line" ||
             !*argv[argc - 3] ||
             std::string_view(argv[argc - 3]).find_first_of("\r\n") !=
@@ -978,7 +995,8 @@ int main(int argc, char **argv)
             parsed.ec != std::errc{} || parsed.ptr != end || !limit)
         {
             std::fprintf(stderr,
-                         "Usage: %s --console [image.bin] --stop-on-line LINE "
+                         "Usage: %s --console [image.bin [--exchange PROMPT "
+                         "BYTES]] --stop-on-line LINE "
                          "--cycles N\n",
                          argv[0]);
             return 1;
@@ -1091,7 +1109,7 @@ int main(int argc, char **argv)
     Soc soc(&context);
     Board board(soc, limit);
     if (console)
-        board.console(image, argv[argc - 3]);
+        board.console(image, argv[argc - 3], prompt, burst);
     else if (map)
         board.check_map(image);
     else if (data_port)

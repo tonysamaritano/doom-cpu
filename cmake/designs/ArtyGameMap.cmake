@@ -34,6 +34,11 @@ doom_cpu_cached_windows(arty_console ${base_windows} irq_timer)
 block()
     get_property(header GLOBAL PROPERTY DOOM_CPU_MAP.arty_console.HEADER)
     set(sources TIMER UART_RX UART_TX UART_ERROR)
+    set_property(
+        GLOBAL
+        APPEND
+        PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_UART_RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH}"
+    )
     foreach(source IN LISTS sources)
         list(FIND sources "${source}" bit)
         math(EXPR mask "1 << ${bit}")

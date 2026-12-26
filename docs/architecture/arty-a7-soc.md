@@ -44,7 +44,7 @@ The [decode proof](../../tests/rtl/arty_decode/decode_properties.svh) checks eve
 | `0x400000a0` | `0x400000af` | 16 B | [LCD build only](arty-a7-lcd.md#register-contract). Configuration, palette, PRESENT and completed transfers. |
 | `0x400000c0` | `0x400000df` | 32 B | [Console simulations only](../guides/simulate.md#cached-console). [Cycle timer and interrupt levels](memory.md#cycle-timer-and-interrupt-levels). |
 
-The `console` and `console-lcd` variants add a ninth decoder slot. Only the timer drives an interrupt today. The generated UART masks reserve three external inputs, currently tied low. The game profiles keep their original eight slots and the CPU interrupt input tied low.
+The `console` and `console-lcd` RTL models add a ninth decoder slot and a [64-byte receive queue](../../cmake/designs/CachedTiming.cmake). Interrupt bits 0 through 3 are timer due, RX available, TX ready and UART error. The UART levels follow [STATUS](../../rtl/peripherals/uart/README.md). A timer acknowledgment leaves enabled UART interrupts active. The game profiles keep eight slots, a one-byte receiver and the CPU interrupt input tied low.
 
 Only ROM and DDR supply instructions. Other fetches return an illegal zero word. Unmapped data accesses fault. The LSU checks alignment. Only legal scratch, graphics SRAM and DDR data requests carry the [no-fault guarantee](memory.md#data-reads-and-writes). That guarantee lets the CPU issue younger work and requires the decoder to keep all potentially faulting devices outside these ranges.
 

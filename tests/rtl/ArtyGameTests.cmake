@@ -40,25 +40,28 @@ block()
     set(boot "${sim_dir}/arty-game-boot-sim/app/arty_game_sim")
     function(add_console_guest name steps cycles)
         get_target_property(image arty-console-${name} DOOM_CPU_FIRMWARE_ROM)
-        add_test(
-            NAME arty_console_functional.${name}
-            COMMAND
-                rd32-interpreter --profile rd32imd-console --stop-on-line OK --max-steps ${steps}
-                "${image}"
-        )
+        if(steps)
+            add_test(
+                NAME arty_console_functional.${name}
+                COMMAND
+                    rd32-interpreter --profile rd32imd-console --stop-on-line OK --max-steps
+                    ${steps} "${image}"
+            )
+            set_tests_properties(
+                arty_console_functional.${name}
+                PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 15
+            )
+        endif()
         foreach(config IN ITEMS console console-lcd)
             set(console "${sim_dir}/arty-${config}-sim/app/arty_game_sim")
             string(REPLACE "-" "_" suite "${config}")
             add_test(
                 NAME arty_${suite}.${name}
-                COMMAND "${console}" --console "${image}" --stop-on-line OK --cycles ${cycles}
+                COMMAND
+                    "${console}" --console "${image}" ${ARGN} --stop-on-line OK --cycles ${cycles}
                 WORKING_DIRECTORY "${rom_dir}"
             )
         endforeach()
-        set_tests_properties(
-            arty_console_functional.${name}
-            PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 15
-        )
         set_tests_properties(
             arty_console.${name}
             arty_console_lcd.${name}
@@ -67,12 +70,17 @@ block()
     endfunction()
     add_console_guest(timer 1000000 3000000)
     add_console_guest(switch 2000000 6500000)
+    # The pin test consumes one byte, fills the queue, then overruns it.
+    math(EXPR repeats "${CACHED_CONSOLE_RX_DEPTH} / 8")
+    string(REPEAT "01234567" ${repeats} payload)
+    add_console_guest(uart 0 3000000 --exchange RX "@${payload}!#")
     set(console_inputs
         rd32-interpreter
         arty-console-sim
         arty-console-lcd-sim
         arty-console-timer
         arty-console-switch
+        arty-console-uart
     )
     add_dependencies(rtl-firmware-test-inputs ${console_inputs})
     set(lcd_sim "${sim_dir}/arty-lcd-game-sim/app/arty_game_sim")

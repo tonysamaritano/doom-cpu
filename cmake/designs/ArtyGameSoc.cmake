@@ -101,7 +101,11 @@ function(_doom_cpu_console_model config)
         MAP_VARIANT console
         ROM_PROFILE rd32imd-arty-boot
         CORE ${ARTY_GAME_CPU}
-        PARAMETERS CLOCK_HZ=${cpu_hz} RESET_PC=0 ${options}
+        PARAMETERS
+            CLOCK_HZ=${cpu_hz}
+            RESET_PC=0
+            UART0_RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH}
+            ${options}
     )
     doom_cpu_add_soc_view(
         rd32imd-${config}
