@@ -242,6 +242,18 @@ block()
         WORKING_DIRECTORY "${rom_dir}"
     )
     set_tests_properties(arty_lcd.bars PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 180)
+    add_test(
+        NAME arty_console_lcd.panel
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_console_panel.py"
+            "${sim_dir}/arty-console-lcd-sim/app/arty_game_sim" "${bars}" ${CACHED_CPU_HZ}
+        WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
+    )
+    set_tests_properties(
+        arty_console_lcd.panel
+        PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 300
+    )
     add_dependencies(rtl-firmware-test-inputs arty-lcd-bars arty-lcd-game-sim)
     # Board lint reads the prepared DDR controller and the Yosys Xilinx models.
     # Generic estimates stop below the wrapper, with no FPGA mapping or route.

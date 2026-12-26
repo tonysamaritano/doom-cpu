@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pico_lcd.h"
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
@@ -19,6 +20,20 @@ class ConsoleEvents
     bool handler = false, resuming = false, uart = false;
     unsigned stop_samples = 0;
     uint8_t tx_byte = 0;
+
+    // SPI pins settle after eval. Keep the same pre-edge timestamp and
+    // counters for both the CPU inputs and the resulting pin transitions.
+    struct Edge
+    {
+        uint64_t count, deadline, retired, reads, writes, draws;
+    } edge{};
+
+    void record(const char *event, uint32_t pc, uint32_t value = 0)
+    {
+        out << edge.count << ',' << event << ',' << pc << ',' << value << ','
+            << edge.deadline << ',' << edge.retired << ',' << edge.reads << ','
+            << edge.writes << ',' << edge.draws << '\n';
+    }
 
     static std::optional<uint32_t> address(std::string_view field)
     {
@@ -92,6 +107,38 @@ class ConsoleEvents
         }
     }
 
+    void panel(const PicoLcd &lcd)
+    {
+        using Event = PicoLcd::Event;
+        switch (lcd.event())
+        {
+        case Event::None:
+            break;
+        case Event::ReleaseReset:
+            record("lcd_reset_n", 0);
+            break;
+        case Event::Select:
+            record("lcd_select", 0);
+            break;
+        case Event::SleepOut:
+            record("lcd_sleep_out", 0);
+            break;
+        case Event::DisplayOn:
+            record("lcd_on", 0);
+            break;
+        case Event::Clear:
+            record("lcd_clear", 0);
+            break;
+        case Event::Pixels:
+            record("lcd_pixels", 0);
+            break;
+        case Event::Complete:
+            record("lcd_half_period", 0, lcd.half_period());
+            record("lcd_end", 0, lcd.digest());
+            break;
+        }
+    }
+
     // Only the console models instantiate the timer.
     template <class Model>
     void sample(const Model &soc, uint64_t retired, uint64_t reads,
@@ -102,12 +149,7 @@ class ConsoleEvents
 #define SOC(net) root.arty_game_soc__DOT__##net
 #define CORE(net) SOC(processor__DOT__core__DOT__##net)
 #define TIMER(net) SOC(interrupts__DOT__##net)
-        auto record = [&](const char *event, uint32_t pc, uint32_t value = 0)
-        {
-            out << TIMER(count) << ',' << event << ',' << pc << ',' << value
-                << ',' << TIMER(deadline) << ',' << retired << ',' << reads
-                << ',' << writes << ',' << draws << '\n';
-        };
+        edge = {TIMER(count), TIMER(deadline), retired, reads, writes, draws};
 
         // The first sample is still at mid-stop. A new start bit is legal
         // on the boundary itself.

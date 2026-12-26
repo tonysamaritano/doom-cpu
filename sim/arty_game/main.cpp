@@ -291,7 +291,11 @@ class Board
                         panel.sample(soc.lcd_cs_n, soc.lcd_clk, soc.lcd_dc,
                                      soc.lcd_din, soc.lcd_reset_n, soc.lcd_bl))
                     fail(error);
-                if (panel.frame_count() != spi_clocks.size())
+                if (events)
+                    events->panel(panel);
+                // The decoder's frame count restarts on reset. Only a
+                // completed CS transaction contributes a timestamp.
+                if (timeline && panel.event() == PicoLcd::Event::Complete)
                 {
                     spi_clocks.push_back(cycles + 1);
                     save_markers();

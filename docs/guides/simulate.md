@@ -71,6 +71,8 @@ For a completed picture, add `--frame-pc HEX_PC` after the watch list. Choose a 
 
 The [frame regression](../../tests/firmware/check_console_frame.py) needs no game data. On both cached console models it checks that an empty plane prevents sampling during setup and a direct span prevents sampling during pixel writes. After the fence it compares the full picture with an independently generated pattern.
 
+On the cached LCD console, `--events` also traces the [SPI pins](../../sim/common/pico_lcd.h). Rows mark reset release, chip select, sleep-out, display-on, clear and picture data. On CS release, `lcd_half_period` gives CPU clocks per pixel clock half-cycle and `lcd_end` gives the digest of the entire displayed 240 × 240 RGB565 image, including borders. Match these completions to accepted presentations in order. Rendering may already have changed graphics SRAM. The [panel regression](../../tests/firmware/check_console_panel.py) checks color bars across a reset and compares timing with tracing off.
+
 Put `--dialog FILE` before `--events` to include both UART directions after loader handoff. Compare the bytes sent by the host with FIFO arrivals, reads and the count delivered to the application. Unread bytes can leave the output transcript unchanged. On transmit, `tx_push` marks acceptance into the queue and `tx_end` marks the end of a stop bit. The runner stops at the middle of the final marker's stop bit, so that byte has no completion row.
 
 ### Pin scripts

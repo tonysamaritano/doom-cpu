@@ -9,6 +9,23 @@
 class PicoLcd
 {
   public:
+    enum class Event
+    {
+        None,
+        ReleaseReset,
+        Select,
+        SleepOut,
+        DisplayOn,
+        Clear,
+        Pixels,
+        Complete
+    };
+
+    Event event() const
+    {
+        return current;
+    }
+
     explicit PicoLcd(unsigned clock_hz = 65'000'000)
         : sleep_delay(uint64_t(clock_hz) * 120 / 1000)
     {
@@ -34,11 +51,20 @@ class PicoLcd
         return displayed[240 * y + x];
     }
 
+    uint32_t digest() const
+    {
+        uint32_t hash = 2166136261u;
+        for (uint16_t rgb : displayed)
+            hash = (hash ^ rgb) * 16777619u;
+        return hash;
+    }
+
     // Sample after each CPU edge, including reset. Stop on the first error.
     const char *sample(bool cs_n, bool clk, bool dc, bool din, bool reset_n,
                        bool bl)
     {
         ++cycle;
+        current = Event::None;
         if (!reset_n)
         {
             if (!cs_n || clk || bl)
@@ -51,6 +77,8 @@ class PicoLcd
             last_reset = cycle;
             return nullptr;
         }
+        if (cycle == last_reset + 1)
+            current = Event::ReleaseReset;
         if (cs_n && clk)
             return "SCLK high with LCD deselected";
         if (clk && (din != previous_din || dc != previous_dc))
@@ -65,6 +93,7 @@ class PicoLcd
             if (cycle - last_reset < sleep_delay)
                 return "LCD selected before reset recovery";
             selected = true;
+            current = Event::Select;
             divider = command = bytes = 0;
             fall = cycle;
         }
@@ -77,7 +106,10 @@ class PicoLcd
             completed_period = divider;
             displayed = ram;
             ++frames;
+            current = Event::Complete;
         }
+        if (frames && !bl)
+            return "LCD backlight off after first frame";
         if (clk && !previous_clock)
         {
             // Only RAMWR payload bytes run at the selected pixel rate.
@@ -153,6 +185,7 @@ class PicoLcd
             {
             case 0x11: // SLPOUT
                 wake = cycle;
+                current = Event::SleepOut;
                 break;
             case 0x21: // INVON
                 inverted = true;
@@ -163,6 +196,7 @@ class PicoLcd
                 if (!oriented || !rgb565 || !inverted)
                     return "invalid LCD format or orientation";
                 enabled = true;
+                current = Event::DisplayOn;
                 break;
             case 0x2c: // RAMWR
                 if (!enabled || !column || !row)
@@ -172,6 +206,7 @@ class PicoLcd
                 y = top;
                 length = (right - left + 1) * (bottom - top + 1) * 2;
                 clearing = length == 240 * 240 * 2;
+                current = clearing ? Event::Clear : Event::Pixels;
                 break;
             }
             return nullptr;
@@ -228,6 +263,7 @@ class PicoLcd
         return nullptr;
     }
 
+    Event current = Event::None;
     std::array<uint16_t, 240 * 240> ram{}, displayed{};
     const uint64_t sleep_delay;
     uint64_t cycle = 0, rise = 0, fall = 0, dc_change = 0;
