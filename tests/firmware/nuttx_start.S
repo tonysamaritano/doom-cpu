@@ -20,12 +20,35 @@ nx_start:
     beq   r3, r0, .failed
     li    r3, STACK_TOP
     bne   sp, r3, .failed
-    la    r3, __idle_base
+    /* Check both allocations and the 16-byte guard below each one. */
+    li    r3, 0
+    jal   r1, up_get_intstackbase
+    la    r4, __irq_base
+    bne   r3, r4, .failed
+    la    r4, __irq_guard
+    addi  r5, r3, -16
+    bne   r4, r5, .failed
+    li    r5, SCRATCH_BASE
+    bltu  r4, r5, .failed
+    la    r4, __irq_size
+    add   r3, r3, r4
+    la    r4, __irq_top
+    bne   r3, r4, .failed
+    la    r4, __idle_guard
+    bne   r3, r4, .failed
+    addi  r3, r3, 16
+    la    r4, __idle_base
+    bne   r3, r4, .failed
+    la    r4, __idle_size
+    add   r3, r3, r4
+    bne   r3, sp, .failed
+    la    r3, __irq_guard
     li    r4, 0xdeadbeef
+.painted:
     lw    r5, 0(r3)
     bne   r4, r5, .failed
-    lw    r5, -4(sp)
-    bne   r4, r5, .failed
+    addi  r3, r3, 4
+    bne   r3, sp, .painted
     la    r6, .initialized
     lw    r7, 0(r6)
     li    r8, 0x31415926
@@ -40,14 +63,17 @@ nx_start:
     bne   r7, r0, .failed
 
     /* The timer has no deadline. Its enable bit marks the second entry.
-       Poison all three regions so a zero-filled simulator cannot pass. */
+       Poison the stacks, guards, data and BSS before restarting. */
     li    r10, IRQ_TIMER_BASE
     lw    r11, IRQ_TIMER_ENABLE(r10)
     bne   r11, r0, .heap
     li    r11, IRQ_TIMER
     sw    r11, IRQ_TIMER_ENABLE(r10)
+    la    r3, __irq_guard
+.poison:
     sw    r0, 0(r3)
-    sw    r0, -4(sp)
+    addi  r3, r3, 4
+    bne   r3, sp, .poison
     sw    r0, 0(r6)
     sb    r0, 4(r6)
     sw    r8, 0(r9)

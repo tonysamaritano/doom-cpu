@@ -2,6 +2,8 @@
 
     .globl __idle_size
     .equ __idle_size, CONFIG_IDLETHREAD_STACKSIZE
+    .globl __irq_size
+    .equ __irq_size, CONFIG_ARCH_INTERRUPTSTACK
     .section .text.start,"ax",@progbits
     .globl _start
 _start:
@@ -10,7 +12,8 @@ _start:
     la    r3, .Lhalt
     csrw  trap_vector, r3
     la    sp, __idle_top
-    la    r3, __idle_base
+    /* Both downward-growing stacks and their guards are contiguous. */
+    la    r3, __irq_guard
     li    r4, 0xdeadbeef
 .Lpaint:
     sw    r4, 0(r3)
@@ -40,3 +43,9 @@ _start:
 .Lhalt:
     /* Fault again to halt with the original trap registers intact. */
     .long 0
+
+    .text
+    .globl up_get_intstackbase
+up_get_intstackbase:
+    la    r3, __irq_base
+    ret

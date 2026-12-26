@@ -30,6 +30,11 @@ SECTIONS
     __heap_end = ORIGIN(SRAM) + LENGTH(SRAM);
     __idle_top = ORIGIN(STACK) + LENGTH(STACK);
     __idle_base = __idle_top - __idle_size;
+    /* Leave the bottom of the idle allocation available for TLS. */
+    __idle_guard = __idle_base - 16;
+    __irq_top = __idle_guard;
+    __irq_base = __irq_top - __irq_size;
+    __irq_guard = __irq_base - 16;
 
     .comment 0 : { *(.comment) }
     .symtab 0 : { *(.symtab) }
@@ -39,5 +44,6 @@ SECTIONS
 ASSERT(_start == ORIGIN(ROM), "entry must match the ROM loader")
 ASSERT(__data_load % 4 == 0, "unaligned data load address")
 ASSERT(__heap_start < __heap_end, "no writable memory left for the heap")
-ASSERT(__idle_size > 0 && __idle_size <= LENGTH(STACK), "idle stack exceeds scratch")
-ASSERT((__idle_top | __idle_base) % 16 == 0, "idle stack must be 16-byte aligned")
+ASSERT(__idle_size > 0 && __irq_size > 0, "both stacks must be present")
+ASSERT(__idle_top - __irq_guard <= LENGTH(STACK), "stacks and guards exceed scratch")
+ASSERT((__idle_top | __idle_base | __irq_base) % 16 == 0, "stacks must be 16-byte aligned")

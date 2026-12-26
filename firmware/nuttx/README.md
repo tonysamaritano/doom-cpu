@@ -16,7 +16,9 @@ The boot build adds [diagnostics](boards/arty-a7-100t/configs/boot/diagnostics.c
 
 The loader places code in DDR. The [SoC map](../../cmake/designs/ArtyGameMap.cmake) supplies the executable window (`ROM0`) as NuttX primary RAM. The generated `memory.ld` describes that window, writable DDR (`SRAM`) and on-chip scratch (`STACK`). A change to any region selects a new build directory. Hardware permits writes to the code window.
 
-The [entry point](arch/rd32i/src/start.S) masks interrupts, installs an early fault vector and fills the idle stack for later measurement. It copies initialized data from the image and clears BSS before entering `nx_start`. Until the kernel installs its handler, the vector triggers a nested fault to halt the CPU with the original trap registers intact. The [linker script](arch/rd32i/src/boot.ld) reserves the configured idle stack at the top of scratch and gives the [heap](arch/rd32i/src/heap.c) the remaining writable DDR after BSS.
+The [entry point](arch/rd32i/src/start.S) masks interrupts and installs an early fault vector. It copies initialized data from the image and clears BSS before entering `nx_start`. Until the kernel installs its handler, the vector triggers a nested fault to halt the CPU with the original trap registers intact.
+
+The [linker script](arch/rd32i/src/boot.ld) reserves the idle stack at the top of scratch and the interrupt stack below it. A 16-byte guard sits immediately below each allocation, outside the space NuttX uses for TLS. Startup fills both stacks and guards with `0xdeadbeef` before using the stack. The [heap](arch/rd32i/src/heap.c) gets the remaining writable DDR after BSS.
 
 [Thread stacks](arch/rd32i/src/stack.c) grow down. Thread-local storage (TLS) starts at the allocation address, followed by the argument vector. Caller-supplied stacks must be aligned. A bottom allocation must leave at least the execution space of a minimum-sized pthread after TLS. [Restart](arch/rd32i/src/context.c) rebuilds the saved registers at the top, preserving TLS and arguments.
 
