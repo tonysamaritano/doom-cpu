@@ -45,6 +45,9 @@ add_custom_target(
     COMMAND
         "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_stage.py"
         "${CMAKE_CURRENT_SOURCE_DIR}" "${boot_work}" "${kconfig_bin}" ${archives}
-    DEPENDS nuttx-stage
+    COMMAND
+        "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_abi.py"
+        "${boot_work}"
+    DEPENDS nuttx-configure
     VERBATIM
 )

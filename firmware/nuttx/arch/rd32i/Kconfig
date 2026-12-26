@@ -1,6 +1,7 @@
 config ARCH_CHIP_RD32IMD
 	bool
 	default y
+	select ARCH_SIZET_LONG
 	select LIBC_ATOMIC_IRQ
 
 config ARCH_CHIP
