@@ -4,6 +4,7 @@
 #include "pico_lcd.h"
 #include "rom_image.h"
 #include "tp1_profile.h"
+#include "uart_dialog.h"
 #include "uart_stop_line.h"
 #include <algorithm>
 #include <array>
@@ -271,20 +272,40 @@ class Board
             tick();
     }
 
-    // End at the midpoint of the stop bit. The receiver may respond
-    // immediately, before a whole stop bit has elapsed.
+    // Drive RX independently while sampling TX. Each character spans the
+    // midpoint of the previous stop bit to the midpoint of its own stop bit.
+    std::string_view outgoing;
+    unsigned elapsed = 0;
+
+    void advance_uart(unsigned count)
+    {
+        while (count && !outgoing.empty())
+        {
+            const unsigned frame =
+                1 | (uint8_t(outgoing.front()) << 2) | (1 << 10);
+            const unsigned slot = (elapsed + bit / 2) / bit;
+            soc.rx = (frame >> slot) & 1;
+            const auto boundary =
+                std::min((slot + 1) * bit - bit / 2, 10 * bit);
+            const auto n = std::min(count, boundary - elapsed);
+            run(n);
+            count -= n;
+            elapsed += n;
+            if (elapsed == 10 * bit)
+            {
+                elapsed = 0;
+                outgoing.remove_prefix(1);
+            }
+        }
+        run(count);
+    }
+
     void send(uint8_t value)
     {
-        run(bit - bit / 2);
-        soc.rx = 0;
-        run(bit);
-        for (unsigned i = 0; i < 8; ++i)
-        {
-            soc.rx = (value >> i) & 1;
-            run(bit);
-        }
-        soc.rx = 1;
-        run(bit / 2);
+        const char byte = static_cast<char>(value);
+        outgoing = {&byte, 1};
+        advance_uart(10 * bit);
+        outgoing = {};
     }
 
     void send_word(uint32_t word)
@@ -298,12 +319,12 @@ class Board
         // From the middle of one bit to the next, TX may change only on
         // the boundary. Mid-bit sampling alone misses a one-clock error.
         const auto before = soc.tx;
-        run(bit - bit / 2 - 1);
+        advance_uart(bit - bit / 2 - 1);
         if (soc.tx != before)
             fail("Early UART edge");
-        tick();
+        advance_uart(1);
         const auto after = soc.tx;
-        run(bit / 2);
+        advance_uart(bit / 2);
         if (soc.tx != after)
             fail("Late UART edge");
     }
@@ -312,12 +333,12 @@ class Board
     {
         while (soc.tx && timeout)
         {
-            tick();
+            advance_uart(1);
             --timeout;
         }
         if (soc.tx)
             fail("UART timeout");
-        run(bit / 2);
+        advance_uart(bit / 2);
         if (soc.tx)
             fail("Short UART start bit");
         unsigned value = 0;
@@ -429,7 +450,7 @@ class Board
 
     void console(const Image &image, std::string_view marker,
                  std::string_view prompt, std::string_view burst,
-                 ConsoleEvents *trace)
+                 ConsoleEvents *trace, UartDialog &dialog)
     {
         events = trace;
         if (!image.empty())
@@ -451,15 +472,24 @@ class Board
                 send(byte);
         }
         UartStopLine stop(marker);
+        outgoing = dialog.initial();
         for (;;)
         {
             const auto byte = receive(UINT64_MAX);
-            std::putchar(byte);
-            if (byte == '\n')
-                std::fflush(stdout);
+            if (std::putchar(byte) == EOF ||
+                (byte == '\n' && std::fflush(stdout)))
+                fail("UART output failed");
+            if (auto reply = dialog.consume(byte); !reply.empty())
+            {
+                if (!outgoing.empty())
+                    fail("Overlapping UART burst");
+                outgoing = reply;
+            }
             if (stop.consume(byte))
                 break;
         }
+        if (!dialog.done() || !outgoing.empty())
+            fail("Incomplete UART dialog");
         if (!image.empty() && !soc.executing)
             fail("Guest did not execute from DDR");
         events = nullptr;
@@ -985,6 +1015,8 @@ int main(int argc, char **argv)
     const bool console =
         RESET_PC == 0 && argc >= 2 && std::string_view(argv[1]) == "--console";
     std::string_view prompt, burst;
+    const bool scripted =
+        console && argc == 9 && std::string_view(argv[3]) == "--dialog";
     const bool trace_console = console && ConsoleEvents::available &&
                                argc == 10 &&
                                std::string_view(argv[3]) == "--events";
@@ -998,7 +1030,7 @@ int main(int argc, char **argv)
         std::string_view count(argv[argc - 1]);
         const auto end = count.data() + count.size();
         const auto parsed = std::from_chars(count.data(), end, limit);
-        if ((argc != 6 && argc != 7 && !trace_console &&
+        if ((argc != 6 && argc != 7 && !trace_console && !scripted &&
              (prompt.empty() || burst.empty())) ||
             prompt.find_first_of("\r\n") != std::string_view::npos ||
             std::string_view(argv[argc - 4]) != "--stop-on-line" ||
@@ -1010,7 +1042,7 @@ int main(int argc, char **argv)
         {
             std::fprintf(stderr,
                          "Usage: %s --console [image.bin [--exchange PROMPT "
-                         "BYTES%s]] --stop-on-line LINE "
+                         "BYTES | --dialog FILE%s]] --stop-on-line LINE "
                          "--cycles N\n",
                          argv[0],
                          ConsoleEvents::available
@@ -1127,6 +1159,12 @@ int main(int argc, char **argv)
     Board board(soc, limit);
     if (console)
     {
+        UartDialog dialog;
+        if (scripted && !dialog.open(argv[4]))
+        {
+            std::fputs("Invalid UART dialog\n", stderr);
+            return 1;
+        }
         ConsoleEvents events;
         if (trace_console && !events.open(argv[4], argv[5]))
         {
@@ -1134,7 +1172,7 @@ int main(int argc, char **argv)
             return 1;
         }
         board.console(image, argv[argc - 3], prompt, burst,
-                      trace_console ? &events : nullptr);
+                      trace_console ? &events : nullptr, dialog);
         if (trace_console && !events.close())
         {
             std::fprintf(stderr, "Could not save console events\n");

@@ -164,6 +164,14 @@ doom_cpu_add_firmware_image(
     ASM_INCLUDES report_ok.inc
 )
 doom_cpu_add_firmware_image(
+    arty-console-dialog
+    PROFILE rd32imd-console
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES arty_console_dialog.S
+    ASM_INCLUDES report_ok.inc
+)
+doom_cpu_add_firmware_image(
     arty-console-load
     PROFILE rd32imd-console-lcd
     STARTUP OWN
