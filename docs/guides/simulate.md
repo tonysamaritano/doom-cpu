@@ -69,6 +69,8 @@ To [trace CPU events](../../sim/arty_game/console_events.h), insert `--events ev
 
 For a completed picture, add `--frame-pc HEX_PC` after the watch list. Choose a watched instruction after the graphics fence. Each retirement there adds a `frame` row with the digest of the 320 × 200 pixel indices in `value`. The runner fails if TP1 has active or queued work at that edge or the PC never retires. Check draw and fence order separately. An early sample can still find TP1 idle.
 
+The [frame regression](../../tests/firmware/check_console_frame.py) needs no game data. On both cached console models it checks that an empty plane prevents sampling during setup and a direct span prevents sampling during pixel writes. After the fence it compares the full picture with an independently generated pattern.
+
 Put `--dialog FILE` before `--events` to include both UART directions after loader handoff. Compare the bytes sent by the host with FIFO arrivals, reads and the count delivered to the application. Unread bytes can leave the output transcript unchanged. On transmit, `tx_push` marks acceptance into the queue and `tx_end` marks the end of a stop bit. The runner stops at the middle of the final marker's stop bit, so that byte has no completion row.
 
 ### Pin scripts

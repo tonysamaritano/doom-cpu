@@ -190,6 +190,15 @@ foreach(device IN ITEMS dialog pins ddr)
     )
 endforeach()
 doom_cpu_add_firmware_image(
+    arty-console-frame
+    PROFILE rd32imd-console
+    STARTUP CRT0
+    SOURCES arty_console_frame.c
+    C_OPTIONS
+        "-I${PROJECT_SOURCE_DIR}/firmware/platforms/tp1"
+        "-I${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
+)
+doom_cpu_add_firmware_image(
     arty-console-load
     PROFILE rd32imd-console-lcd
     STARTUP OWN

@@ -71,6 +71,7 @@ block()
     add_console_guest(ddr 100000 1500000)
     get_target_property(timer_image arty-console-timer DOOM_CPU_FIRMWARE_ROM)
     get_target_property(ddr_image arty-console-ddr DOOM_CPU_FIRMWARE_ROM)
+    get_target_property(frame_image arty-console-frame DOOM_CPU_FIRMWARE_ROM)
     doom_cpu_add_fpga_rom(arty-console-preload-rom arty-console-preload rd32imd-arty-boot)
     foreach(config IN ITEMS console console-lcd)
         string(REPLACE "-" "_" suite "${config}")
@@ -84,6 +85,19 @@ block()
         )
         set_tests_properties(
             arty_${suite}.preload
+            PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 60
+        )
+        add_test(
+            NAME arty_${suite}.frame
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_console_frame.py"
+                "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                "${sim_dir}/arty-${config}-sim/app/arty_game_sim" "${frame_image}" "${suite}"
+            WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
+        )
+        set_tests_properties(
+            arty_${suite}.frame
             PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 60
         )
     endforeach()
@@ -154,6 +168,8 @@ block()
         arty-console-shallow-lcd-sim
         arty-console-preload-rom
         arty-console-ddr
+        arty-console-frame
+        llvm-objdump
         arty-console-timer
         arty-console-inputs
         arty-console-switch
