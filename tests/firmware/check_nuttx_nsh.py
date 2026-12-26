@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_boot import check_image, require
-from check_nuttx_serial import dialog, registers
+from check_nuttx_serial import check_bursts, dialog, registers, run_script, wire_events
 
 ERASE = b"\x1b[K"
 PROMPT = b"nsh> " + ERASE
@@ -16,6 +16,13 @@ LIMIT = 64  # LINE_MAX includes LF and NUL.
 
 def greeting(version):
     return EOL + b"NuttShell (NSH) NuttX-" + version + EOL
+
+
+def terminal_marker(command):
+    index = command.index("--stop-on-line") + 1
+    marker = command[index].encode()
+    command[index] += "\r"
+    return marker
 
 
 def session(version, marker):
@@ -91,9 +98,7 @@ def session(version, marker):
 
 
 def check(image, version, symbols, command):
-    index = command.index("--stop-on-line") + 1
-    turns, expected, handlers, (start, end) = session(version.encode(), command[index].encode())
-    command[index] += "\r"
+    turns, expected, handlers, (start, end) = session(version.encode(), terminal_marker(command))
     tick = "nxsched_process_timer"
     missing = set([*handlers, tick]) - symbols.keys()
     require(not missing, f"Missing shell symbols: {sorted(missing)}")
@@ -123,9 +128,7 @@ def check(image, version, symbols, command):
 
 def writers(image, version, symbols, command):
     # Start from reset so PID 3 is a writer blocked on the full TX ring.
-    index = command.index("--stop-on-line") + 1
-    marker = command[index].encode()
-    command[index] += "\r"
+    marker = terminal_marker(command)
     start = b"help -v &"
     stop = b"usleep 1000 ; kill 3"
     wait = b"usleep 200000"
@@ -170,9 +173,83 @@ def writers(image, version, symbols, command):
         require(counts == calls, f"Unexpected writer lifetime events {counts}")
 
 
+def reset(image, version, symbols, command):
+    marker = terminal_marker(command)
+    rtl = "--console" in command
+    child = b'sh -c "help -v"'
+    pending = child + b"\recho STALE\r"
+    heading = b"NSH command forms:"
+    commands = [b"kill -0 2", child, b"echo " + marker]
+    script = f"{PROMPT.hex()} {pending.hex()}\n"
+    if rtl:
+        script += f"{heading.hex()} reset\n"
+    for i, line in enumerate(commands):
+        # The interpreter supplies the uninterrupted control. Both commands
+        # in the initial paste must complete before probing the child's PID.
+        wait = EOL + b"STALE" + EOL + PROMPT if not rtl and i == 0 else PROMPT
+        script += f"{wait.hex()} {line.hex()}0d\n"
+
+    startup = ["_start", "nsh_main"]
+    release = ["__wrap__exit", "nxsched_release_tcb"]
+    names = startup + ["cmd_kill", "sh_main", *release, "cmd_echo"]
+    pcs = {symbols[name]: name for name in names}
+    path = image.with_stem(image.stem + "-reset")
+    output, rows = run_script(path, command, pcs, script)
+    banner = greeting(version.encode())
+    prefix = banner + PROMPT + child + EOL
+    probe = PROMPT + commands[0] + EOL + b"nsh: kill: no such task: 2" + EOL
+    before, _, after = output.partition(probe + PROMPT + child + EOL)
+    footer = PROMPT + commands[-1] + EOL + marker + EOL
+    require(after.endswith(footer), "Shell did not recover")
+    report = after[: -len(footer)]
+    require(
+        report.startswith(heading) and b"Builtin Apps:" in report and PROMPT not in report,
+        "Missing help after child probe",
+    )
+    if not rtl:
+        require(
+            before == prefix + report + PROMPT + b"echo STALE" + EOL + b"STALE" + EOL,
+            "Bad uninterrupted command sequence",
+        )
+        return
+
+    interrupted = prefix + heading
+    require(
+        before == interrupted + banner and b"STALE" not in output,
+        "Reset left stale output or lost the new greeting",
+    )
+    edges = [i for i, row in enumerate(rows) if row["event"] == "reset"]
+    require(len(edges) == 1, "Expected exactly one reset")
+    edge = edges[0]
+    initial, restarted = rows[:edge], rows[edge + 1 :]
+    require(
+        initial
+        and restarted
+        and initial[-1]["event"] == "tx_end"
+        and initial[-1]["count"] == rows[edge]["count"],
+        "Reset missed the stop boundary",
+    )
+    require(int(restarted[0]["count"]) < int(rows[edge]["count"]), "Timer did not restart")
+    regs = registers(image)
+    # Use the sampled hardware occupancy as an independent check on tx_push.
+    queued = int(rows[edge]["value"])
+    require(0 < queued <= regs["IRQ_UART_TX_DEPTH"], "Expected queued TX data at reset")
+    tail = report[len(heading) : len(heading) + queued]
+
+    def epoch(events, bursts, data, extra, expected, *, reset=False):
+        _, pushes, pops, _ = wire_events(events, b"".join(bursts), data, extra, reset=reset)
+        check_bursts(regs, pushes, pops, bursts)
+        calls = [pcs[int(row["pc"])] for row in events if row["event"] == "retire"]
+        require(calls == expected, f"Unexpected command lifetime across reset {calls}")
+
+    epoch(initial, [pending], interrupted, tail, startup + ["sh_main"], reset=True)
+    epoch(restarted, [line + b"\r" for line in commands], output[len(interrupted) :], PROMPT, names)
+    print(f"RTL reset interrupted a live child with {queued} TX bytes queued")
+
+
 if __name__ == "__main__":
     case, version, base, size, objdump, path, *command = sys.argv[1:]
     image = Path(path)
     symbols = check_image(objdump, image, int(base, 0), int(size, 0))
-    tests = {"nsh": check, "nsh-writers": writers}
+    tests = {"nsh": check, "nsh-writers": writers, "nsh-reset": reset}
     tests[case](image, version, symbols, command)

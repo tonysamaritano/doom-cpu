@@ -20,7 +20,13 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 ## NuttShell
 
-Build `nuttx-nsh` for a flat image with the release's `nsh_main` as the initial task. Run `cmake --build --preset default --target check-nuttx-nsh check-nuttx-nsh-writers` for [interactive commands and termination during output](../../tests/firmware/check_nuttx_nsh.py) on the interpreter and cached RTL. Both RTL runs upload `build/targets/nuttx-nsh/nuttx-nsh.bin` through the [simulated ROM](../../docs/results/nuttx.md#nuttshell).
+Build `nuttx-nsh` for a flat image with the release's `nsh_main` as the initial task. The [shell checks](../../tests/firmware/check_nuttx_nsh.py) share one guest. Cached RTL uploads `build/targets/nuttx-nsh/nuttx-nsh.bin` through the [simulated ROM](../../docs/results/nuttx.md#nuttshell).
+
+```sh
+cmake --build --preset default --target check-nuttx-nsh check-nuttx-nsh-writers check-nuttx-nsh-reset
+```
+
+These check interactive commands, termination during output and [reset during a foreground command](../../docs/guides/simulate.md). The interpreter runs the reset case uninterrupted to show what the pending input would have done.
 
 The [shell profile](boards/arty-a7-100t/configs/boot/nsh.config) uses the serial console below. Wait for `nsh> ` before typing. Use `help` to list commands, `uname -srm` to check the release and `dmesg` to read the RAM log. The terminal echoes input. Readline handles erase and backspace. The [line adapter](apps/console_line.c) rejects the entire command if it cannot fit with its newline and terminator. It builds under the release's `apps/external` hook and links only into the shell.
 

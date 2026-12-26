@@ -72,7 +72,8 @@ def check(engine, simulator, image):
         b"UART marker timed out" if engine == "functional" else b"Console cycle limit reached",
     )
     baseline = run(both)
-    reboot = f"- 55\n{prompt.hex()} reset\n" + both
+    # Reset after the echoed U. The prompt should still be in the TX FIFO.
+    reboot = "- 55\n55 reset\n" + both
     if engine == "functional":
         run(reboot, b"Invalid UART dialog")
         return
@@ -81,7 +82,7 @@ def check(engine, simulator, image):
     entry = re.search(r"#define ROM0_BASE \((\d+)\)", image.with_name("soc.h").read_text())
     events = ["--events", trace, f"{int(entry[1]):x}"]
     run(first + "00 reset\n", b"Overlapping UART burst")
-    restarted = b"U" + prompt + expected
+    restarted = b"U" + expected
     plain = run(reboot, transcript=restarted)
     if run(reboot, events=events, transcript=restarted) != plain:
         raise ValueError("Tracing changed reset timing")
@@ -90,8 +91,10 @@ def check(engine, simulator, image):
     resets = [i for i, r in enumerate(rows) if r["event"] == "reset"]
     if len(resets) != 1:
         raise ValueError("Expected one console reset")
+    if int(rows[resets[0]]["value"]) != len(prompt):
+        raise ValueError("Expected a queued prompt at reset")
     before, after = rows[: resets[0]], rows[resets[0] + 1 :]
-    for epoch, output in ((before, b"U" + prompt), (after, expected[:-1])):
+    for epoch, output in ((before, b"U"), (after, expected[:-1])):
         if bytes(int(r["value"]) for r in epoch if r["event"] == "tx_end") != output:
             raise ValueError("Incorrect TX stop bits around reset")
         if not any(r["event"] == "retire" for r in epoch):

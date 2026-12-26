@@ -24,7 +24,7 @@ def exchange(image, command, pcs, exchanges, expected, queued=b""):
     return check_wire(image, command, pcs, script, sent, expected, queued)
 
 
-def check_wire(image, command, pcs, text, accepted, expected, queued=b""):
+def run_script(image, command, pcs, text):
     rtl = "--console" in command
     script = image.with_suffix(".dialog")
     trace = image.with_suffix(".events.csv")
@@ -40,25 +40,34 @@ def check_wire(image, command, pcs, text, accepted, expected, queued=b""):
         flush=True,
     )
     result.check_returncode()
-    if callable(expected):
-        expected(result.stdout)
-    else:
-        require(result.stdout == expected, "Unexpected serial console output")
     if not rtl:
-        return
+        return result.stdout, None
     with trace.open() as source:
-        rows = list(csv.DictReader(source))
+        return result.stdout, list(csv.DictReader(source))
 
+
+def wire_events(rows, accepted, output, queued, *, reset=False):
     def counts(event, data):
         entries = [row for row in rows if row["event"] == event]
         values = bytes(int(row["value"]) for row in entries)
         require(values == data, f"Incorrect {event} sequence")
         return [int(row["count"]) for row in entries]
 
-    counts("tx_push", result.stdout + queued)
+    counts("tx_push", output + queued)
     pushes, pops = counts("rx_push", accepted), counts("rx_pop", accepted)
     require(all(a < b for a, b in zip(pushes, pops)), "Read before byte arrived")
-    return rows, pushes, pops, counts("tx_end", result.stdout[:-1])
+    # A reset waits for the full stop bit. The final marker stops midway.
+    return rows, pushes, pops, counts("tx_end", output if reset else output[:-1])
+
+
+def check_wire(image, command, pcs, text, accepted, expected, queued=b""):
+    output, rows = run_script(image, command, pcs, text)
+    if callable(expected):
+        expected(output)
+    else:
+        require(output == expected, "Unexpected serial console output")
+    if rows is not None:
+        return wire_events(rows, accepted, output, queued)
 
 
 def dialog(image, command, pcs, exchanges, expected, queued=b""):
@@ -67,15 +76,20 @@ def dialog(image, command, pcs, exchanges, expected, queued=b""):
         return
     rows, pushes, pops, ends = trace
     regs = registers(image)
+    check_bursts(regs, pushes, pops, [burst for _, burst in exchanges])
+    return rows, ends, 10 * regs["IRQ_UART_CLKS_PER_BIT"]
+
+
+def check_bursts(regs, pushes, pops, bursts):
     start = 0
-    for _, burst in exchanges:
+    for burst in bursts:
         end = start + len(burst)
         gap, latency = sweep.receive_gaps(regs, pushes[start:end], pops[start:end])
         print(
             f"RTL {len(burst)} bytes, maximum service gap {gap}, interrupt to read {latency} clocks"
         )
         start = end
-    return rows, ends, 10 * regs["IRQ_UART_CLKS_PER_BIT"]
+    require(start == len(pushes) == len(pops), "Wrong receive burst lengths")
 
 
 def check_deadline(image, symbols, command):

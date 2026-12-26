@@ -24,6 +24,8 @@ The shell accepted 62 characters, rejected longer lines through Enter and stayed
 
 An interpreter probe replaced `uptime` with a reading of `mallinfo().uordblks` at the prompt. Killing 40 background sleepers left 17,920 bytes allocated, 448 per task. In a control with 40 background echoes that finished normally, heap usage returned to the starting value of 10,220 bytes.
 
+`check-nuttx-nsh-reset` pasted `sh -c "help -v"` followed by `echo STALE`. The uninterrupted interpreter control executed both commands in a session of 1,429,220 steps. Cached RTL reset at the end of the help heading, 41,111 clocks after entry to `sh_main`. The driver had read all 27 input bytes and 20 output bytes remained queued. After a second verified ROM upload the shell printed a fresh prompt, reported PID 2 absent and ran the help command again. No stale output appeared. Both boots together took 326,493,879 clocks.
+
 ## Semaphore handoff
 
 Rebuild with `cmake --build --preset default --target check-nuttx-boot-handoff`. Guest SHA-256 `2d92c734febd8742360034f9f94513b7cd974956a219f4235fb5c513f443a547`.

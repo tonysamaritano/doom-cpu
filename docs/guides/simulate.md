@@ -62,7 +62,7 @@ To [trace CPU events](../../sim/arty_game/console_events.h), insert `--events ev
 
 Put `--dialog FILE` before `--events` to include both UART directions after loader handoff. Compare the bytes sent by the host with FIFO arrivals, reads and the count delivered to the application. Unread bytes can leave the output transcript unchanged. On transmit, `tx_push` marks acceptance into the queue and `tx_end` marks the end of a stop bit. The runner stops at the middle of the final marker's stop bit, so that byte has no completion row.
 
-A `reset` row records the first reset edge. Split the trace there before computing intervals because the timer restarts. The trace excludes UART traffic during each upload.
+A `reset` row records the first reset edge. Its `value` is the TX FIFO occupancy just before reset clears it. Split the trace there before computing intervals because the timer restarts. The trace excludes UART traffic during each upload.
 
 | Event | Meaning |
 |---|---|

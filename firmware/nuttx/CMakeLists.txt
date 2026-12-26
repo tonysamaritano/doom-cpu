@@ -359,6 +359,7 @@ nuttx_kernel_image(
 )
 # Waiting 200 ms for surviving writers costs 13M steps at idle.
 nuttx_sim_test(nsh-writers "${nsh_marker}" 22000000 210000000 IMAGE nsh)
+nuttx_sim_test(nsh-reset "${nsh_marker}" 12000000 360000000 IMAGE nsh)
 nuttx_kernel_object(serial-load "-serial")
 nuttx_kernel_image(serial-load serial-load 85000000 360000000 OK KERNEL)
 nuttx_kernel_object(serial-deadline "-serial")

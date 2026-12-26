@@ -104,7 +104,7 @@ class ConsoleEvents
             // The first reset edge ends this part of the dialog. Exclude
             // loader UART traffic until the next handoff.
             if (uart)
-                record("reset", 0);
+                record("reset", 0, SOC(console__DOT__transmit__DOT__level));
             uart = handler = resuming = false;
             return;
         }
