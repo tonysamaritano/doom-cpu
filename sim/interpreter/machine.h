@@ -32,7 +32,7 @@ struct Profile
     uint32_t clocks_per_bit, half_period;
     // Optional CPU-only RAM. DMA and texel engines still use ram exclusively.
     Window data{}, scratch{};
-    Window timer{};
+    Window timer{}, inputs{};
     uint32_t uart_rx_depth = 0;
     uint32_t uart_rx_trigger = 1;
     uint32_t uart_tx_depth = 1, uart_tx_trigger = 0;
@@ -96,7 +96,8 @@ class Bus
     }
     bool free_running() const
     {
-        return profile.timer.size || profile.uart_rx_depth;
+        return profile.timer.size || profile.inputs.size ||
+               profile.uart_rx_depth;
     }
     void begin_cpu_step()
     {
@@ -157,6 +158,8 @@ class Bus
     }
     // TX bytes become visible after the character has finished shifting.
     std::function<void(uint8_t)> uart_output;
+    // Raw input levels at a CPU edge, numbered from one after reset.
+    std::function<uint32_t(uint64_t)> input_pins;
 
   private:
     enum class SerialAccess

@@ -449,6 +449,9 @@ class Board
         : soc(model), cycle_limit(limit)
     {
         soc.clk = soc.gfx_clk = soc.mem_clk = 0;
+#ifdef CACHED_CONSOLE
+        soc.buttons = 0;
+#endif
         reset();
     }
 

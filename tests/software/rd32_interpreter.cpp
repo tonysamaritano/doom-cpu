@@ -77,7 +77,7 @@ bool unmapped(const rd::Profile &p, uint32_t address)
            !p.data.contains(address) && !p.uart.contains(address) &&
            !p.spi.contains(address) && !p.dma.contains(address) &&
            !p.texel.contains(address) && !p.scratch.contains(address) &&
-           !p.timer.contains(address);
+           !p.timer.contains(address) && !p.inputs.contains(address);
 }
 
 void arithmetic(const rd::Profile &p)
@@ -903,6 +903,43 @@ void poll_equivalence(const rd::Profile &p, unsigned count, unsigned budget,
           "polling with IRQ enabled enters and returns from the DMA handler");
 }
 
+void input_register(rd::Window inputs)
+{
+    rd::Profile p{};
+    p.inputs = inputs;
+    p.spi = {0x100, 16};
+    p.half_period = 1u << 28;
+    rd::Bus bus(p, {});
+    const auto base = inputs.base;
+    check(inputs.size == 4 && bus.load(base, 4) == 0, "input reset");
+    bus.watch_begin = base;
+    bus.watch_end = base + inputs.size;
+    for (unsigned width : {1u, 2u, 4u})
+        for (unsigned offset = 0; offset < 4; offset += width)
+        {
+            check(!bus.store(base + offset, width, 0) && !bus.watch_hit,
+                  "input store committed");
+            if (width < 4)
+                check(!bus.load(base + offset, width), "partial input read");
+        }
+    bus.input_pins = [](uint64_t edge) -> uint32_t
+    {
+        if (edge == 1)
+            return UINT32_MAX;
+        if (edge == (1ull << 32) + 2)
+            return 0x155;
+        return 0;
+    };
+    for (uint32_t expected : {0u, 0u, 0x1ffu, 0u})
+    {
+        bus.tick();
+        check(bus.load(base, 4) == expected, "input synchronizer delay");
+    }
+    check(bus.store(p.spi.base, 1, 0) && bus.store(p.spi.base, 1, 0) &&
+              bus.load(base, 4) == 0x155,
+          "input sampling across a blocking device and clock rollover");
+}
+
 void timer_registers(rd::Window timer)
 {
     rd::Profile p{};
@@ -1262,6 +1299,7 @@ int main(int argc, char **argv)
     cpu_data_and_uart_input();
     if (p->timer.size)
     {
+        input_register(p->inputs);
         timer_registers(p->timer);
         uart_arrivals(p->timer);
         uart_batches(p->timer);

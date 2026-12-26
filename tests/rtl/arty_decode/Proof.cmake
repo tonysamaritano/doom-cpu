@@ -24,7 +24,7 @@ endmodule
 
     # Resolve the normal include paths and defines, including cached_windows.vh.
     # Check the real scratch arrays before replacing the endpoint with
-    # arbitrary replies. Keep the console timer and inspect its port wiring.
+    # arbitrary replies. Keep the console peripherals and inspect their ports.
     get_property(system GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.risc_doom_system.SOURCES)
     get_property(sram GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.sram.SOURCES)
     set(checks "")
@@ -41,13 +41,13 @@ endmodule
             INCLUDE
             REGEX "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf|arty_boot_rom)[.]v$"
         )
-        set(timer "")
-        set(timer_ports "")
+        set(devices ${model_SOURCES})
+        list(FILTER devices INCLUDE REGEX "/(irq_timer|input_levels)[.]v$")
+        set(device_ports "")
         set(console 0)
         if(config MATCHES "^console")
             set(console 1)
-            get_property(timer GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.irq_timer.SOURCES)
-            set(timer_ports
+            set(device_ports
                 "connect -nounset -set f_sources interrupts.sources
 connect -nounset -set f_due interrupts.due
 connect -nounset -set f_enabled interrupts.enabled
@@ -57,15 +57,20 @@ connect -nounset -set f_error console.rx_error
 connect -nounset -set f_timer_data interrupts.req_data
 connect -nounset -set f_timer_word interrupts.req_word
 connect -nounset -set f_timer_mask interrupts.req_mask
-connect -nounset -set f_timer_write interrupts.req_write"
+connect -nounset -set f_timer_write interrupts.req_write
+connect -nounset -set f_inputs_valid controls.req_valid
+connect -nounset -set f_inputs_write controls.req_write
+connect -nounset -set f_inputs_mask controls.req_mask
+connect -nounset -set f_inputs_meta controls.meta
+connect -nounset -set f_inputs_levels controls.levels"
             )
         endif()
-        list(APPEND inputs ${cells} ${model_HEADERS} ${timer})
+        list(APPEND inputs ${cells} ${model_HEADERS} ${devices})
         list(TRANSFORM model_INCLUDE_DIRS PREPEND "-I")
         list(TRANSFORM model_DEFINES PREPEND "-D")
         string(JOIN " " flags ${model_INCLUDE_DIRS} ${model_DEFINES})
         string(JOIN "\" \"" endpoints ${cells})
-        string(JOIN "\" \"" modules "${system}" "${sram}" ${timer} "${dir}/soc.sv")
+        string(JOIN "\" \"" modules "${system}" "${sram}" ${devices} "${dir}/soc.sv")
         # Compare the elaborated instance, before eversion, with its aperture.
         get_property(bytes GLOBAL PROPERTY "DOOM_CPU_SOC.arty-${config}.WINDOW.SRAM0.SIZE")
         math(EXPR words "${bytes} / 4")
@@ -92,7 +97,7 @@ expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf c:b
 cd arty_game_soc
 connect -nounset -set f_lcd 1'b${lcd}
 connect -nounset -set f_console 1'b${console}
-${timer_ports}
+${device_ports}
 connect -nounset -set f_irq processor.core.irq_external
 connect -nounset -set f_can_fault processor.core.dmem_req_can_fault
 connect -nounset -set f_fetch cache.i_valid

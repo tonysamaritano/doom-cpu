@@ -31,6 +31,14 @@ static uint32_t slice(uint32_t word, uint32_t address, unsigned width)
 
 std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
 {
+    if (profile.inputs.contains(address))
+    {
+        if (width != 4 || address != profile.inputs.base)
+            return std::nullopt;
+        // A read sees the pins from two edges earlier, even after a stall.
+        constexpr uint32_t mask = UINT32_MAX >> (32 - INPUTS_BITS);
+        return now > 2 && input_pins ? input_pins(now - 2) & mask : 0u;
+    }
     if (profile.timer.contains(address))
     {
         if (width != 4)

@@ -67,6 +67,7 @@ block()
         )
     endfunction()
     add_console_guest(timer 1000000 3000000)
+    add_console_guest(inputs 1000000 3000000)
     get_target_property(timer_image arty-console-timer DOOM_CPU_FIRMWARE_ROM)
     add_test(
         NAME arty_console.events
@@ -129,6 +130,7 @@ block()
         arty-console-lcd-sim
         arty-console-shallow-lcd-sim
         arty-console-timer
+        arty-console-inputs
         arty-console-switch
         arty-console-uart
         arty-console-batch

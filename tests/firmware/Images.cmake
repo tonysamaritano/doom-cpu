@@ -138,14 +138,16 @@ doom_cpu_add_firmware_image(
     SOURCES arty_data.S
     ASM_INCLUDES report_ok.inc
 )
-doom_cpu_add_firmware_image(
-    arty-console-timer
-    PROFILE rd32imd-console
-    STARTUP OWN
-    CONSOLE UART_TX
-    SOURCES arty_console_timer.S
-    ASM_INCLUDES access_fault.inc report_ok.inc
-)
+foreach(device IN ITEMS timer inputs)
+    doom_cpu_add_firmware_image(
+        arty-console-${device}
+        PROFILE rd32imd-console
+        STARTUP OWN
+        CONSOLE UART_TX
+        SOURCES arty_console_${device}.S
+        ASM_INCLUDES access_fault.inc report_ok.inc
+    )
+endforeach()
 
 doom_cpu_add_firmware_image(
     arty-console-switch

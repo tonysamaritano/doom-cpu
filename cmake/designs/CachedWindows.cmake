@@ -36,6 +36,7 @@ _doom_cpu_cached_port(tp1 texel_pipeline_v1 6 DISABLED_BY ENABLE_TP1=0)
 _doom_cpu_cached_port(perf arty_perf 5)
 _doom_cpu_cached_port(lcd pico_lcd 4 ENABLED_BY ENABLE_LCD=1 IMPLEMENTATION arty_lcd)
 _doom_cpu_cached_port(irq_timer irq_timer 5 OPTIONAL)
+_doom_cpu_cached_port(inputs input_levels 2 OPTIONAL)
 
 # The LCD slot decodes as a hole when disabled. Optional ports can be
 # omitted entirely from a layout, preserving existing slot numbers.

@@ -62,8 +62,15 @@ foreach(name IN LISTS names)
     set(extra "")
     if(name STREQUAL console)
         set(ram GRAPHICS)
-        set(extra SRAM0 SCRATCH IRQ_TIMER)
-        list(REMOVE_ITEM unknown graphics scratch irq_timer perf)
+        set(extra SRAM0 SCRATCH IRQ_TIMER INPUTS)
+        list(
+            REMOVE_ITEM unknown
+            graphics
+            scratch
+            irq_timer
+            inputs
+            perf
+        )
     endif()
     list(
         REMOVE_ITEM unknown

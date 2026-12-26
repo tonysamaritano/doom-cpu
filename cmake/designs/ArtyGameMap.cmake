@@ -17,6 +17,9 @@ doom_cpu_add_soc_alias(scratch arty_sram scratch)
 doom_cpu_add_mmio_instance(perf arty_perf 0x40000080 32)
 doom_cpu_add_mmio_instance(lcd pico_lcd 0x400000a0 16)
 doom_cpu_add_mmio_instance(irq_timer irq_timer 0x400000c0 32)
+doom_cpu_add_mmio_instance(inputs input_levels 0x400000f0 4)
+set(CACHED_INPUT_BITS 9)
+set_property(GLOBAL APPEND PROPERTY DOOM_CPU_MMIO.inputs.SYMBOLS "INPUTS_BITS=${CACHED_INPUT_BITS}")
 doom_cpu_add_mmio_instance(graphics sram 0x10040000 262144)
 doom_cpu_cached_windows(
     arty
@@ -30,7 +33,7 @@ doom_cpu_cached_windows(
     lcd
 )
 get_property(base_windows GLOBAL PROPERTY DOOM_CPU_MAP.arty.WINDOWS)
-doom_cpu_cached_windows(arty_console ${base_windows} irq_timer)
+doom_cpu_cached_windows(arty_console ${base_windows} irq_timer inputs)
 block()
     get_property(header GLOBAL PROPERTY DOOM_CPU_MAP.arty_console.HEADER)
     set(sources TIMER UART_RX UART_TX UART_ERROR)

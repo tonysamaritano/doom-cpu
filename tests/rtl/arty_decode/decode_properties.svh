@@ -11,7 +11,7 @@ wire [13 : 0] f_scratch_word;
 
 // Check the published byte ranges independently of the generated masks.
 // No alignment, mask, direction or request-valid assumptions.
-function [8 : 0] f_windows;
+function [9 : 0] f_windows;
     input [31 : 0] a;
     begin
         f_windows[0] = a < 32'h00004000;
@@ -23,20 +23,34 @@ function [8 : 0] f_windows;
         f_windows[6] = a >= 32'h40000080 && a < 32'h400000a0;
         f_windows[7] = f_lcd && a >= 32'h400000a0 && a < 32'h400000b0;
         f_windows[8] = f_console && a >= 32'h400000c0 && a < 32'h400000e0;
+        f_windows[9] = f_console && a >= 32'h400000f0 && a < 32'h400000f4;
     end
 endfunction
 
-wire [8 : 0] f_live = f_windows(data_address);
-wire [8 : 0] f_held = f_windows(address);
-wire [8 : 0] f_pc = f_windows(pc);
-wire [8 : 0] f_retire = f_windows(retire_pc);
+wire [9 : 0] f_live = f_windows(data_address);
+wire [9 : 0] f_held = f_windows(address);
+wire [9 : 0] f_pc = f_windows(pc);
+wire [9 : 0] f_retire = f_windows(retire_pc);
 wire [2 : 0] f_word_index = address[4 : 2];
 wire f_timer_ok =
          mask == 15 && (f_word_index == 5 ||
                         (write ? (f_word_index == 2 || f_word_index == 3)
                                : (f_word_index < 2 || f_word_index == 4)));
 wire f_timer_request = offered && f_held[8];
+wire f_inputs_request = offered && f_held[9];
 `ifdef CACHED_CONSOLE
+wire f_inputs_valid, f_inputs_write;
+wire [3 : 0] f_inputs_mask;
+wire [31 : 0] f_inputs_meta, f_inputs_levels;
+always @*
+begin
+    assert (INPUTS_BITS == 9);
+    assert (f_inputs_valid == f_inputs_request);
+    if (f_inputs_valid)
+        assert ({f_inputs_write, f_inputs_mask} == {write, mask});
+    if (reset)
+        assert (!inputs_response);
+end
 wire [2 : 0] f_sources;
 wire f_rx, f_tx, f_error, f_due;
 wire [3 : 0] f_enabled;
@@ -63,10 +77,15 @@ wire f_display = f_held[2] || f_held[5] || f_held[7];
 wire f_bad_fetch = fetching && !f_pc[0] && !f_pc[3];
 always @*
 begin
-    assert (WINDOW_COUNT == (f_console ? 9 : 8));
+    assert (WINDOW_COUNT == (f_console ? 10 : 8));
     assert (f_irq == irq);
     if (!f_console)
-        assert (!f_irq && !timer_response);
+        assert (!f_irq && !timer_response && !inputs_response);
+    assert (inputs == f_held[9]);
+    if (f_inputs_request)
+        assert (accepted == !reset);
+    if (inputs_response)
+        assert (answered && other_response && ready);
     assert (timer == f_held[8]);
     if (f_timer_request)
         assert (accepted == !reset);
@@ -129,6 +148,21 @@ reg f_past = 0;
 always @(posedge clk)
 begin
     f_past <= 1;
+`ifdef CACHED_CONSOLE
+    if (f_past)
+    begin
+        assert (f_inputs_meta == ($past(reset) ? 0 : $past({23'b0, buttons})));
+        assert (f_inputs_levels == ($past(reset) ? 0 : $past(f_inputs_meta)));
+        assert (inputs_response ==
+                (!reset && $past(f_inputs_request && !reset)));
+        if (inputs_response)
+        begin
+            assert (inputs_fault == $past(write || mask != 15));
+            if (!inputs_fault)
+                assert (inputs_data == $past(f_inputs_levels));
+        end
+    end
+`endif
     if (f_past && !$past(reset))
     begin
         if ($past(ready && request))
@@ -157,10 +191,14 @@ begin
         if (response)
         begin
             assert (fault == $past(f_invalid || (gfx_response && gfx_fault) ||
-                                   (timer_response && timer_fault)));
+                                   (timer_response && timer_fault) ||
+                                   (inputs_response && inputs_fault)));
             if ($past(timer_response && !d_response && !local_response &&
                       !uart_response))
                 assert (load == $past(timer_data));
+            if ($past(inputs_response && !d_response && !local_response &&
+                      !uart_response && !timer_response))
+                assert (load == $past(inputs_data));
         end
         if ($past(fetch_ready && fetch))
             assert (fetching && pc == $past(fetch_address));

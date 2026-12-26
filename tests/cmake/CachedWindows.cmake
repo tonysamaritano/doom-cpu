@@ -46,6 +46,17 @@ if(NOT CASE)
     doom_cpu_resolve_design(arty_game_soc console irq)
     doom_cpu_resolve_design(arty_game_soc console-shallow-lcd shallow)
     if(
+        NOT inputs IN_LIST console
+        OR NOT inputs IN_LIST console_lcd
+        OR NOT header MATCHES "#define INPUTS_BASE \\(1073742064\\)"
+        OR NOT header MATCHES "#define INPUTS_SIZE \\(4\\)"
+        OR NOT header MATCHES "#define INPUTS_BITS \\(9\\)"
+        OR NOT "INPUTS_BITS=9" IN_LIST irq_PARAMETERS
+        OR NOT "INPUTS_BITS=9" IN_LIST shallow_PARAMETERS
+    )
+        message(FATAL_ERROR "Incorrect console input binding")
+    endif()
+    if(
         NOT irq_timer IN_LIST console
         OR NOT CACHED_CONSOLE IN_LIST irq_DEFINES
         OR lcd IN_LIST console
@@ -82,6 +93,8 @@ if(NOT CASE)
         lcd IN_LIST headless
         OR irq_timer IN_LIST headless
         OR irq_timer IN_LIST panel
+        OR inputs IN_LIST headless
+        OR inputs IN_LIST panel
         OR CACHED_CONSOLE IN_LIST boot_DEFINES
         OR NOT lcd IN_LIST panel
         OR NOT tp1 IN_LIST headless
@@ -101,6 +114,7 @@ if(NOT CASE)
     expect_rejection(alias "absent from hardware")
     expect_rejection(panel "absent from hardware")
     expect_rejection(timer "absent from hardware")
+    expect_rejection(inputs "absent from hardware")
     expect_rejection(variant "Unknown map variant")
     expect_rejection(link "Unknown hardware profile")
     expect_rejection(binding "does not bind")
@@ -142,6 +156,8 @@ elseif(CASE STREQUAL "panel")
     doom_cpu_add_soc_view(bad HARDWARE arty-game PERIPHERALS lcd)
 elseif(CASE STREQUAL "timer")
     doom_cpu_add_soc_view(bad HARDWARE arty-game PERIPHERALS irq_timer)
+elseif(CASE STREQUAL "inputs")
+    doom_cpu_add_soc_view(bad HARDWARE arty-game PERIPHERALS inputs)
 elseif(CASE STREQUAL "variant")
     doom_cpu_add_soc_hardware(
         bad

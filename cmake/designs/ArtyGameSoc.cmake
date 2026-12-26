@@ -3,6 +3,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/ArtyGameMap.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyCache.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyGraphics.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/IrqTimer.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/InputLevels.cmake")
 
 get_property(arty_core_blocks GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_GAME_CPU}.BLOCKS")
 get_property(arty_core_defines GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_GAME_CPU}.DEFINES")
@@ -17,7 +18,7 @@ endif()
 doom_cpu_add_rtl_block(
     NAME arty_console_map
     HEADERS "${map_dir}/console_windows.vh"
-    DEPENDS irq_timer
+    DEPENDS irq_timer input_levels
 )
 set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.LAYOUT arty_console)
 set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.DEFINES CACHED_CONSOLE)
@@ -97,6 +98,7 @@ function(_doom_cpu_console_hardware config depth)
         PARAMETERS
             CLOCK_HZ=${CACHED_CPU_HZ}
             RESET_PC=0
+            INPUTS_BITS=${CACHED_INPUT_BITS}
             UART0_RX_DEPTH=${depth}
             UART0_RX_TRIGGER=${CACHED_CONSOLE_RX_TRIGGER}
             UART0_TX_DEPTH=${CACHED_CONSOLE_TX_DEPTH}
@@ -118,7 +120,7 @@ function(_doom_cpu_console_view config)
         DATA_REGION game_data
         STACK_REGION scratch
         MEMORIES game_code game_data graphics scratch
-        PERIPHERALS uart0 perf tp1 irq_timer ${ARGN}
+        PERIPHERALS uart0 perf tp1 irq_timer inputs ${ARGN}
     )
 endfunction()
 _doom_cpu_console_view(console)
