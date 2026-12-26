@@ -106,6 +106,12 @@ if(TARGET rd32i-doomgeneric)
 endif()
 
 doom_cpu_add_firmware_image(
+    arty-console-preload
+    PROFILE rd32imd-arty-boot
+    STARTUP OWN
+    SOURCES arty_console_preload.S
+)
+doom_cpu_add_firmware_image(
     arty-map
     PROFILE rd32imd-arty-boot
     STARTUP OWN

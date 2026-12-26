@@ -69,6 +69,22 @@ block()
     add_console_guest(timer 1000000 3000000)
     add_console_guest(inputs 1000000 3000000)
     get_target_property(timer_image arty-console-timer DOOM_CPU_FIRMWARE_ROM)
+    doom_cpu_add_fpga_rom(arty-console-preload-rom arty-console-preload rd32imd-arty-boot)
+    foreach(config IN ITEMS console console-lcd)
+        string(REPLACE "-" "_" suite "${config}")
+        add_test(
+            NAME arty_${suite}.preload
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_console_preload.py"
+                "${sim_dir}/arty-${config}-sim/app/arty_game_sim" "${timer_image}" "${rom_dir}"
+                "${sim_dir}/arty-console-preload-rom"
+        )
+        set_tests_properties(
+            arty_${suite}.preload
+            PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 60
+        )
+    endforeach()
     add_test(
         NAME arty_console.events
         COMMAND
@@ -134,6 +150,7 @@ block()
         arty-console-sim
         arty-console-lcd-sim
         arty-console-shallow-lcd-sim
+        arty-console-preload-rom
         arty-console-timer
         arty-console-inputs
         arty-console-switch

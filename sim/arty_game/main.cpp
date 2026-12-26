@@ -485,13 +485,19 @@ class Board
 
     void console(const Image &image, std::string_view marker,
                  std::string_view prompt, std::string_view burst,
-                 ConsoleEvents *trace, UartDialog &dialog)
+                 ConsoleEvents *trace, UartDialog &dialog, bool preload)
     {
         events = trace;
         const bool trace_uart = events && !dialog.done();
         auto boot_guest = [&]()
         {
-            if (!image.empty())
+            if (preload)
+            {
+                // Only the test ROM jumps directly to the preloaded image.
+                ddr.preload(image);
+                std::fputs("DDR preloaded, upload skipped\n", stderr);
+            }
+            else if (!image.empty())
             {
                 expect_boot();
                 upload(image, false);
@@ -1078,11 +1084,18 @@ int main(int argc, char **argv)
         data_port ||
         (console &&
          (argc == 6 || (argc >= 3 && std::string_view(argv[2]) == "--pins")));
+    bool preload = false;
     int event_arg = 0;
     if (console)
     {
         int i = rom_only ? 2 : 3;
         const int stop = argc - 4;
+        if (ConsoleEvents::available && !rom_only && i < stop &&
+            std::string_view(argv[i]) == "--preload")
+        {
+            preload = true;
+            ++i;
+        }
         if (ConsoleEvents::available && i + 2 <= stop &&
             std::string_view(argv[i]) == "--pins" && *argv[i + 1])
         {
@@ -1112,7 +1125,7 @@ int main(int argc, char **argv)
         std::string_view count(argv[argc - 1]);
         const auto end = count.data() + count.size();
         const auto parsed = std::from_chars(count.data(), end, limit);
-        if (i != stop ||
+        if (i != stop || std::string_view(argv[2]) == "--preload" ||
             prompt.find_first_of("\r\n") != std::string_view::npos ||
             std::string_view(argv[argc - 4]) != "--stop-on-line" ||
             !UartStopLine::valid(argv[argc - 3]) ||
@@ -1124,7 +1137,8 @@ int main(int argc, char **argv)
                 "Usage: %s --console [image.bin] %s[--exchange PROMPT "
                 "BYTES | [--dialog FILE]%s] --stop-on-line LINE "
                 "--cycles N\n",
-                argv[0], ConsoleEvents::available ? "[--pins FILE] " : "",
+                argv[0],
+                ConsoleEvents::available ? "[--preload] [--pins FILE] " : "",
                 ConsoleEvents::available ? " [--events FILE HEX_PC[,HEX_PC...]]"
                                          : "");
             return 1;
@@ -1268,7 +1282,7 @@ int main(int argc, char **argv)
         try
         {
             board.console(image, argv[argc - 3], prompt, burst,
-                          event_arg ? &events : nullptr, dialog);
+                          event_arg ? &events : nullptr, dialog, preload);
         }
         catch (const std::overflow_error &e)
         {
