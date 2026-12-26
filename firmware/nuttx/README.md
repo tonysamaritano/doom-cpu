@@ -16,7 +16,7 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 `check-nuttx-boot-critical` [blocks a waiter inside nested critical sections](../../tests/firmware/nuttx_boot-critical.c). The first timer wakeup waits for the outer interrupt restore. The second arrives while scheduling is locked and switches tasks only after the last unlock. The waiter exits with interrupts masked. Its successor must resume with interrupts enabled.
 
-`check-nuttx-boot-game-clock` tests the [game clock](../examples/doomgeneric/tic_clock.h) in a kernel task. Sample the timer once and call `tic_clock_take` until it returns false. Each success gives the inclusive input cutoff for one due tic. The [fixture](../../tests/firmware/nuttx_boot-game-clock.c) checks rounding, rollover and catch-up after a sleep. It runs without the game or display.
+`check-nuttx-boot-game-clock` tests the [game clock](../examples/doomgeneric/tic_clock.h) in a kernel task. [`console_wait`](../examples/doomgeneric/console_wait.h) sleeps while there is room for a full sleep, then yields to equal-priority tasks near the deadline. Pass its timer sample to `tic_clock_take` until it returns false. Each success gives the inclusive input cutoff for one due tic. The [fixture](../../tests/firmware/nuttx_boot-game-clock.c) checks rounding, rollover, catch-up and wake timing without the game or display.
 
 `check-nuttx-boot-irq-race` [changes the UART receive mask](../../tests/firmware/nuttx_boot-irq-race.c) while the transmit handler disables its own interrupt. The task tries both changes at each of 1,024 instruction offsets. Each pair of bytes must cause exactly one transmit interrupt and leave the timer enabled.
 

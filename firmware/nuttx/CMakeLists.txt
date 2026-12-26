@@ -451,6 +451,8 @@ nuttx_boot_test(
     test_game_clock
     APPLICATION
     boot-game-clock
+    INCLUDES
+    "${CMAKE_CURRENT_SOURCE_DIR}/boards/common"
     STEPS 24000000
     CYCLES 180000000
 )

@@ -29,19 +29,22 @@ static inline bool tic_due(uint64_t at, uint64_t now)
     return now - at <= UINT64_MAX / 2;
 }
 
+static inline uint64_t tic_clock_next(const struct tic_clock *clock)
+{
+    return clock->deadline + clock->whole +
+           (clock->phase + clock->fraction >= clock->rate);
+}
+
 /* Drain one sampled time in order. Each success leaves the inclusive
  * input cutoff in deadline. Calls must be less than half a counter apart. */
 static inline bool tic_clock_take(struct tic_clock *clock, uint64_t now)
 {
-    uint32_t phase = clock->phase + clock->fraction;
-    uint64_t next = clock->deadline + clock->whole;
-    if (phase >= clock->rate)
-    {
-        phase -= clock->rate;
-        ++next;
-    }
+    uint64_t next = tic_clock_next(clock);
     if (!tic_due(next, now))
         return false;
+    uint32_t phase = clock->phase + clock->fraction;
+    if (phase >= clock->rate)
+        phase -= clock->rate;
     clock->deadline = next;
     clock->phase = (uint16_t)phase; /* Reduced below rate. */
     return true;

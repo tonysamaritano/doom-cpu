@@ -1,7 +1,6 @@
 #include <unistd.h>
 
-#include "../../firmware/examples/doomgeneric/tic_clock.h"
-#include "../../firmware/nuttx/boards/common/irq_timer.h"
+#include "../../firmware/examples/doomgeneric/console_wait.h"
 #include "nuttx_test.h"
 
 enum
@@ -21,6 +20,7 @@ static void boundaries(uint64_t epoch)
     for (unsigned i = 1; i <= 4096; ++i)
     {
         uint64_t due = cutoff(epoch, i);
+        CHECK(tic_clock_next(&clock) == due);
         CHECK(!tic_clock_take(&clock, due - 1));
         CHECK(tic_clock_take(&clock, due));
         CHECK(clock.deadline == due);
@@ -60,5 +60,20 @@ void test_game_clock(void)
     clock = tic_clock_start(epoch, IRQ_TIMER_HZ, TICS);
     CHECK(usleep(110000) == 0);
     CHECK(catch_up(&clock, epoch, timer_ticks(), 0) >= 3);
+
+    // Exercise short frames and frames finishing just before the next cutoff.
+    static const unsigned work_ms[] = {0, 22, 28, 0};
+    epoch = timer_ticks();
+    clock = tic_clock_start(epoch, IRQ_TIMER_HZ, TICS);
+    for (unsigned i = 0; i < sizeof(work_ms) / sizeof(*work_ms); ++i)
+    {
+        uint64_t finish = cutoff(epoch, i) + work_ms[i] * (IRQ_TIMER_HZ / 1000);
+        while (!tic_due(finish, timer_ticks()))
+        {
+        }
+        uint64_t now = console_wait(&clock);
+        CHECK(tic_clock_take(&clock, now));
+        CHECK(now - cutoff(epoch, i + 1) <= IRQ_TIMER_HZ / 1000);
+    }
     up_puts("Game clock verified");
 }
