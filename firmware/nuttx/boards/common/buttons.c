@@ -7,10 +7,14 @@
 #include "irq_timer.h"
 
 static struct button_stream stream;
+static volatile bool sampling_stopped;
 _Static_assert(INPUTS_BITS <= 16, "button mask does not fit");
 
 void board_timerhook(void)
 {
+    if (sampling_stopped)
+        return;
+
     /* Several delayed ticks can arrive together. Measure real elapsed
      * counter time, rounding the minimum separation up to a whole count. */
     const uint64_t units = (uint64_t)IRQ_TIMER_HZ * CONFIG_USEC_PER_TICK;
@@ -18,6 +22,12 @@ void board_timerhook(void)
     uint32_t pins = *(volatile const uint32_t *)(uintptr_t)INPUTS_BASE;
     uint64_t now = timer_ticks();
     button_stream_sample(&stream, (uint16_t)pins, now, gap);
+}
+
+void rd32_buttons_stop(void)
+{
+    /* One byte store on the same core as the tick interrupt. */
+    sampling_stopped = true;
 }
 
 struct button_sample rd32_buttons_flush(void)

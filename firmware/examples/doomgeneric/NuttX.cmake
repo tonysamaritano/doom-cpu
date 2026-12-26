@@ -68,24 +68,37 @@ function(add_nuttx_doom target)
         )
         list(APPEND objects "${output}/${name}.o")
     endforeach()
-    doom_cpu_link_rom(
-        "${target}"
-        "${output}"
-        "${SCRIPT}"
-        INPUTS ${objects} ${ARCHIVES} "${rd32i_builtins_archive}"
-        OPTIONS ${LINK_OPTIONS} "--defsym=doom_framebuffer=${graphics}"
-    )
+    set(inputs ${objects} ${ARCHIVES} "${rd32i_builtins_archive}")
+    list(APPEND LINK_OPTIONS "--defsym=doom_framebuffer=${graphics}")
+    doom_cpu_link_rom("${target}" "${output}" "${SCRIPT}" INPUTS ${inputs} OPTIONS ${LINK_OPTIONS})
     add_custom_target(${target} DEPENDS "${output}/${target}.bin")
     add_dependencies(${target} ${provider} rd32i-builtins llvm-mc doomgeneric-wad)
     set_property(TARGET ${target} PROPERTY DOOM_CPU_FIRMWARE_ROM "${output}/${target}.bin")
+
+    # Only the regression links the error triggers. Reuse the game objects.
+    doom_cpu_compile_source(
+        "${target}-error"
+        "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_doom-error.c"
+        "${output}"
+        O2
+        OPTIONS ${options}
+        DEPENDS ${provider} "${FLAGS}"
+    )
+    doom_cpu_link_rom(
+        "${target}-error"
+        "${output}"
+        "${SCRIPT}"
+        INPUTS "${output}/${target}-error.o" ${inputs}
+        OPTIONS ${LINK_OPTIONS} --wrap=doom_run --wrap=console_advance
+    )
     add_custom_target(
         check-${target}
         COMMAND
             "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_doom.py"
             "${VERSION}" "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${output}/${target}.bin"
-            "${doomgeneric_wad}" "$<TARGET_FILE:rd32-interpreter>" --profile "${PROFILE}"
-            --max-steps 250000000 --stop-on-line ShellBack "${output}/${target}.bin"
-        DEPENDS ${target} rd32-interpreter
+            "${doomgeneric_wad}" "${output}/${target}-error.bin" "$<TARGET_FILE:rd32-interpreter>"
+            --profile "${PROFILE}" --max-steps 250000000 --stop-on-line ShellBack
+        DEPENDS ${target} "${output}/${target}-error.bin" rd32-interpreter
         VERBATIM
     )
 endfunction()

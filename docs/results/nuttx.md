@@ -28,35 +28,43 @@ At `f0256df`, an interpreter probe replaced `uptime` with a reading of `mallinfo
 
 ### Game task lifetime
 
-The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry and substitutes a small payload for the engine. Selecting and reporting a failed return added 132 bytes to the fixture, changing the code layout and upload time. The 130,704-byte image has SHA-256 `7e7ac354758386ad18aca0e01dcd36975282993b2115a88d93cc7acd1220e205`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.
+The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry and substitutes a small payload for the engine. The shared sampling guard added 16 bytes to this fixture, changing its code layout and upload time. The 130,720-byte image has SHA-256 `8470e9319c7924e071682c8f8bda6eaf98c4eb10c081ccb65db2011042435878`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.
 
 | Target | Interpreter steps | Cached RTL clocks |
 |---|---:|---:|
-| `check-nuttx-nsh-game` | 17,559,872 | 189,522,712 |
-| `check-nuttx-nsh-game-error` | 17,559,859 | 189,520,594 |
-| `check-nuttx-nsh-game-return` | 17,573,477 | 189,535,562 |
-| `check-nuttx-nsh-game-startup` | 2,549,740 | 174,452,184 |
-| `check-nuttx-nsh-game-playing` | 11,000,680 | 182,903,844 |
+| `check-nuttx-nsh-game` | 17,559,876 | 189,543,485 |
+| `check-nuttx-nsh-game-error` | 17,559,863 | 189,541,302 |
+| `check-nuttx-nsh-game-return` | 17,573,481 | 189,556,213 |
+| `check-nuttx-nsh-game-startup` | 2,549,744 | 174,472,950 |
+| `check-nuttx-nsh-game-playing` | 11,000,684 | 182,924,614 |
 
 The owner released the session once on successful return, failed return, explicit exit and both signal paths. The shell refused a concurrent launch and every subsequent launch with status 1. Both `ls /` and `dmesg` still worked. Only the failed-return case rejected an interpreter build that ignored the game's return value. The active-session test rejected three separate builds that omitted release, let the refused caller release the session or released twice. These checks cover task ownership. They do not exercise the LCD.
 
 ### Headless E1M1
 
-The [game image](../../firmware/nuttx/README.md#game-task) is 4,763,840 bytes including the IWAD. Its SHA-256 is `ba46a5caa9d9e545924e3f09eccda7edd088f5bb51f11b29c9618513d1038ba2`. Each `check-nuttx-doom` case runs on the interpreter from a fresh boot. A local cached RTL experiment preloaded DDR and jumped into the same image. Terminal output matched between models in all three cases.
+Stopping the timer hook's pin reads on owner exit added 40 bytes to the [game image](../../firmware/nuttx/README.md#game-task). The 4,763,880-byte image includes the IWAD and has SHA-256 `98a4502ec360c23bceb4193ed57895cca96f4deaf96c5697d3a0b8c15a7dbcca`. The last two cases link the same objects with [error triggers](../../tests/firmware/nuttx_doom-error.c) (4,764,180 bytes, `1919f29b3cf1ff9359aad0d186de0ce86082e40f5c1b4aea7b29daa853711198`).
+
+Each `check-nuttx-doom` case boots twice on the interpreter, once per watchpoint. Counts below are per boot. A local cached RTL experiment preloaded DDR and jumped into each corresponding image. Terminal output matched between models in all five cases.
 
 | Exit | Interpreter steps | Cached RTL clocks | UART bytes |
 |---|---:|---:|---:|
-| Menu Quit | 217,784,140 | 239,993,751 | 1,522 |
-| Killed during startup | 30,498,641 | 58,466,436 | 1,530 |
-| Killed during play | 37,648,643 | 65,615,895 | 1,553 |
+| Menu Quit | 221,598,614 | 244,365,488 | 1,544 |
+| Killed during startup | 30,498,614 | 58,465,931 | 1,530 |
+| Killed during play | 37,648,616 | 65,615,399 | 1,553 |
+| Error before engine initialization | 8,400,134 | 9,068,130 | 274 |
+| Error after the first command | 36,348,614 | 64,314,804 | 1,543 |
 
-An invalid argument left the launch available. All three exits released the session once. The shell refused a second launch and ran `ls /` and `dmesg`. Without the startup yield, the first signal landed during play on both models. The terminal output stayed identical, but the interpreter detected the late kill. The RTL trace showed input start and finish calls in that case too.
+An invalid argument left the launch available. Each exit released the session once. The shell refused a second launch and ran `ls /` and `dmesg`. The error cases required a key confirmed before launch. The first command retained held movement.
+
+Two interpreter variants failed the startup kill despite identical terminal output. Removing the startup yield let play begin before termination. Stopping sampling only when `playing` was set left the timer hook reading pins.
+
+The shell now sleeps for 50 ms after Quit as it does after termination by signal. Both models showed zero pin reads after release. Cached RTL recorded six subsequent scheduler ticks per case. Before the guard, every such tick after either signal still read the pins.
 
 All 64,000 indices in the interpreter's final graphics snapshot matched the [native walk](../../tests/software/doom_levels.c) at tic 49, just before confirming Quit. Removing the loop's `D_Display` call preserved the terminal output and step count but failed the picture check. Omitting the final confirmation prevented the shell from returning within 250 million steps.
 
-The RTL Quit session made 47 calls to `DG_DrawFrame` and 1,135,653 TP1 writes. The quit delay from `I_WaitVBL` to `I_Quit` spanned 97,741,653 clocks and 151 scheduler ticks.
+The RTL Quit session made 47 calls to `DG_DrawFrame` and 1,135,653 TP1 writes. The quit delay from `I_WaitVBL` to `I_Quit` spanned 98,132,884 clocks and 151 scheduler ticks.
 
-The timer hook still read the pins on all six ticks after each signal release in cached RTL. The picture check covers one interpreter frame. These tests exclude ROM upload time and do not measure frame rate, cached RTL pixel accuracy or LCD output.
+The picture check covers one interpreter frame. These tests exclude ROM upload time and do not measure frame rate, cached RTL pixel accuracy or LCD output.
 
 ### Child assertion recovery
 
@@ -103,9 +111,9 @@ The [guest](../../tests/firmware/nuttx_boot-idle.c) runs the same work twice aft
 
 ## Button sampling
 
-`check-nuttx-boot-controls` runs the [same pin script](../../tests/firmware/nuttx_controls.pins) on both simulators. The [guest](../../tests/firmware/nuttx_controls.c) starts with bit 8 held, masks interrupts for four scheduler periods and changes to bits 0 and 2. The four catch-up reads spanned 1,104 clocks in the interpreter and 2,301 in cached RTL. Both spans were below the 325,000-count confirmation threshold. The next periodic sample confirmed the pair together. Both releases arrived together too. A final press of bit 7 left one change queued. Flushing returned the held bit at the current time and left the queue empty. Neither run lost a change.
+`check-nuttx-boot-controls` runs the [same pin script](../../tests/firmware/nuttx_controls.pins) on both simulators. The [guest](../../tests/firmware/nuttx_controls.c) starts with bit 8 held, masks interrupts for four scheduler periods and changes to bits 0 and 2. The four catch-up reads spanned 1,116 clocks in the interpreter and 2,373 in cached RTL. Both spans were below the 325,000-count confirmation threshold. The next periodic sample confirmed the pair together. Both releases arrived together too. A final press of bit 7 left one change queued. Flushing returned the held bit at the current time and left the queue empty. Neither run lost a change.
 
-The 89,144-byte guest (`a036ed98bea3b72d51fb1307b32cba1264e291e6e67d179a8e2a0a251baf8314`) took 13,727,528 interpreter steps from DDR and 130,758,923 cached CPU clocks including ROM upload. These runs measure a test hook that records each sample and the resulting queue depth. Physical switch bounce and sampling gaps during play remain unmeasured.
+The shared sampling guard added 16 bytes to the controls guest. The 89,160-byte image (`74226b5e1a744109f14399e7cf37e6d4471fb4cf489a34d84fc71b70c3cc2cd7`) took 13,727,532 interpreter steps from DDR and 130,779,932 cached CPU clocks including ROM upload. These runs measure a test hook that records each sample and the resulting queue depth. Physical switch bounce and sampling gaps during play remain unmeasured.
 
 ## Live input reference
 

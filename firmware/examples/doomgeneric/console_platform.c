@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "buttons.h"
 #include "console_buttons.h"
 #include "console_wait.h"
 #include "game.h"
@@ -69,6 +70,8 @@ void I_WaitVBL(int count)
 
 void doom_release(void)
 {
+    /* The hook has sampled since boot, even if startup was cancelled. */
+    rd32_buttons_stop();
     if (playing)
     {
         playing = false;

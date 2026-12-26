@@ -28,7 +28,7 @@ The [button stream](boards/common/button_stream.h) qualifies each bit independen
 
 Use [`rd32_buttons_take`](boards/common/buttons.h) for one record per interrupt guard. After overflow, `BUTTON_RESYNC` delivers the latest confirmed state and its confirmation time. An epoch flush returns the held state and the current time, preserving pending candidates. Both paths discard stale history and count any overflow in `resyncs`. Build `button-stream-test` and run CTest `input_levels.stream` for the [host checks](../../tests/software/button_stream.c).
 
-[`console_buttons_start`](../examples/doomgeneric/console_buttons.h) records the counter after flushing input from before play. At exit, `console_buttons_finish` flushes any overflow since the last command. Deterministic play requires zero losses across the whole session, including level loads. The [native level test](../../tests/software/doom_levels.c) checks both boundaries.
+Sampling starts at boot so a key held at the shell can qualify before launch. [`console_buttons_start`](../examples/doomgeneric/console_buttons.h) records the counter after flushing input from before play. When the game owner exits, even during startup, `rd32_buttons_stop` disables sampling until reboot. If play began, `console_buttons_finish` then counts any pending overflow. Deterministic play requires zero losses across the whole session, including level loads. The [native level test](../../tests/software/doom_levels.c) checks both boundaries.
 
 ## NuttShell
 
@@ -66,7 +66,7 @@ At the prompt, run `doom` for E1M1. Use New Game to restart before quitting. Qui
 
 Run `cmake --build --preset default --target check-nuttx-doom` for the [interpreter test](../../tests/firmware/check_nuttx_doom.py). It checks the linked IWAD, rejects extra arguments, drives the menu through simulated control pins and verifies shell recovery. The final graphics SRAM snapshot must match the native Quit prompt. This test is separate from `check-nuttx` so kernel tests need no game data. See the [simulation results](../../docs/results/nuttx.md#headless-e1m1).
 
-Two more boots launch `doom &` and terminate it with `kill`. The interpreter watches the game's `playing` flag to distinguish cancellation during startup from termination during play. The serial reply alone cannot distinguish them. Find each dialogue, pin script and trace under `build/targets/nuttx-doom/`.
+The test also launches `doom &` and terminates it with `kill` during startup and during play. A [test-only link](../../tests/firmware/nuttx_doom-error.c) triggers engine errors in both phases using keys held at the shell. The interpreter watches `playing` to distinguish phases and repeats each script to check that pin reads cease at release. Find each dialogue, pin script and trace under `build/targets/nuttx-doom/`.
 
 Run `check-nuttx-game-config` to build the shell libraries with controls and check the resolved settings. The [game fragment](boards/arty-a7-100t/configs/boot/game.config) adds NuttX math support for `fabs` and FILE streams for standard I/O. It keeps the small shell's [floating-point parser settings](../../docs/guides/extend.md#change-the-compiler). This target needs no game data.
 

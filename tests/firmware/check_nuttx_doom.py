@@ -1,4 +1,4 @@
-"""Exercise menu Quit and signal termination of the real TP1 game from NSH."""
+"""Check menu Quit, signals and engine errors in the TP1 game from NSH."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -46,22 +46,34 @@ def check_game(image, objdump, wad, regs):
     require("system" not in symbols, "Desktop error dialogs must not invoke a shell")
 
 
-def playing_address(image, objdump):
+def flag_address(image, objdump, name):
     table = subprocess.check_output([objdump, "-t", image.with_suffix(".elf")], text=True)
-    matches = re.findall(r"^([0-9a-f]+) l\s+O \.bss\s+00000001 playing$", table, re.M)
-    require(len(matches) == 1, "Cannot locate the game's input flag")
+    matches = re.findall(rf"^([0-9a-f]+) l\s+O \.bss\s+00000001 {name}$", table, re.M)
+    require(len(matches) == 1, f"Cannot locate {name}")
     return matches[0]
 
 
-def check_phase(trace, case):
+def flag_writes(trace, expected, name, case):
     # Require the startup clear even for an early kill. An empty trace
     # cannot demonstrate that the task stopped before sampling started.
-    writes = re.findall(r"^WATCH frame=.* width=(\d+) value=0x([0-9a-f]+)$", trace, re.M)
-    stores = [(int(width), int(value, 16)) for width, value in writes]
-    expected = [(4, 0)]
-    if case != "startup":
-        expected += [(1, 1), (1, 0)]
-    require(stores == expected, f"Unexpected input lifetime during {case}: {stores}")
+    writes = re.findall(
+        r"^WATCH frame=\d+ step=(\d+) .* width=(\d+) value=0x([0-9a-f]+)$", trace, re.M
+    )
+    stores = [(int(width), int(value, 16)) for _, width, value in writes]
+    require(stores == expected, f"Unexpected {name} during {case}: {stores}")
+    return [int(step) for step, _, _ in writes]
+
+
+def check_sampling(trace, case, hz, play):
+    _, stop = flag_writes(trace, [(4, 0), (1, 1)], "sampling stop", case)
+    reads = [int(t) for t in re.findall(r"^pins read (\d+)", trace, re.M)]
+    require(reads and reads[-1] < stop, f"Unexpected pin sampling during {case}")
+    if play:
+        start, finish = play
+        require(start < reads[-1] < stop < finish, f"Wrong sampling order during {case}")
+    # The shell sleeps for 50 ms. Leave time for four more 100 Hz ticks.
+    end = int(trace.splitlines()[-1].split()[0])
+    require(end - stop >= 4 * hz // 100, f"Short post-release trace during {case}")
 
 
 def menu_script(hz):
@@ -73,18 +85,16 @@ def menu_script(hz):
     return "\n".join(["initial 0", "after " + READY.hex(), *edges]) + "\n"
 
 
-def session(image, version, command, regs, playing, case):
+def session(image, version, command, regs, playing, stopped, case):
     marker = terminal_marker(command)
     menu = case == "quit"
+    early = case == "early-error"
     output = image if menu else image.with_stem(f"{image.stem}-{case}")
     pins = output.with_suffix(".pins")
-    pins.write_text(menu_script(regs["IRQ_TIMER_HZ"]) if menu else "initial 0\n")
-    options = ["--pins", pins, "--watch", playing + ":1"]
+    held = {"early-error": 1 << 7, "error": 1 << 2}.get(case, 0)
+    pins.write_text(menu_script(regs["IRQ_TIMER_HZ"]) if menu else f"initial {held}\n")
+    options = ["--pins", pins]
     snapshot = output.with_suffix(".snapshot")
-    if menu:
-        options += ["--snapshot", snapshot]
-    index = command.index("--stop-on-line")
-    command[index:index] = options
     turns = []
 
     def send(line, *replies, wait=PROMPT):
@@ -95,41 +105,70 @@ def session(image, version, command, regs, playing, case):
     if menu:
         before += send(b"doom x", b"Usage: doom") + send(b"echo $?", b"1") + send(b"doom")
         after = READY + send(b"echo $?", b"0")
+    elif held:
+        before += send(b"usleep 50000") + send(b"doom")
+        phase = b"startup" if early else b"play"
+        after = b"Test error during " + phase + EOL * 2 + send(b"echo $?", b"1")
     else:
         before += send(b"doom &", b"doom [2:100]") + PROMPT
         if case == "playing":
             after = send(b"usleep 100000", wait=READY) + send(b"kill -9 2")
         else:
             after = send(b"kill -9 2", wait=READY)
-        after += send(b"echo $?", b"0") + send(b"usleep 50000")
+        after += send(b"echo $?", b"0")
+    after += send(b"usleep 50000")
     after += send(b"doom", b"Reboot to run Doom again") + send(b"echo $?", b"1")
     after += send(b"ls /", b"/:", b" dev/") + send(b"dmesg") + send(b"echo " + marker, marker)
 
-    log = output.with_suffix(".log")
-    print(f"Checking {case} with interpreter trace in {log}", flush=True)
-    with log.open("wb") as diagnostics:
-        uart, _ = run_script(output, command, {}, script_text(turns), diagnostics=diagnostics)
+    def watch(address, log, extra=()):
+        args = [*command, image]
+        index = args.index("--stop-on-line")
+        args[index:index] = [*options, "--watch", address + ":1", *extra]
+        print(f"Checking {case} with interpreter trace in {log}", flush=True)
+        with log.open("wb") as diagnostics:
+            uart, _ = run_script(output, args, {}, script_text(turns), diagnostics=diagnostics)
+        return uart, log.read_text()
+
+    uart, trace = watch(
+        playing, output.with_suffix(".log"), ["--snapshot", snapshot] if menu else []
+    )
     require(uart.startswith(before), f"Unexpected NSH launch during {case}")
     require(uart.endswith(after), f"Exit, refusal or shell recovery failed during {case}")
     startup = uart[len(before) : -len(after)]
-    require(startup.count(b"zone memory:") == 1, "Expected one engine initialization")
-    require(startup.count(b" adding doom1.wad" + EOL) == 1, "Expected one IWAD load")
-    require(
-        b"startskill 2  deathmatch: 0  startmap: 1  startepisode: 1" + EOL in startup,
-        "Expected single-player E1M1",
-    )
+    if early:
+        require(not startup, "Unexpected engine initialization before error")
+    else:
+        require(startup.count(b"zone memory:") == 1, "Expected one engine initialization")
+        require(startup.count(b" adding doom1.wad" + EOL) == 1, "Expected one IWAD load")
+        require(
+            b"startskill 2  deathmatch: 0  startmap: 1  startepisode: 1" + EOL in startup,
+            "Expected single-player E1M1",
+        )
     if menu:
         check_picture(snapshot, regs)
-    trace = log.read_text()
-    check_phase(trace, case)
+    expected = [(4, 0)]
+    if not early and case != "startup":
+        expected += [(1, 1), (1, 0)]
+    _, *play = flag_writes(trace, expected, "input lifetime", case)
+    # One watchpoint per boot. Replay the identical script to observe the
+    # producer independently of the engine's shorter input lifetime.
+    replay, sampling = watch(stopped, output.with_suffix(".sampling.log"))
+    require(
+        uart == replay and trace.splitlines()[-1] == sampling.splitlines()[-1], "Replay diverged"
+    )
+    check_sampling(sampling, case, regs["IRQ_TIMER_HZ"], play)
     print(f"Verified E1M1 {case} and NSH recovery in {trace.splitlines()[-1]}")
 
 
 if __name__ == "__main__":
-    version, objdump, path, wad, *command = sys.argv[1:]
-    image = Path(path)
-    regs = registers(image)
-    check_game(image, objdump, Path(wad), regs)
-    playing = playing_address(image, objdump)
-    for case in ("quit", "startup", "playing"):
-        session(image, version, command.copy(), regs, playing, case)
+    version, objdump, path, wad, errors, *command = sys.argv[1:]
+    for image, cases in (
+        (Path(path), ("quit", "startup", "playing")),
+        (Path(errors), ("early-error", "error")),
+    ):
+        regs = registers(image)
+        check_game(image, objdump, Path(wad), regs)
+        playing = flag_address(image, objdump, "playing")
+        stopped = flag_address(image, objdump, "sampling_stopped")
+        for case in cases:
+            session(image, version, command.copy(), regs, playing, stopped, case)
