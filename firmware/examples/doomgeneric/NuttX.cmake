@@ -131,20 +131,28 @@ function(add_nuttx_doom target PROFILE)
                 "$<TARGET_FILE:doom-level-test>"
                 "${doomgeneric_wad}"
             )
-            set(lcd_deps
-                ${target}
-                check-nuttx-doom
-                arty-console-lcd-sim
-                arty-console-preload-rom
-                doom-level-test
+            set(lcd_deps ${target} check-nuttx-doom arty-console-lcd-sim doom-level-test)
+            set(pickup
+                "${Python3_EXECUTABLE}"
+                -I
+                -B
+                "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_lcd.py"
+                ${lcd_inputs}
+                ${lcd_sim}
             )
+            add_custom_target(
+                check-${target}-upload-rtl
+                COMMAND ${pickup} --upload
+                WORKING_DIRECTORY "${sim_dir}/arty-game-rom"
+                DEPENDS ${lcd_deps} arty-game-rom
+                VERBATIM
+            )
+            list(APPEND lcd_deps arty-console-preload-rom)
             add_custom_target(
                 check-${target}-rtl
                 COMMAND
-                    "${Python3_EXECUTABLE}" -I -B
-                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_lcd.py" ${lcd_inputs}
-                    "${output}/${target}-walk.bin" "${sim_dir}/arty-console-sim/app/arty_game_sim"
-                    ${lcd_sim}
+                    ${pickup} --preload "${output}/${target}-walk.bin"
+                    "${sim_dir}/arty-console-sim/app/arty_game_sim"
                 WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
                 DEPENDS
                     ${lcd_deps}

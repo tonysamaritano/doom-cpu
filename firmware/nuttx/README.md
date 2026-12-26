@@ -68,7 +68,9 @@ At the prompt, run `doom` for E1M1. Use New Game to restart before quitting. Qui
 
 The [LCD adapter](../examples/doomgeneric/console_display.c) requests a fast classic snapshot only when the panel is idle. A busy PRESENT would stall interrupt service. The game keeps processing controls and drawing during panel startup and scanout. Each snapshot retains its own palette. After Quit the backlight stays on with the last picture.
 
-Run `check-nuttx-doom-lcd-rtl` to take a health bonus and quit on cached RTL. The [checker](../../tests/firmware/check_nuttx_lcd.py) compares headless and LCD game state against native Doom, then checks each completed SPI transfer against the draw that requested it. Find traces in `build/targets/nuttx-doom-lcd/pickup/` and [results here](../../docs/results/nuttx.md#lcd-pickup).
+Run `check-nuttx-doom-lcd-rtl` to take a health bonus and quit on cached RTL with DDR preloaded. The [checker](../../tests/firmware/check_nuttx_lcd.py) compares headless and LCD game state against native Doom, then checks each completed SPI transfer against the draw that requested it. Find traces in `build/targets/nuttx-doom-lcd/pickup/` and [results here](../../docs/results/nuttx.md#lcd-pickup).
+
+Use `check-nuttx-doom-lcd-upload-rtl` for the slower end-to-end test. It sends the LCD game and IWAD through the [ROM loader](../../docs/guides/simulate.md#cached-console) over simulated UART, checks DDR readback and repeats the pickup and shell checks on the uninstrumented game. Traces go under `build/targets/nuttx-doom-lcd/upload/`.
 
 Run `check-nuttx-doom-lcd-kill-rtl` to interrupt display startup and play from NSH. The [test](../../tests/firmware/check_nuttx_lcd_kill.py) checks when the shell answers and how the panel finishes an accepted snapshot independently. Only the case before the first snapshot uses a [test link](../../tests/firmware/nuttx_doom-cancel.c) that yields before the draw. The normal game first yields after it. See the [phase results](../../docs/results/nuttx.md#lcd-cancellation) and traces in `build/targets/nuttx-doom-lcd/kill/`.
 

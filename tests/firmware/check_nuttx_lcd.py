@@ -57,21 +57,37 @@ def collect_events(rows, pcs):
     return events
 
 
-def run(out, image, simulator, pcs, marker, script, pins):
+def check_upload(trace, rows, size, wire_clocks):
+    require("DDR preloaded" not in trace, "ROM upload was bypassed")
+    scans = re.findall(r"^DDR readback (\d+) words in (\d+) clocks$", trace, re.M)
+    require(len(scans) == 1, "Expected one complete ROM readback")
+    words, elapsed = map(int, scans[0])
+    require(4 * words == size and elapsed > 2_000_000, "Did not exercise a long readback")
+    first = next(int(r["count"]) for r in rows if r["event"] == "tx_push")
+    require(first > wire_clocks + elapsed, "Guest spoke before the upload could finish")
+    print(f"ROM read back {words} words in {elapsed} clocks", flush=True)
+
+
+def run(out, image, simulator, pcs, marker, script, pins, *, upload=False):
     out.parent.mkdir(exist_ok=True)
     path = out.with_suffix(".pins")
     path.write_text(pins)
-    command = [
-        simulator,
-        "--console",
-        image,
-        "--preload",
+    limit = 450_000_000
+    if upload:
+        size = image.stat().st_size
+        wire_clocks = size * 10 * registers(image)["IRQ_UART_CLKS_PER_BIT"]
+        # Budget separately for the payload, block ACKs and DDR readback.
+        limit += wire_clocks + wire_clocks // 4
+    command = [simulator, "--console", image]
+    if not upload:
+        command.append("--preload")
+    command += [
         "--pins",
         path,
         "--stop-on-line",
         "ShellBack\r",
         "--cycles",
-        "450000000",
+        str(limit),
     ]
     log = out.with_suffix(".log")
     print(f"Running {image.name}, trace in {log}", flush=True)
@@ -87,7 +103,10 @@ def run(out, image, simulator, pcs, marker, script, pins):
         )
     out.with_suffix(".uart").write_bytes(uart)
     trace = log.read_text()
-    require(trace.count("DDR preloaded, upload skipped") == 1, "Expected direct DDR launch")
+    if upload:
+        check_upload(trace, rows, size, wire_clocks)
+    else:
+        require(trace.count("DDR preloaded, upload skipped") == 1, "Expected direct DDR launch")
     return uart, rows, trace
 
 
@@ -209,7 +228,12 @@ def check_play(image, base, game, pcs, masks, reference, panels, uart, rows, tra
     )
 
 
-def main(objdump, headless, lcd, instrumented, simulator, lcd_simulator, native, wad):
+def main(objdump, headless, lcd, lcd_simulator, native, wad, mode, *comparison):
+    upload = mode == "--upload"
+    require(
+        (upload and not comparison) or (mode == "--preload" and len(comparison) == 2),
+        "Expected --upload or --preload WALK_IMAGE HEADLESS_SIM",
+    )
     base, game = Path(headless), Path(lcd)
     regs = registers(game)
     require(registers(base).items() <= regs.items() and "LCD_BASE" in regs, "Wrong LCD map")
@@ -218,13 +242,18 @@ def main(objdump, headless, lcd, instrumented, simulator, lcd_simulator, native,
     pins, masks = route(hz)
     reference, panels = render_console(native, wad, str(hz), masks, lcd=True)
     script = base.with_suffix(".dialog").read_text()
-    out = game.parent / "pickup"
+    out = game.parent / ("upload" if upload else "pickup")
 
     def replay(image, model):
         pcs, marker = watch(objdump, image, registers(image))
-        result = run(out / image.stem, image, model, pcs, marker, script, pins)
+        result = run(out / image.stem, image, model, pcs, marker, script, pins, upload=upload)
         check_play(image, base, game, pcs, masks, reference, panels, *result)
 
+    if upload:
+        replay(game, lcd_simulator)
+        return
+
+    instrumented, simulator = comparison
     images = (base.with_stem(base.stem + "-walk"), Path(instrumented), game)
     with ThreadPoolExecutor(max_workers=3) as pool:
         list(pool.map(replay, images, (simulator, lcd_simulator, lcd_simulator)))

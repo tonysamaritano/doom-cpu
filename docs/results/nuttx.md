@@ -107,6 +107,12 @@ In [cached RTL simulation](../../firmware/nuttx/README.md#game-task), `check-nut
 
 Both test links reported zero dropped tics and zero lost or discarded inputs. The panel displayed the opening picture, skipped tics 1–10 during startup and resumed with tic 11. Both palette changes overlapped the preceding transfer. Tics 60–65 showed the bonus colors and tic 66 restored the base palette. A control that uploaded only the initial palette failed exactly those six SPI digests while all indices matched. Panel visibility on hardware remains untested.
 
+### LCD game through the ROM loader
+
+`check-nuttx-doom-lcd-upload-rtl` sent the same 4,764,136-byte LCD game through the production ROM over simulated UART. From the last block acknowledgement through the verification marker, reading back 1,191,034 DDR words took 38,414,679 CPU clocks. The first guest byte entered the TX FIFO at timer count 6,249,678,987. The full test through the return to NSH took 6,598,549,968 CPU clocks. All 104 indexed pictures and 94 SPI pictures matched native Doom. The longest button sampling gap was 694,484 clocks.
+
+At `e522a51` the simulator timed out after 2,000,000 clocks even on a timer image padded to 256 KiB. Allowing 64 additional clocks per word for this marker let the same image boot after a 2,113,799-clock readback. A test ROM stalled immediately before the marker still timed out at the expected 6,194,304-clock limit.
+
 Moving the TP1 fence after PRESENT preserved all 94 displayed pictures on this route. The checker also requires a fence inside each draw before the snapshot. It rejected that control on the opening picture.
 
 ### LCD cancellation

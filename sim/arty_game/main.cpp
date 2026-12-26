@@ -375,7 +375,9 @@ class Board
             fail("Late UART edge");
     }
 
-    uint8_t receive(uint64_t timeout = 2'000'000)
+    static constexpr uint64_t byte_timeout = 2'000'000;
+
+    uint8_t receive(uint64_t timeout = byte_timeout)
     {
         while (soc.tx && timeout)
         {
@@ -407,7 +409,7 @@ class Board
         return word;
     }
 
-    void expect(std::string_view text, uint64_t timeout = 2'000'000,
+    void expect(std::string_view text, uint64_t timeout = byte_timeout,
                 PinScript *guest = nullptr)
     {
         for (unsigned char expected : text)
@@ -421,7 +423,7 @@ class Board
                              expected, actual);
                 fail("Unexpected UART response");
             }
-            timeout = 2'000'000;
+            timeout = byte_timeout;
         }
     }
 
@@ -440,7 +442,12 @@ class Board
             if ((i + 1) % 1024 == 0 || i + 1 == image.size())
                 expect(".");
         }
-        expect("V");
+        // Between the last block ACK and V the ROM scans the entire image
+        // in DDR. Allow twice the observed cost per word for this scan only.
+        const uint64_t start = cycles;
+        expect("V", byte_timeout + 64ULL * image.size());
+        std::fprintf(stderr, "DDR readback %zu words in %" PRIu64 " clocks\n",
+                     image.size(), cycles - start);
         if (receive_word() != digest || !ddr.matches(image))
             fail("DDR readback mismatch");
     }
