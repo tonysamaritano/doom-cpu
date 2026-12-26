@@ -48,3 +48,5 @@ The SoC map generates the interrupt numbers and masks in `generated/rd32_soc.h`.
 The [interrupt controller](boards/common/irq_controller.c) masks every source and installs the trap vector before enabling global interrupts. Changes to one source preserve the other sources and the caller's global mask. The lowest enabled pending line has priority. A negative result means the interrupt has cleared. A level still asserted on return triggers another trap.
 
 The [Arty board](boards/arty-a7-100t/Kconfig) selects a [counter-based delay](boards/common/irq_timer.c). It reads the free-running timer on either side of a low-word sample to detect rollover. Delays use the generated timer frequency and leave the scheduler compare register alone.
+
+The [scheduler tick](boards/common/tick.c) advances from the previous deadline and retains fractional timer counts. A delayed interrupt reports each tick due at entry. The [tick test](../../tests/firmware/nuttx_tick.c) masks interrupts across two deadlines and checks the third against the original schedule. It counts calls in place of the scheduler.

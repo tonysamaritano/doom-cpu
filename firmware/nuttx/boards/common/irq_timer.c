@@ -3,17 +3,6 @@
 
 #include "irq_timer.h"
 
-static uint64_t timer_ticks(void)
-{
-    uint32_t high, low;
-    do
-    {
-        high = timer_word(IRQ_TIMER_COUNT_HI);
-        low = timer_word(IRQ_TIMER_COUNT_LO);
-    } while (high != timer_word(IRQ_TIMER_COUNT_HI));
-    return ((uint64_t)high << 32) | low;
-}
-
 void up_udelay(useconds_t microseconds)
 {
     if (microseconds == 0)
