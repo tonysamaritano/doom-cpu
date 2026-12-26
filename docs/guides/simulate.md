@@ -64,6 +64,21 @@ To [trace CPU events](../../sim/arty_game/console_events.h), insert `--events ev
 
 Put `--dialog FILE` before `--events` to include both UART directions after loader handoff. Compare the bytes sent by the host with FIFO arrivals, reads and the count delivered to the application. Unread bytes can leave the output transcript unchanged. On transmit, `tx_push` marks acceptance into the queue and `tx_end` marks the end of a stop bit. The runner stops at the middle of the final marker's stop bit, so that byte has no completion row.
 
+### Pin scripts
+
+The [script reader](../../sim/common/pin_script.h) takes an initial nine-bit mask followed by optional sections. Use one space between fields. Each `after` waits for fresh guest UART bytes in hex. Follow it with one or more positive, increasing CPU clock offsets and replacement masks, both decimal. This example presses bits 0 and 2 together after `PLAY\r\n`, then releases them.
+
+```text
+initial 0
+after 504c41590d0a
+1857143 5
+5571429 0
+```
+
+If the last byte arrives at COUNT `o`, offset `n` drives the edge after COUNT `o + n - 1`. The first read that can see it has COUNT `o + n + 1`. A section ignores bytes until the preceding section finishes. Reset discards a partial match and clears the synchronizer. External time, scheduled changes and held levels continue.
+
+Keep changes outside level loads. End a section with the press that starts the load and release it first in the next section, after the new prompt. Run the [host checks](../../tests/software/pin_script.cpp) with `pin-script-test` and CTest `input_levels.script`.
+
 A `reset` row records the first reset edge. Its `value` is the TX FIFO occupancy just before reset clears it. Split the trace there before computing intervals because the timer restarts. The trace excludes UART traffic during each upload.
 
 | Event | Meaning |

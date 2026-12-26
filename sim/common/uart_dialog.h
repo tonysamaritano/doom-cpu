@@ -1,6 +1,6 @@
 #pragma once
 
-#include <charconv>
+#include "uart_marker.h"
 #include <cstdint>
 #include <fstream>
 #include <string>
@@ -26,29 +26,12 @@ class UartDialog
     };
     std::vector<Turn> turns;
     std::size_t next = 0;
-    std::string suffix;
+    UartMarker marker;
 
     UartBurst take()
     {
         const auto &turn = turns[next++];
         return {turn.reply, turn.bad_stop, turn.reset};
-    }
-
-    static bool decode(std::string_view hex, std::string &bytes)
-    {
-        if (hex.empty() || hex.size() % 2)
-            return false;
-        while (!hex.empty())
-        {
-            unsigned byte;
-            const auto end = hex.data() + 2;
-            const auto parsed = std::from_chars(hex.data(), end, byte, 16);
-            if (parsed.ec != std::errc{} || parsed.ptr != end)
-                return false;
-            bytes.push_back(static_cast<char>(byte));
-            hex.remove_prefix(2);
-        }
-        return true;
     }
 
   public:
@@ -71,12 +54,12 @@ class UartDialog
                 prompt == "-" && (turns.empty() || turns.back().reset);
             auto &turn = turns.emplace_back();
             if (space == row.npos ||
-                (!immediate && !decode(prompt, turn.prompt)))
+                (!immediate && !decode_uart_bytes(prompt, turn.prompt)))
                 return false;
             const auto reply = row.substr(space + 1);
             if (allow_reset && !immediate && !bad_stop && reply == "reset")
                 turn.reset = true;
-            else if (!decode(reply, turn.reply) ||
+            else if (!decode_uart_bytes(reply, turn.reply) ||
                      (bad_stop && turn.reply.size() != 1))
                 return false;
             turn.bad_stop = bad_stop;
@@ -98,15 +81,8 @@ class UartDialog
 
     UartBurst consume(uint8_t byte)
     {
-        if (done())
+        if (done() || !marker.consume(turns[next].prompt, byte))
             return {};
-        const auto &prompt = turns[next].prompt;
-        suffix.push_back(static_cast<char>(byte));
-        if (suffix.size() > prompt.size())
-            suffix.erase(0, 1);
-        if (suffix != prompt)
-            return {};
-        suffix.clear();
         return take();
     }
 };

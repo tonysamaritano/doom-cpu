@@ -121,6 +121,14 @@ set_target_properties(
 )
 add_test(NAME display.spi-lcd COMMAND spi-lcd-test)
 
+add_executable(pin-script-test EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/software/pin_script.cpp")
+target_link_libraries(pin-script-test PRIVATE rd32-sim-io)
+set_target_properties(
+    pin-script-test
+    PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/pin-script-test"
+)
+add_test(NAME input_levels.script COMMAND pin-script-test)
+
 foreach(test IN ITEMS samples edges memory fuzz)
     add_executable(
         arty-${test}-test
@@ -219,6 +227,7 @@ add_dependencies(
     doom-test-inputs
     doom-poc-test
     spi-lcd-test
+    pin-script-test
     arty-samples-test
     arty-edges-test
     arty-memory-test
@@ -439,6 +448,7 @@ add_custom_target(
         rd32-interpreter
         rd32-interpreter-test
         spi-lcd-test
+        pin-script-test
         doom-poc-test
         arty-samples-test
         arty-edges-test
