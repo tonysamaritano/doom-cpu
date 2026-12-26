@@ -319,9 +319,12 @@ static void check_menu(void)
     CHECK(menuactive);
     select_skill(sk_nightmare);
 
+    /* Check a normal release before a load can clear a stale selection. */
+    uint16_t fire = 1u << BUTTON_FIRE;
+    check_level(BUTTON_FIRE, fire);
+
     /* Both edges occur during loads. Only the two snapshots distinguish
      * a new gameplay press from the old menu selection. */
-    uint16_t fire = 1u << BUTTON_FIRE;
     open_skills();
     tap(BUTTON_FORWARD);
     advance_to(fire, LOAD, 0);
@@ -367,9 +370,7 @@ int main(int argc, char **argv)
             check_level(i, 1u << i);
     }
     check_menu();
-    CHECK(game.restarts == BUTTON_COUNT + 8);
-    /* A fresh gameplay press must still survive a normal reload. */
-    check_level(BUTTON_FIRE, 1u << BUTTON_FIRE);
+    CHECK(game.restarts == BUTTON_COUNT + 9);
     printf("%u live commands, %u level loads, no dropped tics\n", game.tics,
            game.restarts);
     return 0;
