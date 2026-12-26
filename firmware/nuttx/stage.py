@@ -67,29 +67,108 @@ def inventory(directory):
     return files
 
 
-def verify(directory, expected):
+def verify(directory, expected, pending=None):
+    """A stopped update may have installed any subset of the planned changes."""
     actual = inventory(directory)
-    if actual != expected:
-        changed = sorted(
-            k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k)
-        )
-        raise ValueError(f"Staged source changed at {', '.join(changed[:4])}")
+    if actual == expected:
+        return actual
+    changed = []
+    for name in actual.keys() | expected.keys():
+        old, found = expected.get(name), actual.get(name)
+        if found == old:
+            continue
+        if pending is not None:
+            new = pending.get(name)
+            # Changing a directory into a file or vice versa requires a move first.
+            if found == new or (found is None and old != new and "directory" in (old, new)):
+                continue
+        changed.append(name)
+    if changed:
+        raise ValueError(f"Staged source changed at {', '.join(sorted(changed)[:4])}")
+    return actual
+
+
+def publish(path, data, scratch):
+    # Partial files must stay outside the tree that we verify on restart.
+    with tempfile.NamedTemporaryFile(dir=scratch, delete=False) as temp:
+        temp.write(data)
+    Path(temp.name).replace(path)
 
 
 def write_if_changed(path, data):
     if not path.exists() or path.read_bytes() != data:
-        path.write_bytes(data)
+        publish(path, data, path.parent)
+
+
+def plan_overlay(overlays, release):
+    expected = release.copy()
+    inputs = {}
+    for root, relative in overlays.items():
+        parent = Path(relative).parent.as_posix()
+        if relative in expected or (parent != "." and release.get(parent) != "directory"):
+            raise ValueError(f"Unexpected overlay at {relative}")
+        expected[relative] = "directory"
+        for path, value in inventory(root).items():
+            name = f"{relative}/{path}"
+            if name in expected or value.startswith("link "):
+                raise ValueError(f"Unexpected overlay at {name}")
+            expected[name] = value
+            inputs[name] = root / path
+    return expected, inputs
+
+
+def retire(src, current, expected, release):
+    """Move only verified port paths that disappeared or changed type."""
+    retired = None
+    for name in sorted(current.keys() - release.keys()):
+        new = expected.get(name)
+        if new is not None and (current[name] == "directory") == (new == "directory"):
+            continue
+        if not (src / name).exists():  # A parent moved with all its children.
+            continue
+        if retired is None:
+            retired = Path(tempfile.mkdtemp(dir=src.parent, prefix="retired-"))
+        (retired / name).parent.mkdir(parents=True, exist_ok=True)
+        (src / name).rename(retired / name)
+
+
+def update_port(generation, overlays):
+    src = generation / "src"
+    manifest = generation / "manifest.json"
+    pending = generation / "pending.json"
+    release = json.loads((generation / "upstream.json").read_text())
+    expected, inputs = plan_overlay(overlays, release)
+    previous = json.loads(manifest.read_text()) if manifest.exists() else release
+    interrupted = json.loads(pending.read_text()) if pending.exists() else None
+    current = verify(src, previous, interrupted)
+    if not release.items() <= current.items():
+        raise ValueError("Staged release drifted from its registered manifest")
+    if interrupted is not None:
+        # Checkpoint the valid partial tree, even if inputs changed since the stop.
+        publish(manifest, json.dumps(current, sort_keys=True).encode(), generation)
+    if current == expected and interrupted is None:
+        return len(expected)
+
+    publish(pending, json.dumps(expected, sort_keys=True).encode(), generation)
+    retire(src, current, expected, release)
+    for name, value in expected.items():
+        if current.get(name) == value:
+            continue
+        if value == "directory":
+            (src / name).mkdir()
+        else:
+            publish(src / name, inputs[name].read_bytes(), generation)
+    verify(src, expected)
+    pending.replace(manifest)
+    return len(expected)
 
 
 def stage(work, os_archive, apps_archive):
     patch = (PORT / "patches/0001-rd32i.patch").read_bytes()
     overlays = {PORT / "arch/rd32i": "nuttx/arch/rd32i", PORT / "boards": "boards"}
-    files = {root: inventory(root) for root in overlays}
-    # Isolate pin, patch and membership changes. Editing a port source
-    # updates only its copy, leaving all other modification times alone.
+    # Only the pinned inputs and registration patch require a new extraction.
     pins = (PORT / "Inputs.cmake").read_bytes() + (PORT / "Release.cmake").read_bytes()
-    names = json.dumps([sorted(tree) for tree in files.values()]).encode()
-    key = digest(pins + patch + names)[:20]
+    key = digest(pins + patch)[:20]
     work.mkdir(parents=True, exist_ok=True)
     generation = work / key
     if not generation.exists():
@@ -106,27 +185,9 @@ def stage(work, os_archive, apps_archive):
         pending.rename(generation)
 
     src = generation / "src"
-    expected = json.loads((generation / "upstream.json").read_text())
-    for root, relative in overlays.items():
-        destination = src / relative
-        if relative in expected or destination.is_symlink() or destination.parent.is_symlink():
-            raise ValueError(f"Unexpected overlay at {relative}")
-        expected[relative] = "directory"
-        destination.mkdir(exist_ok=True)
-        for path, value in files[root].items():
-            name = f"{relative}/{path}"
-            target = src / name
-            if name in expected or target.is_symlink() or value.startswith("link "):
-                raise ValueError(f"Unexpected overlay at {name}")
-            if value == "directory":
-                target.mkdir(exist_ok=True)
-            else:
-                write_if_changed(target, (root / path).read_bytes())
-            expected[name] = value
-    verify(src, expected)
-    write_if_changed(generation / "manifest.json", json.dumps(expected, sort_keys=True).encode())
+    count = update_port(generation, overlays)
     write_if_changed(work / "source.txt", str(src).encode())
-    print(f"Verified {len(expected)} entries in {src}")
+    print(f"Verified {count} entries in {src}")
 
 
 if __name__ == "__main__":

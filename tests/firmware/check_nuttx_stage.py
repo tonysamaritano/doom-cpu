@@ -4,9 +4,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
+from unittest.mock import patch
 
 
 port, work, tools, *archives = map(Path, sys.argv[1:])
@@ -31,6 +34,78 @@ def check_registration(original):
     return stage.register(original, patch)
 
 
+def check_updates(root, original):
+    # A small release pair lets us interrupt the real staging operation without
+    # ever writing to the shared source tree or having to extract it twice.
+    local = shutil.copytree(port, root / "port")
+    kconfig = root / stage.REGISTRATION
+    kconfig.parent.mkdir(parents=True)
+    kconfig.write_bytes(original)
+    (root / "apps").mkdir()
+    pair = []
+    for name in ("nuttx", "apps"):
+        pair.append(root / f"{name}.tar")
+        with tarfile.open(pair[-1], "w") as release:
+            release.add(root / name, arcname=name)
+
+    def prepare():
+        with patch.object(stage, "PORT", local):
+            stage.stage(root, *pair)
+        return Path((root / "source.txt").read_text())
+
+    def reject(path):
+        try:
+            prepare()
+        except ValueError as error:
+            if str(path.relative_to(src)) in str(error):
+                return
+            raise
+        sys.exit(f"Staging accepted drift at {path}")
+
+    src = prepare()
+    registered = src / stage.REGISTRATION
+    stamp = registered.stat()
+    header = local / "arch/rd32i/temporary.h"
+    copy = src / "nuttx/arch/rd32i/temporary.h"
+    header.write_text("first")
+    if prepare() != src or copy.read_text() != "first":
+        sys.exit("Adding a port file did not reuse the release tree")
+
+    # Stop after moving one path and installing another, before committing the manifest.
+    replacement = header.with_name("replacement.h")
+    header.rename(replacement)
+    replace = Path.replace
+
+    def stop(path, target):
+        if path.name == "pending.json":
+            raise InterruptedError
+        return replace(path, target)
+
+    with patch.object(Path, "replace", stop):
+        try:
+            prepare()
+        except InterruptedError:
+            pass
+        else:
+            sys.exit("Missed the interrupted update")
+    if copy.exists() or copy.with_name(replacement.name).read_text() != "first":
+        sys.exit("The interruption did not exercise both moves")
+    registered.rename(root / "original")
+    registered.write_text("edited OS")
+    reject(registered)
+    (root / "original").replace(registered)
+    replacement.write_text("second")
+    if prepare() != src or copy.with_name(replacement.name).read_text() != "second":
+        sys.exit("Interrupted overlay did not converge to current inputs")
+    now = registered.stat()
+    if (now.st_ino, now.st_mtime_ns) != (stamp.st_ino, stamp.st_mtime_ns) or (
+        src.parent / "pending.json"
+    ).exists():
+        sys.exit("Staging replaced the registered OS or left an incomplete update")
+    copy.write_text("stray")
+    reject(copy)
+
+
 def check_release(src):
     # Read both archives independently of extraction and the warm-cache manifest.
     expected = {}
@@ -44,6 +119,8 @@ def check_release(src):
                 elif entry.isfile():
                     data = archive.extractfile(entry).read()
                     if entry.name == stage.REGISTRATION:
+                        with tempfile.TemporaryDirectory(dir=work) as scratch:
+                            check_updates(Path(scratch), data)
                         data = check_registration(data)
                     value = hashlib.sha256(data).hexdigest()
                 else:
