@@ -22,7 +22,9 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 ## Controls
 
-Run `check-nuttx-boot-controls` for the [simulated pin test](../../docs/results/nuttx.md#button-sampling). Only the [controls configuration](boards/arty-a7-100t/configs/boot/controls.config) enables the periodic [board hook](boards/common/buttons.c). It reads the pins once, then timestamps the sample with the free-running timer. Delayed kernel ticks can run back to back.
+Run `check-nuttx-boot-controls` for the [simulated pin test](../../docs/results/nuttx.md#button-sampling). The [controls fragment](boards/arty-a7-100t/configs/boot/controls.config) enables the periodic [board hook](boards/common/buttons.c). It reads the pins once, then timestamps the sample with the free-running timer. Delayed kernel ticks can run back to back.
+
+Run `check-nuttx-game-config` to build the shell libraries with controls and check the resolved settings. The [game fragment](boards/arty-a7-100t/configs/boot/game.config) adds NuttX math support for `fabs` and FILE streams for standard I/O. It keeps the small shell's [floating-point parser settings](../../docs/guides/extend.md#change-the-compiler). This target needs no game data.
 
 The [button stream](boards/common/button_stream.h) qualifies each bit independently. Two matching samples at least half a tick apart confirm a change. A return to the held level cancels that candidate. The queue records one complete mask at the actual confirmation time, even when several keys change together.
 

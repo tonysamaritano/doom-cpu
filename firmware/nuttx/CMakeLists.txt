@@ -84,15 +84,16 @@ endfunction()
 nuttx_variant("" "polled.config;diagnostics.config" ${boot_libs})
 nuttx_variant(-controls "polled.config;diagnostics.config;controls.config" ${boot_libs})
 nuttx_variant(-serial "serial.config;diagnostics.config" ${boot_libs})
-nuttx_variant(
-    -nsh
-    "serial.config;diagnostics.config;nsh.config"
+set(nsh_config "serial.config;diagnostics.config;nsh.config")
+set(nsh_libs
     ${boot_libs}
     apps/libapps.a
     apps/system/nsh/libapps_nsh.a
     apps/system/nsh/libapps_sh.a
     apps/builtin/libapps_builtin.a
 )
+nuttx_variant(-nsh "${nsh_config}" ${nsh_libs})
+nuttx_variant(-game "${nsh_config};controls.config;game.config" ${nsh_libs})
 # The oversized argument test must reach the release error return past DEBUGASSERT.
 nuttx_variant(-release polled.config ${port_libs})
 foreach(lib IN ITEMS board arch)
@@ -118,6 +119,15 @@ add_custom_target(
     DEPENDS nuttx-configure
     VERBATIM
 )
+add_custom_target(
+    check-nuttx-game-config
+    COMMAND
+        "${Python3_EXECUTABLE}" -I -B
+        "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_game_config.py" "${boot_work}-game"
+    DEPENDS nuttx-libraries-game
+    VERBATIM
+)
+add_dependencies(check-nuttx check-nuttx-game-config)
 function(nuttx_sim_test name marker steps cycles)
     cmake_parse_arguments(PARSE_ARGV 4 test "" "IMAGE" "")
     if(NOT test_IMAGE)
