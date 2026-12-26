@@ -11,53 +11,81 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_boot import check_image, require
 
 
-def check(image, symbols, command):
+def dialog(image, command, pcs, exchanges, expected):
     rtl = "--console" in command
     script = image.with_suffix(".dialog")
     trace = image.with_suffix(".events.csv")
-    # The first line exceeds the hardware FIFO. The second starts only
-    # after the application checks the first and issues a prompt.
-    # Distinct printable bytes expose swaps and repeats across the FIFO wrap.
-    early = bytes(range(ord("!"), ord("!") + 79)) + b"\r"
-    reply = b"ping\r"
-    sent = early + reply
-    prompt = b"rd> "
-    script.write_text(f"- {early.hex()}\n{prompt.hex()} {reply.hex()}\n")
+    script.write_text("".join(f"{p.hex() or '-'} {b.hex()}\n" for p, b in exchanges))
     options = ["--dialog", script]
     if rtl:
-        options.extend(["--events", trace, f"{symbols['_start']:x}"])
+        options.extend(["--events", trace, ",".join(f"{pc:x}" for pc in pcs)])
     index = command.index("--stop-on-line")
     command[index:index] = options
     result = subprocess.run(command, stdout=subprocess.PIPE)
     print(repr(result.stdout), flush=True)
     result.check_returncode()
-    expected = early + b"\n" + prompt + b"ping\r\npong\r\nOK\n"
     require(result.stdout == expected, "Unexpected serial console output")
-    if rtl:
-        with trace.open() as source:
-            rows = list(csv.DictReader(source))
+    if not rtl:
+        return
+    with trace.open() as source:
+        rows = list(csv.DictReader(source))
 
-        def counts(event):
-            entries = [row for row in rows if row["event"] == event]
-            values = bytes(int(row["value"]) for row in entries)
-            require(values == sent, f"Incorrect {event} sequence")
-            return [int(row["count"]) for row in entries]
+    def counts(event, data):
+        entries = [row for row in rows if row["event"] == event]
+        values = bytes(int(row["value"]) for row in entries)
+        require(values == data, f"Incorrect {event} sequence")
+        return [int(row["count"]) for row in entries]
 
-        pushes, pops = counts("rx_push"), counts("rx_pop")
-        require(all(a < b for a, b in zip(pushes, pops)), "Read before byte arrived")
-        header = image.with_name("soc.h").read_text()
-        regs = {k: int(v) for k, v in re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M)}
-        period = 10 * regs["IRQ_UART_CLKS_PER_BIT"]
-        budget = (regs["IRQ_UART_RX_DEPTH"] - 1) * period
-        for start, end in ((0, len(early)), (len(early), len(sent))):
-            arrivals = pushes[start:end]
-            require(all(b - a == period for a, b in zip(arrivals, arrivals[1:])), "Wrong RX rate")
-            service = [pushes[start], *pops[start:end]]
-            gaps = [b - a for a, b in zip(service, service[1:])]
-            require(min(gaps) > 0, "Out-of-order RX service")
-            gap = max(gaps)
-            print(f"RTL {end - start} bytes, maximum service gap {gap} clocks")
-            require(gap < budget, "UART service gap outside receive budget")
+    sent = b"".join(b for _, b in exchanges)
+    pushes, pops = counts("rx_push", sent), counts("rx_pop", sent)
+    require(all(a < b for a, b in zip(pushes, pops)), "Read before byte arrived")
+    header = image.with_name("soc.h").read_text()
+    regs = {k: int(v) for k, v in re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M)}
+    period = 10 * regs["IRQ_UART_CLKS_PER_BIT"]
+    budget = (regs["IRQ_UART_RX_DEPTH"] - 1) * period
+    start = 0
+    for _, burst in exchanges:
+        end = start + len(burst)
+        arrivals = pushes[start:end]
+        require(all(b - a == period for a, b in zip(arrivals, arrivals[1:])), "Wrong RX rate")
+        service = [pushes[start], *pops[start:end]]
+        gaps = [b - a for a, b in zip(service, service[1:])]
+        require(min(gaps) > 0, "Out-of-order RX service")
+        gap = max(gaps)
+        print(f"RTL {len(burst)} bytes, maximum service gap {gap} clocks")
+        require(gap < budget, "UART service gap outside receive budget")
+        start = end
+    return rows, counts("tx_end", expected[:-1]), period
+
+
+def check(image, symbols, command):
+    # Distinct printable bytes expose swaps and repeats across the FIFO wrap.
+    early = bytes(range(ord("!"), ord("!") + 79)) + b"\r"
+    prompt = b"rd> "
+    expected = early + b"\n" + prompt + b"ping\r\npong\r\nOK\n"
+    dialog(image, command, [symbols["_start"]], [(b"", early), (prompt, b"ping\r")], expected)
+
+
+def check_driver(image, symbols, command):
+    expected = b"?g\r\nABCDE\nOK\n"
+    markers = ("empty_one", "empty_pair", "drained")
+    pcs = [symbols[name] for name in markers]
+    trace = dialog(image, command, pcs, [(b"?", b"g\r")], expected)
+    if trace is None:
+        return
+    rows, ends, period = trace
+    retired = [r for r in rows if r["event"] == "retire"]
+    require([int(r["pc"]) for r in retired] == pcs, "Missing or repeated drain marker")
+    pair = expected.index(b"BC")
+    require(ends[pair + 1] - ends[pair] == period + 1, "Expected back-to-back frames")
+    for name, event, last in zip(
+        markers, retired, (pair - 1, pair + 1, expected.rindex(b"\nOK")), strict=True
+    ):
+        delay = int(event["count"]) - ends[last]
+        print(f"RTL {name} marker {delay} clocks after stop")
+        require(delay >= 0, f"{name} before final stop bit")
+        if name != "drained":
+            require(delay < 2 * period, "Excessive lower-half drain delay")
 
 
 if __name__ == "__main__":
@@ -67,5 +95,7 @@ if __name__ == "__main__":
     if name == "serial-registration":
         output = subprocess.check_output(command)
         require(output == b"Console registration failed\n", "Missing registration failure")
+    elif name == "serial-driver":
+        check_driver(image, symbols, command)
     else:
         check(image, symbols, command)

@@ -90,10 +90,9 @@ static void send_byte(uart_dev_t *dev, int ch)
 
 static bool txempty(uart_dev_t *dev)
 {
-    // Ready only describes the holding register. Allow one 8N1 character
-    // in the shifter and one waiting, measured after the last accepted byte.
-    return txready(dev) && timer_word(IRQ_TIMER_COUNT_LO) - last_send >=
-                               20 * IRQ_UART_CLKS_PER_BIT;
+    // Ready only describes the holding register.
+    return txready(dev) &&
+           rd32_tx_elapsed(last_send, timer_word(IRQ_TIMER_COUNT_LO));
 }
 
 static int serial_interrupt(int irq, void *context, void *arg)

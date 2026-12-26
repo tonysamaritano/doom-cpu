@@ -322,6 +322,17 @@ nuttx_kernel_image(
     KERNEL
     --wrap=uart_register
 )
+nuttx_kernel_object(serial-driver "-serial")
+nuttx_kernel_image(
+    serial-driver
+    serial-driver
+    8000000
+    190000000
+    OK
+    KERNEL
+    --wrap=uart_register
+    --wrap=irq_attach
+)
 nuttx_boot_test(boot boot_continue awake)
 nuttx_boot_test(boot-panic boot_panic awake)
 nuttx_boot_test(boot-task-panic boot_continue boot_panic)
