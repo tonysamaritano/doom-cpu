@@ -41,6 +41,9 @@ _start:
     addi  r4, r4, 4
     bne   r4, r5, .Lclear
 .Lready:
+#ifdef CONFIG_RD32_BOARD_PREINIT
+    jal   r1, rd32_board_preinit
+#endif
     jal   r1, nx_start
 .Lhalt:
     /* Fault again to halt with the original trap registers intact. */

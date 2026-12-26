@@ -20,9 +20,11 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 ## Serial console
 
-Run `check-nuttx-serial` for the [interrupt-driven profile](boards/arty-a7-100t/configs/boot/serial.config). The ROM owns the UART until it acknowledges `G`. The [board hook](boards/arty-a7-100t/initialize.c) registers `/dev/console` before idle opens stdio. The [lower half](boards/common/serial.c) keeps early input by draining the hardware FIFO into the NuttX receive ring at registration. Syslog goes to `/dev/kmsg` in RAM.
+Run `check-nuttx-serial` for the [interrupt-driven profile](boards/arty-a7-100t/configs/boot/serial.config). The ROM owns the UART until it acknowledges `G`. Once startup has initialized RAM, the [board](boards/arty-a7-100t/initialize.c) seeds the receive ring with bytes already in the FIFO. Only the [lower half](boards/common/serial.c) owns the ring at this point. Once the kernel is running, the board registers `/dev/console` and drains any further arrivals through the serial upper half before idle opens stdio. Syslog goes to `/dev/kmsg` in RAM.
 
 The [guest](../../tests/firmware/nuttx_serial.c) reads a line sent at handoff, prompts, reads another line and checks the RAM log. The [host](../../tests/firmware/check_nuttx_serial.py) verifies the complete echo and compares the transmitted bytes with FIFO arrivals and reads in cached RTL. `TIOCGICOUNT` distinguishes software ring drops from hardware overrun and framing flags. A sticky flag can represent several faults.
+
+`check-nuttx-serial-large` repeats the same 80-byte handoff with 16 KiB more BSS to clear. Retest this boundary when the guest grows. Input that arrives while startup initializes memory still depends on the hardware FIFO.
 
 Use `tcgetattr` before changing console settings. The UART reports its fixed 8N1 format and baud rate. Hardware changes return `EINVAL`. The NuttX upper half handles echo, line editing, `VMIN` and `VTIME`. A raw read waiting on an empty ring can request a batch. If data is already available, handle short reads.
 

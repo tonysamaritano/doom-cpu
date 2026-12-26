@@ -124,4 +124,8 @@ if __name__ == "__main__":
     elif name == "serial-ring":
         check_ring(image, symbols, command)
     else:
+        if name == "serial-large":
+            require(
+                symbols["__heap_start"] - symbols["__bss_start"] >= 16 * 1024, "Missing extra BSS"
+            )
         check(image, symbols, command)

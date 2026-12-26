@@ -316,6 +316,7 @@ function(nuttx_serial_test name)
     nuttx_kernel_image("${name}" "${name}" 8000000 190000000 OK KERNEL ${ARGN})
 endfunction()
 nuttx_serial_test(serial)
+nuttx_kernel_image(serial-large serial 8000000 190000000 OK KERNEL --undefined=serial_padding)
 nuttx_kernel_image(
     serial-registration
     serial

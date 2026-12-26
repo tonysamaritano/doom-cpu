@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+void rd32_serial_capture(void);
 int rd32_serial_register(void);
 
 // Allow one 8N1 character in the shifter and one waiting. Unsigned

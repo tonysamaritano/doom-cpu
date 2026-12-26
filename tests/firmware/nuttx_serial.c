@@ -14,6 +14,10 @@
 #error "The UART must own the console and the RAM log must own syslog"
 #endif
 
+// Only the large startup image retains this section. Keep the same console
+// traffic and application code while increasing the work before nx_start.
+unsigned char serial_padding[16 * 1024];
+
 // Only the registration failure image redirects the upper half here.
 int __wrap_uart_register(const char *path, uart_dev_t *dev)
 {

@@ -173,15 +173,26 @@ static const struct uart_ops_s operations = {
     .txempty = txempty,
 };
 
+static char rx[256], tx[256];
+static uart_dev_t console = {
+    .isconsole = true,
+    .recv = {.size = sizeof(rx), .buffer = rx},
+    .xmit = {.size = sizeof(tx), .buffer = tx},
+    .ops = &operations,
+};
+
+void rd32_serial_capture(void)
+{
+    // Sole owner until registration. Seed the empty ring without calling
+    // the upper half before its locks exist. Keep one slot free.
+    unsigned count = 0;
+    while (count < sizeof(rx) - 1 && rxavailable(&console))
+        rx[count++] = uart[0];
+    console.recv.head = count;
+}
+
 int rd32_serial_register(void)
 {
-    static char rx[256], tx[256];
-    static uart_dev_t console = {
-        .isconsole = true,
-        .recv = {.size = sizeof(rx), .buffer = rx},
-        .xmit = {.size = sizeof(tx), .buffer = tx},
-        .ops = &operations,
-    };
     // NuttX skips setup on first open for a console.
     setup(&console);
     int result = uart_register("/dev/console", &console);
