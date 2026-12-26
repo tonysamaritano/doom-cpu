@@ -20,6 +20,12 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 `check-nuttx-boot-irq-race` [changes the UART receive mask](../../tests/firmware/nuttx_boot-irq-race.c) while the transmit handler disables its own interrupt. The task tries both changes at each of 1,024 instruction offsets. Each pair of bytes must cause exactly one transmit interrupt and leave the timer enabled.
 
+## Controls
+
+The [button stream](boards/common/button_stream.h) qualifies each bit independently. Two matching samples at least half a tick apart confirm a change. A return to the held level cancels that candidate. The queue records one complete mask at the actual confirmation time, even when several keys change together.
+
+Take one record per interrupt guard. After overflow, `BUTTON_RESYNC` delivers the latest confirmed state and discards stale history. An epoch flush keeps physical state and pending candidates. Both recovery paths count lost history in `resyncs`, which must stay zero during deterministic play. Build `button-stream-test` and run CTest `input_levels.stream` for the [host checks](../../tests/software/button_stream.c).
+
 ## NuttShell
 
 Build `nuttx-nsh` for a flat image with the release's `nsh_main` as the initial task. The three [shell checks](../../tests/firmware/check_nuttx_nsh.py) below share one guest. Cached RTL uploads `build/targets/nuttx-nsh/nuttx-nsh.bin` through the [simulated ROM](../../docs/results/nuttx.md#nuttshell).

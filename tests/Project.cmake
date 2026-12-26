@@ -129,6 +129,20 @@ set_target_properties(
 )
 add_test(NAME input_levels.script COMMAND pin-script-test)
 
+set(button_dir "${PROJECT_SOURCE_DIR}/firmware/nuttx/boards/common")
+add_executable(
+    button-stream-test
+    EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/software/button_stream.c"
+    "${button_dir}/button_stream.c"
+)
+target_include_directories(button-stream-test PRIVATE "${button_dir}")
+set_target_properties(
+    button-stream-test
+    PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/button-stream-test"
+)
+add_test(NAME input_levels.stream COMMAND button-stream-test)
+
 foreach(test IN ITEMS samples edges memory fuzz)
     add_executable(
         arty-${test}-test
@@ -228,6 +242,7 @@ add_dependencies(
     doom-poc-test
     spi-lcd-test
     pin-script-test
+    button-stream-test
     arty-samples-test
     arty-edges-test
     arty-memory-test
@@ -449,6 +464,7 @@ add_custom_target(
         rd32-interpreter-test
         spi-lcd-test
         pin-script-test
+        button-stream-test
         doom-poc-test
         arty-samples-test
         arty-edges-test
