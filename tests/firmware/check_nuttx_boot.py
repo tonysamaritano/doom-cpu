@@ -92,7 +92,7 @@ def check_uart(name, version, output, symbols):
     require(lines[: len(prefix)] == prefix, "Unexpected output before assertion")
     dump = lines[len(prefix) : -4]
     require(len(dump) == 11, "Expected version, assertion, frame and eight register rows")
-    release, assertion, header, *rows = dump
+    release, assertion, *context = dump
     require(
         release.startswith(f"dump_assert_info: Current Version: NuttX  {version} "),
         "Wrong kernel release",
@@ -102,12 +102,18 @@ def check_uart(name, version, output, symbols):
         re.fullmatch(message + rf":[1-9]\d* task: {task} 0x[0-9a-f]+", assertion),
         "Missing assertion location or wrong task",
     )
+    check_context(context, symbols, pc if fault else None)
+
+
+def check_context(context, symbols, fault_pc=None):
+    require(len(context) == 9, "Expected frame and eight register rows")
+    header, *rows = context
     frame = re.fullmatch(r"PC=([0-9a-f]{8}) SP=([0-9a-f]{8}) IE=([0-9a-f]{8})", header)
     require(frame, "Missing panic frame")
     address, sp, mask = (int(word, 16) for word in frame.groups())
-    require(mask == int(fault) and sp and sp % 16 == 0, "Wrong saved SP or IRQ mask")
+    require(mask == int(fault_pc is not None) and sp and sp % 16 == 0, "Wrong saved SP or IRQ mask")
     require(symbols["_start"] <= address < symbols["__data_load"], "PC outside guest")
-    require(not fault or address == pc, "Lost the faulting PC")
+    require(fault_pc is None or address == fault_pc, "Lost the faulting PC")
     registers = " ".join(rows)
     pattern = " ".join(f"r{i:02d}=([0-9a-f]{{8}})" for i in range(32))
     values = re.fullmatch(pattern, registers)

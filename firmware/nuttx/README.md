@@ -30,6 +30,8 @@ These check interactive commands, termination during output and [reset during a 
 
 `check-nuttx-nsh-stack` links a [separate test guest](../../tests/firmware/nuttx_nsh-stack.c) that replaces `uptime` with a stack report. It runs `help -v` directly and in a child shell, then checks both [stack measurements](../../docs/results/nuttx.md#shell-stack-use) against the space available after TLS and arguments.
 
+`check-nuttx-nsh-assert` links a [diagnostic guest](../../tests/firmware/nuttx_nsh-assert.c) in which `sh -c "sleep 1"` deliberately triggers an assertion in the child shell. After the register dump, run `echo $?` for the exit status and `dmesg` for the source location and task name. The log lives in RAM and is lost on reset. The ordinary guest keeps the release's `sleep` command.
+
 The [shell profile](boards/arty-a7-100t/configs/boot/nsh.config) uses the serial console below. Wait for `nsh> ` before typing. Use `help` to list commands, `uname -srm` to check the release and `dmesg` to read the RAM log. The terminal echoes input. Readline handles erase and backspace. The [line adapter](apps/console_line.c) rejects the entire command if it cannot fit with its newline and terminator. It builds under the release's `apps/external` hook and links only into the shell.
 
 Run `sleep 30 &` to start a background task. If the shell prints `sh [2:100]`, the PID is 2 and the priority is 100. Use that PID in `kill -0 2` to check the task, then `kill 2` to stop it. Use `echo $?` immediately after a command to see its status. Each command accepts seven words including its name. End a background command with `&`. Separate commands on one line with `;`.

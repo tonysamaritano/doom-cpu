@@ -6,7 +6,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_nuttx_boot import check_image, require
+from check_nuttx_boot import check_context, check_image, require
 from check_nuttx_serial import check_bursts, dialog, registers, run_script, wire_events
 
 ERASE = b"\x1b[K"
@@ -298,9 +298,58 @@ def stack(image, version, symbols, command):
     fixture(image, version, symbols, command, commands, calls, check_depths)
 
 
+def assertion(image, version, symbols, command):
+    def check_report(initial, context, status, log, echo, reread):
+        require(not initial, "RAM log was not empty before the assertion")
+        require(context.endswith(b"\n") and b"\r" not in context, "Bad register dump terminator")
+        check_context(context[:-1].decode("ascii").split("\n"), symbols)
+        require(status == b"1" + EOL and echo == b"live" + EOL, "Wrong child status or reply")
+        require(log == reread, "Assertion report did not survive the next command")
+        source = Path(__file__).with_name("nuttx_nsh-assert.c")
+        condition = "argc == 0"
+        statements = enumerate(source.read_text().splitlines(), 1)
+        line = next(n for n, text in statements if text.strip() == f"ASSERT({condition});")
+        message = (
+            f"Assertion failed {condition}: at file: /tests/firmware/{source.name}:{line} "
+            f"task: sh process: sh {symbols['sh_main']:#x}"
+        )
+        release, _, report = log.partition(EOL)
+        require(
+            re.fullmatch(
+                rf"Current Version: NuttX  {re.escape(version)} [0-9a-f]+ rd32i",
+                release.decode("ascii"),
+            ),
+            "Wrong release in RAM log",
+        )
+        require(report == message.encode() + EOL, "Incorrect assertion source or child identity")
+
+    commands = [b"dmesg", b'sh -c "sleep 1"', b"echo $?", b"dmesg", b"echo live", b"dmesg"]
+    calls = [
+        "cmd_dmesg",
+        "sh_main",
+        "__wrap_cmd_sleep",
+        "__assert",
+        "_assert",
+        "up_dump_register",
+        "__wrap__exit",
+        "nxsched_release_tcb",
+        "cmd_echo",
+        "cmd_dmesg",
+        "cmd_echo",
+        "cmd_dmesg",
+    ]
+    fixture(image, version, symbols, command, commands, calls, check_report)
+
+
 if __name__ == "__main__":
     case, version, base, size, objdump, path, *command = sys.argv[1:]
     image = Path(path)
     symbols = check_image(objdump, image, int(base, 0), int(size, 0))
-    tests = {"nsh": check, "nsh-writers": writers, "nsh-reset": reset, "nsh-stack": stack}
+    tests = {
+        "nsh": check,
+        "nsh-writers": writers,
+        "nsh-reset": reset,
+        "nsh-stack": stack,
+        "nsh-assert": assertion,
+    }
     tests[case](image, version, symbols, command)

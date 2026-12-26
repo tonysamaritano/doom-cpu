@@ -26,6 +26,10 @@ An interpreter probe replaced `uptime` with a reading of `mallinfo().uordblks` a
 
 `check-nuttx-nsh-reset` pasted `sh -c "help -v"` followed by `echo STALE`. The uninterrupted interpreter control executed both commands in a session of 1,429,220 steps. Cached RTL reset at the end of the help heading, 41,111 clocks after entry to `sh_main`. The driver had read all 27 input bytes and 20 output bytes remained queued. After a second verified ROM upload the shell printed a fresh prompt, reported PID 2 absent and ran the help command again. No stale output appeared. Both boots together took 326,493,879 clocks.
 
+### Child assertion recovery
+
+`check-nuttx-nsh-assert` used the [diagnostic guest](../../tests/firmware/nuttx_nsh-assert.c) with SHA-256 `22abb3523e0c42d1bb3124760df959fdb8b7b247ef8e99334d33f57b01aa9595`. Both models returned the same 968 bytes in 1,057,650 interpreter steps and 164,403,119 cached RTL clocks including upload. The child printed all 32 registers and exited with status 1. Two reads of the RAM log around a successful `echo` identified the same assertion, source line and child entry point.
+
 ### Shell stack use
 
 `check-nuttx-nsh-stack` used the instrumented guest with SHA-256 `3dcdf28a8ba5e23cf273c8d4b3a4f20922ca15a561ca185aa3ab517b858d5738`. Both stacks had 8,128 usable bytes from 8,192 allocated. The [fixture](../../tests/firmware/nuttx_nsh-stack.c) scanned for the deepest changed word when the child exited and when the parent ran the reporting command. These are observations for `help -v` in this session. Untouched reservations and writes matching the fill word can escape the scan.
