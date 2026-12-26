@@ -47,8 +47,13 @@ add_custom_target(
     nuttx-libraries
     COMMAND
         "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/build.py" "${boot_work}"
-        "${CMAKE_COMMAND}" "${kconfig_bin}" boards/libboard.a arch/libarch.a
-    BYPRODUCTS "${boot_work}/libboard.a" "${boot_work}/libarch.a"
+        "${CMAKE_COMMAND}" "${kconfig_bin}" boards/libboard.a arch/libarch.a sched/libsched.a
+        libs/libc/libc.a
+    BYPRODUCTS
+        "${boot_work}/libboard.a"
+        "${boot_work}/libarch.a"
+        "${boot_work}/libsched.a"
+        "${boot_work}/libc.a"
     DEPENDS nuttx-configure
     VERBATIM
 )
@@ -75,15 +80,7 @@ add_custom_target(
     DEPENDS nuttx-configure
     VERBATIM
 )
-function(nuttx_guest_test name library marker)
-    doom_cpu_add_firmware_image(
-        nuttx-${name}
-        PROFILE ${profile}
-        STARTUP OWN
-        SOURCES "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_${name}.S"
-        LIBRARIES nuttx-${library} ${ARGN}
-    )
-    get_target_property(image nuttx-${name} DOOM_CPU_FIRMWARE_ROM)
+function(nuttx_sim_test name marker image cycles)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
     if(name STREQUAL "fault")
         set(expect_halt
@@ -101,20 +98,61 @@ function(nuttx_guest_test name library marker)
         COMMAND
             ${expect_halt} "${CMAKE_COMMAND}" -E chdir "${sim_dir}/arty-game-rom"
             "${sim_dir}/arty-console-sim/app/arty_game_sim" --console "${image}" --stop-on-line
-            "${marker}" --cycles 5000000
+            "${marker}" --cycles ${cycles}
         DEPENDS nuttx-${name} rd32-interpreter arty-console-sim arty-game-rom
         VERBATIM
     )
     add_dependencies(check-nuttx check-nuttx-${name})
 endfunction()
+function(nuttx_guest_test name library marker)
+    doom_cpu_add_firmware_image(
+        nuttx-${name}
+        PROFILE ${profile}
+        STARTUP OWN
+        SOURCES "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_${name}.S"
+        LIBRARIES nuttx-${library} ${ARGN}
+    )
+    get_target_property(image nuttx-${name} DOOM_CPU_FIRMWARE_ROM)
+    nuttx_sim_test("${name}" "${marker}" "${image}" 5000000)
+endfunction()
 set(report_ok CONSOLE UART_TX ASM_INCLUDES "${PROJECT_SOURCE_DIR}/tests/firmware/report_ok.inc")
 nuttx_guest_test(uart board UARTOK)
 nuttx_guest_test(delay board OK ${report_ok})
-set(boot_link
-    LINKER_SCRIPT
-    "${CMAKE_CURRENT_SOURCE_DIR}/arch/rd32i/src/boot.ld"
-    LINK_OPTIONS
-    --orphan-handling=error
-)
+set(boot_script "${CMAKE_CURRENT_SOURCE_DIR}/arch/rd32i/src/boot.ld")
+set(boot_flags --orphan-handling=error)
+set(boot_link LINKER_SCRIPT "${boot_script}" LINK_OPTIONS ${boot_flags})
 nuttx_guest_test(start arch OK ${report_ok} ${boot_link})
 nuttx_guest_test(fault arch UNREACHABLE ${boot_link})
+
+# Kernel fixtures use the real TCB layout and scheduler helpers from the
+# configured release. Compile with its flags and link only reachable routines.
+function(nuttx_kernel_test name cycles)
+    set(target "nuttx-${name}")
+    set(output "${PROJECT_BINARY_DIR}/targets/${target}")
+    file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
+    add_custom_target(
+        ${target}-object
+        COMMAND
+            "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_abi.py"
+            "${boot_work}" "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_${name}.c" "${output}/test.o"
+        BYPRODUCTS "${output}/test.o"
+        DEPENDS nuttx-libraries
+        VERBATIM
+    )
+    doom_cpu_link_rom(
+        "${target}"
+        "${output}"
+        "${boot_script}"
+        INPUTS
+            "${output}/test.o"
+            "${boot_work}/libarch.a"
+            "${boot_work}/libboard.a"
+            "${boot_work}/libsched.a"
+            "${boot_work}/libc.a"
+        OPTIONS ${boot_flags} --gc-sections --wrap=nx_start
+    )
+    add_custom_target(${target} DEPENDS "${output}/${target}.bin")
+    add_dependencies(${target} ${target}-object)
+    nuttx_sim_test("${name}" OK "${output}/${target}.bin" ${cycles})
+endfunction()
+nuttx_kernel_test(stack 16000000)

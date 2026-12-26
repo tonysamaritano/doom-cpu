@@ -6,12 +6,15 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 - [Startup](../../tests/firmware/nuttx_start.S) substitutes a test for `nx_start`, dirties memory and enters startup again.
 - [Early fault](../../tests/firmware/nuttx_fault.S) requires both simulators to report a halt. The interpreter also checks the original fault cause and address.
 - [Early serial](../../tests/firmware/nuttx_uart.S) checks the exact output of single-byte and bounded string writes. The [driver](boards/common/uart.c) uses the UART's blocking byte store before the scheduler or interrupts are available.
+- [Task stacks](../../tests/firmware/nuttx_stack.c) links the release's TLS and argument setup routines. It wraps `nx_start` and substitutes a test allocator to check stack ownership, bounds and restart.
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
 
 The loader places code in DDR. The [SoC map](../../cmake/designs/ArtyGameMap.cmake) supplies the executable window (`ROM0`) as NuttX primary RAM. The generated `memory.ld` describes that window, writable DDR (`SRAM`) and on-chip scratch (`STACK`). A change to any region selects a new build directory. Hardware permits writes to the code window.
 
 The [entry point](arch/rd32i/src/start.S) masks interrupts, installs an early fault vector and fills the idle stack for later measurement. It copies initialized data from the image and clears BSS before entering `nx_start`. Until the kernel installs its handler, the vector triggers a nested fault to halt the CPU with the original trap registers intact. The [linker script](arch/rd32i/src/boot.ld) reserves the configured idle stack at the top of scratch and gives the [heap](arch/rd32i/src/heap.c) the remaining writable DDR after BSS.
+
+[Thread stacks](arch/rd32i/src/stack.c) grow down. Thread-local storage (TLS) starts at the allocation address, followed by the argument vector. Caller-supplied stacks must be aligned. A bottom allocation must leave at least the execution space of a minimum-sized pthread after TLS. [Restart](arch/rd32i/src/context.c) rebuilds the saved registers at the top, preserving TLS and arguments.
 
 - `nuttx-inputs` checks the [pinned downloads](Inputs.cmake) on every invocation. It reuses cached files offline and refuses a bad digest. The Kconfig commands import directly from the verified wheel with Python site packages disabled.
 - `nuttx-stage` extracts the [release pair](Release.cmake) under `build/targets/nuttx-arty-a7-100t-boot/`. Its `source.txt` points to the active source tree. A pin or patch change selects a separate tree. Port edits reuse it. Removed port files move to `retired-*` beside `src`. After an interruption, rerun the same command to finish the update. Unexpected changes stop the build.
