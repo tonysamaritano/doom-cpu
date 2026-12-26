@@ -56,6 +56,7 @@ void console_poll(struct console_input *input, uint64_t now)
         ++input->dropped_tics;
     }
     reconcile(input, omitted);
+    /* Older cutoffs may now be more than half a counter behind. */
     reset_history(input, omitted);
     input->cutoffs[0] = clock->deadline;
     input->count = 1;

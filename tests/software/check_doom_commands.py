@@ -31,9 +31,12 @@ class Oracle:
         self.delivered = 0
         self.pending = deque()
         script.append(f"R {epoch} {keys}")
+        self.enqueue(events)
+
+    def enqueue(self, events):
         for at, level in events:
             self.pending.append(((at - 1) * rate // hz + 1, level))
-            script.append(f"E {(epoch + at) & mask} {level}")
+            script.append(f"E {(self.epoch + at) & mask} {level}")
 
     def fold(self, through):
         while self.pending and self.pending[0][0] <= through:
@@ -107,6 +110,15 @@ model.start(0, 0, [(1, forward), (cutoff(2), 0)])
 model.poll("before restart", one)
 model.start(one, forward, [])
 model.poll("held through restart", one)
+
+# A valid gap between polls can leave earlier deferral cutoffs too old
+# for modular comparison. Only expose the new samples after the first poll.
+model.start(0, 0, [])
+model.poll("before long gap", cutoff(3))
+last = (cutoff(3) + (1 << 63) - 1) * rate // hz
+model.enqueue([(cutoff(last) - 1, fire), (cutoff(last), 0)])
+model.poll("half-range tap", cutoff(last))
+model.poll("half-range release", cutoff(last + 1))
 
 # Reuse the same engine across epochs, including a held key and events still
 # queued at restart. Cutoffs in the oracle never wrap. The C timer does.
