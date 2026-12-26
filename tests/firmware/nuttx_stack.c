@@ -32,7 +32,8 @@ static struct task_group_s group;
 static struct tcb_s task;
 static _Alignas(STACKFRAME_ALIGN) unsigned char storage[CAPACITY + 2 * GUARD];
 static unsigned char *const stack = storage + GUARD;
-static _Alignas(STACKFRAME_ALIGN) unsigned char pool[CAPACITY];
+static _Alignas(STACKFRAME_ALIGN) unsigned char arena[GUARD + CAPACITY];
+static unsigned char *const pool = arena + GUARD;
 static unsigned allocations;
 static unsigned releases;
 static size_t requested;
@@ -43,7 +44,7 @@ void *memalign(size_t alignment, size_t size)
     CHECK(alignment == STACKFRAME_ALIGN);
     CHECK(size % alignment == 0);
     requested = size;
-    if (size > sizeof(pool))
+    if (size > CAPACITY)
         return NULL;
     CHECK(allocations == releases);
     ++allocations;
@@ -144,6 +145,7 @@ static void check_owned_stack(void)
     CHECK(task.flags & TCB_FLAG_FREE_STACK);
     CHECK(up_use_stack(&task, pool, CAPACITY) == -EINVAL);
     CHECK(up_use_stack(&task, pool + GUARD, CAPACITY - GUARD) == -EINVAL);
+    CHECK(up_use_stack(&task, pool - GUARD, CAPACITY) == -EINVAL);
     CHECK(task.stack_alloc_ptr == pool && !releases);
     CHECK(up_create_stack(&task, CAPACITY + 1, TCB_FLAG_TTYPE_PTHREAD) ==
           -ENOMEM);
