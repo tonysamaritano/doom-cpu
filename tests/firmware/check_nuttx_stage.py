@@ -177,11 +177,13 @@ def check_config(src):
     # Exercise the OS Kconfig in isolation. The full CMake build generates
     # the Apps menu and supplies these platform entry points itself.
     out = work / "registration"
-    for name in ("arch/dummy", "boards/dummy", "drivers/platform"):
+    for name in ("arch/dummy", "drivers/platform"):
         (out / name).mkdir(parents=True, exist_ok=True)
         (out / name / "Kconfig").write_text("")
     config = out / ".config"
     board = src / "boards/arty-a7-100t"
+    (out / "boards/dummy").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(board / "Kconfig", out / "boards/dummy/Kconfig")
     lines = (board / "configs/boot/defconfig").read_text().splitlines(keepends=True)
     # Do not let the explicit names used by the CMake bootstrap hide bad defaults.
     config.write_text(
@@ -207,6 +209,9 @@ def check_config(src):
         "CONFIG_ARCH_BOARD_CUSTOM=y",
         "CONFIG_ARCH_RD32I=y",
         "CONFIG_ARCH_TOOLCHAIN_CLANG=y",
+        "CONFIG_RD32_CONSOLE_TIMER=y",
+        "CONFIG_ARCH_HAVE_UDELAY=y",
+        "CONFIG_ARCH_HAVE_DYNAMIC_UDELAY=y",
         "CONFIG_BUILD_FLAT=y",
         "CONFIG_LIBC_ATOMIC_IRQ=y",
         "CONFIG_LIBC_UNAME_DISABLE_TIMESTAMP=y",

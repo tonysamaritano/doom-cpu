@@ -1,0 +1,5 @@
+config RD32_CONSOLE_TIMER
+	bool
+	default y
+	select ARCH_HAVE_UDELAY
+	select ARCH_HAVE_DYNAMIC_UDELAY
