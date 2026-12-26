@@ -1077,6 +1077,57 @@ void uart_batches(rd::Window timer)
           "RX quiet time started at the end of a stalled access");
 }
 
+void uart_transmit_queue(rd::Window timer)
+{
+    rd::Profile p{};
+    p.timer = timer;
+    p.uart = {0x100, 8};
+    p.clocks_per_bit = 4;
+    p.uart_rx_depth = 2;
+    p.uart_tx_depth = 4;
+    p.uart_tx_trigger = 1;
+    rd::Bus bus(p, {});
+    std::string output;
+    bus.uart_output = [&](uint8_t byte)
+    {
+        output.push_back(byte);
+    };
+    const auto data = p.uart.base, status = data + 4;
+    bus.store(timer.base + 20, 4, 4);
+    check(bus.load(status, 1) == 17 && bus.interrupt_pending(),
+          "TX did not start idle");
+    bus.store(data, 1, 'A');
+    check(bus.load(status, 1) == 1 && bus.interrupt_pending(),
+          "first TX write did not clear idle");
+    bus.store(data, 1, 'B');
+    check(bus.load(status, 1) == 1 && !bus.interrupt_pending(),
+          "TX space incorrectly raised interrupt");
+    bus.store(data, 1, 'C');
+    bus.store(data, 1, 'D');
+    check(bus.load(status, 1) == 0 && bus.load(timer.base, 4) == 0,
+          "TX capacity before first transfer");
+    bus.tick();
+    check(bus.load(status, 1) == 1, "first shifter load");
+    bus.store(data, 1, 'E');
+    bus.schedule_uart("?", 40);
+    bus.store(data, 1, 'F');
+    // A ends on clock 41. B enters the shifter on clock 42, freeing
+    // the slot for F. RX kept running while the store was stalled.
+    check(bus.load(timer.base, 4) == 42 && output == "A" &&
+              bus.load(status, 1) == 2 && bus.load(data, 1) == '?',
+          "full TX wait, transfer or concurrent RX");
+    for (unsigned tick = 43; tick <= 246; ++tick)
+    {
+        bus.tick();
+        unsigned expected = (tick >= 83 ? 1 : 0) | (tick == 246 ? 16 : 0);
+        check(bus.load(status, 1) == expected &&
+                  bus.interrupt_pending() == (tick >= 165) &&
+                  output.size() == tick / 41,
+              "TX queue boundary");
+    }
+    check(output == "ABCDEF", "TX queue order");
+}
+
 void interrupt_poll_equivalence(rd::Window timer)
 {
     // The console has no DMA. Combine devices to exercise the fast path
@@ -1164,6 +1215,11 @@ void interrupt_poll_equivalence(rd::Window timer)
     }
     // A full TX holding register becomes ready on tick 40.
     compare(39, 4, 4);
+    // With a queue, the two writes delay the TX interrupt until the second
+    // shifter load at tick 42. Compare with one step per instruction.
+    p.uart_tx_depth = 4;
+    compare(41, 4, 4);
+    p.uart_tx_depth = 1;
     // The first byte completes on the taken branch. Looking only at the
     // next byte would skip the pending interrupt with budget left.
     compare(2, 2, 2, 15);
@@ -1190,6 +1246,7 @@ int main(int argc, char **argv)
         timer_registers(p->timer);
         uart_arrivals(p->timer);
         uart_batches(p->timer);
+        uart_transmit_queue(p->timer);
         interrupt_poll_equivalence(p->timer);
     }
     if (p->rom.size >= 8)

@@ -35,6 +35,7 @@ struct Profile
     Window timer{};
     uint32_t uart_rx_depth = 0;
     uint32_t uart_rx_trigger = 1;
+    uint32_t uart_tx_depth = 1, uart_tx_trigger = 0;
 };
 
 class Bus
@@ -50,7 +51,7 @@ class Bus
     bool can_skip_poll() const
     {
         return status == Busy && profile.spi.size && dest == profile.spi.base &&
-               !uart_end && count > 1;
+               !uart_event && count > 1;
     }
     uint32_t fetch(uint32_t pc) const
     {
@@ -108,7 +109,7 @@ class Bus
         const bool dma_was_busy = status == Busy;
         if (clocked)
             defer_rx = true;
-        if (clocked || spi_end || uart_end || status == Busy)
+        if (clocked || spi_end || uart_event || status == Busy)
             advance_devices(now + 1);
         dma_completed_on_cpu_tick = dma_was_busy && status == Done;
     }
@@ -211,6 +212,7 @@ class Bus
     void start_dma(uint8_t command);
     void send_spi(uint8_t byte);
     void send_uart(uint8_t byte);
+    void advance_uart_tx();
     void receive_uart();
     uint64_t rx_irq_delay() const;
     uint32_t uart_status() const;
@@ -219,12 +221,13 @@ class Bus
     std::vector<Instruction> code;
     std::vector<uint8_t> ram, data_ram, scratch_ram;
     SpiLcd *lcd;
-    uint64_t now = 0, spi_end = 0, uart_end = 0;
+    uint64_t now = 0, spi_end = 0, uart_event = 0;
     uint64_t deadline = UINT64_MAX;
     uint32_t staged = UINT32_MAX, irq_enable = 0;
     bool timer_due = false;
     uint8_t spi_control = 0, spi_byte = 0, uart_byte = 0;
-    int queued_uart = -1;
+    bool uart_loading = false;
+    std::deque<uint8_t> tx_queue;
     enum DmaStatus : uint32_t
     {
         Idle = 0,

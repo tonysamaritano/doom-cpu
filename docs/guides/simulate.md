@@ -30,7 +30,9 @@ cmake --build --preset default --target rd32-interpreter arty-console-sim arty-c
 ctest --preset default -R '^arty_console(_lcd|_functional)?\.' --no-tests=error
 ```
 
-The interpreter starts `--profile rd32imd-console` at the application entry point. It models the code and data windows, scratch, TP1 graphics memory, UART interrupts and timer. COUNT advances once per CPU step plus blocking serial waits. Receive bytes arrive ten bit periods apart. The interpreter measures the [UART receive timeout](../../rtl/peripherals/uart/README.md) from the last accepted byte, even during a blocking write or an accelerated polling loop. Use the RTL models for the boot loader, serial pins, caches, performance counters, LCD and cycle measurements.
+The interpreter starts `--profile rd32imd-console` at the application entry point. It models the code and data windows, scratch, TP1 graphics memory, UART interrupts and timer. COUNT advances once per CPU step plus blocking serial waits. Use the RTL models for the boot loader, serial pins, caches, performance counters, LCD and cycle measurements.
+
+Receive bytes arrive ten bit periods apart. The interpreter measures the [UART receive timeout](../../rtl/peripherals/uart/README.md) from the last accepted byte, even during a blocking write or an accelerated polling loop. For a queued transmitter it models the one-clock transfer into the shifter separately from stop-bit completion. The original one-byte profiles keep their immediate shifter load.
 
 All three models run the [UART guest](../../tests/firmware/arty_console_uart.S). It checks TX ready, an interrupt return immediately after a read, overrun and recovery. The [batch guest](../../tests/firmware/arty_console_batch.S) times the delay between raw availability and the receive interrupt for a full batch and a lone trailing byte. The [console settings](../../cmake/designs/CachedTiming.cmake) supply the trigger to both simulators and the guest.
 

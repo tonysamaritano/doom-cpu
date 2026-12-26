@@ -109,7 +109,10 @@ std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
 uint32_t Bus::uart_status() const
 {
     const bool available = !rx_queue.empty() || !uart_input.empty();
-    return (queued_uart < 0 ? 1u : 0u) | (available ? 2u : 0u) | rx_errors;
+    const bool ready = tx_queue.size() < profile.uart_tx_depth;
+    const bool idle = profile.uart_tx_depth > 1 && !uart_event;
+    return (ready ? 1u : 0u) | (available ? 2u : 0u) | rx_errors |
+           (idle ? 16u : 0u);
 }
 
 uint64_t Bus::rx_irq_delay() const
@@ -130,7 +133,7 @@ uint32_t Bus::irq_sources() const
     if (profile.uart_rx_depth)
     {
         const uint32_t flags = uart_status();
-        if (flags & 1)
+        if (tx_queue.size() <= profile.uart_tx_trigger)
             sources |= IRQ_UART_TX;
         if ((flags & 2) && !rx_irq_delay())
             sources |= IRQ_UART_RX;
@@ -181,9 +184,10 @@ void Bus::advance_serial(uint64_t time)
         timer_due = time - 1 >= deadline && deadline != UINT64_MAX;
     // Complete intervening frames in timestamp order, including during a
     // stalled store. Only an active CPU step defers the final RX edge.
-    while ((spi_end && spi_end <= time) || (uart_end && uart_end <= time))
+    while ((spi_end && spi_end <= time) || (uart_event && uart_event <= time))
     {
-        if (spi_end && spi_end <= time && (!uart_end || spi_end <= uart_end))
+        if (spi_end && spi_end <= time &&
+            (!uart_event || spi_end <= uart_event))
         {
             if (lcd && (spi_control & 1))
             {
@@ -194,19 +198,12 @@ void Bus::advance_serial(uint64_t time)
             spi_end = 0;
             continue;
         }
-        now = uart_end;
+        now = uart_event;
         while (rx_next < now)
             receive_uart();
-        if (uart_output)
+        if (!uart_loading && uart_output)
             uart_output(uart_byte);
-        if (queued_uart < 0)
-            uart_end = 0;
-        else
-        {
-            uart_end += uint64_t{10} * profile.clocks_per_bit;
-            uart_byte = static_cast<uint8_t>(queued_uart);
-            queued_uart = -1;
-        }
+        advance_uart_tx();
     }
     now = time;
     while (rx_next < now || (!defer_rx && rx_next == now && receiving_uart()))
@@ -215,12 +212,28 @@ void Bus::advance_serial(uint64_t time)
 
 void Bus::send_uart(uint8_t byte)
 {
-    if (uart_end)
-        queued_uart = byte;
+    tx_queue.push_back(byte);
+    if (!uart_event)
+        advance_uart_tx();
+}
+
+void Bus::advance_uart_tx()
+{
+    if (tx_queue.empty())
+        uart_event = 0;
+    else if (profile.uart_tx_depth > 1 && !uart_loading)
+    {
+        // The queued console transfers the front byte to the shifter
+        // one clock after a stop bit or a write to an idle transmitter.
+        uart_loading = true;
+        uart_event = now + 1;
+    }
     else
     {
-        uart_byte = byte;
-        uart_end = now + uint64_t{10} * profile.clocks_per_bit;
+        uart_loading = false;
+        uart_byte = tx_queue.front();
+        tx_queue.pop_front();
+        uart_event = now + uint64_t{10} * profile.clocks_per_bit;
     }
 }
 
@@ -232,9 +245,12 @@ void Bus::send_spi(uint8_t byte)
 
 uint64_t Bus::transmitter_ready_at(bool uart) const
 {
-    if (uart)
-        return queued_uart >= 0 ? uart_end : now;
-    return spi_end ? spi_end : now;
+    if (!uart)
+        return spi_end ? spi_end : now;
+    if (tx_queue.size() < profile.uart_tx_depth)
+        return now;
+    // A full queue frees a slot on the next load, not on the stop bit.
+    return uart_event + (profile.uart_tx_depth > 1 && !uart_loading);
 }
 
 void Bus::access_serial(SerialAccess access)
