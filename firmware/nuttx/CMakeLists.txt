@@ -393,6 +393,20 @@ function(nuttx_nsh_fixture name)
 endfunction()
 nuttx_nsh_fixture(nsh-stack --wrap=up_initial_state --wrap=up_release_stack --wrap=cmd_uptime)
 nuttx_nsh_fixture(nsh-assert --wrap=cmd_sleep)
+nuttx_kernel_object(nsh-game "-game" "${CMAKE_CURRENT_SOURCE_DIR}/apps")
+nuttx_kernel_image(
+    nsh-game
+    nsh-game
+    31000000
+    230000000
+    "${nsh_marker}"
+    KERNEL
+    ${nsh_hooks}
+    --wrap=cmd_uptime
+)
+foreach(mode IN ITEMS error startup playing)
+    nuttx_sim_test(nsh-game-${mode} "${nsh_marker}" 31000000 230000000 IMAGE nsh-game)
+endforeach()
 nuttx_kernel_object(serial-load "-serial")
 nuttx_kernel_image(serial-load serial-load 85000000 360000000 OK KERNEL)
 nuttx_kernel_object(serial-deadline "-serial")

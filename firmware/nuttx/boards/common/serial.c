@@ -243,9 +243,7 @@ int rd32_serial_register(void)
 // A terminating signal can interrupt uart_writev with the TX ring locked,
 // including while the writer sleeps on a full ring. Resume any pending
 // transfer and release only locks owned by the exiting task.
-void __real__exit(int status) __attribute__((noreturn));
-
-void __wrap__exit(int status)
+void rd32_serial_release(void)
 {
     if (nxmutex_is_hold(&console.xmit.lock))
     {
@@ -256,6 +254,5 @@ void __wrap__exit(int status)
     // A reader can hold RX while echo waits for the transmitter.
     if (nxmutex_is_hold(&console.recv.lock))
         nxmutex_unlock(&console.recv.lock);
-    __real__exit(status);
 }
 #endif

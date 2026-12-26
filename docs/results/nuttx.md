@@ -12,34 +12,47 @@ The [NuttX port](../../firmware/nuttx/README.md#nuttshell) now builds the kernel
 |---|---|
 | `system/nsh/nsh_main.c` | `205c97e0f9ed94182635b94887bfe2ad1ac3825f41b2368ca3429f3ee78e2e16` |
 | `system/nsh/sh_main.c` | `fa3ed7217c6e53d2006d102a450a8c749f8cf33f090556c848f2dcea2ef8547f` |
-| Guest, 123,796 bytes | `b807f7e53ec036901a3a2cdc77d57a91bb44c1d8c1db0e2af4a9eed1a56ec990` |
+| Guest, 123,824 bytes | `af45062a0eea6b93923f5bf9a233b021f21a9dd07e47954958a9525bc0311a9b` |
 
-The serial exit handler added 228 bytes and changed code placement. Both models matched all 1,371 terminal bytes for 656 bytes of input. The interpreter took 4,129,863 steps from DDR. Cached RTL took 169,486,242 CPU clocks including the ROM upload. Of the 80 bytes sent at handoff, the first waited 29,950 clocks for service against an 81,900-clock limit. Peak RX occupancy was 24 of 64. During a long echo the receiver accepted all 39 bytes of the next three commands.
+Moving task exit handling into the shell added 28 bytes to the plain NSH image and changed code placement. See `f0256df` for the previous measurements. Both models matched all 1,371 terminal bytes for 656 bytes of input. The interpreter took 4,129,863 steps from DDR. Cached RTL took 169,523,744 CPU clocks including the ROM upload. Of the 80 bytes sent at handoff, the first waited 29,951 clocks for service against an 81,900-clock limit. Peak RX occupancy was 24 of 64. During a long echo the receiver accepted all 39 bytes of the next three commands.
 
-The [test](../../tests/firmware/check_nuttx_nsh.py) started `sleep 4 &`, checked that the child existed and terminated it. In RTL the scheduler released its task control block 362,845 clocks after entry to `cmd_sleep`. A second probe reported no such task and status 1. The next successful command restored status 0.
+The [test](../../tests/firmware/check_nuttx_nsh.py) started `sleep 4 &`, checked that the child existed and terminated it. In RTL the scheduler released its task control block 363,035 clocks after entry to `cmd_sleep`. A second probe reported no such task and status 1. The next successful command restored status 0.
 
 The shell accepted 62 characters, rejected longer lines through Enter and stayed usable after `0xff` alone, inside an argument and after a full fragment. The test stops halfway through the last LF stop bit with the next prompt and erase sequence queued. It does not measure interactive response on a board.
 
-`check-nuttx-nsh-writers` killed the second of five concurrent `help -v` tasks. At `9569283` this stranded the TX mutex and neither model regained the prompt. With the exit handler, four full 344-byte reports arrived and the shell answered both `echo` and `help -v`. The interrupted writer emitted 186 bytes on the interpreter and 265 on cached RTL. The runs took 16,267,938 steps and 179,570,557 clocks respectively.
+`check-nuttx-nsh-writers` killed the second of five concurrent `help -v` tasks. At `9569283` this stranded the TX mutex and neither model regained the prompt. With the exit handler, four full 344-byte reports arrived and the shell answered both `echo` and `help -v`. The interrupted writer emitted 186 bytes on the interpreter and 265 on cached RTL. The runs took 16,267,938 steps and 179,607,391 clocks respectively.
 
-An interpreter probe replaced `uptime` with a reading of `mallinfo().uordblks` at the prompt. Killing 40 background sleepers left 17,920 bytes allocated, 448 per task. In a control with 40 background echoes that finished normally, heap usage returned to the starting value of 10,220 bytes.
+At `f0256df`, an interpreter probe replaced `uptime` with a reading of `mallinfo().uordblks` at the prompt. Killing 40 background sleepers left 17,920 bytes allocated, 448 per task. In a control with 40 background echoes that finished normally, heap usage returned to the starting value of 10,220 bytes.
 
-`check-nuttx-nsh-reset` pasted `sh -c "help -v"` followed by `echo STALE`. The uninterrupted interpreter control executed both commands in a session of 1,429,220 steps. Cached RTL reset at the end of the help heading, 41,111 clocks after entry to `sh_main`. The driver had read all 27 input bytes and 20 output bytes remained queued. After a second verified ROM upload the shell printed a fresh prompt, reported PID 2 absent and ran the help command again. No stale output appeared. Both boots together took 326,493,879 clocks.
+`check-nuttx-nsh-reset` pasted `sh -c "help -v"` followed by `echo STALE`. The uninterrupted interpreter control executed both commands in a session of 1,429,220 steps. Cached RTL reset at the end of the help heading, 41,129 clocks after entry to `sh_main`. The driver had read all 27 input bytes and 20 output bytes remained queued. After a second verified ROM upload the shell printed a fresh prompt, reported PID 2 absent and ran the help command again. No stale output appeared. Both boots together took 326,567,533 clocks.
+
+### Game task lifetime
+
+The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry and substitutes a small payload for the engine. The 130,572-byte image has SHA-256 `c883a391ce92deb57aa30084cf79b7f6e8a0bcd00a228176bfe93f15ccbdd85a`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.
+
+| Target | Interpreter steps | Cached RTL clocks |
+|---|---:|---:|
+| `check-nuttx-nsh-game` | 17,559,851 | 189,356,415 |
+| `check-nuttx-nsh-game-error` | 17,559,841 | 189,354,933 |
+| `check-nuttx-nsh-game-startup` | 2,549,724 | 174,285,957 |
+| `check-nuttx-nsh-game-playing` | 11,000,664 | 182,737,594 |
+
+The owner released the session once on return, explicit failure and both signal paths. The shell refused a concurrent launch and every subsequent launch with status 1. Both `ls /` and `dmesg` still worked. The active-session test rejected three separate interpreter builds that omitted release, let the refused caller release the session or released twice. These checks cover task ownership. They do not exercise the LCD.
 
 ### Child assertion recovery
 
-`check-nuttx-nsh-assert` used the [diagnostic guest](../../tests/firmware/nuttx_nsh-assert.c) with SHA-256 `22abb3523e0c42d1bb3124760df959fdb8b7b247ef8e99334d33f57b01aa9595`. Both models returned the same 968 bytes in 1,057,650 interpreter steps and 164,403,119 cached RTL clocks including upload. The child printed all 32 registers and exited with status 1. Two reads of the RAM log around a successful `echo` identified the same assertion, source line and child entry point.
+`check-nuttx-nsh-assert` used the [diagnostic guest](../../tests/firmware/nuttx_nsh-assert.c) with SHA-256 `5e042c6129f38746909c1a08c5e78605fc6b3916326d47ba209ffad4737728ec`. Both models returned the same 968 bytes in 1,057,650 interpreter steps and 164,439,822 cached RTL clocks including upload. The child printed all 32 registers and exited with status 1. Two reads of the RAM log around a successful `echo` identified the same assertion, source line and child entry point.
 
 ### Shell stack use
 
-`check-nuttx-nsh-stack` used the instrumented guest with SHA-256 `3dcdf28a8ba5e23cf273c8d4b3a4f20922ca15a561ca185aa3ab517b858d5738`. Both stacks had 8,128 usable bytes from 8,192 allocated. The [fixture](../../tests/firmware/nuttx_nsh-stack.c) scanned for the deepest changed word when the child exited and when the parent ran the reporting command. These are observations for `help -v` in this session. Untouched reservations and writes matching the fill word can escape the scan.
+`check-nuttx-nsh-stack` used the instrumented guest with SHA-256 `188be72c6922739066f348b993173d195ee348093ce9ae784b598626204143cf`. Both stacks had 8,128 usable bytes from 8,192 allocated. The [fixture](../../tests/firmware/nuttx_nsh-stack.c) scanned for the deepest changed word when the child exited and when the parent ran the reporting command. These are observations for `help -v` in this session. Untouched reservations and writes matching the fill word can escape the scan.
 
 | Model | Shell bytes | Child bytes | Session including both help commands |
 |---|---:|---:|---:|
 | Interpreter | 1,232 | 1,232 | 1,476,708 steps |
-| Cached RTL | 1,136 | 1,136 | 159,370,460 clocks including upload |
+| Cached RTL | 1,136 | 1,136 | 159,407,566 clocks including upload |
 
-On the interpreter both tasks reached their deepest word during a context switch while waiting for space in the UART transmit ring. Cached RTL ran both commands without calling `nxsem_wait` from `uart_putxmitchar`. A second interpreter run with a different fill word gave the same depths. Adding a live 1 KiB array to the child increased its measured depth by 1,040 bytes and left the parent's depth unchanged.
+In the earlier probes recorded at `f0256df`, both interpreter tasks reached their deepest word during a context switch while waiting for space in the UART transmit ring. Cached RTL ran both commands without calling `nxsem_wait` from `uart_putxmitchar`. A second interpreter run with a different fill word gave the same depths. Adding a live 1 KiB array to the child increased its measured depth by 1,040 bytes and left the parent's depth unchanged.
 
 ## Semaphore handoff
 

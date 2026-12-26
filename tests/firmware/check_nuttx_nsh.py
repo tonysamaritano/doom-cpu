@@ -127,6 +127,67 @@ def check(image, version, symbols, command):
     print(f"RTL {ticks} ticks over sleep, {overlap} arrivals during echo")
 
 
+def game(image, version, symbols, command, case):
+    """Exercise the registered entry and real task teardown with a small payload."""
+    marker = terminal_marker(command)
+    turns = []
+    expected = bytearray(greeting(version.encode()))
+    refusal = b"Reboot to run Doom again"
+    startup = case == "nsh-game-startup"
+    playing = case == "nsh-game-playing"
+    error = case == "nsh-game-error"
+
+    def send(line, *replies, after=None):
+        turns.append((after or PROMPT, line + b"\r"))
+        if not after:
+            expected.extend(PROMPT)
+        for text in (line, *replies):
+            expected.extend(text + EOL)
+
+    if startup or playing:
+        send(b"doom &", b"doom [2:100]", PROMPT + b"Starting")
+        if playing:
+            expected.extend(b"Playing" + EOL)
+            send(b"doom", refusal, after=b"Playing" + EOL)
+            send(b"echo $?", b"1")
+            send(b"uptime", b"started=1 playing=1 owner=2 releases=0 foreign=0")
+            send(b"kill 2")
+        else:
+            send(b"kill -9 2", after=b"Starting" + EOL)
+        send(b"usleep 20000")
+    else:
+        if error:
+            send(b"uptime", b"started=0 playing=0 owner=0 releases=0 foreign=0")
+        send(b"doom", b"Starting", b"Playing")
+        send(b"echo $?", b"1" if error else b"0")
+
+    phase = b"0" if startup else b"1"
+    released = b"started=1 playing=" + phase + b" owner=0 releases=1 foreign=0"
+    send(b"uptime", released)
+    send(b"doom", refusal)
+    send(b"echo $?", b"1")
+    send(b"uptime", released)
+    send(b"ls /", b"/:", b" dev/")
+    send(b"dmesg")
+    send(b"echo " + marker, marker)
+
+    pcs = {}
+    if "--console" in command:
+        names = ["doom_main", "doom_run", "doom_release", "__wrap__exit"]
+        missing = set(names) - symbols.keys()
+        require(not missing, f"Missing game lifetime symbols {sorted(missing)}")
+        pcs = {symbols[name]: name for name in names}
+    path = image.with_stem("nuttx-" + case)
+    trace = dialog(path, command, pcs, turns, expected, queued=PROMPT)
+    if trace:
+        rows, _, _ = trace
+        calls = [pcs[int(r["pc"])] for r in rows if r["event"] == "retire"]
+        rejected = ["doom_main", "__wrap__exit"]
+        wanted = ["doom_main", "doom_run"] + (rejected if playing else [])
+        wanted += ["__wrap__exit", "doom_release", *rejected]
+        require(calls == wanted, f"Unexpected game lifetime events {calls}")
+
+
 def writers(image, version, symbols, command):
     # Start from reset so PID 3 is a writer blocked on the full TX ring.
     marker = terminal_marker(command)
@@ -352,4 +413,7 @@ if __name__ == "__main__":
         "nsh-stack": stack,
         "nsh-assert": assertion,
     }
-    tests[case](image, version, symbols, command)
+    if case in ("nsh-game", "nsh-game-error", "nsh-game-startup", "nsh-game-playing"):
+        game(image, version, symbols, command, case)
+    else:
+        tests[case](image, version, symbols, command)

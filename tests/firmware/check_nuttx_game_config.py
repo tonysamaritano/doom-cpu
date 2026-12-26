@@ -13,6 +13,8 @@ def check(build):
         "CONFIG_RD32_CONSOLE_SERIAL=y",
         "CONFIG_SYSTEM_NSH=y",
         "CONFIG_NSH_BUILTIN_APPS=y",
+        "CONFIG_RD32_GAME=y",
+        "# CONFIG_NSH_DISABLE_LS is not set",
         'CONFIG_INIT_ENTRYPOINT="nsh_main"',
     }
     missing = required.difference((build / ".config").read_text().splitlines())

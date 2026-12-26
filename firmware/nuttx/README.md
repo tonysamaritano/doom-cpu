@@ -24,8 +24,6 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 Run `check-nuttx-boot-controls` for the [simulated pin test](../../docs/results/nuttx.md#button-sampling). The [controls fragment](boards/arty-a7-100t/configs/boot/controls.config) enables the periodic [board hook](boards/common/buttons.c). It reads the pins once, then timestamps the sample with the free-running timer. Delayed kernel ticks can run back to back.
 
-Run `check-nuttx-game-config` to build the shell libraries with controls and check the resolved settings. The [game fragment](boards/arty-a7-100t/configs/boot/game.config) adds NuttX math support for `fabs` and FILE streams for standard I/O. It keeps the small shell's [floating-point parser settings](../../docs/guides/extend.md#change-the-compiler). This target needs no game data.
-
 The [button stream](boards/common/button_stream.h) qualifies each bit independently. Two matching samples at least half a tick apart confirm a change. A return to the held level cancels that candidate. The queue records one complete mask at the actual confirmation time, even when several keys change together.
 
 Use [`rd32_buttons_take`](boards/common/buttons.h) for one record per interrupt guard. After overflow, `BUTTON_RESYNC` delivers the latest confirmed state and its confirmation time. An epoch flush returns the held state and the current time, preserving pending candidates. Both paths discard stale history and count any overflow in `resyncs`. Build `button-stream-test` and run CTest `input_levels.stream` for the [host checks](../../tests/software/button_stream.c).
@@ -56,9 +54,17 @@ Run `sleep 30 &` to start a background task. If the shell prints `sh [2:100]`, t
 
 **Keep the printed PID.** A foreground command can replace `$!` with the shell's own PID. Then `kill $!` has the same effect as `kill 1`. You lose the prompt until reset. Prefer normal completion when possible. A killed task can [leave heap allocated](../../docs/results/nuttx.md#nuttshell).
 
-NuttX can deliver a terminating signal while a writer sleeps on a full TX ring. The shell image [wraps `_exit`](boards/common/serial.c) to resume pending output and release the console's TX and RX mutexes if the exiting task owns them. This covers the serial rings only. Other resources still depend on the task's own cleanup.
+The [shell exit wrapper](apps/console_session.c) handles return, `exit` and termination by signal. If the task died waiting for space in the transmit ring, the [serial driver](boards/common/serial.c) resumes the transmitter and releases only that task's locks. Direct deletion of another task would bypass this wrapper. The shell uses signals and the game has no sibling threads.
 
 Build all NuttX code with the [port flags](arch/rd32i/src/cmake/platform.cmake). Plain `char` is unsigned throughout the OS and Apps so the release's readline can promote `0xff` to `int` without confusing it with EOF. The bare-metal compiler default remains signed.
+
+### Game task
+
+Run `check-nuttx-game-config` to build the shell libraries with controls and check the resolved settings. The [game fragment](boards/arty-a7-100t/configs/boot/game.config) adds NuttX math support for `fabs` and FILE streams for standard I/O. It keeps the small shell's [floating-point parser settings](../../docs/guides/extend.md#change-the-compiler). This target needs no game data.
+
+The [external application](apps/CMakeLists.txt) registers `doom` with the shell. The image supplies [`doom_run` and `doom_release`](apps/game.h). The first invocation claims the engine before initialization. A concurrent call or a second call after exit must fail and request a reboot because a flat image retains the engine globals. Keep the shell and game at the same FIFO priority. The game must yield or block to let the shell run.
+
+The [lifetime fixture](../../tests/firmware/nuttx_nsh-game.c) supplies a small test task in place of the engine. Run `check-nuttx-nsh-game` for normal return, `check-nuttx-nsh-game-error` for explicit failure, and `check-nuttx-nsh-game-startup` and `check-nuttx-nsh-game-playing` for termination by signal. The [checker](../../tests/firmware/check_nuttx_nsh.py) verifies the full terminal transcript and the order of task entry, exit and release in cached RTL.
 
 ## Serial console
 
