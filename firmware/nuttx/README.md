@@ -54,6 +54,8 @@ Run `sleep 30 &` to start a background task. If the shell prints `sh [2:100]`, t
 
 **Keep the printed PID.** A foreground command can replace `$!` with the shell's own PID. Then `kill $!` has the same effect as `kill 1`. You lose the prompt until reset. Prefer normal completion when possible. A killed task can [leave heap allocated](../../docs/results/nuttx.md#nuttshell).
 
+A `kill` queued with launch can report success before the task installs its signal handlers, so check the printed PID with `kill -0` and repeat the stop request if it is still running.
+
 The [shell exit wrapper](apps/console_session.c) handles return, `exit` and termination by signal. If the task died waiting for space in the transmit ring, the [serial driver](boards/common/serial.c) resumes the transmitter and releases only that task's locks. Direct deletion of another task would bypass this wrapper. The shell uses signals and the game has no sibling threads.
 
 Build all NuttX code with the [port flags](arch/rd32i/src/cmake/platform.cmake). Plain `char` is unsigned throughout the OS and Apps so the release's readline can promote `0xff` to `int` without confusing it with EOF. The game and its native live reference use the same unsigned convention to keep byte handling consistent. The bare-metal compiler default remains signed.
@@ -67,6 +69,8 @@ At the prompt, run `doom` for E1M1. Use New Game to restart before quitting. Qui
 The [LCD adapter](../examples/doomgeneric/console_display.c) requests a fast classic snapshot only when the panel is idle. A busy PRESENT would stall interrupt service. The game keeps processing controls and drawing during panel startup and scanout. Each snapshot retains its own palette. After Quit the backlight stays on with the last picture.
 
 Run `check-nuttx-doom-lcd-rtl` to take a health bonus and quit on cached RTL. The [checker](../../tests/firmware/check_nuttx_lcd.py) compares headless and LCD game state against native Doom, then checks each completed SPI transfer against the draw that requested it. Find traces in `build/targets/nuttx-doom-lcd/pickup/` and [results here](../../docs/results/nuttx.md#lcd-pickup).
+
+Run `check-nuttx-doom-lcd-kill-rtl` to interrupt display startup and play from NSH. The [test](../../tests/firmware/check_nuttx_lcd_kill.py) checks when the shell answers and how the panel finishes an accepted snapshot independently. Only the case before the first snapshot uses a [test link](../../tests/firmware/nuttx_doom-cancel.c) that yields before the draw. The normal game first yields after it. See the [phase results](../../docs/results/nuttx.md#lcd-cancellation) and traces in `build/targets/nuttx-doom-lcd/kill/`.
 
 Run `cmake --build --preset default --target check-nuttx-doom` for the [interpreter test](../../tests/firmware/check_nuttx_doom.py). It checks the linked IWAD, rejects extra arguments, drives the menu through simulated control pins and verifies shell recovery. The final graphics SRAM snapshot must match the native Quit prompt. This test is separate from `check-nuttx` so kernel tests need no game data. See the [simulation results](../../docs/results/nuttx.md#headless-e1m1).
 

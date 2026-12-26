@@ -32,9 +32,9 @@ def route(hz):
     return "\n".join(edges) + "\n", masks[: -2 * HOLD_TICS]
 
 
-def watch(objdump, image, regs):
+def watch(objdump, image, regs, *, extra=()):
     sym = check_image(objdump, image, regs["ROM0_BASE"], regs["ROM0_SIZE"])
-    pcs = {sym[name]: name for name in (*WATCH, "TryRunTics", "console_pop")}
+    pcs = {sym[name]: name for name in (*WATCH, "TryRunTics", "console_pop", *extra)}
     marker = draw_return(objdump, image)
     pcs[marker] = "draw_return"
     return pcs, marker
@@ -122,13 +122,13 @@ def transfers(rows, hz):
     return completed
 
 
-def check_panel(rows, calls, panels, hz):
+def match_draws(calls, panels, completed):
     # A return marks the completed draw, which can be skipped during startup.
     # Presentations, including their palettes, belong to the draw in progress.
     draws = [t for t, name in calls if name == "DG_DrawFrame"]
     returns = [t for t, name in calls if name == "draw_return"]
+    fences = [t for t, name in calls if name == "tp_fence"]
     require(len(draws) == len(returns) == len(panels), "Missing draws")
-    completed = transfers(rows, hz)
     shown = {}
     idle = 0
     for tic, (begin, finish) in enumerate(zip(draws, returns)):
@@ -136,11 +136,29 @@ def check_panel(rows, calls, panels, hz):
         if i < len(completed) and completed[i][0] < finish:
             start, end, idle, rgb = completed[i]
             require(begin < start, "PRESENT outside a draw")
+            # A snapshot can look correct even when TP1 was never fenced.
+            # A renderer fence before this draw does not order the snapshot.
+            require(
+                any(begin < t < start for t in fences), f"PRESENT before TP1 fence at tic {tic}"
+            )
             require(rgb == panels[tic][1], f"Wrong SPI raster at tic {tic}")
             shown[tic] = (start, end)
         else:
             require(begin < idle, f"Skipped tic {tic} with the LCD idle")
     require(len(shown) == len(completed), "Unexpected presentation after play")
+    return shown
+
+
+def check_palette(bank, expected, deadline, tic):
+    require([v >> 16 for _, v in bank] == list(range(256)), "Incomplete palette")
+    colors = panel_digest(v & 0xFFFF for _, v in bank)
+    require(colors == expected, f"Wrong colors at tic {tic}")
+    require(bank[-1][0] < deadline, "Late palette change")
+
+
+def check_panel(rows, calls, panels, hz):
+    shown = match_draws(calls, panels, transfers(rows, hz))
+    draws = [t for t, name in calls if name == "DG_DrawFrame"]
     require(0 in shown and 1 not in shown, "Expected startup to overlap play")
     require(any(60 <= tic <= 65 for tic in shown), "No bonus picture displayed")
     require(any(tic > 66 for tic in shown), "No picture after bonus expired")
@@ -151,10 +169,7 @@ def check_panel(rows, calls, panels, hz):
     require(len(writes) == 256 * len(changes), "Unexpected palette write count")
     for i, tic in enumerate(changes):
         bank = writes[i * 256 : (i + 1) * 256]
-        require([v >> 16 for _, v in bank] == list(range(256)), "Incomplete palette")
-        colors = panel_digest(v & 0xFFFF for _, v in bank)
-        require(colors == panels[tic][0], f"Wrong colors at tic {tic}")
-        require(bank[-1][0] < draws[tic], "Late palette change")
+        check_palette(bank, panels[tic][0], draws[tic], tic)
         if tic:
             # The prior pixels must still use the palette sampled at PRESENT.
             require(tic - 1 in shown, f"Missing transfer before palette change at tic {tic}")

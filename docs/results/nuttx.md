@@ -107,6 +107,14 @@ In [cached RTL simulation](../../firmware/nuttx/README.md#game-task), `check-nut
 
 Both test links reported zero dropped tics and zero lost or discarded inputs. The panel displayed the opening picture, skipped tics 1–10 during startup and resumed with tic 11. Both palette changes overlapped the preceding transfer. Tics 60–65 showed the bonus colors and tic 66 restored the base palette. A control that uploaded only the initial palette failed exactly those six SPI digests while all indices matched. Panel visibility on hardware remains untested.
 
+Moving the TP1 fence after PRESENT preserved all 94 displayed pictures on this route. The checker also requires a fence inside each draw before the snapshot. It rejected that control on the opening picture.
+
+### LCD cancellation
+
+In cached RTL simulation, [NSH cancelled the game](../../tests/firmware/check_nuttx_lcd_kill.py) with the LCD in reset, recovering from reset, leaving sleep, clearing, sending the first or a later picture, and idle. These seven runs used the [LCD game above](#lcd-pickup). An eighth used a test link with SHA-256 `b06f25b3bfcdca0c546fb1255d7bb3ea15d2e9eef075e805a5be689ef1ddcc3f`. It yielded after staging 256 colors, before the first draw. The panel stayed in reset with its backlight off.
+
+From entry to `cmd_kill`, serial cleanup began within 27,905 clocks. The prompt after `echo $?` arrived within 126,501 clocks. No input sampling gap exceeded 651,171 clocks. The six snapshots in flight at cancellation each finished once with the correct native picture. The longest took another 20,248,708 clocks after cleanup began. No new transfer started during the following 320 ms of observation.
+
 ### Child assertion recovery
 
 `check-nuttx-nsh-assert` used the [diagnostic guest](../../tests/firmware/nuttx_nsh-assert.c) with SHA-256 `5e042c6129f38746909c1a08c5e78605fc6b3916326d47ba209ffad4737728ec`. Both models returned the same 968 bytes in 1,057,650 interpreter steps and 164,439,822 cached RTL clocks including upload. The child printed all 32 registers and exited with status 1. Two reads of the RAM log around a successful `echo` identified the same assertion, source line and child entry point.

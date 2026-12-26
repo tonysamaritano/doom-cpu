@@ -121,26 +121,47 @@ function(add_nuttx_doom target PROFILE)
         # The functional interpreter models the headless console only.
         if(BUILD_TESTING)
             get_target_property(headless nuttx-doom DOOM_CPU_FIRMWARE_ROM)
+            set(lcd_inputs
+                "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                "${headless}"
+                "${output}/${target}.bin"
+            )
+            set(lcd_sim
+                "${sim_dir}/arty-console-lcd-sim/app/arty_game_sim"
+                "$<TARGET_FILE:doom-level-test>"
+                "${doomgeneric_wad}"
+            )
+            set(lcd_deps
+                ${target}
+                check-nuttx-doom
+                arty-console-lcd-sim
+                arty-console-preload-rom
+                doom-level-test
+            )
             add_custom_target(
                 check-${target}-rtl
                 COMMAND
                     "${Python3_EXECUTABLE}" -I -B
-                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_lcd.py"
-                    "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${headless}"
-                    "${output}/${target}.bin" "${output}/${target}-walk.bin"
-                    "${sim_dir}/arty-console-sim/app/arty_game_sim"
-                    "${sim_dir}/arty-console-lcd-sim/app/arty_game_sim"
-                    "$<TARGET_FILE:doom-level-test>" "${doomgeneric_wad}"
+                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_lcd.py" ${lcd_inputs}
+                    "${output}/${target}-walk.bin" "${sim_dir}/arty-console-sim/app/arty_game_sim"
+                    ${lcd_sim}
                 WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
                 DEPENDS
-                    ${target}
+                    ${lcd_deps}
                     "${output}/${target}-walk.bin"
-                    check-nuttx-doom
                     "${sim_dir}/nuttx-doom/nuttx-doom-walk.bin"
                     arty-console-sim
-                    arty-console-lcd-sim
-                    arty-console-preload-rom
-                    doom-level-test
+                VERBATIM
+            )
+            link_game_test(cancel DG_DrawFrame)
+            add_custom_target(
+                check-${target}-kill-rtl
+                COMMAND
+                    "${Python3_EXECUTABLE}" -I -B
+                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_lcd_kill.py" ${lcd_inputs}
+                    "${output}/${target}-cancel.bin" ${lcd_sim}
+                WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
+                DEPENDS ${lcd_deps} "${output}/${target}-cancel.bin"
                 VERBATIM
             )
         endif()
