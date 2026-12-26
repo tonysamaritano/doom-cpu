@@ -179,7 +179,7 @@ doom_cpu_add_firmware_image(
     SOURCES arty_console_batch.S
     ASM_INCLUDES report_ok.inc
 )
-foreach(device IN ITEMS dialog pins)
+foreach(device IN ITEMS dialog pins ddr)
     doom_cpu_add_firmware_image(
         arty-console-${device}
         PROFILE rd32imd-console

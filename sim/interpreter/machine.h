@@ -46,7 +46,9 @@ class Bus
     {
         const uint32_t i = (pc - profile.rom.base) / 4;
         static constexpr Instruction unmapped{Op::Illegal, 0, 0, 0, 0};
-        return i < code.size() ? code[i] : unmapped;
+        if (i < code.size())
+            return code[i];
+        return profile.rom.contains(pc) ? unused_instruction : unmapped;
     }
     bool can_skip_poll() const
     {
@@ -56,7 +58,9 @@ class Bus
     uint32_t fetch(uint32_t pc) const
     {
         const uint32_t i = (pc - profile.rom.base) / 4;
-        return profile.rom.contains(pc) && i < rom.size() ? rom[i] : 0;
+        if (!profile.rom.contains(pc))
+            return 0;
+        return i < rom.size() ? rom[i] : unused_word;
     }
     // The CPU supplies naturally aligned accesses of one, two or four bytes.
     [[gnu::always_inline]] std::optional<uint32_t> load(uint32_t address,
@@ -227,6 +231,8 @@ class Bus
     uint32_t irq_sources() const;
     std::vector<uint32_t> rom;
     std::vector<Instruction> code;
+    uint32_t unused_word;
+    Instruction unused_instruction;
     std::vector<uint8_t> ram, data_ram, scratch_ram;
     SpiLcd *lcd;
     uint64_t now = 0, spi_end = 0, uart_event = 0;

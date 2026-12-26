@@ -1,6 +1,7 @@
 #include "Varty_game_soc.h"
 #include "Varty_game_soc___024root.h"
 #include "console_events.h"
+#include "ddr_fill.h"
 #include "pico_lcd.h"
 #include "pin_script.h"
 #include "rom_image.h"
@@ -65,7 +66,12 @@ class Ddr
     };
     std::array<Reply, 11> pending{};
     unsigned tail = 0, phase = 0;
-    Image memory = Image(1u << 26);
+#ifdef CACHED_CONSOLE
+    static constexpr uint32_t initial_word = cold_ddr_word;
+#else
+    static constexpr uint32_t initial_word = 0;
+#endif
+    Image memory = Image(1u << 26, initial_word);
 
   public:
     uint64_t reads = 0, writes = 0;

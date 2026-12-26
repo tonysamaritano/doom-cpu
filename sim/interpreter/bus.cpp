@@ -1,4 +1,5 @@
 #include "console_regs.h"
+#include "ddr_fill.h"
 #include "machine.h"
 #include "spi_lcd.h"
 #include "texel_pipeline_regs.h"
@@ -13,8 +14,13 @@ static constexpr uint32_t uart_offset_mask = 7, four_word_offset_mask = 15;
 static constexpr uint32_t dma_offset_mask = 31, dma_wait_offset = 16;
 
 Bus::Bus(Profile config, std::vector<uint32_t> image, SpiLcd *panel)
-    : profile(config), rom(std::move(image)), ram(config.ram.size),
-      data_ram(config.data.size), scratch_ram(config.scratch.size), lcd(panel)
+    : profile(config), rom(std::move(image)),
+      // Only the console has separate DDR code and data windows. Its
+      // ordinary RAM vector models the on-chip graphics buffer.
+      unused_word(config.data.size ? cold_ddr_word : 0),
+      unused_instruction(decode(unused_word, config.features)),
+      ram(config.ram.size), data_ram(config.data.size, cold_ddr_byte),
+      scratch_ram(config.scratch.size), lcd(panel)
 {
     if (rom.size() > config.rom.size / 4)
         rom.resize(config.rom.size / 4);

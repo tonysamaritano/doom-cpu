@@ -27,13 +27,15 @@ Run the [timer guest](../../tests/firmware/arty_console_timer.S) and [switch swe
 cmake --build --preset default --target rd32-interpreter arty-console-sim arty-console-lcd-sim \
   arty-console-shallow-lcd-sim arty-console-timer arty-console-switch arty-console-uart \
   arty-console-batch arty-console-dialog arty-console-load arty-console-inputs arty-console-pins \
-  arty-console-preload-rom
+  arty-console-preload-rom arty-console-ddr
 ctest --preset default -R '^arty_console(_lcd|_functional)?\.' --no-tests=error
 ```
 
 The interpreter starts `--profile rd32imd-console` at the application entry point. It models the code and data windows, scratch, TP1 graphics memory, UART interrupts, input levels and timer. COUNT advances once per CPU step plus blocking serial waits. Use the RTL models for the boot loader, serial pins, caches, performance counters, LCD and cycle measurements.
 
 For cached RTL, run `--console IMAGE` in `build/targets/arty-game-rom/` to upload and verify the image over simulated UART. For tests that exclude upload time, run `--console IMAGE --preload` in `build/targets/arty-console-preload-rom/`. On each boot the simulator copies the image into DDR, logs the skipped upload and starts the [test ROM](../../tests/firmware/arty_console_preload.S). Both paths use the same console options after the image and optional flag.
+
+Console simulations start with a [nonzero pattern](../../sim/common/ddr_fill.h) in DDR so the guest must initialize its own data. The [DDR test](../../tests/firmware/arty_console_ddr.S) compares data loads with a trapped instruction fetch beyond the image. On cached RTL a warm reset must preserve a marker outside the image on both launch paths.
 
 The [input guest](../../tests/firmware/arty_console_inputs.S) checks that all controls start released. Partial reads, writes and accesses to either adjacent word must trap before a younger store can reach scratch. The [input register](../architecture/memory.md#input-levels) leaves debouncing to software.
 
