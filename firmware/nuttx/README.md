@@ -28,7 +28,7 @@ The [button stream](boards/common/button_stream.h) qualifies each bit independen
 
 Use [`rd32_buttons_take`](boards/common/buttons.h) for one record per interrupt guard. After overflow, `BUTTON_RESYNC` delivers the latest confirmed state and its confirmation time. An epoch flush returns the held state and the current time, preserving pending candidates. Both paths discard stale history and count any overflow in `resyncs`. Build `button-stream-test` and run CTest `input_levels.stream` for the [host checks](../../tests/software/button_stream.c).
 
-[`console_buttons_start`](../examples/doomgeneric/console_buttons.h) records the counter after flushing input from before play. Deterministic play requires zero new losses across all level loads. The [native level test](../../tests/software/doom_levels.c) checks both sides of this boundary.
+[`console_buttons_start`](../examples/doomgeneric/console_buttons.h) records the counter after flushing input from before play. At exit, `console_buttons_finish` flushes any overflow since the last command. Deterministic play requires zero losses across the whole session, including level loads. The [native level test](../../tests/software/doom_levels.c) checks both boundaries.
 
 ## NuttShell
 

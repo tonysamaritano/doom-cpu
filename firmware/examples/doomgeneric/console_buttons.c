@@ -20,6 +20,13 @@ unsigned console_button_losses(void)
     return rd32_buttons_stats().resyncs - initial_resyncs;
 }
 
+unsigned console_buttons_finish(void)
+{
+    /* No more commands will pull a pending overflow out of the queue. */
+    console_resync();
+    return console_button_losses();
+}
+
 bool console_peek(struct input_sample *sample)
 {
     if (!pending)

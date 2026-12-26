@@ -401,6 +401,20 @@ static void check_loss_during_load(void)
     CHECK(game.restarts == loads + 1 && game.input.clock.deadline == now);
     CHECK(rd32_buttons_stats().resyncs == 2 && console_button_losses() == 1);
     CHECK(!intact());
+    CHECK(console_buttons_finish() == 1);
+}
+
+static void check_final_loss(void)
+{
+    console_buttons_start(&game, game.hz);
+    advance(0, PLAY);
+    unsigned prior = rd32_buttons_stats().resyncs;
+    now += 4ull * game.hz;
+    overflow_until_now(game.hz);
+    CHECK(rd32_buttons_stats().resyncs == prior);
+    CHECK(console_buttons_finish() == 1);
+    CHECK(rd32_buttons_stats().resyncs == prior + 1 && !intact());
+    CHECK(!buttons.lost && !buttons.depth);
 }
 
 static void check_queue(bool retain, bool overflow)
@@ -458,6 +472,15 @@ static void check_queue(bool retain, bool overflow)
         CHECK(intact());
     }
     CHECK(!console_peek(&sample));
+    if (retain)
+    {
+        /* A release can be waiting privately at the last cutoff. */
+        qualify(now, 0, 1);
+        now += 2;
+        CHECK(console_peek(&sample) && !sample.held);
+    }
+    CHECK(console_buttons_finish() == (unsigned)overflow);
+    CHECK(!console_peek(&sample));
 }
 
 int main(int argc, char **argv)
@@ -503,6 +526,7 @@ int main(int argc, char **argv)
     printf("%u live commands, %u level loads, no dropped tics\n", game.tics,
            game.restarts);
     check_loss_during_load();
+    check_final_loss();
     check_queue(false, false);
     check_queue(true, false);
     check_queue(false, true);
