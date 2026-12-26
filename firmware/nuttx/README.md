@@ -1,6 +1,14 @@
 # RD32I console port
 
-Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs these tests on the interpreter and cached RTL. Kernel execution is still untested.
+Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs the kernel and component tests on the interpreter and cached RTL.
+
+## Boot the kernel in simulation
+
+Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The interpreter starts in DDR. The cached RTL receives the flat image over UART through the ROM loader. The [boot test](../../tests/firmware/nuttx_boot.c) registers a panic notifier on the board initialization thread. The first application writes the release to stdout, sleeps and checks that the kernel clock advanced. The boot profile routes console output through SYSLOG. It has no console input yet.
+
+`check-nuttx-boot-panic` raises a kernel panic during board initialization. `check-nuttx-boot-fault` faults in the application after it wakes. The [host check](../../tests/firmware/check_nuttx_boot.py) verifies the ELF and loader bounds, then checks the complete UART transcript. The final `OK` line stops the simulator. Only the normal run may pass without a register dump, and all runs must preserve both stack guards.
+
+## Component tests
 
 - [Delay](../../tests/firmware/nuttx_delay.S) measures the NuttX board driver against the hardware counter.
 - [Startup](../../tests/firmware/nuttx_start.S) substitutes a test for `nx_start`, dirties memory and enters startup again.
@@ -15,6 +23,8 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 - The [exit test](../../tests/firmware/nuttx_exit.c) replaces task teardown with a routine that overwrites the retiring stack and task record. It checks two suspended frames before resumption and verifies that both surviving tasks run.
 - The [signal test](../../tests/firmware/nuttx_signal.c) substitutes a delivery callback. It covers an interrupted task and a suspended task, a switch during delivery, a second queued action and resumption with the original interrupt mask.
 - The [trap rejection tests](../../tests/firmware/nuttx_reject.c) cover invalid requests on both task and interrupt stacks, stack bounds, a missing resume frame and bad loads in a task and during teardown. Each image triggers one fault. The [UART check](../../tests/firmware/check_nuttx_reject.py) compares the entire report with the expected cause, value and PC from the linked image. Run this group with `check-nuttx-reject`.
+
+## Configuration and memory
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
 

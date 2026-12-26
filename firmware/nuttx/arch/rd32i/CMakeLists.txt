@@ -8,6 +8,7 @@ target_sources(
         src/dump.c
         src/exit.S
         src/heap.c
+        src/initialize.c
         src/stack.c
         src/start.S
         src/trap.S

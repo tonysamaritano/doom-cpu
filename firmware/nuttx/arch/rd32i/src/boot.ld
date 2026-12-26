@@ -45,5 +45,7 @@ ASSERT(_start == ORIGIN(ROM), "entry must match the ROM loader")
 ASSERT(__data_load % 4 == 0, "unaligned data load address")
 ASSERT(__heap_start < __heap_end, "no writable memory left for the heap")
 ASSERT(__idle_size > 0 && __irq_size > 0, "both stacks must be present")
+/* A trap during teardown needs its frame plus space for live calls and panic. */
+ASSERT(__irq_size >= __frame_size + 1536, "interrupt stack too small for trap handling")
 ASSERT(__idle_top - __irq_guard <= LENGTH(STACK), "stacks and guards exceed scratch")
 ASSERT((__idle_top | __idle_base | __irq_base) % 16 == 0, "stacks must be 16-byte aligned")

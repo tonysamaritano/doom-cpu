@@ -1,0 +1,114 @@
+"""Check the loaded image and the complete UART report, including fatal boots."""
+
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def require(condition, reason):
+    if not condition:
+        sys.exit(reason)
+
+
+def check_image(objdump, image, base, size):
+    info = subprocess.check_output(
+        [objdump, "-f", "-h", "-t", image.with_suffix(".elf")], text=True
+    )
+    symbols = {
+        name: int(value, 16)
+        for value, name in re.findall(r"^([0-9a-f]+) g\s+\S+\s+\w+ (\w+)$", info, re.M)
+    }
+    entry = int(re.search(r"start address: (0x\w+)", info)[1], 16)
+    require(entry == symbols["_start"] == base, "Entry does not match ROM loader")
+    length = image.stat().st_size
+    require(0 < length <= size and length % 4 == 0, "Invalid ROM upload size")
+    sections = {
+        name: tuple(int(field, 16) for field in (count, vma, lma))
+        for name, count, vma, lma in re.findall(
+            r"^\s*\d+ (\.\w+)\s+(\w+) (\w+) (\w+) (?:TEXT|DATA|BSS)", info, re.M
+        )
+    }
+    require(set(sections) == {".text", ".rodata", ".data", ".bss"}, "Unexpected sections")
+    end = base
+    for name in (".text", ".rodata", ".data"):
+        count, vma, lma = sections[name]
+        require(lma >= end and count > 0, f"Invalid {name} load range")
+        if name != ".data":
+            require(vma == lma, f"Displaced {name}")
+        end = lma + count
+    require(end == base + length, "Flat image and load extent disagree")
+    count, data, load = sections[".data"]
+    require(
+        data == symbols["__data_start"] and load == symbols["__data_load"],
+        "Startup data copy does not match the link",
+    )
+    count_bss, bss, _ = sections[".bss"]
+    require(data + count == symbols["__data_end"] <= bss, "Data overlaps BSS")
+    require(
+        bss == symbols["__bss_start"] and bss + count_bss == symbols["__heap_start"],
+        "BSS bounds mismatch",
+    )
+    return symbols
+
+
+def check_uart(name, version, output, symbols):
+    lines = output.decode("ascii").splitlines()
+    require(len(lines) >= 2 and lines[-1] == "OK", "Missing end of report")
+    depth = re.fullmatch(r"Idle=([0-9a-f]{8}) IRQ=([0-9a-f]{8}) guards intact", lines[-2])
+    require(depth, "Damaged stack guard or missing depth report")
+    for key, used in zip(("idle", "irq"), depth.groups(), strict=True):
+        require(0 < int(used, 16) < symbols[f"__{key}_size"], f"Invalid {key} depth")
+
+    banner = ["AppBringUp", f"NuttX {version}"]
+    if name == "boot":
+        require(lines[:-2] == [*banner, "Awake"], "Unexpected kernel output")
+        return
+
+    # A bare OK must never count as a successful panic test.
+    require(lines[-4:-2] == ["", "PANIC"], "Missing fatal notifier")
+    fault = name == "boot-fault"
+    if fault:
+        pc = symbols["bad_load"]
+        prefix = [*banner, f"Trap cause=00000005 value=fffffffc PC={pc:08x}"]
+        source = "Unexpected trap: at file: /arch/rd32i/src/dispatch.c"
+        task = "main process: main"
+    else:
+        prefix = []
+        source = "panic: at file: /tests/firmware/nuttx_boot.c"
+        task = "AppBringUp process: Kernel"
+    require(lines[: len(prefix)] == prefix, "Unexpected output before assertion")
+    dump = lines[len(prefix) : -4]
+    require(len(dump) == 11, "Expected version, assertion, frame and eight register rows")
+    release, assertion, header, *rows = dump
+    require(
+        release.startswith(f"dump_assert_info: Current Version: NuttX  {version} "),
+        "Wrong kernel release",
+    )
+    message = re.escape(f"dump_assert_info: Assertion failed {source}")
+    require(
+        re.fullmatch(message + rf":[1-9]\d* task: {task} 0x[0-9a-f]+", assertion),
+        "Missing assertion location or wrong task",
+    )
+    frame = re.fullmatch(r"PC=([0-9a-f]{8}) SP=([0-9a-f]{8}) IE=([0-9a-f]{8})", header)
+    require(frame, "Missing panic frame")
+    address, sp, mask = (int(word, 16) for word in frame.groups())
+    require(mask == int(fault) and sp and sp % 16 == 0, "Wrong saved SP or IRQ mask")
+    require(symbols["_start"] <= address < symbols["__data_load"], "PC outside guest")
+    require(not fault or address == pc, "Lost the faulting PC")
+    registers = " ".join(rows)
+    pattern = " ".join(f"r{i:02d}=([0-9a-f]{{8}})" for i in range(32))
+    values = re.fullmatch(pattern, registers)
+    require(
+        values and int(values[1], 16) == 0 and int(values[3], 16) == sp,
+        "Missing or inconsistent registers",
+    )
+
+
+if __name__ == "__main__":
+    name, version, base, size, objdump, image, *command = sys.argv[1:]
+    symbols = check_image(objdump, Path(image), int(base, 0), int(size, 0))
+    result = subprocess.run(command, stdout=subprocess.PIPE)
+    sys.stdout.buffer.write(result.stdout)
+    result.check_returncode()
+    check_uart(name, version, result.stdout, symbols)

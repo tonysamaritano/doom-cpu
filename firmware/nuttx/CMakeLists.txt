@@ -32,8 +32,27 @@ get_property(march GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.MARCH")
 if(CMAKE_OSX_SYSROOT)
     set(host_sdk -isysroot "${CMAKE_OSX_SYSROOT}")
 endif()
+# Preserve the flat OS link order. Pre-kernel tests use only four of these.
+set(boot_libs
+    arch/libarch.a
+    binfmt/libbinfmt.a
+    drivers/libdrivers.a
+    fs/libfs.a
+    libs/libc/libc.a
+    mm/libmm.a
+    sched/libsched.a
+    boards/libboard.a
+)
+set(port_pattern "/lib(arch|board|sched|c)[.]a$")
+set(port_libs ${boot_libs})
+list(FILTER port_libs INCLUDE REGEX "${port_pattern}")
 function(nuttx_variant suffix fragment)
     set(result "${boot_work}${suffix}")
+    set(outputs "")
+    foreach(library IN LISTS ARGN)
+        cmake_path(GET library FILENAME filename)
+        list(APPEND outputs "${result}/${filename}")
+    endforeach()
     add_custom_target(
         nuttx-configure${suffix}
         COMMAND
@@ -49,20 +68,16 @@ function(nuttx_variant suffix fragment)
         nuttx-libraries${suffix}
         COMMAND
             "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/build.py" "${result}"
-            "${CMAKE_COMMAND}" "${kconfig_bin}" boards/libboard.a arch/libarch.a sched/libsched.a
-            libs/libc/libc.a
-        BYPRODUCTS
-            "${result}/libboard.a"
-            "${result}/libarch.a"
-            "${result}/libsched.a"
-            "${result}/libc.a"
+            "${CMAKE_COMMAND}" "${kconfig_bin}" ${ARGN}
+        BYPRODUCTS ${outputs}
         DEPENDS nuttx-configure${suffix}
         VERBATIM
     )
+    set_property(TARGET nuttx-libraries${suffix} PROPERTY NUTTX_ARCHIVES "${outputs}")
 endfunction()
-nuttx_variant("" diagnostics.config)
+nuttx_variant("" diagnostics.config ${boot_libs})
 # The oversized argument test must reach the release error return past DEBUGASSERT.
-nuttx_variant(-release "")
+nuttx_variant(-release "" ${port_libs})
 foreach(lib IN ITEMS board arch)
     add_custom_target(${core}-nuttx-${lib} DEPENDS nuttx-libraries)
     set_target_properties(
@@ -88,10 +103,22 @@ add_custom_target(
 )
 function(nuttx_sim_test name marker image cycles)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
+    set(steps 2000000)
     if(name STREQUAL "fault")
         set(checker halt)
     elseif(name STREQUAL "registers")
         set(checker registers)
+    elseif(name MATCHES "^boot(-panic|-fault)?$")
+        set(checker boot)
+        set(steps 4000000)
+        set(check_args
+            "${name}"
+            "${nuttx_version}"
+            "${code_base}"
+            "${code_size}"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            "${image}"
+        )
     elseif(name MATCHES "^reject-(.+)$")
         set(checker reject)
         set(check_args
@@ -113,7 +140,7 @@ function(nuttx_sim_test name marker image cycles)
         check-nuttx-${name}
         COMMAND
             ${check_output} "$<TARGET_FILE:rd32-interpreter>" --profile "${profile}" --max-steps
-            2000000 --stop-on-line "${marker}" "${image}"
+            ${steps} --stop-on-line "${marker}" "${image}"
         COMMAND
             ${check_output} "${CMAKE_COMMAND}" -E chdir "${sim_dir}/arty-game-rom"
             "${sim_dir}/arty-console-sim/app/arty_game_sim" --console "${image}" --stop-on-line
@@ -162,24 +189,29 @@ function(nuttx_kernel_object name suffix)
         DEPENDS nuttx-libraries${suffix}
         VERBATIM
     )
-    set_property(TARGET ${target}-object PROPERTY NUTTX_LIB_DIR "${result}")
+    get_target_property(libraries nuttx-libraries${suffix} NUTTX_ARCHIVES)
+    set_property(TARGET ${target}-object PROPERTY NUTTX_ARCHIVES "${libraries}")
 endfunction()
 function(nuttx_kernel_image name source cycles marker)
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
     file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
-    get_target_property(result nuttx-${source}-object NUTTX_LIB_DIR)
+    get_target_property(libraries nuttx-${source}-object NUTTX_ARCHIVES)
+    set(flags "")
+    if(source STREQUAL "boot")
+        list(APPEND libraries "${rd32i_builtins_archive}")
+        add_dependencies(nuttx-${source}-object rd32i-builtins)
+    else()
+        # Pre-kernel fixtures replace nx_start and link only the port subset.
+        list(FILTER libraries INCLUDE REGEX "${port_pattern}")
+        list(APPEND flags --wrap=nx_start)
+    endif()
     doom_cpu_link_rom(
         "${target}"
         "${output}"
         "${boot_script}"
-        INPUTS
-            "${PROJECT_BINARY_DIR}/targets/nuttx-${source}/test.o"
-            "${result}/libarch.a"
-            "${result}/libboard.a"
-            "${result}/libsched.a"
-            "${result}/libc.a"
-        OPTIONS ${boot_flags} --gc-sections --wrap=nx_start ${ARGN}
+        INPUTS "${PROJECT_BINARY_DIR}/targets/nuttx-${source}/test.o" ${libraries}
+        OPTIONS ${boot_flags} --gc-sections ${flags} ${ARGN}
     )
     add_custom_target(${target} DEPENDS "${output}/${target}.bin")
     add_dependencies(${target} nuttx-${source}-object)
@@ -216,3 +248,18 @@ foreach(
     )
     add_dependencies(check-nuttx-reject check-nuttx-reject-${case})
 endforeach()
+
+nuttx_kernel_object(boot "")
+function(nuttx_boot_test name startup task)
+    nuttx_kernel_image(
+        "${name}"
+        boot
+        144000000
+        OK
+        "--defsym=boot_action=${startup}"
+        "--defsym=task_action=${task}"
+    )
+endfunction()
+nuttx_boot_test(boot boot_continue awake)
+nuttx_boot_test(boot-panic boot_panic awake)
+nuttx_boot_test(boot-fault boot_continue bad_load)

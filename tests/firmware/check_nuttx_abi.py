@@ -16,6 +16,7 @@ entry = next(
 )
 args = shlex.split(entry["command"])
 args[args.index(entry["file"])] = str(source)
+args.append(f"-fmacro-prefix-map={source.parent}=/tests/firmware")
 obj = build / f"{source.stem}.o"
 args[args.index("-o") + 1] = str(obj)
 subprocess.run(
