@@ -19,10 +19,16 @@ def registers(image):
 
 
 def exchange(image, command, pcs, exchanges, expected, queued=b""):
+    script = "".join(f"{p.hex() or '-'} {b.hex()}\n" for p, b in exchanges)
+    sent = b"".join(b for _, b in exchanges)
+    return check_wire(image, command, pcs, script, sent, expected, queued)
+
+
+def check_wire(image, command, pcs, text, accepted, expected, queued=b""):
     rtl = "--console" in command
     script = image.with_suffix(".dialog")
     trace = image.with_suffix(".events.csv")
-    script.write_text("".join(f"{p.hex() or '-'} {b.hex()}\n" for p, b in exchanges))
+    script.write_text(text)
     options = ["--dialog", script]
     if rtl:
         options.extend(["--events", trace, ",".join(f"{pc:x}" for pc in pcs)])
@@ -49,9 +55,8 @@ def exchange(image, command, pcs, exchanges, expected, queued=b""):
         require(values == data, f"Incorrect {event} sequence")
         return [int(row["count"]) for row in entries]
 
-    sent = b"".join(b for _, b in exchanges)
     counts("tx_push", result.stdout + queued)
-    pushes, pops = counts("rx_push", sent), counts("rx_pop", sent)
+    pushes, pops = counts("rx_push", accepted), counts("rx_pop", accepted)
     require(all(a < b for a, b in zip(pushes, pops)), "Read before byte arrived")
     return rows, pushes, pops, counts("tx_end", result.stdout[:-1])
 
@@ -96,6 +101,30 @@ def marker_times(rows, pcs):
     retired = [r for r in rows if r["event"] == "retire"]
     require([int(r["pc"]) for r in retired] == pcs, "Missing or repeated serial marker")
     return [int(r["count"]) for r in retired]
+
+
+def check_errors(image, symbols, command):
+    regs = registers(image)
+    full = bytes(i & 255 for i in range(regs["IRQ_UART_RX_DEPTH"]))
+    pcs = [symbols["fifo_release"]]
+    script = (
+        f"{b'frame'.hex()} ff bad-stop\n{b'next'.hex()} a5\n"
+        f"{b'fill'.hex()} {full.hex()}ee\n{b'next'.hex()} 5a\n"
+    )
+    accepted = b"\xa5" + full + b"\x5a"
+    trace = check_wire(image, command, pcs, script, accepted, b"framenextfillnext\nOK\n")
+    if trace is None:
+        return
+    rows, pushes, pops, _ = trace
+    (release,) = marker_times(rows, pcs)
+    period = 10 * regs["IRQ_UART_CLKS_PER_BIT"]
+    require(pushes[-2] + period < release < pops[1], "FIFO drained before overflow")
+    # Only the deliberate overrun runs with RX masked. Start its service
+    # budget at release, as in the scheduler backlog test.
+    sweep.receive_gaps(regs, pushes[:1], pops[:1])
+    gap, _ = sweep.receive_gaps(regs, pushes[1:-1], pops[1:-1], release)
+    sweep.receive_gaps(regs, pushes[-1:], pops[-1:])
+    print(f"RTL retained {len(full)} bytes through overflow, maximum service gap {gap}")
 
 
 def check_refill(rows, symbols, start, stop):
@@ -193,6 +222,8 @@ if __name__ == "__main__":
         require(output == b"Console registration failed\n", "Missing registration failure")
     elif name == "serial-driver":
         check_driver(image, symbols, command)
+    elif name == "serial-errors":
+        check_errors(image, symbols, command)
     elif name == "serial-deadline":
         check_deadline(image, symbols, command)
     elif name == "serial-load":

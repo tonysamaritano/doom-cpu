@@ -342,6 +342,7 @@ nuttx_kernel_image(
     --wrap=uart_register
 )
 nuttx_serial_test(serial-driver --wrap=uart_register --wrap=irq_attach --wrap=uart_datareceived)
+nuttx_serial_test(serial-errors)
 nuttx_serial_test(serial-ring)
 # Keep the last response on the wire long enough for readline to queue
 # the next prompt and its VT100 erase sequence before the stop byte.

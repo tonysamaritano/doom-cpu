@@ -32,6 +32,8 @@ Run `check-nuttx-serial` for the [interrupt-driven profile](boards/arty-a7-100t/
 
 The [guest](../../tests/firmware/nuttx_serial.c) reads a line sent at handoff, prompts, reads another line and checks the RAM log. The [host](../../tests/firmware/check_nuttx_serial.py) verifies the complete echo and compares the transmitted bytes with FIFO arrivals and reads in cached RTL. `TIOCGICOUNT` distinguishes software ring drops from hardware overrun and framing flags. A sticky flag can represent several faults.
 
+`check-nuttx-serial-errors` sends a bad stop bit, then overfills the hardware FIFO with only the RX interrupt masked. The [task](../../tests/firmware/nuttx_serial-errors.c) checks that the error handler cleared each flag before `TIOCGICOUNT` can clear it by polling. It checks the retained bytes, each fault count and the next healthy byte after each fault.
+
 `check-nuttx-serial-large` repeats the same 80-byte handoff with 16 KiB more BSS to clear. Retest this boundary when the guest grows. Input that arrives while startup initializes memory still depends on the hardware FIFO. For each continuous burst the [checker](../../tests/firmware/nuttx_serial_deadline.py) bounds both the gap between reads and the time left waiting after the receive interrupt asserts. Raising the trigger reduces the space left for arrivals during service.
 
 Use `tcgetattr` before changing console settings. The UART reports its fixed 8N1 format and baud rate. Hardware changes return `EINVAL`. The NuttX upper half handles echo, line editing, `VMIN` and `VTIME`. A raw read waiting on an empty ring can request a batch. If data is already available, handle short reads.
