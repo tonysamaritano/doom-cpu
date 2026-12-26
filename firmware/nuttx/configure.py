@@ -104,6 +104,7 @@ def configure(
         check=True,
     )
     result.mkdir(parents=True, exist_ok=True)
+    write_if_changed(result / "application.rsp", (output / "application.rsp").read_bytes())
     write_if_changed(result / "build.txt", str(output).encode())
 
 

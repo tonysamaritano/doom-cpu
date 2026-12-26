@@ -1,0 +1,103 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "console_buttons.h"
+#include "console_wait.h"
+#include "game.h"
+
+#include "d_loop.h"
+#include "doom_tp1.h"
+#include "doomgeneric.h"
+#include "doomstat.h"
+#include "i_timer.h"
+#include "i_video.h"
+#include "s_sound.h"
+
+#include <sched.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+extern const uint8_t __doom_wad_start[], __doom_wad_end[];
+const uint8_t *doomgeneric_benchmark_wad;
+size_t doomgeneric_benchmark_wad_size;
+void D_Display(void);
+
+static struct console_game game;
+static bool playing;
+
+void DG_Init(void)
+{
+}
+
+void DG_SetWindowTitle(const char *title)
+{
+    (void)title;
+}
+
+int DG_GetKey(int *pressed, unsigned char *key)
+{
+    return console_get_key(&game, pressed, key);
+}
+
+void DG_DrawFrame(void)
+{
+    tp_fence();
+}
+
+void I_InitTimer(void)
+{
+}
+
+int I_GetTime(void)
+{
+    return game.tics;
+}
+
+int I_GetTimeMS(void)
+{
+    return timer_ticks() / (IRQ_TIMER_HZ / 1000);
+}
+
+void I_Sleep(int ms)
+{
+    if (ms > 0)
+        usleep(ms * 1000);
+}
+
+void I_WaitVBL(int count)
+{
+    I_Sleep(count * 1000 / 70);
+}
+
+void doom_release(void)
+{
+    if (playing)
+    {
+        playing = false;
+        console_buttons_finish();
+    }
+}
+
+int doom_run(void)
+{
+    doomgeneric_benchmark_wad = __doom_wad_start;
+    doomgeneric_benchmark_wad_size =
+        (uintptr_t)__doom_wad_end - (uintptr_t)__doom_wad_start;
+    char *args[] = {"doomgeneric", "-iwad",  "doom1.wad", "-warp",    "1",
+                    "1",           "-skill", "3",         "-nosound", "-nodeh",
+                    "-mb",         "6",      NULL};
+    singletics = true;
+    doomgeneric_Create(sizeof(args) / sizeof(*args) - 1, args);
+
+    /* Give a waiting shell a chance to cancel startup before the first
+     * input cutoff. A slow frame can require more than one command. */
+    sched_yield();
+    console_buttons_start(&game, IRQ_TIMER_HZ);
+    playing = true;
+    for (;;)
+    {
+        I_StartFrame();
+        console_advance(&game, console_wait(&game.input.clock));
+        S_UpdateSounds(players[consoleplayer].mo);
+        if (screenvisible)
+            D_Display();
+    }
+}

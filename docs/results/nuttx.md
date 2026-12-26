@@ -39,6 +39,15 @@ The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom
 
 The owner released the session once on return, explicit failure and both signal paths. The shell refused a concurrent launch and every subsequent launch with status 1. Both `ls /` and `dmesg` still worked. The active-session test rejected three separate interpreter builds that omitted release, let the refused caller release the session or released twice. These checks cover task ownership. They do not exercise the LCD.
 
+### Headless E1M1
+
+The [game image](../../firmware/nuttx/README.md#game-task) is 4,763,840 bytes including the IWAD. Its SHA-256 is `ba46a5caa9d9e545924e3f09eccda7edd088f5bb51f11b29c9618513d1038ba2`. Both models returned the same 1,522 terminal bytes. An invalid argument left the launch available. The game opened E1M1, exited through the menu and refused a second launch. The shell then ran `ls /` and `dmesg`.
+
+- `check-nuttx-doom` completed in 217,784,140 interpreter steps. In a separate run, omitting the final confirmation prevented the shell from returning within 250 million steps.
+- A local cached RTL experiment preloaded DDR and jumped into the same image. The session took 239,993,751 CPU clocks, with 47 calls to `DG_DrawFrame` and 1,135,653 TP1 writes. The quit delay from `I_WaitVBL` to `I_Quit` spanned 97,741,653 clocks and 151 scheduler ticks. The task released the session once.
+
+These are startup and exit checks. They exclude ROM upload time and do not measure frame rate, pixel accuracy or LCD output.
+
 ### Child assertion recovery
 
 `check-nuttx-nsh-assert` used the [diagnostic guest](../../tests/firmware/nuttx_nsh-assert.c) with SHA-256 `5e042c6129f38746909c1a08c5e78605fc6b3916326d47ba209ffad4737728ec`. Both models returned the same 968 bytes in 1,057,650 interpreter steps and 164,439,822 cached RTL clocks including upload. The child printed all 32 registers and exited with status 1. Two reads of the RAM log around a successful `echo` identified the same assertion, source line and child entry point.

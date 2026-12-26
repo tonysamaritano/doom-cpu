@@ -84,9 +84,7 @@ list(TRANSFORM doomgeneric_sources PREPEND "${engine}/")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(prepared "${PROJECT_BINARY_DIR}/targets/doomgeneric-source")
 file(MAKE_DIRECTORY "${prepared}")
-foreach(name IN ITEMS d_main.c doomgeneric.c i_video.c m_misc.c)
-    set(source "${engine}/${name}")
-    set(patched "${prepared}/${name}")
+function(doomgeneric_prepare source patched)
     add_custom_command(
         OUTPUT "${patched}"
         COMMAND
@@ -98,6 +96,12 @@ foreach(name IN ITEMS d_main.c doomgeneric.c i_video.c m_misc.c)
             "${CMAKE_CURRENT_LIST_DIR}/benchmark_sources.py"
         VERBATIM
     )
+endfunction()
+
+foreach(name IN ITEMS d_main.c doomgeneric.c i_video.c m_misc.c)
+    set(source "${engine}/${name}")
+    set(patched "${prepared}/${name}")
+    doomgeneric_prepare("${source}" "${patched}")
     list(REMOVE_ITEM doomgeneric_sources "${source}")
     list(APPEND doomgeneric_sources "${patched}")
 endforeach()
@@ -267,6 +271,25 @@ doomgeneric_patch_source(
 doomgeneric_patch_source(
     "${e1m1_prepared}/r_segs.c"
     "${patches}/demo1-short-walls.patch"
+    "${demo1_dir}/tp1/r_segs.c"
+)
+
+# Live play and the full replay share the same TP1 renderer. Keep the
+# object order stable for the pinned bare-metal guests.
+set(demo1_tp1_sources ${doomgeneric_arty_game_sources})
+list(TRANSFORM demo1_tp1_sources REPLACE "^.*/r_draw[.]c$" "${demo1_dir}/tp1/r_draw.c")
+list(
+    REMOVE_ITEM demo1_tp1_sources
+    "${engine}/r_things.c"
+    "${e1m1_prepared}/r_data.c"
+    "${e1m1_prepared}/r_plane.c"
+    "${e1m1_prepared}/r_segs.c"
+)
+list(
+    APPEND demo1_tp1_sources
+    "${demo1_dir}/r_things.c"
+    "${demo1_dir}/tp1/r_data.c"
+    "${demo1_dir}/tp1/r_plane.c"
     "${demo1_dir}/tp1/r_segs.c"
 )
 

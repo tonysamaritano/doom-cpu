@@ -66,6 +66,7 @@ function(nuttx_variant suffix fragments)
             "${result}" "${fragments}" "${CMAKE_COMMAND}" "${CMAKE_C_COMPILER}" "${kconfig_bin}"
             "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin" "${march}" "${nuttx_version}"
             arty-a7-100t/configs/boot "${code_base}" "${code_size}" ${host_sdk}
+        BYPRODUCTS "${result}/application.rsp"
         DEPENDS nuttx-stage clang llvm-archive-tools lld llvm-objcopy llvm-objdump
         VERBATIM
     )
@@ -374,6 +375,15 @@ nuttx_serial_test(serial-ring)
 # the next prompt and its VT100 erase sequence before the stop byte.
 set(nsh_marker NSH-session-complete)
 set(nsh_hooks --wrap=readline_fd --wrap=_exit)
+set_target_properties(
+    nuttx-libraries-game
+    PROPERTIES
+        NUTTX_PROFILE "${profile}"
+        NUTTX_VERSION "${nuttx_version}"
+        NUTTX_FLAGS "${boot_work}-game/application.rsp"
+        NUTTX_SCRIPT "${boot_script}"
+        NUTTX_LINK_OPTIONS "${boot_flags};--gc-sections;${nsh_hooks}"
+)
 nuttx_kernel_image(nsh nsh 12000000 210000000 "${nsh_marker}" APPS_INIT ${nsh_hooks})
 # Waiting 200 ms for surviving writers costs 13M steps at idle.
 nuttx_sim_test(nsh-writers "${nsh_marker}" 22000000 210000000 IMAGE nsh)

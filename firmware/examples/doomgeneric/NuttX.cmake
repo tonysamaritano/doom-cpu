@@ -1,0 +1,93 @@
+# The game image shares NSH's kernel, startup and libraries. Only this
+# application target pulls in the renderer and the shareware data.
+function(add_nuttx_doom target)
+    set(provider nuttx-libraries-game)
+    foreach(
+        key
+        IN
+        ITEMS PROFILE FLAGS SCRIPT LINK_OPTIONS ARCHIVES VERSION
+    )
+        get_target_property(${key} ${provider} NUTTX_${key})
+    endforeach()
+    set(output "${PROJECT_BINARY_DIR}/targets/${target}")
+    get_property(regions GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.REGIONS")
+    get_property(header GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.C_HEADER")
+    get_property(symbols GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.ASM")
+    get_property(graphics GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.WINDOW.GRAPHICS.BASE")
+    file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
+    file(CONFIGURE OUTPUT "${output}/soc.h" CONTENT "@header@" @ONLY)
+    file(CONFIGURE OUTPUT "${output}/soc.inc" CONTENT "@symbols@" @ONLY)
+    doom_cpu_assemble_object(
+        wad
+        "${CMAKE_CURRENT_SOURCE_DIR}/wad.S"
+        "${output}"
+        ""
+        "${doomgeneric_wad}"
+    )
+    set(objects "${output}/wad.o")
+
+    set(sources ${demo1_tp1_sources})
+    list(REMOVE_ITEM sources "${engine}/i_input.c" "${engine}/i_timer.c" "${engine}/i_system.c")
+    doomgeneric_prepare("${engine}/i_system.c" "${output}/i_system.c")
+    list(APPEND sources "${input_source}" "${output}/i_system.c")
+    set(options
+        "@${FLAGS}"
+        "-I${output}"
+        "-I${engine}"
+        "-I${CMAKE_CURRENT_SOURCE_DIR}"
+        "-I${PROJECT_SOURCE_DIR}/firmware/platforms/tp1"
+        "-I${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
+        "-I${PROJECT_SOURCE_DIR}/firmware/nuttx/boards/common"
+        "-I${PROJECT_SOURCE_DIR}/firmware/nuttx/apps"
+        ${doomgeneric_paths}
+        ${doomgeneric_compile_options}
+        -DARTY_DEMO1=1
+    )
+    foreach(define IN LISTS doomgeneric_defines)
+        list(APPEND options "-D${define}")
+    endforeach()
+    set(platform console_platform.c console_buttons.c console_game.c console_input.c)
+    foreach(source IN LISTS sources platform)
+        cmake_path(GET source STEM name)
+        set(warnings ${doomgeneric_guest_warnings})
+        if(source IN_LIST platform)
+            set(warnings "")
+            cmake_path(ABSOLUTE_PATH source)
+        endif()
+        doom_cpu_compile_source(
+            "${name}"
+            "${source}"
+            "${output}"
+            O2
+            OPTIONS ${options} ${warnings}
+            DEPENDS
+                ${provider}
+                "${FLAGS}"
+                "${output}/soc.h"
+                "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}/texel_pipeline_v1_regs.h"
+        )
+        list(APPEND objects "${output}/${name}.o")
+    endforeach()
+    doom_cpu_link_rom(
+        "${target}"
+        "${output}"
+        "${SCRIPT}"
+        INPUTS ${objects} ${ARCHIVES} "${rd32i_builtins_archive}"
+        OPTIONS ${LINK_OPTIONS} "--defsym=doom_framebuffer=${graphics}"
+    )
+    add_custom_target(${target} DEPENDS "${output}/${target}.bin")
+    add_dependencies(${target} ${provider} rd32i-builtins llvm-mc doomgeneric-wad)
+    set_property(TARGET ${target} PROPERTY DOOM_CPU_FIRMWARE_ROM "${output}/${target}.bin")
+    add_custom_target(
+        check-${target}
+        COMMAND
+            "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_doom.py"
+            "${VERSION}" "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${output}/${target}.bin"
+            "${doomgeneric_wad}" "$<TARGET_FILE:rd32-interpreter>" --profile "${PROFILE}"
+            --max-steps 250000000 --stop-on-line ShellBack "${output}/${target}.bin"
+        DEPENDS ${target} rd32-interpreter
+        VERBATIM
+    )
+endfunction()
+
+add_nuttx_doom(nuttx-doom)

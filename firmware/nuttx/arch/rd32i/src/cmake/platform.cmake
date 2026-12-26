@@ -7,7 +7,7 @@ if(NOT CONFIG_NDEBUG)
 endif()
 # NuttX readline promotes a plain char to int. Keep all byte values
 # distinct from EOF throughout the kernel, port and applications.
-add_compile_options(
+set(rd32_options
     "-march=${RD32_MARCH}"
     "-I${RD32_GENERATED}"
     -funsigned-char
@@ -17,3 +17,18 @@ add_compile_options(
     -fdata-sections
     -ffunction-sections
 )
+add_compile_options(${rd32_options})
+
+# The outer build compiles application objects only after configuration.
+# Export the same ABI and public headers without kernel-private definitions.
+set(rd32_app_options
+    -D__NuttX__
+    -nostdlibinc
+    -isystem
+    "${NUTTX_DIR}/include"
+    -isystem
+    "${NUTTX_BINARY_DIR}/include"
+    ${rd32_options}
+)
+list(JOIN rd32_app_options "\"\n\"" app_flags)
+file(CONFIGURE OUTPUT "${NUTTX_BINARY_DIR}/application.rsp" CONTENT "\"@app_flags@\"\n" @ONLY)
