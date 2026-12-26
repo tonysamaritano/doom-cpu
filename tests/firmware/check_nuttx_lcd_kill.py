@@ -43,12 +43,13 @@ def dialog(base, phase):
         script = script.replace(old.hex(), new.hex())
         expected = expected.replace(old, new)
     if phase == "idle":
-        # The idle window is shorter than one scheduler tick.
+        # Use serial round trips to position the kill between transfers.
+        queries = 7
         kill = script_text([(PROMPT, b"kill -9 2\r")])
         status = script_text([(PROMPT, b"echo $?\r")])
-        script = script.replace(kill, status * 3 + kill)
+        script = script.replace(kill, status * queries + kill)
         reply = b"echo $?" + EOL + b"0" + EOL + PROMPT
-        expected = expected.replace(b"kill -9 2", reply * 3 + b"kill -9 2")
+        expected = expected.replace(b"kill -9 2", reply * queries + b"kill -9 2")
     return case, script, expected
 
 

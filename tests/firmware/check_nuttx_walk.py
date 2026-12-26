@@ -58,9 +58,8 @@ TAPS_US = (
 
 
 def schedule(hz, rtl):
-    # The first input cutoff relative to ST_Init differs across models.
-    # Place each group within a tic and use the same script on both RTL links.
-    start = 524000 if rtl else 530280
+    # Keep each pulse group within one tic on all three links.
+    start = 530280
     edges = [((start + us) * hz // 1_000_000, mask) for us, mask in TAPS_US]
     edges.extend(level_edges(hz, rtl, LEVELS))
     return edges
@@ -70,10 +69,15 @@ def commands(log, epoch, hz, timeline, case, calls):
     # Pin changes are scheduled against the UART. The interpreter, cached
     # game and instrumented game reach the first input cutoff at different times.
     edges = [(int(t), int(m)) for t, m in re.findall(r"^pins edge (\d+) (\d+)", log, re.M)]
-    reads = [(int(t), int(m)) for t, m in re.findall(r"^pins read \d+ (\d+) (\d+)", log, re.M)]
+    samples = re.findall(r"^pins read (\d+) (\d+) (\d+)", log, re.M)
+    (origin,) = map(int, re.findall(r"^pins epoch (\d+)$", log, re.M))
+    require(all(int(c) - int(t) == origin for c, t, _ in samples), "Pin timer epoch changed")
+    reads = [(int(t), int(m)) for _, t, m in samples]
     require(len(edges) > 1 and edges[0] == (0, 0) and reads, "Missing pin trace")
     start = edges[1][0] - timeline[0][0]
     require(edges[1:] == [(start + t, m) for t, m in timeline], "Incorrect pin sequence")
+    # Compare runner edges and firmware timestamps on the same timer.
+    edges = [(t - origin, m) for t, m in edges]
     if case:
         return nuttx_restart.commands(case, epoch, hz, reads, edges, calls, log)
     for group in (edges[1:3], edges[3:7], edges[7:9]):
@@ -138,12 +142,14 @@ def run(image, mode, command, objdump, game, native, wad, case=None):
     out = game.parent / "walk" / mode
     if case:
         out = game.parent / "restart" / (case if mode == "interpreter" else mode)
+        if case == "pending":
+            out = out.with_name(mode + "-pending")
     out.parent.mkdir(exist_ok=True)
     regs = registers(game)
     hz = regs["IRQ_TIMER_HZ"]
     pins = out.with_suffix(".pins")
     rtl = mode != "interpreter"
-    timeline = nuttx_restart.schedule(hz, case) if case else schedule(hz, rtl)
+    timeline = nuttx_restart.schedule(hz, case, mode) if case else schedule(hz, rtl)
     edges = [f"{t} {m}" for t, m in timeline]
     pins.write_text("\n".join(["initial 0", "after " + READY.hex(), *edges]) + "\n")
     log = out.with_suffix(".log")
@@ -236,7 +242,7 @@ if __name__ == "__main__":
             run(Path(instrumented), "interpreter", *args, case)
     else:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            for case in ("cached", None):
+            for case in ("cached", "pending", None):
                 job = pool.submit(run, Path(instrumented), "instrumented", *args, case)
                 run(game, "game", *args, case)
                 job.result()

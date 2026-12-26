@@ -39,6 +39,33 @@ The [link test](../../tests/firmware/check_nuttx_limit.py) accepted 14,960 early
 
 The first command cutoff moved relative to the status bar message. Advancing the interpreter controls by one timer sample preserved the native Quit picture. Cached RTL kept the original start and matched all 47 Quit pictures. The minimum margins to a command cutoff were 6.141 ms and 4.890 ms respectively. The following tables retain the earlier builds identified by their hashes.
 
+### Game libc
+
+With startup fixed at `3c83e79`, the [game configuration](../../firmware/nuttx/README.md#game-task) switched 17 string objects in NuttX libc. Eleven link into the game. The headless and LCD application objects stayed byte-identical. Each binary grew by 2,776 bytes. The initialization copy and clear took 558,327 cached RTL clocks. The driver read 74 bytes during that interval and the maximum service gap was 21,133 clocks.
+
+| Cached RTL image | Bytes | First UART read | SHA-256 |
+|---|---:|---:|---|
+| Headless | 4,766,928 | 40,220 | `7ca265807123485cb4e0efbca57752ce056c5fd4ee2c70c61785a5fd4d5505cf` |
+| LCD | 4,767,044 | 40,221 | `7542c488bb5113064a65b328469665712220ee5358c6a2859e0f631fee5bda36` |
+
+The shorter delay from the status bar message to live play moved button confirmations. Starting the Quit script earlier preserved its command tics and all 47 native RTL pictures. The minimum margins were 5.980 ms on the interpreter and 6.326 ms on cached RTL.
+
+| Fast string regression | Interpreter states | Cached RTL pictures per link | Smallest command margin |
+|---|---:|---:|---:|
+| Walk | 113 | 110 | 5.676 ms |
+| New Game, two runs per link | 126 each | 119 each | 2.040 ms |
+
+All states and pictures matched their native references. The [restart scripts](../../tests/firmware/nuttx_restart.py) time the Use tap against a shorter first load. The shared script confirmed both transitions inside the load with at least 4.636 ms to spare. Fitting all four raw reads inside it required separate timings for the game and recorder. The smaller confirmation margin there was 1.025 ms. The live press was only 0.17 ms after entry, so check the raw edge timing again with each image. On the interpreter, delaying the second skill selection put two samples inside the load and let the test exercise both sides of the reset.
+
+The LCD pickup matched 104 indexed pictures on each of three links and 94 SPI pictures on both LCD links. All eight LCD cancellations passed with DDR preloaded. The idle kill required four more shell queries to land after the first transfer. The ROM upload results below refer to the earlier image.
+
+In a separate unpaced, headless DEMO1 simulation, all 256 opening pictures matched native Doom and the TP1 counters agreed at every fence return. These 255 intervals exclude startup. Times use a nominal 65 MHz.
+
+| Test link | Clocks | Retired | Mean ms | Worst ms | Late frame numbers |
+|---|---:|---:|---:|---:|---|
+| Small strings `8b4f6048` | 276,102,991 | 106,482,708 | 16.658 | 31.282 | 133 |
+| Fast strings `5ecaf18c` | 249,200,847 | 87,165,898 | 15.035 | 26.987 | None |
+
 ### Game task lifetime
 
 The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry and substitutes a small payload for the engine. Reporting the release result added 44 bytes, changing the exit path and upload time. The 130,764-byte image has SHA-256 `4ec3b4229db0f9a75627610bce4d853408a0e7a02604baa66507c8218308db42`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.

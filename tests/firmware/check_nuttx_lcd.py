@@ -27,7 +27,7 @@ def route(hz):
     edges = ["initial 0", "after " + READY.hex()]
     for i, mask in enumerate(masks):
         if not i or masks[i - 1] != mask:
-            edges.append(f"{hz * 210 // 1000 + i * hz // 35} {mask}")
+            edges.append(f"{hz * 153 // 1000 + i * hz // 35} {mask}")
     # Confirmation exits before the draw. Its release has no tic either.
     return "\n".join(edges) + "\n", masks[: -2 * HOLD_TICS]
 

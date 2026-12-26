@@ -81,9 +81,9 @@ def check_sampling(trace, case, hz, play):
 
 
 def level_edges(hz, rtl, levels):
-    # Time from READY to play differs. Advance the interpreter by one
-    # 100 Hz sample to keep both scripts clear of their command cutoffs.
-    start_ms = 1000 if rtl else 990
+    # The faster libc changes the delay from READY to play. Preserve the
+    # original command tics on each model, away from their cutoffs.
+    start_ms = 950 if rtl else 960
     start = 1 + start_ms * hz // 1000
     for i, mask in enumerate(levels):
         if not i or mask != levels[i - 1]:
@@ -105,13 +105,16 @@ def confirmed_inputs(reads, hz):
             held = mask
 
 
-def input_tics(changes, epoch, hz, label):
-    # Reads precede their hardware timestamps by several instructions.
-    cutoffs = [divmod((t - epoch) * 35, hz) for t, _ in changes]
-    margin = min(min(p, hz - p) for _, p in cutoffs)
+def check_cutoff(margin, hz, label):
     report = f"{label} cutoff margin {margin * 1000 / (35 * hz):.3f} ms"
     require(margin * 1000 >= 2 * 35 * hz, report + " below 2 ms")
     print(report)
+
+
+def input_tics(changes, epoch, hz, label):
+    # Reads precede their hardware timestamps by several instructions.
+    cutoffs = [divmod((t - epoch) * 35, hz) for t, _ in changes]
+    check_cutoff(min(min(p, hz - p) for _, p in cutoffs), hz, label)
     return [tic for tic, _ in cutoffs]
 
 

@@ -6,9 +6,11 @@ import sys
 
 def check(build):
     required = {
+        "CONFIG_ALLOW_BSD_COMPONENTS=y",
         "CONFIG_FILE_STREAM=y",
         "CONFIG_LIBM=y",
         "CONFIG_LIBC_DISABLE_HEXSTR_TO_FLOAT=y",
+        "CONFIG_LIBC_NEWLIB_OPTSPEED=y",
         "CONFIG_SYSTEMTICK_HOOK=y",
         "CONFIG_RD32_CONSOLE_SERIAL=y",
         "CONFIG_SYSTEM_NSH=y",
@@ -21,7 +23,7 @@ def check(build):
     if missing:
         sys.exit(f"Missing game settings {sorted(missing)}")
 
-    print("Verified NSH startup, serial, controls, FILE streams and the small libm configuration")
+    print("Verified NSH startup, serial, controls, FILE streams, small libm and fast strings")
 
 
 if __name__ == "__main__":

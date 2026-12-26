@@ -5,7 +5,7 @@ import subprocess
 from itertools import groupby
 
 from check_nuttx_boot import require
-from check_nuttx_doom import HOLD_TICS, QUIT_LEVELS
+from check_nuttx_doom import HOLD_TICS, QUIT_LEVELS, check_cutoff
 
 FIRE, USE, FORWARD, BACK, LEFT, RIGHT, MENU, MAP = 1, 2, 4, 16, 32, 64, 128, 256
 SELECT = FIRE | RIGHT
@@ -13,49 +13,45 @@ NEW_GAME = (MENU, 0, FIRE, 0, FIRE, 0, SELECT)
 WALK = FORWARD | LEFT | FIRE
 
 
-def schedule(hz, case):
-    # Times are relative to the status bar message. The two cached links
-    # run the same script. Their level loads last longer than the interpreter's.
-    leading = ((300, BACK | USE), (350, 0), (385, MAP), (425, 0), (460, MAP))
+def schedule(hz, case, mode):
+    # Times are relative to the status bar message. Each group lasts three
+    # tics. Move one group from walking to holding Right for the pending tap.
+    pending = case == "pending"
+    rtl = mode != "interpreter"
+    leading = ((300, BACK | USE), (350, 0), (385, MAP), (425 if rtl else 435, 0), (460, MAP))
     edges = [(ms * hz // 1000, mask) for ms, mask in leading]
-    levels = (
-        WALK,
-        WALK,
-        FIRE | FORWARD,
-        0,
-        *NEW_GAME,
-        SELECT,
-        FIRE,
-        FIRE,
-        FIRE,
-        FIRE,
-        FIRE,
-        0,
-        WALK,
-        FORWARD,
-        0,
-        *NEW_GAME,
-        SELECT,
-    )
-    # The second load starts a new clock. Move its trailing commands one
-    # timer sample earlier on the interpreter, away from a command cutoff.
-    tail = (0, *QUIT_LEVELS)
-    lead = 0 if case == "cached" else hz // 100
-    edges.extend(
-        (1 + hz // 2 + i * HOLD_TICS * hz // 35, mask)
-        for i, mask in enumerate(levels)
-        if not i or levels[i - 1] != mask
-    )
-    edges.extend(
-        (1 + hz // 2 - lead + i * HOLD_TICS * hz // 35, mask)
-        for i, mask in enumerate(tail, len(levels))
-    )
-    if case == "cached":
-        # Confirm and release Use during the first load. On the second
-        # load, split the two reads of the Right release across the flush.
-        edges.extend([(89_700_000, SELECT | USE), (90_750_000, SELECT), (187_386_000, FIRE)])
+    levels = (WALK,) * (1 if pending else 2) + (FIRE | FORWARD, 0, *NEW_GAME)
+    selection = len(levels) - 1
+    levels += (SELECT,) * (2 if pending else 1) + (FIRE,) * 5
+    levels += (0, WALK, FORWARD, 0)
+    if not rtl:
+        # Place two timer samples inside the interpreter's short second load.
+        levels += (0,)
+    levels += (*NEW_GAME, SELECT)
+    sequence = (*levels, 0, *QUIT_LEVELS)
+    for i, mask in enumerate(sequence):
+        if i and mask == sequence[i - 1]:
+            continue
+        time = 1 + hz // 2 + i * HOLD_TICS * hz // 35
+        if not rtl and selection < i < len(levels):
+            # The shorter load shifts the command clock. Move these edges
+            # one timer sample later, away from the new cutoffs.
+            time += hz // 100
+        if case == "cached" and i == selection:
+            # The two links have different timer phases. Move only skill
+            # selection to fit all four Use reads inside the first load.
+            time = 90_136_000 if mode == "game" else 87_692_000
+        edges.append((time, mask))
+    if rtl:
+        if pending:
+            press, release = 83_714_000, 85_014_000
+        elif mode == "game":
+            press, release = 91_749_000, 92_736_000
+        else:
+            press, release = 89_887_000, 90_942_000
+        edges.extend([(press, SELECT | USE), (release, SELECT), (186_414_000, FIRE)])
     else:
-        edges.append((184_390_000 if case == "during" else 184_850_000, FIRE))
+        edges.append((191_290_000 if case == "during" else 191_690_000, FIRE))
     return sorted(edges)
 
 
@@ -118,14 +114,6 @@ def commands(case, epoch, hz, reads, edges, calls, log):
     loads = cached_loads(calls, epoch, hz) if calls else interpreter_loads(log, epoch, hz)
     require(len(loads) == 2, "Expected two New Game clock restarts")
     (_, start, finish), (_, later, reset) = loads
-    if case == "cached":
-        pulse = [(t, mask) for t, mask in edges if start < t < finish]
-        require([m for _, m in pulse] == [SELECT | USE, SELECT], "Use tap outside load")
-        samples = [m for t, m in reads if pulse[0][0] < t < finish]
-        require(
-            samples[:4] == [SELECT | USE] * 2 + [SELECT] * 2,
-            "Use not pressed and released during load",
-        )
     release = [t for t, mask in edges if later < t < reset and mask == FIRE]
     require(len(release) == 1, "Right release outside load")
     released = [t for t, mask in reads if t >= release[0] and mask == FIRE]
@@ -143,13 +131,18 @@ def commands(case, epoch, hz, reads, edges, calls, log):
         confirmed.append((times[1], mask))
     require([m for _, m in confirmed] == [m for _, m in edges], "Missing pin level")
     require([m for _, m in confirmed[-2:]] == [FIRE, 0], "Missing Quit")
+    print(f"Right confirmation relative to flush {(second - reset) * 1000 / hz:.3f} ms")
+    if calls:
+        check_use(case, reads, edges, confirmed, start, finish, hz)
     masks, snapshots = [], {}
+    margin = hz
     index = 1
     held = 0
 
     def extend(at, base, offset):
+        nonlocal margin
         tic, phase = divmod((at - base) * 35, hz)
-        require(min(phase, hz - phase) > hz // 100, "Ambiguous cutoff")
+        margin = min(margin, phase, hz - phase)
         # A release straddling the flush can precede the very first command.
         require(
             offset + tic > len(masks) or tic == 0 and offset == len(masks), "Overlapping commands"
@@ -174,7 +167,45 @@ def commands(case, epoch, hz, reads, edges, calls, log):
     for at, mask in confirmed[index:-1]:
         extend(at, epoch, offset)
         held = mask
+    check_cutoff(margin, hz, "New Game")
     return masks, snapshots
+
+
+def check_use(case, reads, edges, confirmed, start, finish, hz):
+    (index,) = [i for i, (_, m) in enumerate(edges) if m == (SELECT | USE)]
+    before, press, release = confirmed[index - 1 : index + 2]
+    require(before[1] == release[1] == SELECT and before[0] < start, "Missing held selection")
+    require(start < press[0] < release[0] < finish, "Use confirmations outside load")
+    down, up = edges[index][0], edges[index + 1][0]
+    samples = [(t, m) for t, m in reads if down < t < finish]
+    require(
+        [m for _, m in samples[:4]] == [SELECT | USE] * 2 + [SELECT] * 2,
+        "Use not pressed and released during load",
+    )
+    if case == "pending":
+        require(samples[0][0] < start, "Use was not pending on entry")
+    else:
+        pulse = [m for t, m in edges if start < t < finish]
+        require(pulse == [SELECT | USE, SELECT], "Use tap outside load")
+    margin = min(press[0] - start, finish - release[0])
+    require(margin * 1000 >= hz, "Use confirmation margin below 1 ms")
+    # A well-separated confirmation can hide a raw edge beside a sample
+    # or the start of the load. Recheck these windows after relinking.
+    previous = max(t for t, _ in reads if t <= down)
+    first = samples[0][0]
+    closest = min(
+        margin,
+        abs(down - start),
+        abs(first - start),
+        down - previous,
+        first - down,
+        up - press[0],
+        samples[2][0] - up,
+    )
+    require(closest > 0, "Use edge coincides with a sample or load boundary")
+    print(
+        f"Use confirmation margin {margin * 1000 / hz:.3f} ms, closest edge {closest * 1000 / hz:.3f} ms"
+    )
 
 
 def coverage(native, loads):
