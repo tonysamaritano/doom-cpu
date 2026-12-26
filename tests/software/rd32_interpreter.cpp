@@ -1069,6 +1069,25 @@ void uart_batches(rd::Window timer)
               bus.load(data, 1) == 'D' && bus.load(data, 1) == 'E',
           "framing error delayed RX service");
 
+    // The fifth byte arrives 40 clocks after the last stored byte and
+    // overruns the FIFO. Draining below the trigger leaves 40 of 80
+    // timeout clocks, even if software clears the sticky flag.
+    bus.store(status, 1, 8);
+    bus.schedule_uart("FGHIJ", 1);
+    for (unsigned i = 0; i < 1 + 4 * 40; ++i)
+        bus.tick();
+    check(bus.load(status, 1) == 7 && bus.interrupt_pending() &&
+              bus.load(data, 1) == 'F' && bus.load(data, 1) == 'G' &&
+              !bus.interrupt_pending(),
+          "RX overrun or partial drain");
+    bus.store(status, 1, 4);
+    quiet(39);
+    bus.tick();
+    check(bus.interrupt_pending() && bus.load(data, 1) == 'H' &&
+              bus.load(data, 1) == 'I' && !bus.interrupt_pending() &&
+              bus.load(status, 1) == 1,
+          "overrun delayed RX timeout");
+
     // A blocking write skips 96 ticks. The byte arrived at tick 16.
     bus.schedule_uart("X", 16);
     bus.store(p.spi.base, 1, 0);
