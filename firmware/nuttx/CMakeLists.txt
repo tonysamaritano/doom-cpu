@@ -199,6 +199,8 @@ nuttx_kernel_test(tick "")
 # Compile once. Each guest ends on its first rejected trap.
 nuttx_kernel_object(reject "")
 add_custom_target(check-nuttx-reject)
+nuttx_kernel_test(signal-bounds "" --wrap=__assert)
+add_dependencies(check-nuttx-reject check-nuttx-signal-bounds)
 foreach(
     case
     IN

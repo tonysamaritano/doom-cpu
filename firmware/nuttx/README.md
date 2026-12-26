@@ -32,7 +32,7 @@ The [dispatcher](arch/rd32i/src/dispatch.c) publishes the interrupted frame whil
 
 [Task exit](arch/rd32i/src/exit.S) masks interrupts and moves to scratch before `nxtask_exit` can release the current stack. Teardown runs outside interrupt context. Its final ready-list head becomes the running task before the restore request. The dispatcher discards the temporary frame on scratch and resumes the new task's saved frame.
 
-For [deferred signals](arch/rd32i/src/signal.c), the recipient resumes in a trampoline below its saved frame. It enables interrupts for the callback, then masks them to recheck the queue. Signal return uses the same restore path as exit to resume the original frame. The kernel handles a self-signal in thread context directly.
+For [deferred signals](arch/rd32i/src/signal.c), the recipient resumes in a trampoline below its saved frame. It [must have space for one more frame](../../tests/firmware/nuttx_signal-bounds.c) before any stack write. The trampoline enables interrupts for the callback, then masks them to recheck the queue. Signal return uses the same restore path as exit to resume the original frame. The kernel handles a self-signal in thread context directly.
 
 [Thread stacks](arch/rd32i/src/stack.c) grow down. Thread-local storage (TLS) starts at the allocation address, followed by the argument vector. Caller-supplied stacks must be aligned. A bottom allocation must leave at least the execution space of a minimum-sized pthread after TLS. [Restart](arch/rd32i/src/context.c) rebuilds the saved registers at the top, preserving TLS and arguments.
 
