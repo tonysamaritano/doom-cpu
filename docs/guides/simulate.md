@@ -80,7 +80,16 @@ Start with a single [wall column](../learning.md). Build `benchmark-wall-poc`
 for RD32I or `benchmark-wall-poc-rd32im` for hardware multiplication. Both
 measure the draw between the same two code markers and check the checksum.
 
-Doom targets download the v1.9 shareware IWAD and check its SHA-256. To use your own copy, configure with `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad`.
+Test [console input](../../firmware/examples/doomgeneric/console_input.c) without a WAD. The [native harness](../../tests/software/doom_commands.c) runs the pinned engine through command creation with NuttX's unsigned `char`. It substitutes accepted key samples for pins and records commands in place of world updates.
+
+```sh
+cmake --build --preset default --target doom-command-test
+ctest --test-dir build -R '^doom[.]console[.]commands$' --no-tests=error --output-on-failure
+```
+
+Each key can change once per command. A second change delays its entire group so short taps survive. The [test](../../tests/software/check_doom_commands.py) checks the deferral limit, simultaneous releases, restarts, timer wrap and missed deadlines. When a stall exceeds the catch-up limit, the newest interval still produces a command. Earlier intervals only update held state and loss counters.
+
+Rendering targets download the v1.9 shareware IWAD and check its SHA-256. To use your own copy, configure with `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad`.
 
 | Core | Check | Longer benchmark |
 |---|---|---|

@@ -23,6 +23,12 @@ static inline struct tic_clock tic_clock_start(uint64_t epoch, uint32_t hz,
                               .phase = rate - 1};
 }
 
+/* Compare times less than half a counter apart, including across wrap. */
+static inline bool tic_due(uint64_t at, uint64_t now)
+{
+    return now - at <= UINT64_MAX / 2;
+}
+
 /* Drain one sampled time in order. Each success leaves the inclusive
  * input cutoff in deadline. Calls must be less than half a counter apart. */
 static inline bool tic_clock_take(struct tic_clock *clock, uint64_t now)
@@ -34,9 +40,9 @@ static inline bool tic_clock_take(struct tic_clock *clock, uint64_t now)
         phase -= clock->rate;
         ++next;
     }
-    if (now - next > UINT64_MAX / 2)
+    if (!tic_due(next, now))
         return false;
     clock->deadline = next;
-    clock->phase = phase;
+    clock->phase = (uint16_t)phase; /* Reduced below rate. */
     return true;
 }

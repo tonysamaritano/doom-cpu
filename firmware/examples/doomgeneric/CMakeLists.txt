@@ -267,6 +267,44 @@ add_doomgeneric_image(rd32imd-demo1-tp1 arty-demo1-game-tp1 DEMO1)
 add_doomgeneric_image(rd32imd-demo1-lcd arty-demo1-game-lcd DEMO1)
 
 if(BUILD_TESTING)
+    set(input_source "${prepared}/console_input_events.c")
+    doomgeneric_patch_source(
+        "${engine}/i_input.c"
+        "${patches}/console-releases.patch"
+        "${input_source}"
+    )
+    set(command_sources ${doomgeneric_sources})
+    list(REMOVE_ITEM command_sources "${engine}/i_input.c" "${engine}/i_timer.c")
+    add_executable(
+        doom-command-test
+        EXCLUDE_FROM_ALL
+        "${PROJECT_SOURCE_DIR}/tests/software/doom_commands.c"
+        console_input.c
+        "${input_source}"
+        ${command_sources}
+    )
+    target_include_directories(doom-command-test PRIVATE "${engine}" "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_definitions(
+        doom-command-test
+        PRIVATE ${doomgeneric_defines} DOOMGENERIC_BENCH_NATIVE
+    )
+    target_compile_options(
+        doom-command-test
+        PRIVATE -O2 -funsigned-char ${doomgeneric_compile_options}
+    )
+    set_target_properties(
+        doom-command-test
+        PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/doom-command-test"
+    )
+    add_test(
+        NAME doom.console.commands
+        COMMAND
+            "${Python3_EXECUTABLE}" -I -B
+            "${PROJECT_SOURCE_DIR}/tests/software/check_doom_commands.py"
+            "$<TARGET_FILE:doom-command-test>" "${CACHED_CPU_HZ}"
+    )
+    set_tests_properties(doom.console.commands PROPERTIES LABELS "doom;guest-ci")
+
     set(tp1_image "${PROJECT_BINARY_DIR}/targets/doom-index-uncompressed-rd32imd-tp1")
     add_executable(
         doom-tp1-zone-test
