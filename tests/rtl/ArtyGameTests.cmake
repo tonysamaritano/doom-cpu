@@ -38,12 +38,12 @@ block()
     add_dependencies(rtl-firmware-test-inputs arty-reset-sim arty-reset-guest)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
     set(boot "${sim_dir}/arty-game-boot-sim/app/arty_game_sim")
-    function(add_console_guest name cycles)
+    function(add_console_guest name steps cycles)
         get_target_property(image arty-console-${name} DOOM_CPU_FIRMWARE_ROM)
         add_test(
             NAME arty_console_functional.${name}
             COMMAND
-                rd32-interpreter --profile rd32imd-console --stop-on-line OK --max-steps 1000000
+                rd32-interpreter --profile rd32imd-console --stop-on-line OK --max-steps ${steps}
                 "${image}"
         )
         foreach(config IN ITEMS console console-lcd)
@@ -65,8 +65,8 @@ block()
             PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 60
         )
     endfunction()
-    add_console_guest(timer 3000000)
-    add_console_guest(switch 6500000)
+    add_console_guest(timer 1000000 3000000)
+    add_console_guest(switch 2000000 6500000)
     set(console_inputs
         rd32-interpreter
         arty-console-sim

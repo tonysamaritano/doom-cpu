@@ -21,7 +21,7 @@ build/targets/rd32-interpreter/rd32-interpreter --profile rd32i-base \
 
 ## Cached console
 
-Run the [timer guest](../../tests/firmware/arty_console_timer.S) and [switch sweep](../../tests/firmware/arty_console_switch.S) in the interpreter and both cached RTL models. All three check precise access faults, masked delivery and interrupt return during memory traffic. The sweep varies the timer deadline across two voluntary context switches. An interrupt at the switch instruction must resume there so the task still makes its request.
+Run the [timer guest](../../tests/firmware/arty_console_timer.S) and [switch sweep](../../tests/firmware/arty_console_switch.S) in the interpreter and both cached RTL models. All three check precise access faults, masked delivery and interrupt return during memory traffic. The sweep varies the timer deadline across two voluntary context switches, then repeats with the first task in a critical section. Each task must regain its own interrupt mask. An interrupt at the switch instruction must resume there so the task still makes its request.
 
 ```sh
 cmake --build --preset default --target rd32-interpreter arty-console-sim arty-console-lcd-sim arty-console-timer arty-console-switch

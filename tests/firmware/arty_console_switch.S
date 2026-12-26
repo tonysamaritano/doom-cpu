@@ -4,7 +4,8 @@
     /* Alternate two DDR stacks at one voluntary switch site. On odd
        offsets the timer preempts the interrupted task as well. */
     .equ SWITCH, 0x00201013
-    .equ OFFSETS, 1024
+    .equ OFFSET_BITS, 10
+    .equ OFFSETS, (1 << OFFSET_BITS)
     .equ A_TOP, SRAM0_BASE + 0x4000
     .equ B_TOP, SRAM0_BASE + 0x8000
     .equ FRAME, 144
@@ -76,12 +77,22 @@ _start:
     li    r29, IRQ_TIMER_BASE
     lw    r30, IRQ_TIMER_COUNT_LO(r29)
     addi  r30, r30, 1
-    add   r30, r30, r31
+    andi  r28, r31, (OFFSETS - 1)
+    add   r30, r30, r28
     sw    r30, IRQ_TIMER_COMPARE_LO(r29)
     sw    r0, IRQ_TIMER_COMPARE_HI(r29)
-    li    r28, 1
+    /* Replay the same deadlines inside a critical section. Task B still
+       runs enabled. A must regain its own mask before it can leave. */
+    srli  r28, r31, OFFSET_BITS
+    xori  r28, r28, 1
     csrw  interrupt_enable, r28
     jal   r1, .switch
+    csrr  r28, interrupt_enable
+    srli  r29, r31, OFFSET_BITS
+    xori  r29, r29, 1
+    bne   r28, r29, .failed
+    li    r28, 1
+    csrw  interrupt_enable, r28
     check_task A_TOP, 0xa6a60000
 
     /* Exactly one timer delivery and one voluntary A request per offset. */
@@ -94,20 +105,22 @@ _start:
     lw    r30, A_CALLS(r28)
     bne   r30, r29, .failed
     addi  r31, r31, 1
-    li    r29, OFFSETS
-    bne   r31, r29, .sweep
+    andi  r29, r31, (OFFSETS - 1)
+    bne   r29, r0, .sweep
     csrw  interrupt_enable, r0
     lw    r30, AT_SITE(r28)
     beq   r30, r0, .failed
     lw    r30, AFTER_SITE(r28)
     beq   r30, r0, .failed
-    /* The last deadline must reach A's wait loop after both switches. */
+    /* Each pass must reach A's wait loop after both switches. */
     lw    r30, LAST_PC(r28)
     la    r29, .wait
-    beq   r30, r29, .passed
+    beq   r30, r29, .pass_done
     addi  r29, r29, 4
     bne   r30, r29, .failed
-.passed:
+.pass_done:
+    li    r29, OFFSETS
+    beq   r31, r29, .sweep
     report_ok
 .stop:
     jal   r0, .stop
