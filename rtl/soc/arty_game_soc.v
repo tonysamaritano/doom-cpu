@@ -2,8 +2,9 @@
 // ordered data slot prevents MMIO from passing a pending cache refill.
 module arty_game_soc
     #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, UART0_BAUD = 500000,
-      parameter integer UART0_RX_DEPTH = 1, CLOCK_HZ = 65000000,
-                        I_INDEX_BITS = 10, D_INDEX_BITS = 9,
+      parameter integer UART0_RX_DEPTH = 1, UART0_RX_TRIGGER = 1,
+                        CLOCK_HZ = 65000000, I_INDEX_BITS = 10,
+                        D_INDEX_BITS = 9,
       parameter [31 : 0] RESET_PC = 0)
     (input wire clk, reset, gfx_clk, gfx_reset, mem_clk, mem_reset, rx, btn0,
      output wire tx, halted, executing,
@@ -255,7 +256,8 @@ module arty_game_soc
         end
     endgenerate
     uart #(.CLKS_PER_BIT(UART_DIVIDE),
-           .RX_DEPTH(UART0_RX_DEPTH))
+           .RX_DEPTH(UART0_RX_DEPTH),
+           .RX_TRIGGER(UART0_RX_TRIGGER))
         console(.clk(clk),
                 .reset(reset),
                 .rx(rx),

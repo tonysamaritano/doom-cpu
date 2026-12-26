@@ -40,6 +40,7 @@ block()
         PROPERTY
             DOOM_CPU_MMIO.irq_timer.SYMBOLS
                 "IRQ_UART_RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH}"
+                "IRQ_UART_RX_TRIGGER=${CACHED_CONSOLE_RX_TRIGGER}"
                 "IRQ_UART_CLKS_PER_BIT=${CACHED_UART_CLKS_PER_BIT}"
                 "IRQ_UART_STATUS=4"
                 "IRQ_UART_TX_READY=1"

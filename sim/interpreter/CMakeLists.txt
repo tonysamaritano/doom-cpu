@@ -140,7 +140,7 @@ foreach(name IN LISTS names)
     # Profile places the serial divisors before its optional windows.
     list(INSERT windows 6 "${baud}" "${half}")
     if(name STREQUAL console)
-        list(APPEND windows "${CACHED_CONSOLE_RX_DEPTH}")
+        list(APPEND windows "${CACHED_CONSOLE_RX_DEPTH}" "${CACHED_CONSOLE_RX_TRIGGER}")
     endif()
     list(JOIN windows "," fields)
     string(

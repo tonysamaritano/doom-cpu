@@ -82,6 +82,8 @@ block()
     math(EXPR repeats "${CACHED_CONSOLE_RX_DEPTH} / 8")
     string(REPEAT "01234567" ${repeats} payload)
     add_console_guest(uart 1000000 3000000 --exchange RX "@${payload}!#")
+    string(REPEAT "a" ${CACHED_CONSOLE_RX_TRIGGER} batch)
+    add_console_guest(batch 1000000 3000000 --exchange RX "${batch}b")
     get_target_property(dialog_image arty-console-dialog DOOM_CPU_FIRMWARE_ROM)
     foreach(engine IN ITEMS functional console console-lcd)
         if(engine STREQUAL "functional")
@@ -129,6 +131,7 @@ block()
         arty-console-timer
         arty-console-switch
         arty-console-uart
+        arty-console-batch
         arty-console-dialog
         arty-console-load
     )

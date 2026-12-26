@@ -55,6 +55,9 @@ if(NOT CASE)
         OR NOT header MATCHES "#define IRQ_TIMER \\(1\\)"
         OR NOT header MATCHES "#define IRQ_TIMER_HZ \\(65000000\\)"
         OR NOT header MATCHES "#define IRQ_UART_RX_DEPTH \\(64\\)"
+        OR NOT header MATCHES "#define IRQ_UART_RX_TRIGGER \\(8\\)"
+        OR NOT "UART0_RX_TRIGGER=8" IN_LIST irq_PARAMETERS
+        OR NOT "UART0_RX_TRIGGER=8" IN_LIST shallow_PARAMETERS
         OR NOT "UART0_RX_DEPTH=32" IN_LIST shallow_PARAMETERS
         OR NOT "ENABLE_LCD=1" IN_LIST shallow_PARAMETERS
         OR NOT header MATCHES "#define IRQ_UART_RX \\(2\\)"

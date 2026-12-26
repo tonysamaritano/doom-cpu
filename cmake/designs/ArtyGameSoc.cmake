@@ -94,7 +94,12 @@ function(_doom_cpu_console_hardware config depth)
         MAP_VARIANT console
         ROM_PROFILE rd32imd-arty-boot
         CORE ${ARTY_GAME_CPU}
-        PARAMETERS CLOCK_HZ=${CACHED_CPU_HZ} RESET_PC=0 UART0_RX_DEPTH=${depth} ${ARGN}
+        PARAMETERS
+            CLOCK_HZ=${CACHED_CPU_HZ}
+            RESET_PC=0
+            UART0_RX_DEPTH=${depth}
+            UART0_RX_TRIGGER=${CACHED_CONSOLE_RX_TRIGGER}
+            ${ARGN}
     )
 endfunction()
 _doom_cpu_console_hardware(console ${CACHED_CONSOLE_RX_DEPTH})
