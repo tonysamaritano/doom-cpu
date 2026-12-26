@@ -1,6 +1,8 @@
 """Check both UART directions concurrently, including binary and repeated prompts."""
 
+import csv
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -21,14 +23,18 @@ def check(engine, simulator, image):
     else:
         command = [simulator, "--console", image, *options, "--cycles", "3000000"]
 
-    def run(text, error=None):
+    def run(text, error=None, events=()):
         script.write_text(text)
-        result = subprocess.run(command, capture_output=True, timeout=15)
+        args = command.copy()
+        start = args.index("--stop-on-line")
+        args[start:start] = events
+        result = subprocess.run(args, capture_output=True, timeout=15)
         if error:
             if not result.returncode or error not in result.stderr:
                 raise ValueError(f"Expected {error!r}, got {result.stderr!r}")
         elif result.returncode or result.stdout != expected:
             raise ValueError(f"Incorrect duplex transcript {result.stdout!r}, {result.stderr!r}")
+        return result.stderr
 
     prompt = b">> "
     up = bytes(range(256))
@@ -45,7 +51,38 @@ def check(engine, simulator, image):
         "- 55\nffff 42\n",
         b"UART marker timed out" if engine == "functional" else b"Console cycle limit reached",
     )
-    run(both)
+    baseline = run(both)
+    if engine == "functional":
+        return
+
+    trace = script.with_suffix(".csv")
+    entry = re.search(r"#define ROM0_BASE \((\d+)\)", image.with_name("soc.h").read_text())
+    events = ["--events", trace, f"{int(entry[1]):x}"]
+    model = subprocess.check_output([simulator, "--model"], text=True)
+    params = dict(re.findall(r"(\w+)=(\d+)", model))
+    baud = int(params["UART0_BAUD"])
+    period = 10 * ((int(params["CLOCK_HZ"]) + baud // 2) // baud)
+    # The same echo can hide two unread bytes at the end of a burst.
+    consumed = b"U" + up + down
+    for extra in (b"xy", b""):
+        timing = run(both.rstrip() + extra.hex() + "\n", events=events)
+        if not extra and timing != baseline:
+            raise ValueError("Tracing changed execution")
+        with trace.open() as source:
+            rows = list(csv.DictReader(source))
+        pushes = [r for r in rows if r["event"] == "rx_push"]
+        pops = [r for r in rows if r["event"] == "rx_pop"]
+        if bytes(int(r["value"]) for r in pushes) != consumed + extra:
+            raise ValueError("Incorrect RX arrivals")
+        if bytes(int(r["value"]) for r in pops) != consumed:
+            raise ValueError("Incorrect RX reads")
+        for push, pop in zip(pushes, pops):
+            if int(push["count"]) >= int(pop["count"]):
+                raise ValueError("Read before arrival")
+        for burst in (pushes[1:257], pushes[257:]):
+            times = [int(r["count"]) for r in burst]
+            if any(b - a != period for a, b in zip(times, times[1:])):
+                raise ValueError("Host did not send at line rate")
 
 
 if __name__ == "__main__":

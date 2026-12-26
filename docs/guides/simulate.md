@@ -50,6 +50,8 @@ The runner reads `boot.mem` in its working directory. It verifies the upload, st
 
 To [trace CPU events](../../sim/arty_game/console_events.h), insert `--events events.csv 20000000,20000004` before `--stop-on-line` in the example. Supply aligned hexadecimal PCs without prefixes. This option and `--exchange` are mutually exclusive. Each CSV row uses the timer count just before a CPU edge. The [timer regression](../../tests/firmware/check_console_events.py) compares observed and ordinary runs.
 
+Put `--dialog FILE` before `--events` to include UART receive traffic after loader handoff. Compare the bytes sent by the host with FIFO arrivals, reads and the count delivered to the application. Unread bytes can leave the output transcript unchanged.
+
 | Event | Meaning |
 |---|---|
 | `issue`, `retire` | Decode hands a watched PC to execute, or writeback retires it. A speculative issue can be discarded. |
@@ -57,6 +59,7 @@ To [trace CPU events](../../sim/arty_game/console_events.h), insert `--events ev
 | `trap` | First sample after entry. PC and value are the saved PC and cause. |
 | `read` | The timer accepts a legal read inside a handler. Value is the byte address. The timer regression checks the count against the word the guest read. |
 | `resume` | First retirement outside the handler after trap return. |
+| `rx_push`, `rx_pop` | A frame enters the FIFO or a DATA read consumes its oldest byte. Value holds the byte. PC is zero. |
 
 ## Doom
 

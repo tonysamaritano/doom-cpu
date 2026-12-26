@@ -472,6 +472,8 @@ class Board
                 send(byte);
         }
         UartStopLine stop(marker);
+        if (events && !dialog.done())
+            events->start_dialog();
         outgoing = dialog.initial();
         for (;;)
         {
@@ -1016,10 +1018,11 @@ int main(int argc, char **argv)
         RESET_PC == 0 && argc >= 2 && std::string_view(argv[1]) == "--console";
     std::string_view prompt, burst;
     const bool scripted =
-        console && argc == 9 && std::string_view(argv[3]) == "--dialog";
+        console && argc >= 9 && std::string_view(argv[3]) == "--dialog";
+    const int event_arg = scripted ? 5 : 3;
     const bool trace_console = console && ConsoleEvents::available &&
-                               argc == 10 &&
-                               std::string_view(argv[3]) == "--events";
+                               argc == event_arg + 7 &&
+                               std::string_view(argv[event_arg]) == "--events";
     if (console)
     {
         if (argc == 10 && std::string_view(argv[3]) == "--exchange")
@@ -1030,8 +1033,8 @@ int main(int argc, char **argv)
         std::string_view count(argv[argc - 1]);
         const auto end = count.data() + count.size();
         const auto parsed = std::from_chars(count.data(), end, limit);
-        if ((argc != 6 && argc != 7 && !trace_console && !scripted &&
-             (prompt.empty() || burst.empty())) ||
+        if ((argc != 6 && argc != 7 && !trace_console &&
+             !(scripted && argc == 9) && (prompt.empty() || burst.empty())) ||
             prompt.find_first_of("\r\n") != std::string_view::npos ||
             std::string_view(argv[argc - 4]) != "--stop-on-line" ||
             !*argv[argc - 3] ||
@@ -1042,11 +1045,11 @@ int main(int argc, char **argv)
         {
             std::fprintf(stderr,
                          "Usage: %s --console [image.bin [--exchange PROMPT "
-                         "BYTES | --dialog FILE%s]] --stop-on-line LINE "
+                         "BYTES | [--dialog FILE]%s]] --stop-on-line LINE "
                          "--cycles N\n",
                          argv[0],
                          ConsoleEvents::available
-                             ? " | --events FILE HEX_PC[,HEX_PC...]"
+                             ? " [--events FILE HEX_PC[,HEX_PC...]]"
                              : "");
             return 1;
         }
@@ -1166,7 +1169,8 @@ int main(int argc, char **argv)
             return 1;
         }
         ConsoleEvents events;
-        if (trace_console && !events.open(argv[4], argv[5]))
+        if (trace_console &&
+            !events.open(argv[event_arg + 1], argv[event_arg + 2]))
         {
             std::fprintf(stderr, "Invalid event path or PC list\n");
             return 1;

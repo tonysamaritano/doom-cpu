@@ -12,7 +12,7 @@ class ConsoleEvents
 {
     std::ofstream out;
     std::vector<uint32_t> watch;
-    bool handler = false, resuming = false;
+    bool handler = false, resuming = false, uart = false;
 
     bool watched(uint32_t pc) const
     {
@@ -54,6 +54,11 @@ class ConsoleEvents
         return bool(out);
     }
 
+    void start_dialog()
+    {
+        uart = true;
+    }
+
     // Only the console models instantiate the timer.
     template <class Model>
     void sample(const Model &soc, uint64_t retired, uint64_t reads,
@@ -70,6 +75,12 @@ class ConsoleEvents
                 << ',' << writes << ',' << draws << '\n';
         };
 
+        // FIFO events have no retirement PC. Sample the old head even on a
+        // simultaneous arrival. An empty DATA read does not consume a byte.
+        if (uart && SOC(console__DOT__pop))
+            record("rx_pop", 0, SOC(console__DOT__rx_byte));
+        if (uart && SOC(console__DOT__push))
+            record("rx_push", 0, SOC(console__DOT__rx_shift));
         // WB retains the next architectural PC even when the stage is empty.
         if (TIMER(count) == TIMER(deadline))
             record("deadline", soc.retire_pc, soc.retire_valid);
