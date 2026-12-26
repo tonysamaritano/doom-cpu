@@ -28,6 +28,7 @@ struct Options
     bool observe_lcd = false, window = false;
     unsigned frame_rate = 0;
     std::optional<std::string_view> marker;
+    std::string_view prompt, burst;
     uint64_t limit = 200000000;
 };
 
@@ -56,6 +57,13 @@ bool parse(int argc, char **argv, Options &options)
             options.profile = rd::find_profile(arg);
         else if (flag == "--stop-on-line" && !arg.empty())
             options.marker = arg;
+        else if (flag == "--exchange" && options.prompt.empty() &&
+                 !arg.empty() && arg.find_first_of("\r\n") == arg.npos &&
+                 i < argc - 1 && *argv[i])
+        {
+            options.prompt = arg;
+            options.burst = argv[i++];
+        }
         else if (flag == "--frame-out")
         {
             options.output = arg.data();
@@ -105,6 +113,8 @@ bool parse(int argc, char **argv, Options &options)
             return false;
     }
     if (!options.profile || i != argc - 1 ||
+        (!options.prompt.empty() &&
+         (!options.profile->uart_rx_depth || !options.marker)) ||
         (options.frame_rate && !options.window) ||
         (options.observe_lcd && !options.profile->spi.size))
         return false;
@@ -205,6 +215,7 @@ int main(int argc, char **argv)
     {
         std::fprintf(stderr,
                      "Usage: rd32-interpreter --profile NAME [--max-steps N] "
+                     "[--exchange PROMPT BYTES] "
                      "[--stop-on-line TEXT] [--spi-lcd] [--frame-out LCD.ppm] "
                      "[--frames-out DIR] [--watch HEXADDR:BYTES] "
                      "[--snapshot STATE.bin] "
@@ -226,10 +237,26 @@ int main(int argc, char **argv)
         lcd.emplace();
     rd::Bus bus(*options.profile, std::move(image), lcd ? &*lcd : nullptr);
     rd::Cpu cpu(options.profile->rom.base);
-    bool stopped = false;
+    bool stopped = false, waiting = !options.prompt.empty();
     UartStopLine stop_line(options.marker);
     bus.uart_output = [&](uint8_t ch)
     {
+        if (waiting)
+        {
+            if (!options.prompt.empty() &&
+                ch == uint8_t(options.prompt.front()))
+                options.prompt.remove_prefix(1);
+            else if (options.prompt.empty() && ch == '\n')
+            {
+                bus.schedule_uart(options.burst);
+                waiting = false;
+            }
+            else
+                throw std::runtime_error("Unexpected UART prompt");
+            return;
+        }
+        if (bus.receiving_uart())
+            throw std::runtime_error("Guest replied during UART burst");
         if (std::putchar(ch) == EOF)
             throw std::runtime_error("UART output failed");
         stopped |= stop_line.consume(ch);

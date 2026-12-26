@@ -139,6 +139,9 @@ foreach(name IN LISTS names)
     list(APPEND supported_profiles "${name}")
     # Profile places the serial divisors before its optional windows.
     list(INSERT windows 6 "${baud}" "${half}")
+    if(name STREQUAL console)
+        list(APPEND windows "${CACHED_CONSOLE_RX_DEPTH}")
+    endif()
     list(JOIN windows "," fields)
     string(
         APPEND entries
@@ -146,17 +149,15 @@ foreach(name IN LISTS names)
     )
 endforeach()
 configure_file(profiles.h.in profiles.h @ONLY)
+get_property(registers GLOBAL PROPERTY "DOOM_CPU_SOC.${console}.C_HEADER")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/console_regs.h" CONTENT "@registers@" @ONLY)
 
 add_library(rd32-machine STATIC cpu.cpp bus.cpp instruction.cpp texel_v1.cpp)
-get_property(timer_dirs GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.irq_timer.INCLUDE_DIRS)
 target_compile_features(rd32-machine PUBLIC cxx_std_20)
 target_include_directories(
     rd32-machine
     PUBLIC . "${CMAKE_CURRENT_BINARY_DIR}"
-    PRIVATE
-        "${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}"
-        "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
-        ${timer_dirs}
+    PRIVATE "${DOOM_CPU_TEXEL_PIPELINE_REG_DIR}" "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
 )
 target_link_libraries(rd32-machine PRIVATE rd32-sim-io)
 target_compile_options(rd32-machine PRIVATE "$<$<CONFIG:>:-O3>")

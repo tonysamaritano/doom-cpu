@@ -3,9 +3,11 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -31,6 +33,7 @@ struct Profile
     // Optional CPU-only RAM. DMA and texel engines still use ram exclusively.
     Window data{}, scratch{};
     Window timer{};
+    uint32_t uart_rx_depth = 0;
 };
 
 class Bus
@@ -86,25 +89,44 @@ class Bus
     }
     void tick()
     {
-        if (spi_end || uart_end || status == Busy || profile.timer.size)
-            advance_devices(now + 1);
+        begin_cpu_step();
+        end_cpu_step();
+    }
+    bool free_running() const
+    {
+        return profile.timer.size || profile.uart_rx_depth;
     }
     void begin_cpu_step()
+    {
+        begin_cpu_step(free_running());
+    }
+    void begin_cpu_step(bool clocked)
     {
         // The CPU's DMA register write and the device's final byte can share
         // this tick. Busy at its start causes the DMA to ignore the write.
         const bool dma_was_busy = status == Busy;
-        tick();
+        if (clocked)
+            defer_rx = true;
+        if (clocked || spi_end || uart_end || status == Busy)
+            advance_devices(now + 1);
         dma_completed_on_cpu_tick = dma_was_busy && status == Done;
     }
-    void end_cpu_step()
+    void end_cpu_step(bool clocked = true)
     {
+        // RX samples on the same edge as the CPU's access. A pop frees
+        // room before an arrival and a new error wins over a clear.
+        if (clocked)
+        {
+            defer_rx = false;
+            if (now == rx_next && receiving_uart())
+                receive_uart();
+        }
         dma_completed_on_cpu_tick = false;
     }
     bool interrupt_pending() const
     {
         return status == Done || status == Error ||
-               (timer_due && (irq_enable & 1));
+               (irq_enable && (irq_sources() & irq_enable));
     }
     uint64_t skip_poll(uint32_t address, uint32_t expected, uint64_t budget);
     bool yield_requested = false;
@@ -123,6 +145,14 @@ class Bus
     const Profile profile;
     // Already-received UART bytes. The host owns storage until consumed.
     std::span<const uint8_t> uart_input;
+    // Timed 8N1 frames. Zero delay selects one full character. A bad
+    // stop bit discards each affected frame and latches a framing error.
+    void schedule_uart(std::string_view bytes, uint64_t first_delay = 0,
+                       bool bad_stop = false);
+    bool receiving_uart() const
+    {
+        return rx_next != UINT64_MAX;
+    }
     // TX bytes become visible after the character has finished shifting.
     std::function<void(uint8_t)> uart_output;
 
@@ -180,6 +210,9 @@ class Bus
     void start_dma(uint8_t command);
     void send_spi(uint8_t byte);
     void send_uart(uint8_t byte);
+    void receive_uart();
+    uint32_t uart_status() const;
+    uint32_t irq_sources() const;
     std::vector<uint32_t> rom;
     std::vector<Instruction> code;
     std::vector<uint8_t> ram, data_ram, scratch_ram;
@@ -218,6 +251,12 @@ class Bus
     bool wall_started = false;
     uint32_t wall_geometry = 0, wall_scale = 0;
     bool texel_error = false;
+    uint64_t rx_next = UINT64_MAX;
+    std::string rx_stream;
+    size_t rx_offset = 0;
+    bool rx_bad_stop = false, defer_rx = false;
+    std::deque<uint8_t> rx_queue;
+    uint32_t rx_errors = 0;
 };
 
 struct Cpu
@@ -241,7 +280,8 @@ struct Cpu
     bool active = false, halted = false;
 
   private:
-    const Instruction *execute_step(Bus &bus);
+    template <bool Clocked> uint64_t run_steps(Bus &bus, uint64_t budget);
+    const Instruction *execute_step(Bus &bus, bool clocked);
     void execute(Bus &bus, const Instruction &ins);
     void trap(uint32_t cause, uint32_t value);
     bool take_interrupt(const Bus &bus);

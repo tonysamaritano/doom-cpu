@@ -225,32 +225,41 @@ bool Cpu::take_interrupt(const Bus &bus)
     pc = next;
 }
 
-[[gnu::always_inline]] inline const Instruction *Cpu::execute_step(Bus &bus)
+[[gnu::always_inline]] inline const Instruction *Cpu::execute_step(Bus &bus,
+                                                                   bool clocked)
 {
-    bus.begin_cpu_step();
+    bus.begin_cpu_step(clocked);
     const Instruction *ins = nullptr;
     if (!take_interrupt(bus))
     {
         ins = &bus.instruction(pc);
         execute(bus, *ins);
     }
-    bus.end_cpu_step();
+    bus.end_cpu_step(clocked);
     return ins;
 }
 
 void Cpu::step(Bus &bus)
 {
     if (!halted)
-        execute_step(bus);
+        execute_step(bus, bus.free_running());
 }
 
 uint64_t Cpu::run(Bus &bus, uint64_t budget)
+{
+    // The profile is immutable. Keep free-running device checks out of
+    // the inner loop on machines that only advance active transfers.
+    return bus.free_running() ? run_steps<true>(bus, budget)
+                              : run_steps<false>(bus, budget);
+}
+
+template <bool Clocked> uint64_t Cpu::run_steps(Bus &bus, uint64_t budget)
 {
     bus.yield_requested = false;
     uint64_t steps = 0;
     while (steps < budget && !halted && !bus.yield_requested)
     {
-        const auto *executed = execute_step(bus);
+        const auto *executed = execute_step(bus, Clocked);
         ++steps;
         if (!executed)
             continue;

@@ -29,9 +29,9 @@ cmake --build --preset default --target rd32-interpreter arty-console-sim arty-c
 ctest --preset default -R '^arty_console(_lcd|_functional)?\.(timer|switch|uart)$' --no-tests=error
 ```
 
-The interpreter starts `--profile rd32imd-console` at the application entry point. It models the code and data windows, scratch, TP1 graphics memory, polled UART and timer. COUNT advances once per CPU step plus blocking serial waits. Use the RTL models for the boot loader, UART interrupts, caches, performance counters, LCD and cycle measurements.
+The interpreter starts `--profile rd32imd-console` at the application entry point. It models the code and data windows, scratch, TP1 graphics memory, UART interrupts and timer. COUNT advances once per CPU step plus blocking serial waits. Receive bytes arrive ten bit periods apart. Use the RTL models for the boot loader, serial pins, caches, performance counters, LCD and cycle measurements.
 
-The RTL [UART guest](../../tests/firmware/arty_console_uart.S) checks TX ready, an interrupt return immediately after a read, overrun and recovery. For a half-duplex test, insert `--exchange PROMPT BYTES` after the image. The runner expects that exact first line from the guest, sends the text bytes back to back without a newline, then listens for the success line. The guest must wait until the burst ends before replying.
+All three models run the [UART guest](../../tests/firmware/arty_console_uart.S). It checks TX ready, an interrupt return immediately after a read, overrun and recovery. For a half-duplex test, insert `--exchange PROMPT BYTES` before `--stop-on-line`. The runner expects that exact first line from the guest, sends the text bytes back to back without a newline, then listens for the success line. The guest must wait until the burst ends before replying.
 
 To run another DDR guest, link it for `rd32imd-console` or `rd32imd-console-lcd` and substitute its binary and success line below.
 

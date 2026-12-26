@@ -23,6 +23,32 @@ endfunction()
 string(ASCII 15 jump_to_self)
 file(WRITE "${rom}" "${jump_to_self}")
 expect_failure(
+    1
+    "Usage"
+    --profile
+    rd32i-base
+    --exchange
+    RX
+    abc
+    --stop-on-line
+    OK
+)
+expect_failure(1 "Usage" --profile rd32imd-console --exchange RX)
+expect_failure(
+    1
+    "Usage"
+    --profile
+    rd32imd-console
+    --exchange
+    RX
+    abc
+    --exchange
+    TX
+    xyz
+    --stop-on-line
+    OK
+)
+expect_failure(
     2
     "UART marker timed out"
     --profile

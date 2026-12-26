@@ -1,4 +1,4 @@
-#include "irq_timer_regs.h"
+#include "console_regs.h"
 #include "machine.h"
 #include "spi_lcd.h"
 #include "texel_pipeline_regs.h"
@@ -42,7 +42,7 @@ std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
         case IRQ_TIMER_COUNT_HI:
             return uint32_t(now >> 32);
         case IRQ_TIMER_PENDING:
-            return timer_due;
+            return irq_sources();
         case IRQ_TIMER_ENABLE:
             return irq_enable;
         default:
@@ -77,7 +77,13 @@ std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
         access_serial(SerialAccess::Register);
         const uint32_t offset = address & uart_offset_mask;
         if (offset == 4)
-            return (queued_uart < 0 ? 1u : 0u) | (uart_input.empty() ? 0u : 2u);
+            return uart_status();
+        if (offset == 0 && !rx_queue.empty())
+        {
+            const auto byte = rx_queue.front();
+            rx_queue.pop_front();
+            return byte;
+        }
         if (offset == 0 && !uart_input.empty())
         {
             const uint8_t byte = uart_input.front();
@@ -100,16 +106,69 @@ std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
     return std::nullopt;
 }
 
+uint32_t Bus::uart_status() const
+{
+    const bool available = !rx_queue.empty() || !uart_input.empty();
+    return (queued_uart < 0 ? 1u : 0u) | (available ? 2u : 0u) | rx_errors;
+}
+
+uint32_t Bus::irq_sources() const
+{
+    uint32_t sources = timer_due ? IRQ_TIMER : 0;
+    if (profile.uart_rx_depth)
+    {
+        const uint32_t flags = uart_status();
+        if (flags & 1)
+            sources |= IRQ_UART_TX;
+        if (flags & 2)
+            sources |= IRQ_UART_RX;
+        if (flags & 12)
+            sources |= IRQ_UART_ERROR;
+    }
+    return sources;
+}
+
+void Bus::schedule_uart(std::string_view bytes, uint64_t first_delay,
+                        bool bad_stop)
+{
+    const uint64_t period = uint64_t{10} * profile.clocks_per_bit;
+    if (!first_delay)
+        first_delay = period;
+    if (!profile.uart.size || !profile.uart_rx_depth || !period ||
+        receiving_uart() || bytes.empty() || first_delay >= UINT64_MAX - now ||
+        bytes.size() - 1 > (UINT64_MAX - 1 - now - first_delay) / period)
+        throw std::invalid_argument("Invalid or overlapping UART burst");
+    rx_stream = bytes;
+    rx_offset = 0;
+    rx_bad_stop = bad_stop;
+    rx_next = now + first_delay;
+}
+
+void Bus::receive_uart()
+{
+    if (rx_bad_stop)
+        rx_errors |= 8;
+    else if (rx_queue.size() == profile.uart_rx_depth)
+        rx_errors |= 4;
+    else
+        rx_queue.push_back(static_cast<uint8_t>(rx_stream[rx_offset]));
+    if (++rx_offset == rx_stream.size())
+        rx_next = UINT64_MAX;
+    else
+        rx_next += uint64_t{10} * profile.clocks_per_bit;
+}
+
 void Bus::advance_serial(uint64_t time)
 {
     // The registered comparator samples COUNT before the last tick, even
     // when a blocking serial access advances several ticks in one step.
     if (profile.timer.size && time != now)
         timer_due = time - 1 >= deadline && deadline != UINT64_MAX;
-    now = time;
-    while ((spi_end && spi_end <= now) || (uart_end && uart_end <= now))
+    // Complete intervening frames in timestamp order, including during a
+    // stalled store. Only an active CPU step defers the final RX edge.
+    while ((spi_end && spi_end <= time) || (uart_end && uart_end <= time))
     {
-        if (spi_end && spi_end <= now && (!uart_end || spi_end <= uart_end))
+        if (spi_end && spi_end <= time && (!uart_end || spi_end <= uart_end))
         {
             if (lcd && (spi_control & 1))
             {
@@ -120,6 +179,9 @@ void Bus::advance_serial(uint64_t time)
             spi_end = 0;
             continue;
         }
+        now = uart_end;
+        while (rx_next < now)
+            receive_uart();
         if (uart_output)
             uart_output(uart_byte);
         if (queued_uart < 0)
@@ -131,6 +193,9 @@ void Bus::advance_serial(uint64_t time)
             queued_uart = -1;
         }
     }
+    now = time;
+    while (rx_next < now || (!defer_rx && rx_next == now && receiving_uart()))
+        receive_uart();
 }
 
 void Bus::send_uart(uint8_t byte)
@@ -218,13 +283,21 @@ uint64_t Bus::skip_poll(uint32_t address, uint32_t expected, uint64_t budget)
     if (!profile.dma.contains(address) || (address & dma_offset_mask) != 12 ||
         expected != Busy || !can_skip_poll())
         return 0;
+    // A byte may have completed on the branch that led here. Its level
+    // already matters, even if the next arrival is many ticks away.
+    if (interrupt_pending())
+        return 0;
     const uint64_t first = std::max(dma_buffered ? uint64_t{1} : uint64_t{2},
                                     spi_end ? spi_end - now : 0);
     const uint64_t period = uint64_t{16} * profile.half_period;
     // The step after COUNT reaches the deadline can enter the handler
     // instead of executing either half of the polling loop.
-    if ((irq_enable & 1) && deadline != UINT64_MAX)
+    if ((irq_enable & IRQ_TIMER) && deadline != UINT64_MAX)
         budget = std::min(budget, deadline > now ? deadline - now : 0);
+    // Stop at a receive edge that may raise RX or an error. TX already
+    // prevents batching until both the shifter and holding register drain.
+    if ((irq_enable & (IRQ_UART_RX | IRQ_UART_ERROR)) && receiving_uart())
+        budget = std::min(budget, rx_next - now);
     const uint64_t ticks =
         std::min(budget, first + (count - 2) * period) & ~uint64_t{1};
     advance_devices(now + ticks);
@@ -381,7 +454,8 @@ bool Bus::store_device(uint32_t address, unsigned width, uint32_t value)
             timer_due = false;
             break;
         case IRQ_TIMER_ENABLE:
-            irq_enable = value & 15;
+            irq_enable = value & (IRQ_TIMER | IRQ_UART_RX | IRQ_UART_TX |
+                                  IRQ_UART_ERROR);
             break;
         default:
             return false;
@@ -395,6 +469,8 @@ bool Bus::store_device(uint32_t address, unsigned width, uint32_t value)
                            : SerialAccess::Register);
         if (data)
             send_uart(static_cast<uint8_t>(value));
+        else if ((address & uart_offset_mask) == 4)
+            rx_errors &= ~(value & 12u);
     }
     else if (profile.spi.contains(address))
     {
