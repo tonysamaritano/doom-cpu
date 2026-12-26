@@ -44,6 +44,7 @@ if(NOT CASE)
     get_property(console_lcd GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console-lcd.INSTANCES)
     get_property(header GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console.C_HEADER)
     doom_cpu_resolve_design(arty_game_soc console irq)
+    doom_cpu_resolve_design(arty_game_soc console-shallow-lcd shallow)
     if(
         NOT irq_timer IN_LIST console
         OR NOT CACHED_CONSOLE IN_LIST irq_DEFINES
@@ -52,6 +53,10 @@ if(NOT CASE)
         OR NOT irq_timer IN_LIST console_lcd
         OR NOT header MATCHES "#define IRQ_TIMER_BASE \\(1073742016\\)"
         OR NOT header MATCHES "#define IRQ_TIMER \\(1\\)"
+        OR NOT header MATCHES "#define IRQ_TIMER_HZ \\(65000000\\)"
+        OR NOT header MATCHES "#define IRQ_UART_RX_DEPTH \\(64\\)"
+        OR NOT "UART0_RX_DEPTH=32" IN_LIST shallow_PARAMETERS
+        OR NOT "ENABLE_LCD=1" IN_LIST shallow_PARAMETERS
         OR NOT header MATCHES "#define IRQ_UART_RX \\(2\\)"
         OR NOT header MATCHES "#define IRQ_UART_TX \\(4\\)"
         OR NOT header MATCHES "#define IRQ_UART_ERROR \\(8\\)"

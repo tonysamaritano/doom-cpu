@@ -163,6 +163,14 @@ doom_cpu_add_firmware_image(
     SOURCES arty_console_uart.S
     ASM_INCLUDES report_ok.inc
 )
+doom_cpu_add_firmware_image(
+    arty-console-load
+    PROFILE rd32imd-console-lcd
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES arty_console_load.S
+    ASM_INCLUDES report_ok.inc
+)
 
 function(add_arty_memory_test name)
     doom_cpu_add_firmware_image(

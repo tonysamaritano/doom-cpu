@@ -37,7 +37,10 @@ block()
     set_property(
         GLOBAL
         APPEND
-        PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_UART_RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH}"
+        PROPERTY
+            DOOM_CPU_MMIO.irq_timer.SYMBOLS
+                "IRQ_UART_RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH}"
+                "IRQ_TIMER_HZ=${CACHED_CPU_HZ}"
     )
     foreach(source IN LISTS sources)
         list(FIND sources "${source}" bit)

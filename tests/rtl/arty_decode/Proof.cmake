@@ -29,7 +29,11 @@ endmodule
     get_property(sram GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.sram.SOURCES)
     set(checks "")
     set(inputs "")
-    foreach(config IN ITEMS game lcd console console-lcd)
+    foreach(
+        config
+        IN
+        ITEMS game lcd console console-lcd console-shallow-lcd
+    )
         doom_cpu_resolve_design(arty_game_soc ${config} model)
         set(cells ${model_SOURCES})
         list(

@@ -335,7 +335,7 @@ class Board
         return word;
     }
 
-    void expect(std::string_view text, unsigned timeout = 2'000'000)
+    void expect(std::string_view text, uint64_t timeout = 2'000'000)
     {
         for (unsigned char expected : text)
         {
@@ -436,7 +436,9 @@ class Board
         // guest waits until the last byte before replying.
         if (!burst.empty())
         {
-            expect(prompt);
+            // A console may initialize the panel before accepting input.
+            // Only the first prompt byte gets the remaining cycle budget.
+            expect(prompt, cycle_limit - cycles);
             expect("\n");
             for (unsigned char byte : burst)
                 send(byte);

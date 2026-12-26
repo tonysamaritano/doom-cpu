@@ -72,13 +72,35 @@ block()
     math(EXPR repeats "${CACHED_CONSOLE_RX_DEPTH} / 8")
     string(REPEAT "01234567" ${repeats} payload)
     add_console_guest(uart 1000000 3000000 --exchange RX "@${payload}!#")
+    get_target_property(load_guest arty-console-load DOOM_CPU_FIRMWARE_ROM)
+    foreach(workload IN ITEMS idle shallow busy)
+        set(config console-lcd)
+        if(workload STREQUAL "shallow")
+            set(config console-shallow-lcd)
+        endif()
+        add_test(
+            NAME arty_console_lcd.load.${workload}
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_console_load.py"
+                "${sim_dir}/arty-${config}-sim/app/arty_game_sim" "${load_guest}"
+                ${CACHED_CONSOLE_RX_DEPTH} ${workload}
+            WORKING_DIRECTORY "${rom_dir}"
+        )
+        set_tests_properties(
+            arty_console_lcd.load.${workload}
+            PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 300
+        )
+    endforeach()
     set(console_inputs
         rd32-interpreter
         arty-console-sim
         arty-console-lcd-sim
+        arty-console-shallow-lcd-sim
         arty-console-timer
         arty-console-switch
         arty-console-uart
+        arty-console-load
     )
     add_dependencies(rtl-firmware-test-inputs ${console_inputs})
     set(lcd_sim "${sim_dir}/arty-lcd-game-sim/app/arty_game_sim")

@@ -36,7 +36,6 @@ doom_cpu_add_rtl_block(NAME arty_cached_system DEPENDS arty_game_soc arty_perf)
 doom_cpu_add_design(NAME arty_game_soc ROOT arty_cached_system TOP arty_game_soc HDL verilog-2005)
 set_property(GLOBAL PROPERTY DOOM_CPU_DESIGN.arty_game_soc.LAYOUT "${layout}")
 include("${CMAKE_CURRENT_LIST_DIR}/CachedTiming.cmake")
-math(EXPR cpu_hz "${CACHED_CPU_MHZ} * 1000000")
 function(_doom_cpu_game_model config reset_pc)
     doom_cpu_add_soc_hardware(
         arty-${config}
@@ -44,7 +43,7 @@ function(_doom_cpu_game_model config reset_pc)
         CONFIG ${config}
         ROM_PROFILE rd32imd-arty-boot
         CORE ${ARTY_GAME_CPU}
-        PARAMETERS CLOCK_HZ=${cpu_hz} RESET_PC=${reset_pc} ${ARGN}
+        PARAMETERS CLOCK_HZ=${CACHED_CPU_HZ} RESET_PC=${reset_pc} ${ARGN}
     )
 endfunction()
 _doom_cpu_game_model(boot 0)
@@ -86,14 +85,8 @@ _doom_cpu_game_application(rd32imd-demo1 arty-game scratch)
 _doom_cpu_game_application(rd32imd-demo1-tp1 arty-game scratch tp1)
 _doom_cpu_game_application(rd32imd-demo1-lcd arty-lcd scratch tp1 lcd)
 
-# Both console variants start in the same UART loader.
-function(_doom_cpu_console_model config)
-    set(options "")
-    set(devices "")
-    if(config STREQUAL "console-lcd")
-        set(options ENABLE_LCD=1)
-        set(devices lcd)
-    endif()
+# All console models start in the same UART loader.
+function(_doom_cpu_console_hardware config depth)
     doom_cpu_add_soc_hardware(
         arty-${config}
         DESIGN arty_game_soc
@@ -101,12 +94,15 @@ function(_doom_cpu_console_model config)
         MAP_VARIANT console
         ROM_PROFILE rd32imd-arty-boot
         CORE ${ARTY_GAME_CPU}
-        PARAMETERS
-            CLOCK_HZ=${cpu_hz}
-            RESET_PC=0
-            UART0_RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH}
-            ${options}
+        PARAMETERS CLOCK_HZ=${CACHED_CPU_HZ} RESET_PC=0 UART0_RX_DEPTH=${depth} ${ARGN}
     )
+endfunction()
+_doom_cpu_console_hardware(console ${CACHED_CONSOLE_RX_DEPTH})
+_doom_cpu_console_hardware(console-lcd ${CACHED_CONSOLE_RX_DEPTH} ENABLE_LCD=1)
+# Negative control only. Run the same LCD guest with half the receive capacity.
+math(EXPR shallow_depth "${CACHED_CONSOLE_RX_DEPTH} / 2")
+_doom_cpu_console_hardware(console-shallow-lcd ${shallow_depth} ENABLE_LCD=1)
+function(_doom_cpu_console_view config)
     doom_cpu_add_soc_view(
         rd32imd-${config}
         HARDWARE arty-${config}
@@ -115,13 +111,13 @@ function(_doom_cpu_console_model config)
         DATA_REGION game_data
         STACK_REGION scratch
         MEMORIES game_code game_data graphics scratch
-        PERIPHERALS uart0 perf tp1 irq_timer ${devices}
+        PERIPHERALS uart0 perf tp1 irq_timer ${ARGN}
     )
 endfunction()
-_doom_cpu_console_model(console)
-_doom_cpu_console_model(console-lcd)
+_doom_cpu_console_view(console)
+_doom_cpu_console_view(console-lcd lcd)
 # The functional runner enters the headless application after boot.
 get_property(rate GLOBAL PROPERTY DOOM_CPU_SOC.arty-console.UART0_BAUD)
-math(EXPR clocks_per_bit "(${cpu_hz} + ${rate} / 2) / ${rate}")
+math(EXPR clocks_per_bit "(${CACHED_CPU_HZ} + ${rate} / 2) / ${rate}")
 set_property(GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console.UART0_CLKS_PER_BIT "${clocks_per_bit}")
 set_property(GLOBAL PROPERTY DOOM_CPU_INTERPRETER_CONSOLE rd32imd-console)

@@ -46,6 +46,8 @@ The [decode proof](../../tests/rtl/arty_decode/decode_properties.svh) checks eve
 
 The `console` and `console-lcd` RTL models add a ninth decoder slot and a [64-byte receive queue](../../cmake/designs/CachedTiming.cmake). Interrupt bits 0 through 3 are timer due, RX available, TX ready and UART error. The UART levels follow [STATUS](../../rtl/peripherals/uart/README.md). A timer acknowledgment leaves enabled UART interrupts active. The game profiles keep eight slots, a one-byte receiver and the CPU interrupt input tied low.
 
+Console software gets the timer frequency and receive depth from `IRQ_TIMER_HZ` and `IRQ_UART_RX_DEPTH` in the generated map. With continuous 8N1 traffic, a FIFO of depth D fills on byte D and overflows on byte D + 1 if nothing drains it. The [load regression](../guides/simulate.md#cached-console) reserves one character of margin. A single display owner must check LCD idle before reading PRESENT. The snapshot still delays interrupts, so include that delay in the receive budget.
+
 Only ROM and DDR supply instructions. Other fetches return an illegal zero word. Unmapped data accesses fault. The LSU checks alignment. Only legal scratch, graphics SRAM and DDR data requests carry the [no-fault guarantee](memory.md#data-reads-and-writes). That guarantee lets the CPU issue younger work and requires the decoder to keep all potentially faulting devices outside these ranges.
 
 ## From power-on to the first pixel
