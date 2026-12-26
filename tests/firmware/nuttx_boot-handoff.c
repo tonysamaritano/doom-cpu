@@ -3,24 +3,17 @@
 #include <semaphore.h>
 
 #include "nuttx_test.h"
+#include "nuttx_timing.h"
 
 enum
 {
     PRIME = 4,
     SAMPLES = 32,
-    TOTAL = PRIME + 4 * SAMPLES,
-    LINE_BYTES = 64,
-    LINES = 512
+    TOTAL = PRIME + 4 * SAMPLES
 };
 
 static sem_t gate;
 static volatile unsigned returned;
-static _Alignas(LINE_BYTES) volatile uint32_t
-    displacement[LINES][LINE_BYTES / sizeof(uint32_t)];
-extern void displace_instructions(void);
-
-// The observer watches these retirements without any timing calls in the guest.
-#define MARK(n) __asm__(".globl " #n "\n" #n ":\n addi r0,r0,0" ::: "memory")
 
 static int waiter(int argc, char **argv)
 {
@@ -61,8 +54,7 @@ void test_handoff(void)
                 break;
             }
             if (phase & 1)
-                for (unsigned i = 0; i < LINES; ++i)
-                    (void)displacement[i][0];
+                displace_data();
             if (phase & 2)
                 displace_instructions();
         }

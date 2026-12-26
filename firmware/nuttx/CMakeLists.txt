@@ -205,7 +205,7 @@ function(
     cycles
     marker
 )
-    cmake_parse_arguments(PARSE_ARGV 5 test "" "APPLICATION;ASM" "")
+    cmake_parse_arguments(PARSE_ARGV 5 test "" "APPLICATION" "ASM")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
     file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
@@ -213,6 +213,7 @@ function(
     set(objects "${PROJECT_BINARY_DIR}/targets/nuttx-${source}/test.o")
     set(inputs nuttx-${source}-object)
     if(test_APPLICATION)
+        file(CONFIGURE OUTPUT "${output}/soc.h" CONTENT "@soc_header@" @ONLY)
         nuttx_kernel_object("${test_APPLICATION}" "")
         list(APPEND objects "${PROJECT_BINARY_DIR}/targets/nuttx-${test_APPLICATION}/test.o")
         list(APPEND inputs nuttx-${test_APPLICATION}-object)
@@ -220,13 +221,15 @@ function(
     if(test_ASM)
         get_property(asm_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.ASM")
         file(CONFIGURE OUTPUT "${output}/soc.inc" CONTENT "@asm_symbols@" @ONLY)
-        doom_cpu_assemble_object(
-            helper
-            "${PROJECT_SOURCE_DIR}/tests/firmware/${test_ASM}"
-            "${output}"
-            ""
-        )
-        list(APPEND objects "${output}/helper.o")
+        foreach(source_file IN LISTS test_ASM)
+            doom_cpu_assemble_object(
+                "${source_file}"
+                "${PROJECT_SOURCE_DIR}/tests/firmware/${source_file}"
+                "${output}"
+                ""
+            )
+            list(APPEND objects "${output}/${source_file}.o")
+        endforeach()
         list(APPEND inputs llvm-mc)
     endif()
     set(flags "")
@@ -324,9 +327,9 @@ nuttx_boot_test(
     test_preempt
     APPLICATION
     boot-preempt
+    --wrap=irq_attach
     ASM
     nuttx_preempt.S
-    --wrap=irq_attach
     STEPS 20000000
     CYCLES 240000000
 )
@@ -340,4 +343,16 @@ nuttx_boot_test(
     ASM
     nuttx_displace.S
     CYCLES 250000000
+)
+nuttx_boot_test(
+    boot-idle
+    boot_continue
+    test_idle
+    APPLICATION
+    boot-idle
+    ASM
+    nuttx_fixed.S
+    nuttx_displace.S
+    STEPS 34000000
+    CYCLES 270000000
 )

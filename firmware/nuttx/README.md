@@ -16,7 +16,12 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 `check-nuttx-boot-critical` [blocks a waiter inside nested critical sections](../../tests/firmware/nuttx_boot-critical.c). The first timer wakeup waits for the outer interrupt restore. The second arrives while scheduling is locked and switches tasks only after the last unlock. The waiter exits with interrupts masked. Its successor must resume with interrupts enabled.
 
-`check-nuttx-boot-handoff` [wakes a higher-priority waiter](../../tests/firmware/nuttx_boot-handoff.c) with warm caches, then displaces the data cache, the instruction cache and both. The [RTL check](../../tests/firmware/nuttx_timing.py) saves raw events and `handoffs.csv` beside the image. It reports the switch separately from the scheduler and semaphore work. See the [simulation results](../../docs/results/nuttx.md).
+## Scheduler timing
+
+Use the [simulation results](../../docs/results/nuttx.md) for measured costs. The [checker](../../tests/firmware/nuttx_timing.py) saves raw events and sample tables beside each guest image. Only cached RTL supplies clocks.
+
+- `check-nuttx-boot-handoff` [wakes a higher-priority waiter](../../tests/firmware/nuttx_boot-handoff.c) with warm caches, then displaces the data cache, the instruction cache and both. `handoffs.csv` separates the switch from scheduler and semaphore work.
+- `check-nuttx-boot-idle` [runs identical work](../../tests/firmware/nuttx_boot-idle.c) with the periodic timer masked and enabled. The [latency check](../../tests/firmware/nuttx_latency.py) verifies equal foreground instruction counts and writes `ticks.csv` with the deadline, interrupted instruction, handler timing and return for each tick.
 
 ## Component tests
 

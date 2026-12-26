@@ -68,6 +68,7 @@ def check_uart(name, version, output, symbols):
         "boot-preempt": "Preemption verified",
         "boot-critical": "Critical sections verified",
         "boot-handoff": "Handoffs verified",
+        "boot-idle": "Tick cost verified",
     }
     if name in success:
         require(lines[:-2] == [*banner, success[name]], "Unexpected kernel output")
@@ -117,15 +118,15 @@ def check_uart(name, version, output, symbols):
 if __name__ == "__main__":
     name, version, base, size, objdump, image, *command = sys.argv[1:]
     symbols = check_image(objdump, Path(image), int(base, 0), int(size, 0))
-    measure = name == "boot-handoff" and "--console" in command
+    measure = name in ("boot-handoff", "boot-idle") and "--console" in command
     if measure:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import nuttx_timing
 
-        trace = nuttx_timing.observe(command, Path(image), symbols)
+        trace = nuttx_timing.observe(name, command, Path(image), symbols)
     result = subprocess.run(command, stdout=subprocess.PIPE)
     sys.stdout.buffer.write(result.stdout)
     result.check_returncode()
     check_uart(name, version, result.stdout, symbols)
     if measure:
-        nuttx_timing.handoffs(trace, symbols)
+        nuttx_timing.check(name, trace, symbols, objdump, Path(image))

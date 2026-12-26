@@ -5,14 +5,24 @@ from statistics import median
 from types import SimpleNamespace
 
 
-def observe(command, image, symbols):
-    pcs = [pc for name, pc in symbols.items() if name.startswith("bench_")]
-    pcs.extend((symbols["sem_post"], symbols["rd32_switch"], symbols["rd32_switch"] + 4))
+def observe(name, command, image, symbols):
+    pcs = [pc for label, pc in symbols.items() if label.startswith("bench_")]
+    if name == "boot-handoff":
+        pcs.extend((symbols["sem_post"], symbols["rd32_switch"], symbols["rd32_switch"] + 4))
     trace = image.with_suffix(".events.csv")
     trace.write_text("")
     index = command.index("--stop-on-line")
     command[index:index] = ["--events", trace, ",".join(f"{pc:x}" for pc in pcs)]
     return trace
+
+
+def check(name, trace, symbols, objdump, image):
+    if name == "boot-handoff":
+        handoffs(trace, symbols)
+    else:
+        import nuttx_latency
+
+        nuttx_latency.check(name, list(read_events(trace)), symbols, objdump, image)
 
 
 def read_events(trace):
