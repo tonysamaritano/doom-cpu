@@ -16,7 +16,7 @@ _Static_assert(IRQ_TIMER_HZ % TICK_PER_SEC == 0, "fixture needs integer ticks");
 
 /* Observe what the real hook supplies without replacing the filter. */
 static volatile struct button_sample samples[32];
-static volatile unsigned count;
+static volatile unsigned count, depth;
 
 extern void __real_button_stream_sample(struct button_stream *, uint16_t,
                                         uint64_t, uint64_t);
@@ -29,6 +29,7 @@ void __wrap_button_stream_sample(struct button_stream *s, uint16_t raw,
     samples[count] = (struct button_sample){at, raw};
     ++count;
     __real_button_stream_sample(s, raw, at, gap);
+    depth = s->depth;
 }
 
 static void expect_change(unsigned first, uint16_t mask)
@@ -77,6 +78,16 @@ void test_controls(void)
     while (first < count && samples[first].held == 5)
         ++first;
     expect_change(first, 0);
+
+    /* Leave a confirmed change for the epoch flush. Returning the held
+     * state alone would replay this press in the next epoch. */
+    up_puts("Flush\n");
+    CHECK(usleep(4 * USEC_PER_TICK) == 0);
+    CHECK(depth == 1 && samples[count - 1].held == 128);
+    before = timer_ticks();
+    start = rd32_buttons_flush();
+    CHECK(start.held == 128 && before <= start.at && start.at <= timer_ticks());
+    CHECK(rd32_buttons_take(&sample) == BUTTON_EMPTY);
     struct button_stats stats = rd32_buttons_stats();
     CHECK(stats.peak == 1 && !stats.resyncs);
     CHECK(up_irq_save() == 1);

@@ -71,9 +71,9 @@ The [guest](../../tests/firmware/nuttx_boot-idle.c) runs the same work twice aft
 
 ## Button sampling
 
-`check-nuttx-boot-controls` runs the [same pin script](../../tests/firmware/nuttx_controls.pins) on both simulators. The [guest](../../tests/firmware/nuttx_controls.c) starts with bit 8 held, masks interrupts for four scheduler periods and changes to bits 0 and 2. The four catch-up reads spanned 1,083 clocks in the interpreter and 2,677 in cached RTL. Both spans were below the 325,000-count confirmation threshold. The next periodic sample confirmed the pair together. Both releases arrived together too. Peak queue depth was one, with no loss.
+`check-nuttx-boot-controls` runs the [same pin script](../../tests/firmware/nuttx_controls.pins) on both simulators. The [guest](../../tests/firmware/nuttx_controls.c) starts with bit 8 held, masks interrupts for four scheduler periods and changes to bits 0 and 2. The four catch-up reads spanned 1,104 clocks in the interpreter and 2,301 in cached RTL. Both spans were below the 325,000-count confirmation threshold. The next periodic sample confirmed the pair together. Both releases arrived together too. A final press of bit 7 left one change queued. Flushing returned the held bit at the current time and left the queue empty. Neither run lost a change.
 
-The 88,596-byte guest (`911c09191c7e9cc6f38dabadb4857cf92ee9c8b5d0439c9ec37f9b33d15f9c56`) took 10,477,555 interpreter steps from DDR and 126,790,434 cached CPU clocks including ROM upload. These runs measure a test hook that records every sample. Physical switch bounce and sampling gaps during play remain unmeasured.
+The 89,144-byte guest (`a036ed98bea3b72d51fb1307b32cba1264e291e6e67d179a8e2a0a251baf8314`) took 13,727,528 interpreter steps from DDR and 130,758,923 cached CPU clocks including ROM upload. These runs measure a test hook that records each sample and the resulting queue depth. Physical switch bounce and sampling gaps during play remain unmeasured.
 
 ## Tick latency under load
 

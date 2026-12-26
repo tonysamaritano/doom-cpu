@@ -63,7 +63,10 @@ def check_uart(name, version, output, symbols):
     banner = ["AppBringUp", f"NuttX {version}"]
     if name == "boot-controls":
         require("board_timerhook" in symbols, "Missing controls hook")
-        require(lines[:-2] == [*banner, "Pins", "Down", "Buttons verified"], "Wrong input report")
+        require(
+            lines[:-2] == [*banner, "Pins", "Down", "Flush", "Buttons verified"],
+            "Wrong input report",
+        )
         return
     require("board_timerhook" not in symbols, "Unexpected controls hook")
     success = {
