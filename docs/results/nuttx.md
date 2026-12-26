@@ -1,6 +1,6 @@
 # RD32I NuttX scheduling and console in simulation
 
-NuttX 13.1.1 on the cached headless console. All times use simulated CPU clocks. Hardware frequency with interrupts remains unverified.
+NuttX 13.1.1 on the cached headless console. All times use simulated CPU clocks. The shell has had no FPGA route or board run. Operation at 65 MHz with interrupts remains unverified.
 
 The [NuttX port](../../firmware/nuttx/README.md#nuttshell) now builds the kernel and Apps with unsigned `char` so that a received byte cannot equal EOF. This changed code generation and placement. The tables use rebuilt images unless marked otherwise. See this file at `93fe50c` for the signed builds.
 

@@ -32,11 +32,15 @@ These check interactive commands, termination during output and [reset during a 
 
 `check-nuttx-nsh-stack` links a [separate test guest](../../tests/firmware/nuttx_nsh-stack.c) that replaces `uptime` with a stack report. It runs `help -v` directly and in a child shell, then checks both [stack measurements](../../docs/results/nuttx.md#shell-stack-use) against the space available after TLS and arguments.
 
-`check-nuttx-nsh-assert` links a [diagnostic guest](../../tests/firmware/nuttx_nsh-assert.c) in which `sh -c "sleep 1"` deliberately triggers an assertion in the child shell. After the register dump, run `echo $?` for the exit status and `dmesg` for the source location and task name. The log lives in RAM and is lost on reset. The ordinary guest keeps the release's `sleep` command.
+`check-nuttx-nsh-assert` links a [diagnostic guest](../../tests/firmware/nuttx_nsh-assert.c) in which `sh -c "sleep 1"` deliberately triggers an assertion in the child shell. When the parent prompt returns, run `echo $?` for the exit status and `dmesg` for the source location and task name. The ordinary guest keeps the release's `sleep` command.
+
+An assertion in the shell itself loses the prompt. Its saved PC can be inside `_assert`. A bad load or illegal instruction stops the whole system, even in a child. Both require a reset, which clears the RAM log. Save the UART output and the matching ELF first.
+
+For a trap, search for the printed PC followed by `:` in `build/toolchain/llvm/bin/llvm-objdump -dt build/targets/nuttx-nsh/nuttx-nsh.elf | less`. Use the ELF for the guest you ran. Match the enclosing symbol and instruction to the source under `tests/firmware` or the staged tree named in `build/targets/nuttx-arty-a7-100t-boot/source.txt`. For example, the [boot fault](../../tests/firmware/nuttx_boot.c) traps at the load under `bad_load`, also named `task_action` in the symbol table. The ELF lacks line tables, so optimized C can be ambiguous.
 
 The [shell profile](boards/arty-a7-100t/configs/boot/nsh.config) uses the serial console below. Wait for `nsh> ` before typing. Use `help` to list commands, `uname -srm` to check the release and `dmesg` to read the RAM log. The terminal echoes input. Readline handles erase and backspace. The [line adapter](apps/console_line.c) rejects the entire command if it cannot fit with its newline and terminator. It builds under the release's `apps/external` hook and links only into the shell.
 
-Run `sleep 30 &` to start a background task. If the shell prints `sh [2:100]`, the PID is 2 and the priority is 100. Use that PID in `kill -0 2` to check the task, then `kill 2` to stop it. Use `echo $?` immediately after a command to see its status. Each command accepts seven words including its name. End a background command with `&`. Separate commands on one line with `;`.
+Run `sleep 30 &` to start a background task. If the shell prints `sh [2:100]`, the PID is 2 and the priority is 100. Use that PID in `kill -0 2` to check the task, then `kill 2` to stop it. Use `echo $?` immediately after a command to see its status. Each command accepts seven words including its name. End a background command with `&`. When you separate commands with `;`, a failed command skips the rest of that line.
 
 **Keep the printed PID.** A foreground command can replace `$!` with the shell's own PID. Then `kill $!` has the same effect as `kill 1`. You lose the prompt until reset. Prefer normal completion when possible. A killed task can [leave heap allocated](../../docs/results/nuttx.md#nuttshell).
 
