@@ -34,6 +34,7 @@ struct Profile
     Window data{}, scratch{};
     Window timer{};
     uint32_t uart_rx_depth = 0;
+    uint32_t uart_rx_trigger = 1;
 };
 
 class Bus
@@ -211,6 +212,7 @@ class Bus
     void send_spi(uint8_t byte);
     void send_uart(uint8_t byte);
     void receive_uart();
+    uint64_t rx_irq_delay() const;
     uint32_t uart_status() const;
     uint32_t irq_sources() const;
     std::vector<uint32_t> rom;
@@ -251,7 +253,7 @@ class Bus
     bool wall_started = false;
     uint32_t wall_geometry = 0, wall_scale = 0;
     bool texel_error = false;
-    uint64_t rx_next = UINT64_MAX;
+    uint64_t rx_next = UINT64_MAX, rx_last = 0;
     std::string rx_stream;
     size_t rx_offset = 0;
     bool rx_bad_stop = false, defer_rx = false;

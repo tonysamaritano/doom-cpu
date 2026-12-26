@@ -1014,6 +1014,69 @@ void uart_arrivals(rd::Window timer)
           "RX stalled during blocking serial access");
 }
 
+void uart_batches(rd::Window timer)
+{
+    rd::Profile p{};
+    p.timer = timer;
+    p.uart = {0x100, 8};
+    p.clocks_per_bit = 4;
+    p.uart_rx_depth = 4;
+    p.uart_rx_trigger = 3;
+    p.spi = {0x200, 16};
+    p.half_period = 6;
+    rd::Bus bus(p, {});
+    const auto data = p.uart.base, status = data + 4;
+    bus.store(timer.base + 20, 4, 2);
+    auto quiet = [&](unsigned ticks)
+    {
+        while (ticks--)
+        {
+            bus.tick();
+            check(!bus.interrupt_pending(), "early RX batch");
+        }
+    };
+
+    bus.schedule_uart("ABC", 1);
+    quiet(1);
+    check(bus.load(status, 1) == 3, "batching hid raw RX status");
+    quiet(79);
+    bus.tick();
+    check(bus.interrupt_pending() && bus.load(data, 1) == 'A' &&
+              !bus.interrupt_pending(),
+          "RX threshold or partial drain");
+    quiet(79);
+    bus.tick();
+    check(bus.interrupt_pending() && bus.load(data, 1) == 'B' &&
+              bus.interrupt_pending() && bus.load(data, 1) == 'C' &&
+              !bus.interrupt_pending(),
+          "RX timeout did not persist through drain");
+
+    // A good arrival on the timeout edge reloads the timer. A bad stop
+    // reports a framing error but cannot postpone the pending bytes.
+    bus.schedule_uart("D", 1);
+    quiet(1);
+    bus.schedule_uart("E", 80);
+    quiet(79);
+    bus.begin_cpu_step();
+    check(!bus.interrupt_pending(),
+          "timeout observed before the sampling edge");
+    bus.end_cpu_step();
+    check(!bus.interrupt_pending(), "coincident arrival lost to timeout");
+    bus.schedule_uart("?", 40, true);
+    quiet(79);
+    bus.tick();
+    check(bus.interrupt_pending() && bus.load(status, 1) == 11 &&
+              bus.load(data, 1) == 'D' && bus.load(data, 1) == 'E',
+          "framing error delayed RX service");
+
+    // A blocking write skips 96 ticks. The byte arrived at tick 16.
+    bus.schedule_uart("X", 16);
+    bus.store(p.spi.base, 1, 0);
+    bus.store(p.spi.base, 1, 0);
+    check(bus.interrupt_pending() && bus.load(data, 1) == 'X',
+          "RX quiet time started at the end of a stalled access");
+}
+
 void interrupt_poll_equivalence(rd::Window timer)
 {
     // The console has no DMA. Combine devices to exercise the fast path
@@ -1035,7 +1098,7 @@ void interrupt_poll_equivalence(rd::Window timer)
         0x0f                 // Stay in the handler to observe late entry.
     };
     auto compare = [&](unsigned deadline, unsigned sources, unsigned enabled,
-                       unsigned extra = 0)
+                       unsigned extra = 0, unsigned arrival = 0)
     {
         rd::Bus fast(p, image), reference(p, image);
         rd::Cpu a(0);
@@ -1061,7 +1124,8 @@ void interrupt_poll_equivalence(rd::Window timer)
                 bus->store(p.uart.base, 1, 'B');
             }
             if (sources & (2 | 8))
-                bus->schedule_uart("ZY", deadline, sources & 8);
+                bus->schedule_uart("ZY", arrival ? arrival : deadline,
+                                   sources & 8);
             bus->store(timer.base + 20, 4, enabled);
         }
         const unsigned steps = deadline + 1 + extra;
@@ -1103,6 +1167,12 @@ void interrupt_poll_equivalence(rd::Window timer)
     // The first byte completes on the taken branch. Looking only at the
     // next byte would skip the pending interrupt with budget left.
     compare(2, 2, 2, 15);
+    // The last byte is followed by silence. The shortcut must still stop
+    // when the batch timeout expires, on either half of the polling loop.
+    p.uart_rx_depth = 4;
+    p.uart_rx_trigger = 3;
+    for (unsigned first = 1; first <= 8; ++first)
+        compare(first + 120, 2, 2, 15, first);
 }
 } // namespace
 
@@ -1119,6 +1189,7 @@ int main(int argc, char **argv)
     {
         timer_registers(p->timer);
         uart_arrivals(p->timer);
+        uart_batches(p->timer);
         interrupt_poll_equivalence(p->timer);
     }
     if (p->rom.size >= 8)

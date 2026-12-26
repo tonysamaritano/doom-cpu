@@ -112,6 +112,18 @@ uint32_t Bus::uart_status() const
     return (queued_uart < 0 ? 1u : 0u) | (available ? 2u : 0u) | rx_errors;
 }
 
+uint64_t Bus::rx_irq_delay() const
+{
+    if (rx_queue.empty() || rx_queue.size() >= profile.uart_rx_trigger ||
+        !uart_input.empty())
+        return 0;
+    // The CPU samples the old interrupt level. A valid arrival on the
+    // timeout edge reloads the counter before the next instruction.
+    const uint64_t elapsed = now - defer_rx - rx_last;
+    const uint64_t limit = uint64_t{20} * profile.clocks_per_bit;
+    return elapsed < limit ? limit - elapsed : 0;
+}
+
 uint32_t Bus::irq_sources() const
 {
     uint32_t sources = timer_due ? IRQ_TIMER : 0;
@@ -120,7 +132,7 @@ uint32_t Bus::irq_sources() const
         const uint32_t flags = uart_status();
         if (flags & 1)
             sources |= IRQ_UART_TX;
-        if (flags & 2)
+        if ((flags & 2) && !rx_irq_delay())
             sources |= IRQ_UART_RX;
         if (flags & 12)
             sources |= IRQ_UART_ERROR;
@@ -151,7 +163,10 @@ void Bus::receive_uart()
     else if (rx_queue.size() == profile.uart_rx_depth)
         rx_errors |= 4;
     else
+    {
+        rx_last = rx_next;
         rx_queue.push_back(static_cast<uint8_t>(rx_stream[rx_offset]));
+    }
     if (++rx_offset == rx_stream.size())
         rx_next = UINT64_MAX;
     else
@@ -298,6 +313,9 @@ uint64_t Bus::skip_poll(uint32_t address, uint32_t expected, uint64_t budget)
     // prevents batching until both the shifter and holding register drain.
     if ((irq_enable & (IRQ_UART_RX | IRQ_UART_ERROR)) && receiving_uart())
         budget = std::min(budget, rx_next - now);
+    // A short batch can raise RX even after the sender goes silent.
+    if ((irq_enable & IRQ_UART_RX) && !rx_queue.empty())
+        budget = std::min(budget, rx_irq_delay());
     const uint64_t ticks =
         std::min(budget, first + (count - 2) * period) & ~uint64_t{1};
     advance_devices(now + ticks);
