@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "buttons.h"
 #include "console_game.h"
 #include "d_loop.h"
 #include "d_main.h"
@@ -26,34 +27,46 @@
     } while (0)
 
 static struct console_game game;
-static struct input_sample samples[3];
-static unsigned head, tail, frames, reads;
-static unsigned fire_down, fire_up;
+static struct button_stream buttons;
+static unsigned frames, reads;
+static unsigned fire_down, fire_up, forward_down;
+static unsigned takes;
 static uint64_t now = UINT64_MAX - 44;
-static uint16_t held;
 static bool live;
 uint8_t doom_framebuffer[SCREENWIDTH * SCREENHEIGHT];
 const uint8_t *doomgeneric_benchmark_wad;
 size_t doomgeneric_benchmark_wad_size;
 
-bool console_peek(struct input_sample *sample)
+/* No interrupt guard on the single-threaded host. Use the guest's filter,
+ * queue and consumer with a simulated timer. */
+enum button_result rd32_buttons_take(struct button_sample *sample)
 {
-    if (head == tail)
-        return false;
-    *sample = samples[head];
-    return true;
+    enum button_result result = button_stream_take(&buttons, sample);
+    if (result != BUTTON_EMPTY)
+        ++takes;
+    return result;
 }
 
-void console_pop(void)
+struct button_sample rd32_buttons_flush(void)
 {
-    CHECK(head < tail);
-    ++head;
+    return (struct button_sample){now, button_stream_flush(&buttons)};
 }
 
-struct input_sample console_resync(void)
+struct button_stats rd32_buttons_stats(void)
 {
-    head = tail = 0;
-    return (struct input_sample){now, held};
+    return (struct button_stats){buttons.peak, buttons.resyncs};
+}
+
+static bool intact(void)
+{
+    return !game.input.dropped_tics && !game.input.discarded &&
+           !game.input.losses && !rd32_buttons_stats().resyncs;
+}
+
+static void qualify(uint64_t start, uint16_t mask, uint64_t gap)
+{
+    button_stream_sample(&buttons, mask, start, gap);
+    button_stream_sample(&buttons, mask, start + gap, gap);
 }
 
 int DG_GetKey(int *pressed, unsigned char *key)
@@ -61,6 +74,8 @@ int DG_GetKey(int *pressed, unsigned char *key)
     CHECK(live || !game.changed);
     if (!console_get_key(&game, pressed, key))
         return 0;
+    if (*key == KEY_UPARROW && *pressed)
+        ++forward_down;
     if (*key == KEY_FIRE)
     {
         if (*pressed)
@@ -113,16 +128,18 @@ enum step
 {
     PLAY,
     LOAD,
-    LOAD_IN_BATCH
+    LOAD_IN_BATCH,
+    LOAD_WITH_DEFERRED_PRESS
 };
 
 static void advance_to(uint16_t keys, enum step step, uint16_t after_load)
 {
-    CHECK(head == tail);
-    head = tail = 0;
-    if (keys != held)
-        samples[tail++] = (struct input_sample){now + 1, keys};
-    held = keys;
+    struct input_sample sample;
+    CHECK(!console_peek(&sample));
+    uint64_t gap = (game.hz + 199ull) / 200;
+    qualify(now, keys, gap);
+    if (step == LOAD_WITH_DEFERRED_PRESS)
+        qualify(now + 2 * gap, keys | (1u << BUTTON_FIRE), gap);
     uint64_t due = step == LOAD_IN_BATCH ? 6 : 1;
     now += (due * game.hz + TICRATE - 1) / TICRATE;
     uint64_t poll = now;
@@ -132,19 +149,19 @@ static void advance_to(uint16_t keys, enum step step, uint16_t after_load)
     {
         /* The task samples time before the load. Two seconds elapse and a
          * tap arrives while loading, before it snapshots held keys again. */
-        samples[tail++] =
-            (struct input_sample){now + 1, held ^ (1 << BUTTON_PAUSE)};
-        held = after_load;
-        samples[tail++] = (struct input_sample){now + game.hz, held};
+        qualify(now, keys ^ (1 << BUTTON_PAUSE), gap);
+        qualify(now + game.hz - gap, after_load, gap);
         now += 2ull * game.hz;
         ++loads;
     }
     console_advance(&game, poll);
     CHECK(gametic == before + 1 && game.tics + 1 == (unsigned)gametic);
     CHECK(reads == (unsigned)gametic && game.restarts == loads);
-    CHECK(!game.changed && head == tail);
-    CHECK(!game.input.dropped_tics && !game.input.discarded &&
-          !game.input.losses);
+    CHECK(!game.changed && !console_peek(&sample) && !buttons.depth &&
+          !buttons.lost);
+    CHECK(intact());
+    if (step != PLAY)
+        CHECK(game.input.clock.deadline == now);
 }
 
 static void advance(uint16_t keys, enum step step)
@@ -337,6 +354,88 @@ static void check_menu(void)
     CHECK(!players[0].cmd.buttons);
 }
 
+static void check_deferred_press(void)
+{
+    /* A low-resolution test clock needs space for two qualified changes
+     * in one command. Keep the original clock for all earlier cases. */
+    if (game.hz < 4 * TICRATE)
+        console_game_start(&game, 4 * TICRATE);
+    uint16_t forward = 1 << BUTTON_FORWARD;
+    advance(forward | (1u << BUTTON_FIRE), PLAY);
+    CHECK(players[0].cmd.forwardmove == 25 &&
+          players[0].cmd.buttons == BT_ATTACK);
+    unsigned moves = forward_down, shots = fire_down, prior = takes;
+    /* Release fire, then press again within the same tic. The release is
+     * delivered and the press waits privately while the level reloads. */
+    gameaction = ga_loadlevel;
+    advance(forward, LOAD_WITH_DEFERRED_PRESS);
+    CHECK(takes == prior + 2);
+    advance(forward, PLAY);
+    CHECK(players[0].cmd.forwardmove == 25 && !players[0].cmd.buttons);
+    advance(forward, PLAY);
+    CHECK(players[0].cmd.forwardmove == 25 && !players[0].cmd.buttons);
+    CHECK(forward_down == moves + 1 && fire_down == shots);
+    advance(0, PLAY);
+    CHECK(!players[0].cmd.forwardmove);
+}
+
+static void check_queue(bool retain, bool overflow)
+{
+    buttons = (struct button_stream){0};
+    console_resync();
+    struct input_sample sample;
+    /* Start the full queue away from index zero so its tail wraps. */
+    for (unsigned i = 0; i < 8; ++i)
+    {
+        qualify(now, !(i & 1), 1);
+        now += 2;
+        CHECK(console_peek(&sample));
+        console_pop();
+    }
+    uint64_t epoch = now;
+    if (retain)
+    {
+        qualify(now, 1, 1);
+        now += 2;
+        CHECK(console_peek(&sample) && sample.at == epoch + 1 &&
+              sample.held == 1);
+    }
+    uint64_t base = now;
+    for (unsigned i = 1; i <= 256 + 2 * overflow; ++i)
+    {
+        qualify(now, (i & 1) ^ retain, 1);
+        now += 2;
+        CHECK(buttons.lost == (i > 256));
+    }
+    CHECK(rd32_buttons_stats().peak == 256 && buttons.depth == 256);
+    if (retain)
+    {
+        CHECK(console_peek(&sample) && sample.at == epoch + 1 &&
+              sample.held == 1);
+        CHECK(!rd32_buttons_stats().resyncs);
+        console_pop();
+    }
+    if (overflow)
+    {
+        /* Two more changes bring the mask back to its previous state. */
+        CHECK(console_peek(&sample) && sample.at == now - 1 &&
+              sample.held == retain);
+        CHECK(rd32_buttons_stats().resyncs == 1 && !intact());
+        console_pop();
+    }
+    else
+    {
+        for (unsigned i = 1; i <= 256; ++i)
+        {
+            CHECK(console_peek(&sample) && sample.at == base + 2 * i - 1);
+            CHECK(sample.held == ((i & 1) ^ retain));
+            console_pop();
+        }
+        CHECK(intact());
+    }
+    CHECK(!console_peek(&sample));
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 3);
@@ -371,7 +470,13 @@ int main(int argc, char **argv)
     }
     check_menu();
     CHECK(game.restarts == BUTTON_COUNT + 9);
+    check_deferred_press();
+    CHECK(game.restarts == BUTTON_COUNT + 10 && intact());
     printf("%u live commands, %u level loads, no dropped tics\n", game.tics,
            game.restarts);
+    check_queue(false, false);
+    check_queue(true, false);
+    check_queue(false, true);
+    check_queue(true, true);
     return 0;
 }

@@ -306,6 +306,8 @@ if(BUILD_TESTING)
             PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/${target}"
         )
     endforeach()
+    target_sources(doom-level-test PRIVATE console_buttons.c)
+    target_link_libraries(doom-level-test PRIVATE button-stream-native)
     add_dependencies(doom-level-test doomgeneric-wad)
     add_test(
         NAME doom.console.levels

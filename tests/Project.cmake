@@ -129,14 +129,12 @@ set_target_properties(
 )
 add_test(NAME input_levels.script COMMAND pin-script-test)
 
-set(button_dir "${PROJECT_SOURCE_DIR}/firmware/nuttx/boards/common")
 add_executable(
     button-stream-test
     EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_LIST_DIR}/software/button_stream.c"
-    "${button_dir}/button_stream.c"
 )
-target_include_directories(button-stream-test PRIVATE "${button_dir}")
+target_link_libraries(button-stream-test PRIVATE button-stream-native)
 set_target_properties(
     button-stream-test
     PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/button-stream-test"

@@ -1,4 +1,10 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+if(BUILD_TESTING)
+    # Reuse the filter in native tests without pulling in the OS or its headers.
+    add_library(button-stream-native INTERFACE)
+    target_sources(button-stream-native INTERFACE boards/common/button_stream.c)
+    target_include_directories(button-stream-native INTERFACE boards/common)
+endif()
 include(Release.cmake)
 set(kconfig_bin "${DOOM_CPU_TOOLCHAIN_DIR}/nuttx/bin")
 set(inputs "${CMAKE_CURRENT_SOURCE_DIR}/Inputs.cmake")
