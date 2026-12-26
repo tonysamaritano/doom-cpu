@@ -305,6 +305,8 @@ nuttx_kernel_test(dispatch "")
 nuttx_kernel_test(exit "" --wrap=nxtask_exit --wrap=nxsched_switch_context)
 nuttx_kernel_test(signal "")
 nuttx_kernel_test(tick "")
+nuttx_kernel_object(game-memory "-game")
+nuttx_kernel_image(game-memory game-memory 6000000 100000000 OK KERNEL --wrap=nx_start)
 
 # Compile once. Each guest ends on its first rejected trap.
 nuttx_kernel_object(reject "")

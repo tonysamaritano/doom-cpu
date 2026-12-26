@@ -86,6 +86,8 @@ Both targets also run a [New Game script](../../tests/firmware/nuttx_restart.py)
 
 Run `check-nuttx-game-config` to build the shell libraries with controls and check the resolved settings. The [game fragment](boards/arty-a7-100t/configs/boot/game.config) adds NuttX math support for `fabs` and FILE streams for standard I/O. It keeps the small shell's [floating-point parser settings](../../docs/guides/extend.md#change-the-compiler). This target needs no game data.
 
+Run `check-nuttx-game-memory` to exercise the game configuration's `memcpy`, `memset` and `memcmp` on the interpreter and cached RTL. The [fixture](../../tests/firmware/nuttx_game-memory.c) runs before the scheduler starts. It checks all source and destination alignments modulo four, lengths from 0 to 64 and guard bytes on both sides.
+
 The [external application](apps/CMakeLists.txt) registers `doom` with the shell. The image supplies [`doom_run` and `doom_release`](apps/game.h). The first invocation claims the engine before initialization. A concurrent call or a second call after exit must fail and request a reboot because a flat image retains the engine globals. Keep the shell and game at the same FIFO priority. The game must yield or block to let the shell run.
 
 On exit, the owner stops input and [polls TP1 status](../examples/doomgeneric/console_display.c) for at most one game tic. The ordered read follows posted writes. Cleanup must work during a signal or engine error, so it uses the hardware counter and never sleeps or prints. A timeout or TP1 error turns an otherwise successful exit into failure. The shell remains usable. Reboot before reusing graphics memory.
