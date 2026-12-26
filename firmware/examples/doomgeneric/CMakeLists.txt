@@ -275,26 +275,41 @@ if(BUILD_TESTING)
     )
     set(command_sources ${doomgeneric_sources})
     list(REMOVE_ITEM command_sources "${engine}/i_input.c" "${engine}/i_timer.c")
-    add_executable(
-        doom-command-test
+    add_library(
+        doom-console-native
+        OBJECT
         EXCLUDE_FROM_ALL
-        "${PROJECT_SOURCE_DIR}/tests/software/doom_commands.c"
+        console_game.c
         console_input.c
         "${input_source}"
         ${command_sources}
     )
-    target_include_directories(doom-command-test PRIVATE "${engine}" "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_include_directories(doom-console-native PUBLIC "${engine}" "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(
-        doom-command-test
-        PRIVATE ${doomgeneric_defines} DOOMGENERIC_BENCH_NATIVE
+        doom-console-native
+        PUBLIC ${doomgeneric_defines} DOOMGENERIC_BENCH_NATIVE
     )
     target_compile_options(
-        doom-command-test
-        PRIVATE -O2 -funsigned-char ${doomgeneric_compile_options}
+        doom-console-native
+        PUBLIC -O2 -funsigned-char ${doomgeneric_compile_options}
     )
-    set_target_properties(
-        doom-command-test
-        PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/doom-command-test"
+    foreach(test IN ITEMS command level)
+        set(target "doom-${test}-test")
+        add_executable(
+            ${target}
+            EXCLUDE_FROM_ALL
+            "${PROJECT_SOURCE_DIR}/tests/software/doom_${test}s.c"
+        )
+        target_link_libraries(${target} PRIVATE doom-console-native)
+        set_target_properties(
+            ${target}
+            PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/${target}"
+        )
+    endforeach()
+    add_dependencies(doom-level-test doomgeneric-wad)
+    add_test(
+        NAME doom.console.levels
+        COMMAND doom-level-test "${doomgeneric_wad}" "${CACHED_CPU_HZ}"
     )
     add_test(
         NAME doom.console.commands
@@ -303,7 +318,11 @@ if(BUILD_TESTING)
             "${PROJECT_SOURCE_DIR}/tests/software/check_doom_commands.py"
             "$<TARGET_FILE:doom-command-test>" "${CACHED_CPU_HZ}"
     )
-    set_tests_properties(doom.console.commands PROPERTIES LABELS "doom;guest-ci")
+    set_tests_properties(
+        doom.console.commands
+        doom.console.levels
+        PROPERTIES LABELS "doom;guest-ci"
+    )
 
     set(tp1_image "${PROJECT_BINARY_DIR}/targets/doom-index-uncompressed-rd32imd-tp1")
     add_executable(

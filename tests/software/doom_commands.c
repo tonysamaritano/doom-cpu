@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "console_input.h"
+#include "console_game.h"
 #include "d_event.h"
 #include "d_loop.h"
 #include "d_main.h"
@@ -16,12 +16,16 @@
 #include <stdlib.h>
 
 static const unsigned char keys[] = {KEY_FIRE, KEY_USE, KEY_UPARROW, KEY_PAUSE};
-static struct console_input input;
+static struct console_game game;
+static struct input_sample initial;
 static struct input_sample samples[64];
-static unsigned head, tail;
-static uint16_t held, changed;
-static uint32_t hz;
-static int steps, taken, reads;
+static unsigned head, tail, steps, reads;
+
+struct input_sample console_resync(void)
+{
+    head = tail = 0;
+    return initial;
+}
 
 bool console_peek(struct input_sample *sample)
 {
@@ -41,26 +45,21 @@ void console_pop(void)
 int I_GetTime(void)
 {
     ++reads;
-    return taken;
+    return (int)game.tics;
 }
 
 int DG_GetKey(int *pressed, unsigned char *key)
 {
     /* No engine input poll for a skipped deadline. */
-    if (reads != steps + 1 || taken != steps + 1)
+    if (reads != steps + 1 || game.tics != steps + 1)
         abort();
-    if (!changed)
-        return 0;
-    unsigned bit = __builtin_ctz(changed);
-    *key = keys[bit];
-    *pressed = (held >> bit) & 1;
-    changed &= changed - 1;
-    return 1;
+    return console_get_key(&game, pressed, key);
 }
 
 static void record(ticcmd_t *cmd, boolean *ingame)
 {
-    if (!ingame[0] || cmd->sidemove || cmd->angleturn)
+    if (!ingame[0] || cmd->sidemove || cmd->angleturn || game.changed ||
+        game.tics != steps + 1 || reads != game.tics || gametic != (int)steps)
         abort();
     printf("%d/%u ", cmd->forwardmove, (unsigned)cmd->buttons);
     ++steps;
@@ -70,7 +69,7 @@ static void menu(void)
 {
 }
 
-static void restart(uint64_t epoch, uint16_t level)
+static void restart(uint32_t hz, uint64_t epoch, uint16_t level)
 {
     /* Model the key clear at level load without requiring a WAD. */
     for (unsigned i = 0; i < sizeof(keys); ++i)
@@ -78,25 +77,19 @@ static void restart(uint64_t epoch, uint16_t level)
         event_t up = {.type = ev_keyup, .data1 = keys[i]};
         G_Responder(&up);
     }
-    head = tail = held = changed = 0;
-    console_start(&input, tic_clock_start(epoch, hz, TICRATE), level);
+    initial = (struct input_sample){epoch, level};
+    console_game_start(&game, hz);
 }
 
 static void poll_commands(uint64_t now)
 {
-    console_poll(&input, now);
-    uint16_t next;
-    while (console_command(&input, &next))
-    {
-        changed = held ^ next;
-        held = next;
-        ++taken;
-        TryRunTics();
-        if (steps != taken || gametic != taken || reads != taken || changed)
-            abort();
-    }
-    printf("| %" PRIu64 " %" PRIu64 " %" PRIu64 " %u\n", input.dropped_tics,
-           input.discarded, input.losses, tail - head);
+    console_advance(&game, now);
+    if (steps != game.tics || gametic != (int)steps || reads != steps ||
+        game.changed || game.restarts)
+        abort();
+    printf("| %" PRIu64 " %" PRIu64 " %" PRIu64 " %u\n",
+           game.input.dropped_tics, game.input.discarded, game.input.losses,
+           tail - head);
 }
 
 int main(void)
@@ -109,6 +102,7 @@ int main(void)
     gamestate = GS_LEVEL;
 
     char action;
+    uint32_t hz;
     uint64_t at;
     unsigned level;
     if (scanf("%" SCNu32, &hz) != 1 || hz < TICRATE)
@@ -119,7 +113,7 @@ int main(void)
             level >= 1u << sizeof(keys))
             return 1;
         if (action == 'R')
-            restart(at, level);
+            restart(hz, at, level);
         else if (action == 'E' && tail < sizeof(samples) / sizeof(samples[0]))
             samples[tail++] = (struct input_sample){at, level};
         else if (action == 'P')

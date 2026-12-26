@@ -89,6 +89,15 @@ ctest --test-dir build -R '^doom[.]console[.]commands$' --no-tests=error --outpu
 
 Each key can change once per command. A second change delays its entire group so short taps survive. The [test](../../tests/software/check_doom_commands.py) checks the deferral limit, simultaneous releases, restarts, timer wrap and missed deadlines. When a stall exceeds the catch-up limit, the newest interval still produces a command. Earlier intervals only update held state and loss counters.
 
+Run the [level test](../../tests/software/doom_levels.c) to exercise the same input loop in the native game. It checks movement, reload, death and the transition from E1M1 to E1M2. It injects a delay during each load to check that the new level starts with a fresh clock.
+
+```sh
+cmake --build --preset default --target doom-level-test
+ctest --test-dir build -R '^doom[.]console[.]levels$' --no-tests=error --output-on-failure
+```
+
+The [logical bindings](../../firmware/examples/doomgeneric/console_game.c) restore held movement, fire and use when the game clears its keys on load. Pause, menu and automap require a fresh press. These tests provide key samples directly, before any assignment to board pins.
+
 Rendering targets download the v1.9 shareware IWAD and check its SHA-256. To use your own copy, configure with `-DDOOM_CPU_SHAREWARE_WAD=/path/to/doom1.wad`.
 
 | Core | Check | Longer benchmark |

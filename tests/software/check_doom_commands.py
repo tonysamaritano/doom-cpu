@@ -28,7 +28,7 @@ class Oracle:
         self.epoch = epoch
         self.tic = 0
         self.keys = keys
-        self.delivered = 0
+        self.delivered = keys & pause
         self.pending = deque()
         script.append(f"R {epoch} {keys}")
         self.enqueue(events)
@@ -94,6 +94,7 @@ case("release chord", [(1, forward | use | fire), (one + 1, 0)], [3])
 case("inclusive", [(one, fire), (one + 1, 0)], [3])
 case("next tic", [(one + 1, fire), (cutoff(2), 0)], [3])
 case("pause", [(1, pause), (2, 0)], [3])
+case("pause held on entry", [(one + 1, 0), (cutoff(2) + 1, pause)], [1, 2, 3], held=pause)
 case("switch", [(1, use), (cutoff(2), fire), (cutoff(3), 0)], [3])
 case("overlap", [(1, use), (cutoff(2), use | fire), (cutoff(3), 0)], [3])
 case("moving backlog", tap + [(cutoff(i) + 5, i % 2) for i in range(1, 9)], range(1, 12))

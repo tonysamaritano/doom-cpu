@@ -30,7 +30,7 @@ struct console_input
 
 /* Zero-initialize once. Keep cumulative counters across level restarts.
  * Start each level with a fresh clock and the current physical state.
- * The caller flushes old samples and clears the delivered key mask. */
+ * The caller flushes old samples and restores the key delivery state. */
 void console_start(struct console_input *input, struct tic_clock clock,
                    uint16_t held);
 void console_poll(struct console_input *input, uint64_t now);
