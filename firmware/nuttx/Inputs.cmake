@@ -27,7 +27,7 @@ endfunction()
 
 file(MAKE_DIRECTORY "${CACHE_DIR}")
 include("${CMAKE_CURRENT_LIST_DIR}/Release.cmake")
-set(apache "https://downloads.apache.org/nuttx")
+set(apache "https://downloads.apache.org/nuttx/${nuttx_version}")
 verified_input(
     "${apache}/${nuttx_os}"
     SHA512
