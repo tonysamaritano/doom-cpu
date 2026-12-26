@@ -17,6 +17,7 @@ def check(simulator, image):
     constants = dict(re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M))
     entry = int(constants["ROM0_BASE"])
     pending = int(constants["IRQ_TIMER_BASE"]) + int(constants["IRQ_TIMER_PENDING"])
+    counter = int(constants["IRQ_TIMER_BASE"]) + int(constants["IRQ_TIMER_COUNT_LO"])
     trace = image.with_suffix(".csv")
 
     def run(*options):
@@ -65,7 +66,12 @@ def check(simulator, image):
     require(values("trap", "value") == causes, "Wrong trap sequence")
     for cause, pc, resume in zip(causes, values("trap", "pc"), values("resume", "pc"), strict=True):
         require(resume == pc + (12 if cause in (5, 7) else 0), "Wrong first resumed PC")
-    require(values("read", "value") == [pending] * 3, "Missing or duplicate handler reads")
+    require(values("read", "value") == [pending, counter] * 3, "Missing or duplicate handler reads")
+    # The ISR copies COUNT_LO to COMPARE_LO before committing the high word.
+    for count, parked in zip(
+        values("read", "count")[1::2], values("resume", "deadline")[-3:], strict=True
+    ):
+        require(parked == (0xFFFFFFFF << 32) | count, "COUNT sample differs from guest read")
     [deadline] = values("deadline", "count")
     require(values("trap", "deadline")[-3:] == [0, 0, deadline], "Wrong active compare")
     require(

@@ -52,7 +52,7 @@ To [trace CPU events](../../sim/arty_game/console_events.h), insert `--events ev
 | `issue`, `retire` | Decode hands a watched PC to execute, or writeback retires it. A speculative issue can be discarded. |
 | `deadline` | COUNT equals the active compare. PC is the next architectural instruction. Value says whether it retires on this edge. |
 | `trap` | First sample after entry. PC and value are the saved PC and cause. |
-| `read` | The timer accepts a legal read inside a handler. Value is the byte address. |
+| `read` | The timer accepts a legal read inside a handler. Value is the byte address. The timer regression checks the count against the word the guest read. |
 | `resume` | First retirement outside the handler after trap return. |
 
 ## Doom

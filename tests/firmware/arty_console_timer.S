@@ -84,8 +84,11 @@ _start:
     lw    r20, IRQ_TIMER_PENDING(r8)
     andi  r20, r20, IRQ_TIMER
     beq   r20, r0, .failed
-    li    r21, -1
+    /* Park the next deadline far in the future. Its low word echoes
+       the exact COUNT value returned to this handler for the trace. */
+    lw    r21, IRQ_TIMER_COUNT_LO(r8)
     sw    r21, IRQ_TIMER_COMPARE_LO(r8)
+    li    r21, -1
     addi  r11, r11, 1
     sw    r21, IRQ_TIMER_COMPARE_HI(r8)
     tret
