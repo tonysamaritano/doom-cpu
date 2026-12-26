@@ -92,6 +92,13 @@ function(nuttx_sim_test name marker image cycles)
         set(checker halt)
     elseif(name STREQUAL "registers")
         set(checker registers)
+    elseif(name MATCHES "^reject-(.+)$")
+        set(checker reject)
+        set(check_args
+            "${CMAKE_MATCH_1}"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            "${image}"
+        )
     endif()
     if(checker)
         set(check_output
@@ -99,6 +106,7 @@ function(nuttx_sim_test name marker image cycles)
             -I
             -B
             "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_${checker}.py"
+            ${check_args}
         )
     endif()
     add_custom_target(
@@ -140,11 +148,11 @@ nuttx_guest_test(fault arch UNREACHABLE ${boot_link})
 
 # Kernel fixtures use the real TCB layout and scheduler helpers from the
 # configured release. Compile with its flags and link only reachable routines.
-function(nuttx_kernel_test name cycles suffix marker)
+function(nuttx_kernel_object name suffix)
     set(result "${boot_work}${suffix}")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
-    file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
+    file(MAKE_DIRECTORY "${output}")
     add_custom_target(
         ${target}-object
         COMMAND
@@ -154,12 +162,19 @@ function(nuttx_kernel_test name cycles suffix marker)
         DEPENDS nuttx-libraries${suffix}
         VERBATIM
     )
+    set_property(TARGET ${target}-object PROPERTY NUTTX_LIB_DIR "${result}")
+endfunction()
+function(nuttx_kernel_image name source cycles marker)
+    set(target "nuttx-${name}")
+    set(output "${PROJECT_BINARY_DIR}/targets/${target}")
+    file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
+    get_target_property(result nuttx-${source}-object NUTTX_LIB_DIR)
     doom_cpu_link_rom(
         "${target}"
         "${output}"
         "${boot_script}"
         INPUTS
-            "${output}/test.o"
+            "${PROJECT_BINARY_DIR}/targets/nuttx-${source}/test.o"
             "${result}/libarch.a"
             "${result}/libboard.a"
             "${result}/libsched.a"
@@ -167,11 +182,33 @@ function(nuttx_kernel_test name cycles suffix marker)
         OPTIONS ${boot_flags} --gc-sections --wrap=nx_start ${ARGN}
     )
     add_custom_target(${target} DEPENDS "${output}/${target}.bin")
-    add_dependencies(${target} ${target}-object)
+    add_dependencies(${target} nuttx-${source}-object)
     nuttx_sim_test("${name}" "${marker}" "${output}/${target}.bin" ${cycles})
 endfunction()
-nuttx_kernel_test(stack 16000000 -release OK)
-nuttx_kernel_test(irq 16000000 "" OK --wrap=rd32_dispatch)
-nuttx_kernel_test(dispatch 16000000 "" OK)
-nuttx_kernel_test(exit 16000000 "" OK --wrap=nxtask_exit --wrap=nxsched_switch_context)
-nuttx_kernel_test(reject 16000000 "" REJECTED)
+function(nuttx_kernel_test name suffix)
+    nuttx_kernel_object("${name}" "${suffix}")
+    nuttx_kernel_image("${name}" "${name}" 16000000 OK ${ARGN})
+endfunction()
+nuttx_kernel_test(stack -release)
+nuttx_kernel_test(irq "" --wrap=rd32_dispatch)
+nuttx_kernel_test(dispatch "")
+nuttx_kernel_test(exit "" --wrap=nxtask_exit --wrap=nxsched_switch_context)
+
+# Compile once. Each guest ends on its first rejected trap.
+nuttx_kernel_object(reject "")
+add_custom_target(check-nuttx-reject)
+foreach(
+    case
+    IN
+    ITEMS resume request restore site word cause bounds sp load teardown
+)
+    nuttx_kernel_image(
+        "reject-${case}"
+        reject
+        16000000
+        REJECTED
+        --wrap=nxtask_exit
+        "--defsym=selected_fault=reject_${case}"
+    )
+    add_dependencies(check-nuttx-reject check-nuttx-reject-${case})
+endforeach()

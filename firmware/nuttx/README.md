@@ -13,7 +13,7 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 - The [IRQ test](../../tests/firmware/nuttx_irq.c) starts with an armed deadline, checks mask changes and receives consecutive timer and UART transmit interrupts through the installed vector. Its dispatcher substitutes for the scheduler.
 - The [dispatch test](../../tests/firmware/nuttx_dispatch.c) controls the ready list and substitutes the IRQ callback and panic hooks. It checks stale interrupts, an unchanged selection, a wakeup inside an IRQ and voluntary switches between scratch and DDR using the NuttX scheduler's context accounting.
 - The [exit test](../../tests/firmware/nuttx_exit.c) replaces task teardown with a routine that overwrites the retiring stack and task record. It checks two suspended frames before resumption and verifies that both surviving tasks run.
-- The [invalid resume test](../../tests/firmware/nuttx_reject.c) selects a task without a saved frame. Its panic hook requires the original switch PC and running task, then reports `REJECTED`.
+- The [trap rejection tests](../../tests/firmware/nuttx_reject.c) cover invalid switch requests, stack bounds, a missing resume frame and bad loads in a task and during teardown. Each image triggers one fault. The [UART check](../../tests/firmware/check_nuttx_reject.py) compares the entire report with the expected cause, value and PC from the linked image. Run this group with `check-nuttx-reject`.
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
 
