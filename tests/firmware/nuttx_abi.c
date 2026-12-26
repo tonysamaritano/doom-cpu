@@ -4,6 +4,15 @@
 #include <rd32_soc.h>
 #include <sys/types.h>
 
+#if !defined(CONFIG_DEBUG_ALERT) || !defined(CONFIG_DEBUG_ASSERTIONS) ||       \
+    !defined(CONFIG_ASSERTIONS_FILENAME) ||                                    \
+    !defined(CONFIG_DEBUG_ASSERTIONS_FILENAME) ||                              \
+    !defined(CONFIG_DEBUG_ASSERTIONS_EXPRESSION) || defined(NDEBUG) ||         \
+    defined(CONFIG_NDEBUG)
+#error "Boot diagnostics require active assertions and source locations"
+#endif
+_Static_assert(CONFIG_STACKCHECK_MARGIN == 0, "Check every outgoing SP");
+
 #ifndef CONFIG_ARCH_SIZET_LONG
 #error "NuttX must select the compiler's unsigned long size_t"
 #endif

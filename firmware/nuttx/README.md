@@ -12,6 +12,8 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
 
+The boot build adds [diagnostics](boards/arty-a7-100t/configs/boot/diagnostics.config) for assertions, source locations and outgoing stack checks. The stack test uses a separate `nuttx-configure-release` build without that fragment. This lets it check the `-ENOMEM` return for oversized arguments, where NuttX would otherwise assert first. Both builds use the same staged sources and separate Ninja directories.
+
 The loader places code in DDR. The [SoC map](../../cmake/designs/ArtyGameMap.cmake) supplies the executable window (`ROM0`) as NuttX primary RAM. The generated `memory.ld` describes that window, writable DDR (`SRAM`) and on-chip scratch (`STACK`). A change to any region selects a new build directory. Hardware permits writes to the code window.
 
 The [entry point](arch/rd32i/src/start.S) masks interrupts, installs an early fault vector and fills the idle stack for later measurement. It copies initialized data from the image and clears BSS before entering `nx_start`. Until the kernel installs its handler, the vector triggers a nested fault to halt the CPU with the original trap registers intact. The [linker script](arch/rd32i/src/boot.ld) reserves the configured idle stack at the top of scratch and gives the [heap](arch/rd32i/src/heap.c) the remaining writable DDR after BSS.

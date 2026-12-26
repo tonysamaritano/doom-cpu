@@ -44,7 +44,7 @@ def build_directory(src, settings):
     for name in tree.keys() - release.keys():
         config = Path(name).name
         affects_config = config.startswith("Kconfig") or config in ("defconfig", "CMakeLists.txt")
-        port[name] = tree[name] if affects_config or name.endswith(".cmake") else None
+        port[name] = tree[name] if affects_config or name.endswith((".cmake", ".config")) else None
     # Never inherit a CMake cache made by an older configuration policy.
     policy = Path(__file__).read_bytes()
     key = digest(policy + json.dumps([settings, port], sort_keys=True).encode())[:20]
@@ -64,17 +64,22 @@ def release_header(os_dir, output, cc, version):
     write_if_changed(header, data)
 
 
-def configure(work, cmake, cc, tools, llvm, march, version, board, base, size, *host_flags):
+def configure(
+    work, result, fragment, cmake, cc, tools, llvm, march, version, board, base, size, *host_flags
+):
     env = guest_environment(tools)
     src = Path((work / "source.txt").read_text())
     compiler = subprocess.check_output([Path(llvm) / "clang", "--version"], text=True)
     regions = (work / "generated/memory.ld").read_text()
-    output = build_directory(src, [board, llvm, compiler, march, base, size, regions])
+    output = build_directory(src, [board, fragment, llvm, compiler, march, base, size, regions])
     # NuttX calls the RAM where code executes primary RAM. The writable
     # data and stack windows are separate linker regions on this SoC.
     config = output / "boards" / board
     config.mkdir(parents=True, exist_ok=True)
-    defaults = (src / "boards" / board / "defconfig").read_bytes()
+    profile = src / "boards" / board
+    defaults = (profile / "defconfig").read_bytes()
+    if fragment:
+        defaults = defaults.rstrip() + b"\n" + (profile / fragment).read_bytes()
     memory = f"CONFIG_RAM_START={int(base, 0):#x}\nCONFIG_RAM_SIZE={int(size, 0)}\n"
     write_if_changed(config / "defconfig", defaults.rstrip() + b"\n" + memory.encode())
     release_header(src / "nuttx", output, [cc, *host_flags], version)
@@ -98,8 +103,9 @@ def configure(work, cmake, cc, tools, llvm, march, version, board, base, size, *
         env=env,
         check=True,
     )
-    write_if_changed(work / "build.txt", str(output).encode())
+    result.mkdir(parents=True, exist_ok=True)
+    write_if_changed(result / "build.txt", str(output).encode())
 
 
 if __name__ == "__main__":
-    configure(Path(sys.argv[1]), *sys.argv[2:])
+    configure(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:])

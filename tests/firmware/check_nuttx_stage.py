@@ -82,7 +82,8 @@ def check_updates(root, original):
     src = prepare()
     output = build()
     arch = local / "arch/rd32i"
-    for setting in (arch / "Kconfig", local / "boards/arty-a7-100t/configs/boot/defconfig"):
+    boot = local / "boards/arty-a7-100t/configs/boot"
+    for setting in (arch / "Kconfig", boot / "defconfig", boot / "diagnostics.config"):
         with setting.open("a") as stream:
             stream.write("\n# configuration edit\n")
         updated = build()
@@ -184,7 +185,9 @@ def check_config(src):
     board = src / "boards/arty-a7-100t"
     (out / "boards/dummy").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(board / "Kconfig", out / "boards/dummy/Kconfig")
-    lines = (board / "configs/boot/defconfig").read_text().splitlines(keepends=True)
+    boot = board / "configs/boot"
+    lines = (boot / "defconfig").read_text().splitlines(keepends=True)
+    lines += (boot / "diagnostics.config").read_text().splitlines(keepends=True)
     # Do not let the explicit names used by the CMake bootstrap hide bad defaults.
     config.write_text(
         "".join(
@@ -215,6 +218,12 @@ def check_config(src):
         "CONFIG_ARCH_HAVE_DYNAMIC_UDELAY=y",
         "CONFIG_BUILD_FLAT=y",
         "CONFIG_BOOT_RUNFROMSDRAM=y",
+        "CONFIG_DEBUG_ALERT=y",
+        "CONFIG_DEBUG_ASSERTIONS=y",
+        "CONFIG_DEBUG_ASSERTIONS_EXPRESSION=y",
+        "CONFIG_DEBUG_ASSERTIONS_FILENAME=y",
+        "CONFIG_ASSERTIONS_FILENAME=y",
+        "CONFIG_STACKCHECK_MARGIN=0",
         "CONFIG_LIBC_ATOMIC_IRQ=y",
         "CONFIG_LIBC_UNAME_DISABLE_TIMESTAMP=y",
         "CONFIG_LIBM_NONE=y",

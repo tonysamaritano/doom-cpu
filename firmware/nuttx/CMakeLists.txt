@@ -32,31 +32,37 @@ get_property(march GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.MARCH")
 if(CMAKE_OSX_SYSROOT)
     set(host_sdk -isysroot "${CMAKE_OSX_SYSROOT}")
 endif()
-add_custom_target(
-    nuttx-configure
-    COMMAND
-        "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/configure.py" "${boot_work}"
-        "${CMAKE_COMMAND}" "${CMAKE_C_COMPILER}" "${kconfig_bin}"
-        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin" "${march}" "${nuttx_version}" arty-a7-100t/configs/boot
-        "${code_base}" "${code_size}" ${host_sdk}
-    DEPENDS nuttx-stage clang llvm-archive-tools lld llvm-objcopy llvm-objdump
-    VERBATIM
-)
-# Keep a single writer for the nested Ninja tree, even in parallel builds.
-add_custom_target(
-    nuttx-libraries
-    COMMAND
-        "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/build.py" "${boot_work}"
-        "${CMAKE_COMMAND}" "${kconfig_bin}" boards/libboard.a arch/libarch.a sched/libsched.a
-        libs/libc/libc.a
-    BYPRODUCTS
-        "${boot_work}/libboard.a"
-        "${boot_work}/libarch.a"
-        "${boot_work}/libsched.a"
-        "${boot_work}/libc.a"
-    DEPENDS nuttx-configure
-    VERBATIM
-)
+function(nuttx_variant suffix fragment)
+    set(result "${boot_work}${suffix}")
+    add_custom_target(
+        nuttx-configure${suffix}
+        COMMAND
+            "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/configure.py" "${boot_work}"
+            "${result}" "${fragment}" "${CMAKE_COMMAND}" "${CMAKE_C_COMPILER}" "${kconfig_bin}"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin" "${march}" "${nuttx_version}"
+            arty-a7-100t/configs/boot "${code_base}" "${code_size}" ${host_sdk}
+        DEPENDS nuttx-stage clang llvm-archive-tools lld llvm-objcopy llvm-objdump
+        VERBATIM
+    )
+    # Keep a single writer for the nested Ninja tree, even in parallel builds.
+    add_custom_target(
+        nuttx-libraries${suffix}
+        COMMAND
+            "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/build.py" "${result}"
+            "${CMAKE_COMMAND}" "${kconfig_bin}" boards/libboard.a arch/libarch.a sched/libsched.a
+            libs/libc/libc.a
+        BYPRODUCTS
+            "${result}/libboard.a"
+            "${result}/libarch.a"
+            "${result}/libsched.a"
+            "${result}/libc.a"
+        DEPENDS nuttx-configure${suffix}
+        VERBATIM
+    )
+endfunction()
+nuttx_variant("" diagnostics.config)
+# The oversized argument test must reach the release error return past DEBUGASSERT.
+nuttx_variant(-release "")
 foreach(lib IN ITEMS board arch)
     add_custom_target(${core}-nuttx-${lib} DEPENDS nuttx-libraries)
     set_target_properties(
@@ -133,7 +139,8 @@ nuttx_guest_test(fault arch UNREACHABLE ${boot_link})
 
 # Kernel fixtures use the real TCB layout and scheduler helpers from the
 # configured release. Compile with its flags and link only reachable routines.
-function(nuttx_kernel_test name cycles)
+function(nuttx_kernel_test name cycles suffix)
+    set(result "${boot_work}${suffix}")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
     file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
@@ -141,9 +148,9 @@ function(nuttx_kernel_test name cycles)
         ${target}-object
         COMMAND
             "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_abi.py"
-            "${boot_work}" "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_${name}.c" "${output}/test.o"
+            "${result}" "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_${name}.c" "${output}/test.o"
         BYPRODUCTS "${output}/test.o"
-        DEPENDS nuttx-libraries
+        DEPENDS nuttx-libraries${suffix}
         VERBATIM
     )
     doom_cpu_link_rom(
@@ -152,14 +159,14 @@ function(nuttx_kernel_test name cycles)
         "${boot_script}"
         INPUTS
             "${output}/test.o"
-            "${boot_work}/libarch.a"
-            "${boot_work}/libboard.a"
-            "${boot_work}/libsched.a"
-            "${boot_work}/libc.a"
+            "${result}/libarch.a"
+            "${result}/libboard.a"
+            "${result}/libsched.a"
+            "${result}/libc.a"
         OPTIONS ${boot_flags} --gc-sections --wrap=nx_start
     )
     add_custom_target(${target} DEPENDS "${output}/${target}.bin")
     add_dependencies(${target} ${target}-object)
     nuttx_sim_test("${name}" OK "${output}/${target}.bin" ${cycles})
 endfunction()
-nuttx_kernel_test(stack 16000000)
+nuttx_kernel_test(stack 16000000 -release)
