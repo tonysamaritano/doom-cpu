@@ -6,7 +6,8 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 - [Startup](../../tests/firmware/nuttx_start.S) substitutes a test for `nx_start`, dirties memory and enters startup again.
 - [Early fault](../../tests/firmware/nuttx_fault.S) requires both simulators to report a halt. The interpreter also checks the original fault cause and address.
 - [Early serial](../../tests/firmware/nuttx_uart.S) checks the exact output of single-byte and bounded string writes. The [driver](boards/common/uart.c) uses the UART's blocking byte store before the scheduler or interrupts are available.
-- [Task stacks](../../tests/firmware/nuttx_stack.c) links the release's TLS and argument setup routines. It wraps `nx_start` and substitutes a test allocator to check stack ownership, bounds and restart.
+- The [stack test](../../tests/firmware/nuttx_stack.c) links the release's TLS and argument setup routines. It wraps `nx_start` and substitutes a test allocator to check stack ownership, bounds and restart.
+- The [diagnostic snapshot](../../tests/firmware/nuttx_snapshot.S) checks every register, the return PC and the interrupt mask saved by `up_saveusercontext` with interrupts enabled and disabled.
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
 
