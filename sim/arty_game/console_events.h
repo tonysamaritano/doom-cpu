@@ -18,6 +18,8 @@ class ConsoleEvents
     std::optional<uint32_t> frame_pc;
     bool sampled_frame = false;
     bool handler = false, resuming = false, uart = false;
+    bool waiting_for_panel = false;
+    uint32_t displayed = 0;
     unsigned stop_samples = 0;
     uint8_t tx_byte = 0;
 
@@ -169,8 +171,34 @@ class ConsoleEvents
             if (uart)
                 record("reset", 0, SOC(console__DOT__transmit__DOT__level));
             uart = handler = resuming = false;
+            waiting_for_panel = false;
+            displayed = 0;
             return;
         }
+#if SIMULATE_LCD && defined(CACHED_CONSOLE)
+#define VIDEO(net) SOC(video__DOT__##net)
+#define DISPLAY(net) VIDEO(with_lcd__DOT__display__DOT__##net)
+        // A blocked PRESENT stays asserted. Report its first busy cycle
+        // once, separately from the later acceptance. FRAMES advances
+        // after CS rises and can coincide with the next accepted read.
+        if (VIDEO(lcd_write))
+            record((SOC(address) & 4) ? "palette" : "display_config", 0,
+                   SOC(data));
+        if (DISPLAY(idle) && DISPLAY(frames) != displayed)
+        {
+            displayed = DISPLAY(frames);
+            record("display_idle", 0, displayed);
+        }
+        const bool blocked = SOC(__Vcellinp__video__req_valid) &&
+                             VIDEO(present) && !DISPLAY(idle);
+        if (blocked && !waiting_for_panel)
+            record("present_busy", 0, DISPLAY(frames));
+        waiting_for_panel = blocked;
+        if (VIDEO(accepted) && VIDEO(present))
+            record("present", 0, DISPLAY(frames));
+#undef DISPLAY
+#undef VIDEO
+#endif
         // FIFO events have no retirement PC. Sample the old head even on a
         // simultaneous arrival. An empty DATA read does not consume a byte.
         if (uart && SOC(console__DOT__pop))

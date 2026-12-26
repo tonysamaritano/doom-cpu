@@ -510,6 +510,10 @@ class Board
         const bool trace_uart = events && !dialog.done();
         auto boot_guest = [&]()
         {
+            // Check immediately after reset. Retaining the previous boot's
+            // timestamps once grew the list by one entry per clock.
+            if (!spi_clocks.empty())
+                fail("Console retained DEMO1 timestamps");
             if (preload)
             {
                 // Only the test ROM jumps directly to the preloaded image.
@@ -1122,7 +1126,7 @@ int main(int argc, char **argv)
             pin_file = argv[i + 1];
             i += 2;
         }
-        if (!rom_only && i + 3 == stop &&
+        if (!rom_only && i + 3 <= stop &&
             std::string_view(argv[i]) == "--exchange" && *argv[i + 1] &&
             *argv[i + 2])
         {
@@ -1130,8 +1134,8 @@ int main(int argc, char **argv)
             burst = argv[i + 2];
             i += 3;
         }
-        if (!rom_only && i + 2 <= stop &&
-            std::string_view(argv[i]) == "--dialog")
+        else if (!rom_only && i + 2 <= stop &&
+                 std::string_view(argv[i]) == "--dialog")
         {
             dialog_file = argv[i + 1];
             i += 2;
@@ -1160,7 +1164,7 @@ int main(int argc, char **argv)
             std::fprintf(
                 stderr,
                 "Usage: %s --console [image.bin] %s[--exchange PROMPT "
-                "BYTES | [--dialog FILE]%s] --stop-on-line LINE "
+                "BYTES | --dialog FILE]%s --stop-on-line LINE "
                 "--cycles N\n",
                 argv[0],
                 ConsoleEvents::available ? "[--preload] [--pins FILE] " : "",

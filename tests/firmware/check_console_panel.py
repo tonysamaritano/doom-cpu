@@ -6,6 +6,8 @@ import re
 import subprocess
 import sys
 
+COLORS = (0xFFFF, 0xFFE0, 0x07FF, 0x07E0, 0xF81F, 0xF800, 0x001F, 0)
+
 
 def panel_digest(pixels):
     digest = 2166136261
@@ -15,7 +17,6 @@ def panel_digest(pixels):
 
 
 def bars():
-    colors = (0xFFFF, 0xFFE0, 0x07FF, 0x07E0, 0xF81F, 0xF800, 0x001F, 0)
     for row in range(240):
         for col in range(240):
             if not 30 <= row < 210:
@@ -25,7 +26,7 @@ def bars():
             if x < 16 and y < 16:
                 yield 0xFFFF if 4 <= x < 12 and 4 <= y < 12 else 0
             else:
-                yield colors[x // 40]
+                yield COLORS[x // 40]
 
 
 def validate(trace, hz):
@@ -33,7 +34,15 @@ def validate(trace, hz):
         rows = list(csv.DictReader(source))
     [reset] = [i for i, r in enumerate(rows) if r["event"] == "reset"]
     digest = panel_digest(bars())
+    settings = [("display_config", 0)]
+    settings.extend(("palette", i << 16 | rgb) for i, rgb in enumerate(COLORS))
+    settings.extend([("present", 0), ("display_idle", 1)])
+    commands = {name for name, _ in settings} | {"present_busy"}
     for boot in (rows[:reset], rows[reset + 1 :]):
+        bridge = [r for r in boot if r["event"] in commands]
+        if [(r["event"], int(r["value"])) for r in bridge] != settings:
+            raise ValueError(f"Wrong configuration, palette or presentation: {bridge[:12]}")
+        present, idle = (int(r["count"]) for r in bridge[-2:])
         lcd = [r for r in boot if r["event"].startswith("lcd_")]
         expected = [
             "lcd_reset_n",
@@ -51,7 +60,9 @@ def validate(trace, hz):
             raise ValueError(f"Wrong RGB565 raster or pixel clock: {lcd[-2:]}")
         release, select, wake, on, clear, pixels, rate, end = [int(r["count"]) for r in lcd]
         report = next(int(r["count"]) for r in boot if r["event"] == "tx_push")
-        if not release < select < wake < on < clear < pixels < rate == end < report:
+        if not present < release < select < wake < on < clear:
+            raise ValueError("Wrong LCD setup timing")
+        if not clear < pixels < rate == end < idle < report:
             raise ValueError("Wrong LCD timing relative to BARS")
         if min(select - release, on - wake) < hz * 120 // 1000:
             raise ValueError("Missing reset or sleep-out delay")
