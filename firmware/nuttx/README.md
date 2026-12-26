@@ -16,6 +16,8 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 `check-nuttx-boot-critical` [blocks a waiter inside nested critical sections](../../tests/firmware/nuttx_boot-critical.c). The first timer wakeup waits for the outer interrupt restore. The second arrives while scheduling is locked and switches tasks only after the last unlock. The waiter exits with interrupts masked. Its successor must resume with interrupts enabled.
 
+`check-nuttx-boot-irq-race` [changes the UART receive mask](../../tests/firmware/nuttx_boot-irq-race.c) while the transmit handler disables its own interrupt. The task tries both changes at each of 1,024 instruction offsets. Each pair of bytes must cause exactly one transmit interrupt and leave the timer enabled.
+
 ## Scheduler timing
 
 Use the [simulation results](../../docs/results/nuttx.md) for measured costs. The [checker](../../tests/firmware/nuttx_timing.py) saves raw events and sample tables beside each guest image. Only cached RTL supplies clocks.

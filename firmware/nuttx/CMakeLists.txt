@@ -336,6 +336,17 @@ nuttx_boot_test(
 )
 nuttx_boot_test(boot-critical boot_continue test_critical APPLICATION boot-critical STEPS 8000000)
 nuttx_boot_test(
+    boot-irq-race
+    boot_continue
+    test_irq_race
+    APPLICATION
+    boot-irq-race
+    ASM
+    nuttx_irq_race.S
+    STEPS 12000000
+    CYCLES 170000000
+)
+nuttx_boot_test(
     boot-handoff
     boot_continue
     test_handoff

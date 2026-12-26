@@ -67,6 +67,7 @@ def check_uart(name, version, output, symbols):
         "boot-lifetime": "Lifetimes verified",
         "boot-preempt": "Preemption verified",
         "boot-critical": "Critical sections verified",
+        "boot-irq-race": "TX" * (2 * 1024),
         "boot-handoff": "Handoffs verified",
         "boot-idle": "Tick cost verified",
         "boot-load": "Load verified",
