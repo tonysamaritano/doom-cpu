@@ -101,6 +101,22 @@ function(add_nuttx_doom target)
         DEPENDS ${target} "${output}/${target}-error.bin" rd32-interpreter
         VERBATIM
     )
+    # The direct-launch ROM is a test fixture.
+    if(NOT BUILD_TESTING)
+        return()
+    endif()
+    set(sim_dir "${PROJECT_BINARY_DIR}/targets")
+    add_custom_target(
+        check-${target}-rtl
+        COMMAND
+            "${Python3_EXECUTABLE}" -I -B
+            "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_doom_rtl.py"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${output}/${target}.bin"
+            "${output}/${target}-error.bin" "${sim_dir}/arty-console-sim/app/arty_game_sim"
+        WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
+        DEPENDS check-${target} arty-console-sim arty-console-preload-rom
+        VERBATIM
+    )
 endfunction()
 
 add_nuttx_doom(nuttx-doom)

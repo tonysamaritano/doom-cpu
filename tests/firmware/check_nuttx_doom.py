@@ -85,11 +85,23 @@ def menu_script(hz):
     return "\n".join(["initial 0", "after " + READY.hex(), *edges]) + "\n"
 
 
+def sessions(path, errors):
+    for image, cases in (
+        (Path(path), ("quit", "startup", "playing")),
+        (Path(errors), ("early-error", "error")),
+    ):
+        yield image, cases
+
+
+def artifacts(image, case):
+    return image if case == "quit" else image.with_stem(f"{image.stem}-{case}")
+
+
 def session(image, version, command, regs, playing, stopped, case):
     marker = terminal_marker(command)
     menu = case == "quit"
     early = case == "early-error"
-    output = image if menu else image.with_stem(f"{image.stem}-{case}")
+    output = artifacts(image, case)
     pins = output.with_suffix(".pins")
     held = {"early-error": 1 << 7, "error": 1 << 2}.get(case, 0)
     pins.write_text(menu_script(regs["IRQ_TIMER_HZ"]) if menu else f"initial {held}\n")
@@ -157,15 +169,13 @@ def session(image, version, command, regs, playing, stopped, case):
         uart == replay and trace.splitlines()[-1] == sampling.splitlines()[-1], "Replay diverged"
     )
     check_sampling(sampling, case, regs["IRQ_TIMER_HZ"], play)
+    output.with_suffix(".uart").write_bytes(uart)
     print(f"Verified E1M1 {case} and NSH recovery in {trace.splitlines()[-1]}")
 
 
 if __name__ == "__main__":
     version, objdump, path, wad, errors, *command = sys.argv[1:]
-    for image, cases in (
-        (Path(path), ("quit", "startup", "playing")),
-        (Path(errors), ("early-error", "error")),
-    ):
+    for image, cases in sessions(path, errors):
         regs = registers(image)
         check_game(image, objdump, Path(wad), regs)
         playing = flag_address(image, objdump, "playing")

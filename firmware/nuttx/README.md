@@ -68,6 +68,8 @@ Run `cmake --build --preset default --target check-nuttx-doom` for the [interpre
 
 The test also launches `doom &` and terminates it with `kill` during startup and during play. A [test-only link](../../tests/firmware/nuttx_doom-error.c) triggers engine errors in both phases using keys held at the shell. The interpreter watches `playing` to distinguish phases and repeats each script to check that pin reads cease at release. Find each dialogue, pin script and trace under `build/targets/nuttx-doom/`.
 
+Run `check-nuttx-doom-rtl` to repeat the validated interpreter sessions on the cached headless SoC with [DDR preloaded](../../docs/guides/simulate.md#cached-console). The [RTL checker](../../tests/firmware/check_nuttx_doom_rtl.py) compares the UART bytes, bounds receive service gaps and checks retired calls for scheduling, frame fences, Quit delay and input cleanup. Its logs and event traces go under `build/targets/nuttx-doom/rtl/`.
+
 Run `check-nuttx-game-config` to build the shell libraries with controls and check the resolved settings. The [game fragment](boards/arty-a7-100t/configs/boot/game.config) adds NuttX math support for `fabs` and FILE streams for standard I/O. It keeps the small shell's [floating-point parser settings](../../docs/guides/extend.md#change-the-compiler). This target needs no game data.
 
 The [external application](apps/CMakeLists.txt) registers `doom` with the shell. The image supplies [`doom_run` and `doom_release`](apps/game.h). The first invocation claims the engine before initialization. A concurrent call or a second call after exit must fail and request a reboot because a flat image retains the engine globals. Keep the shell and game at the same FIFO priority. The game must yield or block to let the shell run.
