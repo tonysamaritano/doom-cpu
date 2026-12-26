@@ -36,18 +36,24 @@ def schedule(hz, case):
         0,
         *NEW_GAME,
         SELECT,
-        0,
-        *QUIT_LEVELS,
     )
+    # The second load starts a new clock. Move its trailing commands one
+    # timer sample earlier on the interpreter, away from a command cutoff.
+    tail = (0, *QUIT_LEVELS)
+    lead = 0 if case == "cached" else hz // 100
     edges.extend(
         (1 + hz // 2 + i * HOLD_TICS * hz // 35, mask)
         for i, mask in enumerate(levels)
         if not i or levels[i - 1] != mask
     )
+    edges.extend(
+        (1 + hz // 2 - lead + i * HOLD_TICS * hz // 35, mask)
+        for i, mask in enumerate(tail, len(levels))
+    )
     if case == "cached":
         # Confirm and release Use during the first load. On the second
         # load, split the two reads of the Right release across the flush.
-        edges.extend([(89_700_000, SELECT | USE), (90_750_000, SELECT), (187_650_000, FIRE)])
+        edges.extend([(89_700_000, SELECT | USE), (90_750_000, SELECT), (187_386_000, FIRE)])
     else:
         edges.append((184_390_000 if case == "during" else 184_850_000, FIRE))
     return sorted(edges)

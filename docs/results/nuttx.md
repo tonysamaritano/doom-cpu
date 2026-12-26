@@ -26,6 +26,19 @@ At `f0256df`, an interpreter probe replaced `uptime` with a reading of `mallinfo
 
 `check-nuttx-nsh-reset` pasted `sh -c "help -v"` followed by `echo STALE`. The uninterrupted interpreter control executed both commands in a session of 1,429,220 steps. Cached RTL reset at the end of the help heading, 41,129 clocks after entry to `sh_main`. The driver had read all 27 input bytes and 20 output bytes remained queued. After a second verified ROM upload the shell printed a fresh prompt, reported PID 2 absent and ran the help command again. No stale output appeared. Both boots together took 326,567,533 clocks.
 
+### Startup with a game in DDR
+
+The [game handoff tests](../../firmware/nuttx/README.md#game-task) paste 80 bytes immediately after simulated ROM handoff with DDR preloaded. The earlier headless image (`a486db39`) first read the UART at clock 675,767 and lost 16 bytes. Deferring the game's 59,552 initialized bytes and 241,900 BSS bytes left 10,692 bytes for early startup. Both images accepted all 656 bytes of the full shell session.
+
+| Cached RTL image | First read | Clocks left before byte 64 | SHA-256 |
+|---|---:|---:|---|
+| Headless | 40,201 | 43,001 | `40e3c3d17f79269c7ae02b7f90179212d8ba4c62e89ec0a47f9158ae8e2f0f51` |
+| LCD | 40,206 | 42,996 | `9aa74c2eabe838e0112eccdbbe3bcee21d33dea5eb4ac61c9555a7e811c23ba1` |
+
+The [link test](../../tests/firmware/check_nuttx_limit.py) accepted 14,960 early bytes and rejected 14,976. In the headless game, 74 reads of a 112-byte paste occurred during the 1,179,043 clocks of game initialization. The maximum service gap across the paste was 21,091 clocks against an 81,900-clock limit. On a [separate test link](../../tests/firmware/nuttx_doom-setup.c), NSH recovered from kills before the copy, between copy and clear, and after both. Skipping initialization exposed the nonzero DDR pattern.
+
+The first command cutoff moved relative to the status bar message. Advancing the interpreter controls by one timer sample preserved the native Quit picture. Cached RTL kept the original start and matched all 47 Quit pictures. The minimum margins to a command cutoff were 6.141 ms and 4.890 ms respectively. The following tables retain the earlier builds identified by their hashes.
+
 ### Game task lifetime
 
 The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry and substitutes a small payload for the engine. Reporting the release result added 44 bytes, changing the exit path and upload time. The 130,764-byte image has SHA-256 `4ec3b4229db0f9a75627610bce4d853408a0e7a02604baa66507c8218308db42`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.

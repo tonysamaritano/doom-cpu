@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_boot import check_image, require
-from check_nuttx_doom import HOLD_TICS, QUIT_LEVELS, READY
+from check_nuttx_doom import QUIT_LEVELS, READY, confirmed_inputs, input_tics, level_edges
 from check_nuttx_doom_rtl import WATCH, completed_frames, draw_return
 from check_nuttx_serial import registers, run_script
 from check_doom_walk import render_walk
@@ -42,8 +42,19 @@ LEVELS = (
     *QUIT_LEVELS,
 )
 # One press longer than two timer periods but shorter than a Doom tic.
-# Seven tics later, leave more than a timer period between the Map pulses.
-TAPS_US = ((0, LEFT), (21000, 0), (200000, MAP), (209800, 0), (220000, MAP), (221000, 0))
+# The first pair of Map pulses can both fit between 100 Hz samples.
+# Repeat the long pulse three tics later, 5.7 ms out of phase with the
+# first. At least one must be sampled, but none may survive debounce.
+TAPS_US = (
+    (0, LEFT),
+    (21000, 0),
+    (200000, MAP),
+    (209800, 0),
+    (220000, MAP),
+    (221000, 0),
+    (285715, MAP),
+    (295515, 0),
+)
 
 
 def schedule(hz, rtl):
@@ -51,11 +62,7 @@ def schedule(hz, rtl):
     # Place each group within a tic and use the same script on both RTL links.
     start = 524000 if rtl else 530280
     edges = [((start + us) * hz // 1_000_000, mask) for us, mask in TAPS_US]
-    edges.extend(
-        (1 + hz + i * HOLD_TICS * hz // 35, mask)
-        for i, mask in enumerate(LEVELS)
-        if not i or mask != LEVELS[i - 1]
-    )
+    edges.extend(level_edges(hz, rtl, LEVELS))
     return edges
 
 
@@ -69,31 +76,23 @@ def commands(log, epoch, hz, timeline, case, calls):
     require(edges[1:] == [(start + t, m) for t, m in timeline], "Incorrect pin sequence")
     if case:
         return nuttx_restart.commands(case, epoch, hz, reads, edges, calls, log)
-    for group in (edges[1:3], edges[3:7]):
+    for group in (edges[1:3], edges[3:7], edges[7:9]):
         require(len({(t - epoch) * 35 // hz for t, _ in group}) == 1, "Tap crossed a tic")
     require(any(mask == MAP for _, mask in reads), "No raw bounce sampled")
 
     # This script separates stable levels by at least two samples. Advance
     # only at the second read, independent of the guest's reported buttons.
-    held = 0
-    changes = []
-    for (first, before), (now, mask) in zip(reads, reads[1:]):
-        if mask != before or mask == held:
-            continue
-        require(now - first >= hz // 200, "Closely spaced timer callbacks")
-        # Reads precede their hardware timestamps by several instructions.
-        # Reject a phase too near a game cutoff for a reliable comparison.
-        tic, phase = divmod((now - epoch) * 35, hz)
-        require(tic >= 0 and min(phase, hz - phase) > hz // 100, "Ambiguous pin cutoff")
-        changes.append((tic, mask))
-        held = mask
+    changes = list(confirmed_inputs(reads, hz))
     expected = [LEFT, 0, *(m for _, m in timeline[len(TAPS_US) :])]
     require([m for _, m in changes] == expected, "Missing or extra confirmed input")
+    tics = input_tics(changes[:2], epoch, hz, "Left tap")
+    tics += input_tics(changes[2:], epoch, hz, "Walk")
+    require(min(tics) >= 0, "Input before game epoch")
     # The last Fire confirms Quit inside TryRunTics. Neither that command
     # nor its release produces a picture.
     masks = []
     held = 0
-    for tic, mask in changes[:-1]:
+    for tic, mask in zip(tics[:-1], expected[:-1], strict=True):
         require(tic > len(masks), "Multiple transitions at one cutoff")
         masks.extend([held] * (tic - len(masks)))
         held = mask

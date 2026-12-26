@@ -80,12 +80,49 @@ def check_sampling(trace, case, hz, play):
     require(end - stop >= 4 * hz // 100, f"Short post-release trace during {case}")
 
 
-def menu_script(hz):
-    # Allow one second for the initial draw after the status bar starts.
-    # Hold each press and release for three Doom tics. Escape, Up (wrap
-    # to Quit), select, confirm. Both actions use the Fire button.
-    edges = [f"{1 + hz + i * HOLD_TICS * hz // 35} {mask}" for i, mask in enumerate(QUIT_LEVELS)]
+def level_edges(hz, rtl, levels):
+    # Time from READY to play differs. Advance the interpreter by one
+    # 100 Hz sample to keep both scripts clear of their command cutoffs.
+    start_ms = 1000 if rtl else 990
+    start = 1 + start_ms * hz // 1000
+    for i, mask in enumerate(levels):
+        if not i or mask != levels[i - 1]:
+            yield start + i * HOLD_TICS * hz // 35, mask
+
+
+def menu_script(hz, *, rtl):
+    # Escape, Up (wrap to Quit), select, confirm. Both actions use Fire.
+    edges = [f"{t} {mask}" for t, mask in level_edges(hz, rtl, QUIT_LEVELS)]
     return "\n".join(["initial 0", "after " + READY.hex(), *edges]) + "\n"
+
+
+def confirmed_inputs(reads, hz):
+    held = 0
+    for (first, before), (now, mask) in zip(reads, reads[1:]):
+        if mask == before and mask != held:
+            require(now - first >= hz // 200, "Closely spaced timer callbacks")
+            yield now, mask
+            held = mask
+
+
+def input_tics(changes, epoch, hz, label):
+    # Reads precede their hardware timestamps by several instructions.
+    cutoffs = [divmod((t - epoch) * 35, hz) for t, _ in changes]
+    margin = min(min(p, hz - p) for _, p in cutoffs)
+    report = f"{label} cutoff margin {margin * 1000 / (35 * hz):.3f} ms"
+    require(margin * 1000 >= 2 * 35 * hz, report + " below 2 ms")
+    print(report)
+    return [tic for tic, _ in cutoffs]
+
+
+def check_quit_phase(trace, epoch, hz, first):
+    reads = [
+        (int(t), int(m)) for t, m in re.findall(r"^pins read \d+ (\d+) (\d+)", trace, re.MULTILINE)
+    ]
+    changes = list(confirmed_inputs(reads, hz))
+    require(tuple(m for _, m in changes) == QUIT_LEVELS, "Wrong confirmed Quit levels")
+    expected = [first + i * HOLD_TICS for i in range(len(QUIT_LEVELS))]
+    require(input_tics(changes, epoch, hz, "Quit") == expected, "Wrong Quit confirmation tics")
 
 
 def sessions(path, errors):
@@ -107,7 +144,7 @@ def session(image, version, command, regs, playing, stopped, case):
     output = artifacts(image, case)
     pins = output.with_suffix(".pins")
     held = FAULT_PINS.get(case, 0)
-    pins.write_text(menu_script(regs["IRQ_TIMER_HZ"]) if menu else f"initial {held}\n")
+    pins.write_text(menu_script(regs["IRQ_TIMER_HZ"], rtl=False) if menu else f"initial {held}\n")
     options = ["--pins", pins]
     snapshot = output.with_suffix(".snapshot")
     turns = []
@@ -163,12 +200,13 @@ def session(image, version, command, regs, playing, stopped, case):
             b"startskill 2  deathmatch: 0  startmap: 1  startepisode: 1" + EOL in startup,
             "Expected single-player E1M1",
         )
-    if menu:
-        check_picture(snapshot, regs)
     expected = [(4, 0)]
     if not early and case != "startup":
         expected += [(1, 1), (1, 0)]
     _, *play = flag_writes(trace, expected, "input lifetime", case)
+    if menu:
+        check_quit_phase(trace, play[0], regs["IRQ_TIMER_HZ"], 31)
+        check_picture(snapshot, regs)
     # One watchpoint per boot. Replay the identical script to observe the
     # producer independently of the engine's shorter input lifetime.
     replay, sampling = watch(stopped, output.with_suffix(".sampling.log"))

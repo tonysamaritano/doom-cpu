@@ -10,6 +10,7 @@ if(CONFIG_SYSTEM_NSH AND CONFIG_RD32_CONSOLE_SERIAL AND CONFIG_SIG_DEFAULT)
     )
 endif()
 if(CONFIG_RD32_GAME)
+    target_sources(apps PRIVATE game_memory.c)
     # Share the shell's FIFO priority. The shell can request termination only
     # when the game yields, sleeps or blocks, never halfway through a draw.
     # The exit hook clears owner before draining TP1. Before enabling Ctrl-C

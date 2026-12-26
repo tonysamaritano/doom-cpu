@@ -8,9 +8,11 @@
 #include "serial.h"
 
 #ifdef CONFIG_RD32_GAME
+#include "buttons.h"
 #include "game.h"
 
 static pid_t owner;
+static bool ready;
 
 int doom_main(int argc, char **argv)
 {
@@ -37,6 +39,8 @@ int doom_main(int argc, char **argv)
         puts("Reboot to run Doom again");
         return EXIT_FAILURE;
     }
+    doom_prepare_memory();
+    ready = true;
     return doom_run();
 }
 #endif
@@ -52,7 +56,11 @@ void __wrap__exit(int status)
     if (owner && owner == getpid())
     {
         owner = 0;
-        if (!doom_release() && status == EXIT_SUCCESS)
+        // The producer starts at boot. Only a prepared engine can safely
+        // inspect its own state or have graphics work to drain.
+        if (!ready)
+            rd32_buttons_stop();
+        else if (!doom_release() && status == EXIT_SUCCESS)
             status = EXIT_FAILURE;
     }
 #endif

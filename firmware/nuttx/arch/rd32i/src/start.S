@@ -22,8 +22,8 @@ _start:
     addi  r3, r3, 4
     bne   r3, sp, .Lpaint
 
-    la    r3, __data_load
-    la    r4, __data_start
+    la    r3, __early_data_load
+    la    r4, __early_data_start
     la    r5, __data_end
     beq   r4, r5, .Lbss
 .Lcopy:
@@ -33,7 +33,7 @@ _start:
     addi  r4, r4, 4
     bne   r4, r5, .Lcopy
 .Lbss:
-    la    r4, __bss_start
+    la    r4, __early_bss_start
     la    r5, __heap_start
     beq   r4, r5, .Lready
 .Lclear:

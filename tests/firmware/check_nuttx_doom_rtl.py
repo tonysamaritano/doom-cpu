@@ -10,7 +10,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "software"))
 from check_doom_walk import render_walk
 from check_nuttx_boot import check_image, require
-from check_nuttx_doom import HOLD_TICS, NO_ENGINE, QUIT_LEVELS, artifacts, sessions
+from check_nuttx_doom import (
+    HOLD_TICS,
+    NO_ENGINE,
+    QUIT_LEVELS,
+    artifacts,
+    check_quit_phase,
+    menu_script,
+    sessions,
+)
 from check_nuttx_nsh import PROMPT
 from check_nuttx_serial import check_bursts, registers, run_script, wire_events
 
@@ -230,13 +238,17 @@ def replay(simulator, image, case, pcs, regs, reference):
     expected = source.with_suffix(".uart").read_bytes()
     # The interpreter has checked the terminal marker, including its CR.
     marker = expected.rsplit(b"\n", 2)[-2].decode("ascii")
+    pins = source.with_suffix(".pins")
+    if case == "quit":
+        pins = output.with_suffix(".pins")
+        pins.write_text(menu_script(regs["IRQ_TIMER_HZ"], rtl=True))
     command = [
         simulator,
         "--console",
         image,
         "--preload",
         "--pins",
-        source.with_suffix(".pins"),
+        pins,
         "--stop-on-line",
         marker,
         "--cycles",
@@ -256,6 +268,8 @@ def replay(simulator, image, case, pcs, regs, reference):
     require(trace.count("DDR preloaded, upload skipped") == 1, "Expected direct DDR launch")
     calls = check_lifetime(case, rows, pcs, trace, regs["IRQ_TIMER_HZ"])
     if case == "quit":
+        epoch = next(t for t, name in calls if name == "rd32_buttons_flush")
+        check_quit_phase(trace, epoch, regs["IRQ_TIMER_HZ"], IDLE_TICS)
         check_quit_frames(rows, calls, pcs, reference)
     print(f"Verified cached RTL {case}: {trace.splitlines()[-1]}", flush=True)
 

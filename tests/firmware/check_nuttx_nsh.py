@@ -109,6 +109,11 @@ def check(image, version, symbols, command):
     if trace is None:
         return
     rows, stops, _ = trace
+    first = next(int(r["count"]) for r in rows if r["event"] == "rx_pop")
+    pushes = [int(r["count"]) for r in rows if r["event"] == "rx_push"]
+    margin = pushes[registers(image)["IRQ_UART_RX_DEPTH"] - 1] - first
+    require(margin > 0, "First read missed the handoff deadline")
+    print(f"First read {first}, margin to FIFO capacity {margin} clocks")
     retired = [(names[int(r["pc"])], int(r["count"])) for r in rows if r["event"] == "retire"]
     require(
         [name for name, t in retired if name != tick] == handlers, "Unexpected command dispatch"
@@ -417,7 +422,10 @@ if __name__ == "__main__":
         "nsh-stack": stack,
         "nsh-assert": assertion,
     }
-    if case in (
+    if case == "handoff":
+        # Keep the trace separate from any game sessions on this guest.
+        check(image.with_name("handoff.bin"), version, symbols, command)
+    elif case in (
         "nsh-game",
         "nsh-game-error",
         "nsh-game-return",

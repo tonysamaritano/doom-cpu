@@ -12,5 +12,5 @@ config ARCH_CHIP
 config RD32_BOARD_PREINIT
 	bool
 	help
-		Call rd32_board_preinit once after data and BSS are ready, with
+		Call rd32_board_preinit once after early data and BSS are ready, with
 		interrupts masked and before the scheduler or heap is available.

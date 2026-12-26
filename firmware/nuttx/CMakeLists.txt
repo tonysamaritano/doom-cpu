@@ -377,6 +377,9 @@ nuttx_serial_test(serial-ring)
 # the next prompt and its VT100 erase sequence before the stop byte.
 set(nsh_marker NSH-session-complete)
 set(nsh_hooks --wrap=readline_fd --wrap=_exit)
+# Start reading before the last slot fills on a continuous 8N1 stream.
+math(EXPR wire_budget "(${CACHED_CONSOLE_RX_DEPTH} - 1) * 10 * ${CACHED_UART_CLKS_PER_BIT}")
+set(game_link "${boot_flags};--gc-sections;${nsh_hooks};--defsym=__handoff_clocks=${wire_budget}")
 set_target_properties(
     nuttx-libraries-game
     PROPERTIES
@@ -384,7 +387,9 @@ set_target_properties(
         NUTTX_VERSION "${nuttx_version}"
         NUTTX_FLAGS "${boot_work}-game/application.rsp"
         NUTTX_SCRIPT "${boot_script}"
-        NUTTX_LINK_OPTIONS "${boot_flags};--gc-sections;${nsh_hooks}"
+        NUTTX_LINK_OPTIONS "${game_link}"
+        NUTTX_HANDOFF "${nuttx_version};${code_base};${code_size}"
+        NUTTX_NSH_MARKER "${nsh_marker}"
 )
 nuttx_kernel_image(nsh nsh 12000000 210000000 "${nsh_marker}" APPS_INIT ${nsh_hooks})
 # Waiting 200 ms for surviving writers costs 13M steps at idle.
