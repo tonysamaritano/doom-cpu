@@ -414,7 +414,7 @@ nuttx_kernel_image(
     ${nsh_hooks}
     --wrap=cmd_uptime
 )
-foreach(mode IN ITEMS error startup playing)
+foreach(mode IN ITEMS error return startup playing)
     nuttx_sim_test(nsh-game-${mode} "${nsh_marker}" 31000000 230000000 IMAGE nsh-game)
 endforeach()
 nuttx_kernel_object(serial-load "-serial")

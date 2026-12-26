@@ -28,16 +28,17 @@ At `f0256df`, an interpreter probe replaced `uptime` with a reading of `mallinfo
 
 ### Game task lifetime
 
-The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry and substitutes a small payload for the engine. The 130,572-byte image has SHA-256 `c883a391ce92deb57aa30084cf79b7f6e8a0bcd00a228176bfe93f15ccbdd85a`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.
+The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry and substitutes a small payload for the engine. Selecting and reporting a failed return added 132 bytes to the fixture, changing the code layout and upload time. The 130,704-byte image has SHA-256 `7e7ac354758386ad18aca0e01dcd36975282993b2115a88d93cc7acd1220e205`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.
 
 | Target | Interpreter steps | Cached RTL clocks |
 |---|---:|---:|
-| `check-nuttx-nsh-game` | 17,559,851 | 189,356,415 |
-| `check-nuttx-nsh-game-error` | 17,559,841 | 189,354,933 |
-| `check-nuttx-nsh-game-startup` | 2,549,724 | 174,285,957 |
-| `check-nuttx-nsh-game-playing` | 11,000,664 | 182,737,594 |
+| `check-nuttx-nsh-game` | 17,559,872 | 189,522,712 |
+| `check-nuttx-nsh-game-error` | 17,559,859 | 189,520,594 |
+| `check-nuttx-nsh-game-return` | 17,573,477 | 189,535,562 |
+| `check-nuttx-nsh-game-startup` | 2,549,740 | 174,452,184 |
+| `check-nuttx-nsh-game-playing` | 11,000,680 | 182,903,844 |
 
-The owner released the session once on return, explicit failure and both signal paths. The shell refused a concurrent launch and every subsequent launch with status 1. Both `ls /` and `dmesg` still worked. The active-session test rejected three separate interpreter builds that omitted release, let the refused caller release the session or released twice. These checks cover task ownership. They do not exercise the LCD.
+The owner released the session once on successful return, failed return, explicit exit and both signal paths. The shell refused a concurrent launch and every subsequent launch with status 1. Both `ls /` and `dmesg` still worked. Only the failed-return case rejected an interpreter build that ignored the game's return value. The active-session test rejected three separate builds that omitted release, let the refused caller release the session or released twice. These checks cover task ownership. They do not exercise the LCD.
 
 ### Headless E1M1
 

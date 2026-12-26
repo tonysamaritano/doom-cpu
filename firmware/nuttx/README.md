@@ -70,7 +70,7 @@ Run `check-nuttx-game-config` to build the shell libraries with controls and che
 
 The [external application](apps/CMakeLists.txt) registers `doom` with the shell. The image supplies [`doom_run` and `doom_release`](apps/game.h). The first invocation claims the engine before initialization. A concurrent call or a second call after exit must fail and request a reboot because a flat image retains the engine globals. Keep the shell and game at the same FIFO priority. The game must yield or block to let the shell run.
 
-The [lifetime fixture](../../tests/firmware/nuttx_nsh-game.c) supplies a small test task in place of the engine. Run `check-nuttx-nsh-game` for normal return, `check-nuttx-nsh-game-error` for explicit failure, and `check-nuttx-nsh-game-startup` and `check-nuttx-nsh-game-playing` for termination by signal. The [checker](../../tests/firmware/check_nuttx_nsh.py) verifies the full terminal transcript and the order of task entry, exit and release in cached RTL.
+The [lifetime fixture](../../tests/firmware/nuttx_nsh-game.c) supplies a small test task in place of the engine. Run `check-nuttx-nsh-game` for success, `check-nuttx-nsh-game-return` for a failed return and `check-nuttx-nsh-game-error` for an explicit `exit(EXIT_FAILURE)`. The `-startup` and `-playing` variants terminate the task by signal. The [checker](../../tests/firmware/check_nuttx_nsh.py) verifies the full terminal transcript and the order of task entry, exit and release in cached RTL.
 
 ## Serial console
 

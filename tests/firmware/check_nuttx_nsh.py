@@ -136,6 +136,7 @@ def game(image, version, symbols, command, case):
     startup = case == "nsh-game-startup"
     playing = case == "nsh-game-playing"
     error = case == "nsh-game-error"
+    failed_return = case == "nsh-game-return"
 
     def send(line, *replies, after=None):
         turns.append((after or PROMPT, line + b"\r"))
@@ -156,10 +157,13 @@ def game(image, version, symbols, command, case):
             send(b"kill -9 2", after=b"Starting" + EOL)
         send(b"usleep 20000")
     else:
-        if error:
-            send(b"uptime", b"started=0 playing=0 owner=0 releases=0 foreign=0")
+        if error or failed_return:
+            select = b"uptime return" if failed_return else b"uptime"
+            send(select, b"started=0 playing=0 owner=0 releases=0 foreign=0")
         send(b"doom", b"Starting", b"Playing")
-        send(b"echo $?", b"1" if error else b"0")
+        if failed_return:
+            expected.extend(b"Returning failure" + EOL)
+        send(b"echo $?", b"1" if error or failed_return else b"0")
 
     phase = b"0" if startup else b"1"
     released = b"started=1 playing=" + phase + b" owner=0 releases=1 foreign=0"
@@ -413,7 +417,13 @@ if __name__ == "__main__":
         "nsh-stack": stack,
         "nsh-assert": assertion,
     }
-    if case in ("nsh-game", "nsh-game-error", "nsh-game-startup", "nsh-game-playing"):
+    if case in (
+        "nsh-game",
+        "nsh-game-error",
+        "nsh-game-return",
+        "nsh-game-startup",
+        "nsh-game-playing",
+    ):
         game(image, version, symbols, command, case)
     else:
         tests[case](image, version, symbols, command)
