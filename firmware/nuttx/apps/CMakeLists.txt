@@ -12,6 +12,9 @@ endif()
 if(CONFIG_RD32_GAME)
     # Share the shell's FIFO priority. The shell can request termination only
     # when the game yields, sleeps or blocks, never halfway through a draw.
+    # The exit hook clears owner before draining TP1. Before enabling Ctrl-C
+    # or termination by a higher-priority task, guard against a second signal
+    # skipping the drain while the first exit is still in progress.
     if(CONFIG_RR_INTERVAL OR NOT CONFIG_INIT_PRIORITY EQUAL CONFIG_SYSTEM_NSH_PRIORITY)
         message(FATAL_ERROR "The game requires the shell and init task at one FIFO priority")
     endif()

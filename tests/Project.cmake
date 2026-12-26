@@ -141,6 +141,23 @@ set_target_properties(
 )
 add_test(NAME input_levels.stream COMMAND button-stream-test)
 
+add_executable(
+    console-drain-test
+    EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/software/console_drain.c"
+)
+target_include_directories(
+    console-drain-test
+    PRIVATE
+        "${PROJECT_SOURCE_DIR}/firmware/examples/doomgeneric"
+        "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
+)
+set_target_properties(
+    console-drain-test
+    PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/console-drain-test"
+)
+add_test(NAME display.tp1-drain COMMAND console-drain-test)
+
 foreach(test IN ITEMS samples edges memory fuzz)
     add_executable(
         arty-${test}-test
@@ -463,6 +480,7 @@ add_custom_target(
         spi-lcd-test
         pin-script-test
         button-stream-test
+        console-drain-test
         doom-poc-test
         arty-samples-test
         arty-edges-test
