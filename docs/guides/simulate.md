@@ -34,7 +34,9 @@ The interpreter starts `--profile rd32imd-console` at the application entry poin
 
 Receive bytes arrive ten bit periods apart. The interpreter measures the [UART receive timeout](../../rtl/peripherals/uart/README.md) from the last accepted byte, even during a blocking write or an accelerated polling loop. For a queued transmitter it models the one-clock transfer into the shifter separately from stop-bit completion. The original one-byte profiles keep their immediate shifter load.
 
-All three models run the [UART guest](../../tests/firmware/arty_console_uart.S). It checks TX ready, an interrupt return immediately after a read, overrun and recovery. The [batch guest](../../tests/firmware/arty_console_batch.S) times the delay between raw availability and the receive interrupt for a full batch and a lone trailing byte. The [console settings](../../cmake/designs/CachedTiming.cmake) supply the trigger to both simulators and the guest.
+All three models run the [UART guest](../../tests/firmware/arty_console_uart.S). It checks TX ready and idle, an interrupt return immediately after a read, overrun and recovery. The [batch guest](../../tests/firmware/arty_console_batch.S) times the delay between raw availability and the receive interrupt for a full batch and a lone trailing byte. The [console settings](../../cmake/designs/CachedTiming.cmake) supply the triggers to both simulators and the guest.
+
+Larger receive batches let a high-priority reader sleep long enough for a lower-priority writer to refill TX during a paste. The timeout still wakes a reader for a single keystroke. When changing the trigger, check how many bytes leave TX while RX is active. A complete echo can hide a long pause in one direction.
 
 For a half-duplex test, insert `--exchange PROMPT BYTES` before `--stop-on-line`. The runner expects that exact first line from the guest, sends the text bytes back to back without a newline, then listens for the success line. The guest must wait until the burst ends before replying.
 
