@@ -4,6 +4,7 @@
 #include <nuttx/sched.h>
 
 #include "sched/sched.h"
+#include "task/task.h"
 #include "trap.h"
 
 #define EXTERNAL_INTERRUPT 0x8000000b
@@ -24,17 +25,29 @@ void up_switch_context(struct tcb_s *to, struct tcb_s *from)
         rd32_switch(RD32_SWITCH);
 }
 
-static bool valid_frame(const struct tcb_s *task, const uintreg_t *frame)
+void rd32_finish_exit(void)
+{
+    // nxtask_exit can merge pending tasks. Take the final head only after
+    // teardown and replace the stale running pointer before trapping.
+    nxtask_exit();
+    g_running_tasks[this_cpu()] = this_task();
+}
+
+static bool valid_frame(uintptr_t base, size_t size, const uintreg_t *frame)
 {
     uintptr_t address = (uintptr_t)frame;
-    uintptr_t base = (uintptr_t)task->stack_base_ptr;
-    size_t size = task->adj_stack_size;
     if (!base || (address & (STACKFRAME_ALIGN - 1)) || address < base ||
         size < XCPTCONTEXT_SIZE || address - base > size - XCPTCONTEXT_SIZE)
         return false;
 
     uintptr_t sp = up_getusrsp(frame);
     return !(sp & (STACKFRAME_ALIGN - 1)) && sp > base && sp - base <= size;
+}
+
+static bool task_frame(const struct tcb_s *task, const uintreg_t *frame)
+{
+    return valid_frame((uintptr_t)task->stack_base_ptr, task->adj_stack_size,
+                       frame);
 }
 
 static void fault(uintreg_t *frame, uintreg_t cause, uintreg_t value,
@@ -51,32 +64,46 @@ uintreg_t *rd32_dispatch(uintreg_t *frame, uintreg_t cause, uintreg_t value)
 {
     in_handler = true;
     struct tcb_s *from = g_running_tasks[this_cpu()];
-    if (!valid_frame(from, frame))
-        fault(frame, cause, value, "Invalid interrupted stack");
-    from->xcp.regs = frame;
-
-    if (cause == EXTERNAL_INTERRUPT)
+    uintptr_t base = up_get_intstackbase(this_cpu());
+    bool restore = (uintptr_t)frame - base < CONFIG_ARCH_INTERRUPTSTACK;
+    bool request = cause == ILLEGAL_INSTRUCTION && value == RD32_SWITCH_WORD &&
+                   frame[REG_PC] == (uintptr_t)rd32_switch;
+    if (restore)
     {
-        int irq = rd32_pending_irq();
-        if (irq >= 0)
-            irq_dispatch(irq, frame);
+        // The temporary exit frame belongs to neither task. No other
+        // operation is valid while tearing down on the interrupt stack.
+        if (!valid_frame(base, CONFIG_ARCH_INTERRUPTSTACK, frame) || !request ||
+            frame[REG_ARG0] != RD32_RESTORE ||
+            frame[REG_SP] != base + CONFIG_ARCH_INTERRUPTSTACK ||
+            frame[REG_IE] || from != this_task())
+            fault(frame, cause, value, "Unexpected trap during exit");
     }
-    else if (cause != ILLEGAL_INSTRUCTION || value != RD32_SWITCH_WORD ||
-             frame[REG_PC] != (uintptr_t)rd32_switch ||
-             frame[REG_ARG0] != RD32_SWITCH)
+    else
     {
-        fault(frame, cause, value, "Unexpected trap");
+        if (!task_frame(from, frame))
+            fault(frame, cause, value, "Invalid interrupted stack");
+        from->xcp.regs = frame;
+        if (cause == EXTERNAL_INTERRUPT)
+        {
+            int irq = rd32_pending_irq();
+            if (irq >= 0)
+                irq_dispatch(irq, frame);
+        }
+        else if (!request || frame[REG_ARG0] != RD32_SWITCH)
+        {
+            fault(frame, cause, value, "Unexpected trap");
+        }
     }
 
     struct tcb_s *to = this_task();
     uintreg_t *resume = to->xcp.regs;
-    if (!valid_frame(to, resume))
+    if (!task_frame(to, resume))
         fault(frame, cause, value, "Invalid resume stack");
 
     // Keep the faulting PC intact until both frames are known to be valid.
-    if (cause == ILLEGAL_INSTRUCTION)
+    if (request && !restore)
         frame[REG_PC] += sizeof(uintreg_t);
-    if (from != to)
+    if (from != to || restore)
     {
         nxsched_switch_context(from, to);
         g_running_tasks[this_cpu()] = to;

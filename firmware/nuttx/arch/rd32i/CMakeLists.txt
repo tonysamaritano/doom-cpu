@@ -6,6 +6,7 @@ target_sources(
         src/context.c
         src/dispatch.c
         src/dump.c
+        src/exit.S
         src/heap.c
         src/stack.c
         src/start.S
