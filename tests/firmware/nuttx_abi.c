@@ -1,11 +1,18 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <nuttx/irq.h>
+#include <rd32_soc.h>
 #include <sys/types.h>
 
 #ifndef CONFIG_ARCH_SIZET_LONG
 #error "NuttX must select the compiler's unsigned long size_t"
 #endif
+
+#ifndef CONFIG_BOOT_RUNFROMSDRAM
+#error "The ROM loader starts NuttX in DDR"
+#endif
+_Static_assert(CONFIG_RAM_START == ROM0_BASE && CONFIG_RAM_SIZE == ROM0_SIZE,
+               "NuttX primary RAM must cover the executable DDR window");
 
 #define CHECK_TYPE(type, target)                                               \
     _Static_assert(__builtin_types_compatible_p(type, target), #type)

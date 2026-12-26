@@ -213,6 +213,7 @@ def check_config(src):
         "CONFIG_ARCH_HAVE_UDELAY=y",
         "CONFIG_ARCH_HAVE_DYNAMIC_UDELAY=y",
         "CONFIG_BUILD_FLAT=y",
+        "CONFIG_BOOT_RUNFROMSDRAM=y",
         "CONFIG_LIBC_ATOMIC_IRQ=y",
         "CONFIG_LIBC_UNAME_DISABLE_TIMESTAMP=y",
         "CONFIG_LIBM_NONE=y",

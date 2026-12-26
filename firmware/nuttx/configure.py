@@ -64,11 +64,19 @@ def release_header(os_dir, output, cc, version):
     write_if_changed(header, data)
 
 
-def configure(work, cmake, cc, tools, llvm, march, version, board, *host_flags):
+def configure(work, cmake, cc, tools, llvm, march, version, board, base, size, *host_flags):
     env = guest_environment(tools)
     src = Path((work / "source.txt").read_text())
     compiler = subprocess.check_output([Path(llvm) / "clang", "--version"], text=True)
-    output = build_directory(src, [board, llvm, compiler, march])
+    regions = (work / "generated/memory.ld").read_text()
+    output = build_directory(src, [board, llvm, compiler, march, base, size, regions])
+    # NuttX calls the RAM where code executes primary RAM. The writable
+    # data and stack windows are separate linker regions on this SoC.
+    config = output / "boards" / board
+    config.mkdir(parents=True, exist_ok=True)
+    defaults = (src / "boards" / board / "defconfig").read_bytes()
+    memory = f"CONFIG_RAM_START={int(base, 0):#x}\nCONFIG_RAM_SIZE={int(size, 0)}\n"
+    write_if_changed(config / "defconfig", defaults.rstrip() + b"\n" + memory.encode())
     release_header(src / "nuttx", output, [cc, *host_flags], version)
     subprocess.run(
         [
@@ -79,7 +87,7 @@ def configure(work, cmake, cc, tools, llvm, march, version, board, *host_flags):
             src / "nuttx",
             "-B",
             output,
-            f"-DBOARD_CONFIG={src / 'boards' / board}",
+            f"-DBOARD_CONFIG={config}",
             f"-DRD32_LLVM={llvm}",
             f"-DRD32_MARCH={march}",
             f"-DRD32_GENERATED={work / 'generated'}",

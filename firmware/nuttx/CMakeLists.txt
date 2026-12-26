@@ -23,7 +23,11 @@ add_custom_target(
 set(profile rd32imd-console)
 get_property(core GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.CORE")
 get_property(soc_header GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.C_HEADER")
+get_property(regions GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.REGIONS")
+get_property(code_base GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.WINDOW.ROM0.BASE")
+get_property(code_size GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.WINDOW.ROM0.SIZE")
 file(CONFIGURE OUTPUT "${boot_work}/generated/rd32_soc.h" CONTENT "@soc_header@" @ONLY)
+file(CONFIGURE OUTPUT "${boot_work}/generated/memory.ld" CONTENT "@regions@" @ONLY)
 get_property(march GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.MARCH")
 if(CMAKE_OSX_SYSROOT)
     set(host_sdk -isysroot "${CMAKE_OSX_SYSROOT}")
@@ -34,7 +38,7 @@ add_custom_target(
         "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/configure.py" "${boot_work}"
         "${CMAKE_COMMAND}" "${CMAKE_C_COMPILER}" "${kconfig_bin}"
         "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin" "${march}" "${nuttx_version}" arty-a7-100t/configs/boot
-        ${host_sdk}
+        "${code_base}" "${code_size}" ${host_sdk}
     DEPENDS nuttx-stage clang llvm-archive-tools lld llvm-objcopy llvm-objdump
     VERBATIM
 )
