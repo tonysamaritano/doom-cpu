@@ -1,11 +1,7 @@
 #include <nuttx/arch.h>
 #include <nuttx/clock.h>
-#include <rd32_soc.h>
 
-static uint32_t timer_word(uintptr_t offset)
-{
-    return *(volatile const uint32_t *)(IRQ_TIMER_BASE + offset);
-}
+#include "irq_timer.h"
 
 static uint64_t timer_ticks(void)
 {

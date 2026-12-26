@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "nuttx_test.h"
 #include "task/task.h"
 #include "tls/tls.h"
 
@@ -12,20 +13,6 @@
     !defined(NDEBUG)
 #error "The oversized argv test needs the release path through task_setup.c"
 #endif
-
-#define STRINGIFY_(n) #n
-#define STRINGIFY(n) STRINGIFY_(n)
-#define CHECK(condition)                                                       \
-    do                                                                         \
-    {                                                                          \
-        if (!(condition))                                                      \
-        {                                                                      \
-            up_puts("Stack check failed at line " STRINGIFY(__LINE__) "\n");   \
-            for (;;)                                                           \
-            {                                                                  \
-            }                                                                  \
-        }                                                                      \
-    } while (0)
 
 enum
 {

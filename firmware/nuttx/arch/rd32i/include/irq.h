@@ -40,6 +40,8 @@ extern "C"
     uintptr_t up_getsp(void);
     uintptr_t up_getusrpc(const void *context);
     bool up_interrupt_context(void);
+    void rd32_install_trap_vector(void);
+    int rd32_pending_irq(void);
 #ifdef __cplusplus
 }
 #endif

@@ -10,6 +10,7 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 - The [diagnostic snapshot](../../tests/firmware/nuttx_snapshot.S) checks every register, the return PC and the interrupt mask saved by `up_saveusercontext` with interrupts enabled and disabled.
 - The [register dump](../../tests/firmware/nuttx_registers.S) sends a known frame through the low console. The [output check](../../tests/firmware/check_nuttx_registers.py) verifies every field, including the saved stack pointer used by the scheduler's overflow check.
 - The [trap test](../../tests/firmware/nuttx_trap.S) substitutes an assembly dispatcher to check every saved and restored register, both mask states and the stack selected for dispatch.
+- The [IRQ test](../../tests/firmware/nuttx_irq.c) starts with an armed deadline, checks mask changes and receives consecutive timer and UART transmit interrupts through the installed vector. Its dispatcher substitutes for the scheduler.
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
 
@@ -33,5 +34,7 @@ The [linker script](arch/rd32i/src/boot.ld) reserves the idle stack at the top o
 Keep architecture support in [arch/rd32i](arch/rd32i/) and board choices in [boards/arty-a7-100t](boards/arty-a7-100t/). The [registration patch](patches/0001-rd32i.patch) only inserts lines into the staged OS `arch/Kconfig`. The custom board lives outside the OS tree. The [cached console](../../docs/guides/simulate.md#cached-console) provides the simulated hardware.
 
 The SoC map generates the interrupt numbers and masks in `generated/rd32_soc.h`. An IRQ number is the bit index. Use the mask for register access. The [saved context](arch/rd32i/include/irq.h) uses the [two-stack regression](../../tests/firmware/arty_console_switch.S) layout. The [mask functions](arch/rd32i/src/control.S) return the previous enable bit on save or enable. Restore that value when leaving a nested critical section.
+
+The [interrupt controller](boards/common/irq_controller.c) masks every source and installs the trap vector before enabling global interrupts. Changes to one source preserve the other sources and the caller's global mask. The lowest enabled pending line has priority. A negative result means the interrupt has cleared. A level still asserted on return triggers another trap.
 
 The [Arty board](boards/arty-a7-100t/Kconfig) selects a [counter-based delay](boards/common/irq_timer.c). It reads the free-running timer on either side of a low-word sample to detect rollover. Delays use the generated timer frequency and leave the scheduler compare register alone.

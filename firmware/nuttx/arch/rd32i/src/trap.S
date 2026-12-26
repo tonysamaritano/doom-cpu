@@ -9,6 +9,12 @@
     .endm
 
     .text
+    .globl rd32_install_trap_vector
+rd32_install_trap_vector:
+    la    r3, rd32_trap_entry
+    csrw  trap_vector, r3
+    ret
+
     .globl rd32_trap_entry
 rd32_trap_entry:
     addi  sp, sp, -XCPTCONTEXT_SIZE
