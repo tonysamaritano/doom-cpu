@@ -17,5 +17,7 @@ entry = next(
 args = shlex.split(entry["command"])
 args[args.index(entry["file"])] = str(source)
 args[args.index("-o") + 1] = str(build / "nuttx_abi.o")
-subprocess.run([*args, "-Werror", "-Wformat=2"], cwd=entry["directory"], check=True)
+subprocess.run(
+    [*args, "-Werror", "-Wformat=2", "-Wformat-signedness"], cwd=entry["directory"], check=True
+)
 print("Verified the NuttX RD32I integer ABI and format strings")

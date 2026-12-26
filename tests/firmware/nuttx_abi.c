@@ -14,18 +14,41 @@ CHECK_TYPE(ssize_t, __PTRDIFF_TYPE__);
 CHECK_TYPE(ptrdiff_t, __PTRDIFF_TYPE__);
 CHECK_TYPE(intptr_t, __INTPTR_TYPE__);
 CHECK_TYPE(uintptr_t, __UINTPTR_TYPE__);
+CHECK_TYPE(int8_t, __INT8_TYPE__);
+CHECK_TYPE(uint8_t, __UINT8_TYPE__);
+CHECK_TYPE(int16_t, __INT16_TYPE__);
+CHECK_TYPE(uint16_t, __UINT16_TYPE__);
 CHECK_TYPE(int32_t, __INT32_TYPE__);
+CHECK_TYPE(uint32_t, __UINT32_TYPE__);
 CHECK_TYPE(int64_t, __INT64_TYPE__);
+CHECK_TYPE(uint64_t, __UINT64_TYPE__);
 CHECK_TYPE(intmax_t, __INTMAX_TYPE__);
+CHECK_TYPE(uintmax_t, __UINTMAX_TYPE__);
 CHECK_TYPE(wchar_t, __WCHAR_TYPE__);
+CHECK_TYPE(wint_t, __WINT_TYPE__);
+CHECK_TYPE(wctype_t, int);
 CHECK_TYPE(irqstate_t, uint32_t);
+CHECK_TYPE(intreg_t, int32_t);
 CHECK_TYPE(uintreg_t, uint32_t);
 CHECK_TYPE(__typeof__(UINT32_C(0)), uint32_t);
 CHECK_TYPE(__typeof__(INT64_C(0)), int64_t);
 CHECK_TYPE(__typeof__(UINT64_C(0)), uint64_t);
 
 _Static_assert(CHAR_BIT == 8 && sizeof(void *) == 4, "RD32I data model");
-_Static_assert(CHAR_MIN == (char)-128 && CHAR_MAX == 127, "plain char");
+_Static_assert(CHAR_MIN == -128 && CHAR_MAX == 127, "plain char");
+_Static_assert(WCHAR_MIN == -2147483647 - 1 && WCHAR_MAX == 2147483647,
+               "wide char");
+#define CHECK_RANGE(prefix, max, umax)                                         \
+    _Static_assert(prefix##_MIN == -(max) - 1 && prefix##_MAX == (max) &&      \
+                       U##prefix##_MAX == (umax),                              \
+                   #prefix)
+CHECK_RANGE(SHRT, 32767, 65535);
+CHECK_RANGE(INT, 2147483647, 4294967295U);
+CHECK_RANGE(LONG, 2147483647L, 4294967295UL);
+CHECK_RANGE(LLONG, 9223372036854775807LL, 18446744073709551615ULL);
+CHECK_RANGE(PTR, 2147483647L, 4294967295UL);
+_Static_assert(SCHAR_MIN == -128 && SCHAR_MAX == 127 && UCHAR_MAX == 255,
+               "char limits");
 _Static_assert(UINT8_MAX == UCHAR_MAX && UINT16_MAX == USHRT_MAX,
                "small integers");
 _Static_assert(UINT32_MAX == UINT_MAX && UINT64_MAX == ULLONG_MAX,
@@ -42,10 +65,19 @@ extern void print_values(const char *, ...)
     __attribute__((format(printf, 1, 2)));
 extern void scan_values(const char *, ...) __attribute__((format(scanf, 1, 2)));
 
-void check_formats(int8_t a, uint16_t b, int32_t c, uint64_t d, uintptr_t e)
-{
-    print_values("%" PRId8 " %" PRIu16 " %" PRId32 " %" PRIx64 " %" PRIuPTR, a,
-                 b, c, d, e);
-    scan_values("%" SCNd8 " %" SCNu16 " %" SCNd32 " %" SCNx64 " %" SCNuPTR, &a,
-                &b, &c, &d, &e);
-}
+#define CHECK_FORMATS(width, signed_type, unsigned_type)                       \
+    void check_formats_##width(signed_type s, unsigned_type u)                 \
+    {                                                                          \
+        print_values("%" PRId##width " %" PRIi##width, s, s);                  \
+        print_values("%" PRIo##width " %" PRIu##width, u, u);                  \
+        print_values("%" PRIx##width " %" PRIX##width, u, u);                  \
+        scan_values("%" SCNd##width " %" SCNi##width, &s, &s);                 \
+        scan_values("%" SCNo##width " %" SCNu##width " %" SCNx##width, &u, &u, \
+                    &u);                                                       \
+    }
+
+CHECK_FORMATS(8, int8_t, uint8_t)
+CHECK_FORMATS(16, int16_t, uint16_t)
+CHECK_FORMATS(32, int32_t, uint32_t)
+CHECK_FORMATS(64, int64_t, uint64_t)
+CHECK_FORMATS(PTR, intptr_t, uintptr_t)
