@@ -21,11 +21,11 @@ build/targets/rd32-interpreter/rd32-interpreter --profile rd32i-base \
 
 ## Cached console
 
-Run the same [timer guest](../../tests/firmware/arty_console_timer.S) in the interpreter and both cached RTL models. All three check precise access faults, masked delivery and interrupt return during memory traffic.
+Run the [timer guest](../../tests/firmware/arty_console_timer.S) and [switch sweep](../../tests/firmware/arty_console_switch.S) in the interpreter and both cached RTL models. All three check precise access faults, masked delivery and interrupt return during memory traffic. The sweep varies the timer deadline across two voluntary context switches. An interrupt at the switch instruction must resume there so the task still makes its request.
 
 ```sh
-cmake --build --preset default --target rd32-interpreter arty-console-sim arty-console-lcd-sim arty-console-timer
-ctest --preset default -R '^arty_console(_lcd)?\.(timer|functional)$' --no-tests=error
+cmake --build --preset default --target rd32-interpreter arty-console-sim arty-console-lcd-sim arty-console-timer arty-console-switch
+ctest --preset default -R '^arty_console(_lcd|_functional)?\.(timer|switch)$' --no-tests=error
 ```
 
 The interpreter starts `--profile rd32imd-console` at the application entry point. It models the code and data windows, scratch, TP1 graphics memory, UART and timer. COUNT advances once per CPU step plus blocking serial waits. Use the RTL models for the boot loader, caches, performance counters, LCD and cycle measurements.

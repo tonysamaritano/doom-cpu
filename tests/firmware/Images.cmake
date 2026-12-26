@@ -147,6 +147,15 @@ doom_cpu_add_firmware_image(
     ASM_INCLUDES access_fault.inc report_ok.inc
 )
 
+doom_cpu_add_firmware_image(
+    arty-console-switch
+    PROFILE rd32imd-console
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES arty_console_switch.S
+    ASM_INCLUDES report_ok.inc
+)
+
 function(add_arty_memory_test name)
     doom_cpu_add_firmware_image(
         ${name}-rom

@@ -38,37 +38,43 @@ block()
     add_dependencies(rtl-firmware-test-inputs arty-reset-sim arty-reset-guest)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
     set(boot "${sim_dir}/arty-game-boot-sim/app/arty_game_sim")
-    get_target_property(timer arty-console-timer DOOM_CPU_FIRMWARE_ROM)
-    add_test(
-        NAME arty_console.functional
-        COMMAND
-            rd32-interpreter --profile rd32imd-console --stop-on-line OK --max-steps 1000000
-            "${timer}"
-    )
-    set_tests_properties(
-        arty_console.functional
-        PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 15
-    )
-    foreach(config IN ITEMS console console-lcd)
-        set(console "${sim_dir}/arty-${config}-sim/app/arty_game_sim")
-        string(REPLACE "-" "_" suite "${config}")
+    function(add_console_guest name cycles)
+        get_target_property(image arty-console-${name} DOOM_CPU_FIRMWARE_ROM)
         add_test(
-            NAME arty_${suite}.timer
-            COMMAND "${console}" --console "${timer}" --stop-on-line OK --cycles 3000000
-            WORKING_DIRECTORY "${rom_dir}"
+            NAME arty_console_functional.${name}
+            COMMAND
+                rd32-interpreter --profile rd32imd-console --stop-on-line OK --max-steps 1000000
+                "${image}"
+        )
+        foreach(config IN ITEMS console console-lcd)
+            set(console "${sim_dir}/arty-${config}-sim/app/arty_game_sim")
+            string(REPLACE "-" "_" suite "${config}")
+            add_test(
+                NAME arty_${suite}.${name}
+                COMMAND "${console}" --console "${image}" --stop-on-line OK --cycles ${cycles}
+                WORKING_DIRECTORY "${rom_dir}"
+            )
+        endforeach()
+        set_tests_properties(
+            arty_console_functional.${name}
+            PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 15
         )
         set_tests_properties(
-            arty_${suite}.timer
+            arty_console.${name}
+            arty_console_lcd.${name}
             PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 60
         )
-    endforeach()
-    add_dependencies(
-        rtl-firmware-test-inputs
+    endfunction()
+    add_console_guest(timer 3000000)
+    add_console_guest(switch 6500000)
+    set(console_inputs
         rd32-interpreter
         arty-console-sim
         arty-console-lcd-sim
         arty-console-timer
+        arty-console-switch
     )
+    add_dependencies(rtl-firmware-test-inputs ${console_inputs})
     set(lcd_sim "${sim_dir}/arty-lcd-game-sim/app/arty_game_sim")
     doom_cpu_add_fpga_rom(arty-map-rom arty-map rd32imd-arty-boot)
     get_target_property(map_image arty-map DOOM_CPU_FIRMWARE_ROM)
@@ -155,10 +161,7 @@ block()
             arty-map-rom
             arty-lcd-bars
             arty-lcd-game-sim
-            rd32-interpreter
-            arty-console-sim
-            arty-console-lcd-sim
-            arty-console-timer
+            ${console_inputs}
     )
     add_custom_target(
         check-arty-ci
