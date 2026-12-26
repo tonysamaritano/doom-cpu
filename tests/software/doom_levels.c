@@ -318,6 +318,20 @@ static void check_menu(void)
     tap(BUTTON_FIRE);
     CHECK(menuactive);
     select_skill(sk_nightmare);
+
+    /* Both edges occur during loads. Only the two snapshots distinguish
+     * a new gameplay press from the old menu selection. */
+    uint16_t fire = 1u << BUTTON_FIRE;
+    open_skills();
+    tap(BUTTON_FORWARD);
+    advance_to(fire, LOAD, 0);
+    CHECK(!menuactive && gameskill == sk_hard);
+    gameaction = ga_loadlevel;
+    advance_to(0, LOAD, fire);
+    advance(fire, PLAY);
+    CHECK(players[0].cmd.buttons == BT_ATTACK);
+    advance(0, PLAY);
+    CHECK(!players[0].cmd.buttons);
 }
 
 int main(int argc, char **argv)
@@ -353,7 +367,7 @@ int main(int argc, char **argv)
             check_level(i, 1u << i);
     }
     check_menu();
-    CHECK(game.restarts == BUTTON_COUNT + 6);
+    CHECK(game.restarts == BUTTON_COUNT + 8);
     /* A fresh gameplay press must still survive a normal reload. */
     check_level(BUTTON_FIRE, 1u << BUTTON_FIRE);
     printf("%u live commands, %u level loads, no dropped tics\n", game.tics,
