@@ -1,8 +1,8 @@
-#include <assert.h>
 #include <nuttx/irq.h>
 #include <nuttx/sched.h>
 #include <string.h>
 
+#include "nuttx_no_panic.h"
 #include "nuttx_test.h"
 #include "sched/sched.h"
 
@@ -11,19 +11,6 @@ static _Alignas(STACKFRAME_ALIGN) unsigned char worker_stack[2048];
 static _Alignas(STACKFRAME_ALIGN) unsigned char retiring_stack[2048];
 static uintreg_t idle_frame[XCPTCONTEXT_REGS], worker_frame[XCPTCONTEXT_REGS];
 static volatile unsigned phase;
-
-void __assert(const char *filename, int line, const char *msg)
-{
-    up_puts("Unexpected assertion\n");
-    for (;;)
-    {
-    }
-}
-
-void _assert(const char *filename, int line, const char *msg, void *regs)
-{
-    __assert(filename, line, msg);
-}
 
 void irq_dispatch(int irq, void *context)
 {

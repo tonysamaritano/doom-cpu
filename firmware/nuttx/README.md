@@ -13,6 +13,7 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 - The [IRQ test](../../tests/firmware/nuttx_irq.c) starts with an armed deadline, checks mask changes and receives consecutive timer and UART transmit interrupts through the installed vector. Its dispatcher substitutes for the scheduler.
 - The [dispatch test](../../tests/firmware/nuttx_dispatch.c) controls the ready list and substitutes the IRQ callback and panic hooks. It checks stale interrupts, an unchanged selection, a wakeup inside an IRQ and voluntary switches between scratch and DDR using the NuttX scheduler's context accounting.
 - The [exit test](../../tests/firmware/nuttx_exit.c) replaces task teardown with a routine that overwrites the retiring stack and task record. It checks two suspended frames before resumption and verifies that both surviving tasks run.
+- The [signal test](../../tests/firmware/nuttx_signal.c) substitutes a delivery callback. It covers an interrupted task and a suspended task, a switch during delivery, a second queued action and resumption with the original interrupt mask.
 - The [trap rejection tests](../../tests/firmware/nuttx_reject.c) cover invalid switch requests, stack bounds, a missing resume frame and bad loads in a task and during teardown. Each image triggers one fault. The [UART check](../../tests/firmware/check_nuttx_reject.py) compares the entire report with the expected cause, value and PC from the linked image. Run this group with `check-nuttx-reject`.
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
@@ -30,6 +31,8 @@ The [linker script](arch/rd32i/src/boot.ld) reserves the idle stack at the top o
 The [dispatcher](arch/rd32i/src/dispatch.c) publishes the interrupted frame while it handles an IRQ. A handler can change the ready list. The new head runs on trap return. Outside a handler, a voluntary switch traps at a single write to the read-only cause register. Only a matching instruction, PC and request advance past that word. Other faults report the original cause, value and PC before calling NuttX panic handling.
 
 [Task exit](arch/rd32i/src/exit.S) masks interrupts and moves to scratch before `nxtask_exit` can release the current stack. Teardown runs outside interrupt context. Its final ready-list head becomes the running task before the restore request. The dispatcher discards the temporary frame on scratch and resumes the new task's saved frame.
+
+For [deferred signals](arch/rd32i/src/signal.c), the recipient resumes in a trampoline below its saved frame. It enables interrupts for the callback, then masks them to recheck the queue. Signal return uses the same restore path as exit to resume the original frame. The kernel handles a self-signal in thread context directly.
 
 [Thread stacks](arch/rd32i/src/stack.c) grow down. Thread-local storage (TLS) starts at the allocation address, followed by the argument vector. Caller-supplied stacks must be aligned. A bottom allocation must leave at least the execution space of a minimum-sized pthread after TLS. [Restart](arch/rd32i/src/context.c) rebuilds the saved registers at the top, preserving TLS and arguments.
 

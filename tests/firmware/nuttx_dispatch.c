@@ -1,7 +1,7 @@
-#include <assert.h>
 #include <nuttx/irq.h>
 #include <nuttx/sched.h>
 
+#include "nuttx_no_panic.h"
 #include "nuttx_test.h"
 #include "sched/sched.h"
 
@@ -11,19 +11,6 @@ static struct tcb_s idle;
 static struct tcb_s worker;
 static _Alignas(STACKFRAME_ALIGN) unsigned char stack[2048];
 static volatile unsigned phase;
-
-void __assert(const char *filename, int line, const char *msg)
-{
-    up_puts("Unexpected assertion\n");
-    for (;;)
-    {
-    }
-}
-
-void _assert(const char *filename, int line, const char *msg, void *regs)
-{
-    __assert(filename, line, msg);
-}
 
 static void check_running(struct tcb_s *task)
 {

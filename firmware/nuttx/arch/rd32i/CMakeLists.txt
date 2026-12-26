@@ -12,3 +12,6 @@ target_sources(
         src/start.S
         src/trap.S
 )
+if(CONFIG_ENABLE_ALL_SIGNALS)
+    target_sources(arch PRIVATE src/signal.c)
+endif()

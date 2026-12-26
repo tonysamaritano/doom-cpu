@@ -86,7 +86,7 @@ int __wrap_nxtask_exit(void)
 
 void reject_teardown(void)
 {
-    reason = "Unexpected trap during exit";
+    reason = "Unexpected trap on IRQ stack";
     published = false;
     up_exit(0);
 }

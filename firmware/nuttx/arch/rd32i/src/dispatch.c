@@ -44,7 +44,7 @@ static bool valid_frame(uintptr_t base, size_t size, const uintreg_t *frame)
     return !(sp & (STACKFRAME_ALIGN - 1)) && sp > base && sp - base <= size;
 }
 
-static bool task_frame(const struct tcb_s *task, const uintreg_t *frame)
+bool rd32_task_frame(const struct tcb_s *task, const uintreg_t *frame)
 {
     return valid_frame((uintptr_t)task->stack_base_ptr, task->adj_stack_size,
                        frame);
@@ -70,17 +70,17 @@ uintreg_t *rd32_dispatch(uintreg_t *frame, uintreg_t cause, uintreg_t value)
                    frame[REG_PC] == (uintptr_t)rd32_switch;
     if (restore)
     {
-        // The temporary exit frame belongs to neither task. No other
-        // operation is valid while tearing down on the interrupt stack.
+        // Exit and signal return have already installed the selected
+        // task's frame. Never replace it with this temporary frame.
         if (!valid_frame(base, CONFIG_ARCH_INTERRUPTSTACK, frame) || !request ||
             frame[REG_ARG0] != RD32_RESTORE ||
             frame[REG_SP] != base + CONFIG_ARCH_INTERRUPTSTACK ||
             frame[REG_IE] || from != this_task())
-            fault(frame, cause, value, "Unexpected trap during exit");
+            fault(frame, cause, value, "Unexpected trap on IRQ stack");
     }
     else
     {
-        if (!task_frame(from, frame))
+        if (!rd32_task_frame(from, frame))
             fault(frame, cause, value, "Invalid interrupted stack");
         from->xcp.regs = frame;
         if (cause == EXTERNAL_INTERRUPT)
@@ -97,7 +97,7 @@ uintreg_t *rd32_dispatch(uintreg_t *frame, uintreg_t cause, uintreg_t value)
 
     struct tcb_s *to = this_task();
     uintreg_t *resume = to->xcp.regs;
-    if (!task_frame(to, resume))
+    if (!rd32_task_frame(to, resume))
         fault(frame, cause, value, "Invalid resume stack");
 
     // Keep the faulting PC intact until both frames are known to be valid.

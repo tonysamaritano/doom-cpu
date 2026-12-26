@@ -193,6 +193,7 @@ nuttx_kernel_test(stack -release)
 nuttx_kernel_test(irq "" --wrap=rd32_dispatch)
 nuttx_kernel_test(dispatch "")
 nuttx_kernel_test(exit "" --wrap=nxtask_exit --wrap=nxsched_switch_context)
+nuttx_kernel_test(signal "")
 
 # Compile once. Each guest ends on its first rejected trap.
 nuttx_kernel_object(reject "")
