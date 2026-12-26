@@ -77,7 +77,11 @@ def check(simulator, image):
         [sample] = csv.DictReader(source)
     require(int(sample["retired"]) == int(frame["retired"]), "Profile missed retirement")
     require(int(sample["commands"]) == 0, "Unexpected TP1 work")
-    prefix, _ = run("--events", trace, *observe, frames="1", profile=profile)
+    pins = image.with_suffix(".pins")
+    pins.write_text("initial 0\n")
+    prefix, log = run("--pins", pins, "--events", trace, *observe, frames="1", profile=profile)
+    [epoch] = re.findall(rb"^pins epoch (\d+)$", log, re.M)
+    require(int(sample["cpu"]) == int(epoch) + int(frame["count"]), "Wrong profile edge")
     require(not prefix, "Prefix ran into the timer report")
     with trace.open() as source:
         early = list(csv.DictReader(source))
@@ -108,6 +112,19 @@ def check(simulator, image):
     for cause, pc, resume in zip(causes, values("trap", "pc"), values("resume", "pc"), strict=True):
         require(resume == pc + (12 if cause in (5, 7) else 0), "Wrong first resumed PC")
     require(values("read", "value") == [pending, counter] * 3, "Missing or duplicate handler reads")
+    # The pending read visits the same handler PC on all three interrupts.
+    # Prove that the frame stop counts beyond the first match.
+    handler = f"{values('read', 'pc')[0]:x}"
+    run("--events", trace, handler, "--frame-pc", handler, frames="2")
+    with trace.open() as source:
+        first, second = [row for row in csv.DictReader(source) if row["event"] == "frame"]
+    require(
+        int(first["count"])
+        < values("resume", "count")[-3]
+        < int(second["count"])
+        < values("resume", "count")[-2],
+        "Did not stop at the second handler visit",
+    )
     # The ISR copies COUNT_LO to COMPARE_LO before committing the high word.
     for count, parked in zip(
         values("read", "count")[1::2], values("resume", "deadline")[-3:], strict=True
