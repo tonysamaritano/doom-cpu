@@ -44,3 +44,14 @@ Rebuild with `cmake --build --preset default --target check-nuttx-boot-load`. Gu
 The [guest](../../tests/firmware/nuttx_boot-load.c) varies when it starts 32 full-height columns relative to the next tick. Between submissions it writes and reads back five DDR words on separate lines. The checker verifies 1,600 pixel writes per eight-column batch. In the control the longest STATUS stall delayed trap entry by 2,810 clocks.
 
 The idle and loaded tests allow up to 1,000 clocks to the first COUNT read. The control must delay trap entry by more than 1,000 clocks at STATUS. These sample maxima cover synthetic column traffic only. Walls, planes and LCD transfers remain unmeasured here.
+
+## Tick latency during console interrupts
+
+Run `check-nuttx-serial-deadline` on the NuttX 13.1.1 serial profile. The [guest](../../tests/firmware/nuttx_serial-deadline.c) masks one UART source to build a backlog, displaces both caches and releases the source at 32 offsets before the real tick. An interrupt wakes a blocked reader or writer. The [checker](../../tests/firmware/nuttx_serial_deadline.py) counts RX reads and TX writes together in each trap. The limit for this serial workload is 1% of the tick period, or 6,500 simulated CPU clocks from deadline to first COUNT high read.
+
+| Driver | Worst RX | RX misses | Worst TX | TX misses |
+|---|---:|---:|---:|---:|
+| Unbounded at `5624be7` | 13,131 | 26 | 7,470 | 4 |
+| Up to 32 bytes, check the timer every four | 5,327 | 0 | 4,711 | 0 |
+
+The same test source produced guest SHA-256 `3d2ae00fc589686187438782ddb1ada5ad37afa1b49589765fa1d538057c7ed1` with the earlier driver and `acd259c88bfdaf1f36db6a7d13ffd9139cc7d29123be07bc48b520b2f6033228` with bounded service. Both used a receive trigger of 16. These samples cover queued I/O. Synchronous writes inside callbacks can extend the masked interval.

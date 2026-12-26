@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <nuttx/arch.h>
 #include <nuttx/fs/fs.h>
 #include <nuttx/irq.h>
 #include <nuttx/serial/serial.h>
@@ -15,9 +16,22 @@ static uart_dev_t *console;
 static const unsigned lines = IRQ_UART_RX | IRQ_UART_TX | IRQ_UART_ERROR;
 static unsigned attached;
 static int fail_line = -1;
+static volatile bool report_from_irq;
 
 int __real_irq_attach(int irq, xcpt_t isr, void *arg);
 int __real_uart_register(const char *path, uart_dev_t *dev);
+void __real_uart_datareceived(uart_dev_t *dev);
+
+void __wrap_uart_datareceived(uart_dev_t *dev)
+{
+    if (report_from_irq)
+    {
+        CHECK(up_interrupt_context());
+        CHECK(write(STDOUT_FILENO, "IRQ\n", 4) == 4);
+        report_from_irq = false;
+    }
+    __real_uart_datareceived(dev);
+}
 
 int __wrap_irq_attach(int irq, xcpt_t isr, void *arg)
 {
@@ -164,6 +178,23 @@ int main(int argc, char **argv)
     CHECK(write(STDOUT_FILENO, burst, sizeof(burst)) == sizeof(burst));
     CHECK(tcdrain(STDOUT_FILENO) == 0);
     MARK(drained_refill);
+
+    // Release one full service batch. The callback above uses the
+    // interrupt-context polled write path after RX spends the allowance.
+    unsigned char pending[32];
+    struct termios settings = {0};
+    CHECK(tcgetattr(STDIN_FILENO, &settings) == 0);
+    settings.c_cc[VMIN] = sizeof(pending);
+    CHECK(tcsetattr(STDIN_FILENO, TCSANOW, &settings) == 0);
+    up_disable_irq(IRQ_UART_RX_LINE);
+    report_from_irq = true;
+    CHECK(write(STDOUT_FILENO, "held", 4) == 4);
+    up_udelay(800);
+    up_enable_irq(IRQ_UART_RX_LINE);
+    CHECK(read(STDIN_FILENO, pending, sizeof(pending)) == sizeof(pending));
+    CHECK(!report_from_irq);
+    for (unsigned i = 0; i < sizeof(pending); ++i)
+        CHECK(pending[i] == i);
     CHECK(write(STDOUT_FILENO, "OK\n", 3) == 3);
     for (;;)
     {

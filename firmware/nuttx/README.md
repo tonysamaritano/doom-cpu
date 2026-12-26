@@ -36,6 +36,10 @@ The [UART](../../rtl/peripherals/uart/README.md) interrupts when its transmit qu
 
 `check-nuttx-serial-ring` [holds the reader](../../tests/firmware/nuttx_serial-ring.c) while interrupts fill the receive ring. It verifies a full ring, counts excess bytes discarded across wrap, and checks the next read. The trace must show receive service during a log write whose contents are read back from RAM.
 
+The [serial interrupt handler](boards/common/serial.c) limits queued transfers per trap and checks for an enabled, pending tick during service. The remaining queue can interrupt again after return. Refusing one transfer ends the upper-half loop. The driver test also writes from the receive callback at that boundary to check that a polled interrupt writer can still make progress. Such synchronous writes can delay the timer. Keep logs in RAM.
+
+`check-nuttx-serial-deadline` [masks one serial source](../../tests/firmware/nuttx_serial-deadline.c) to fill its queue, displaces both caches and releases the source at different offsets before the next tick. The [RTL check](../../tests/firmware/nuttx_serial_deadline.py) requires a blocked task to wake and measures from each actual deadline to the first COUNT high read. The active RX service check starts at release in this deliberate backlog test.
+
 ## Scheduler timing
 
 Use the [simulation results](../../docs/results/nuttx.md) for measured costs. The [checker](../../tests/firmware/nuttx_timing.py) saves raw events and sample tables beside each guest image. Only cached RTL supplies clocks.

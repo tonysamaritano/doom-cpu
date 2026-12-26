@@ -73,7 +73,10 @@ def check(engine, simulator, image):
             rows = list(csv.DictReader(source))
         pushes = [r for r in rows if r["event"] == "rx_push"]
         pops = [r for r in rows if r["event"] == "rx_pop"]
+        writes = [r for r in rows if r["event"] == "tx_push"]
         ends = [r for r in rows if r["event"] == "tx_end"]
+        if bytes(int(r["value"]) for r in writes) != expected:
+            raise ValueError("Incorrect TX queue writes")
         # The runner stops at the midpoint of the marker's final stop bit.
         if bytes(int(r["value"]) for r in ends) != expected[:-1]:
             raise ValueError("Incorrect completed TX frames")

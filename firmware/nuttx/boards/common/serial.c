@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <limits.h>
 #include <nuttx/arch.h>
 #include <nuttx/irq.h>
 #include <nuttx/serial/serial.h>
@@ -10,6 +11,39 @@
 
 static volatile uint8_t *const uart = (volatile uint8_t *)(uintptr_t)UART0_BASE;
 static struct serial_icounter_s errors;
+
+// One serial dispatch per trap on this single core. Both directions
+// share the allowance. Registration and task-context I/O run outside it.
+enum
+{
+    SERVICE_BYTES = 32,
+    CHECK_TIMER_EVERY = 4
+};
+static unsigned remaining = UINT_MAX;
+
+static bool ready(uint8_t mask)
+{
+    if (!remaining)
+    {
+        // One refusal ends the upper-half loop. A wakeup callback may
+        // then poll TX in the same trap and must be able to make progress.
+        remaining = UINT_MAX;
+        return false;
+    }
+    return (uart[IRQ_UART_STATUS] & mask) != 0;
+}
+
+static void transferred(void)
+{
+    if (remaining == UINT_MAX)
+        return;
+    --remaining;
+    // Leave time to wake a blocked task and restore its context before
+    // the pending tick can run. A masked tick must not stall the UART.
+    if (remaining % CHECK_TIMER_EVERY == 0 &&
+        rd32_pending_irq() == IRQ_TIMER_LINE)
+        remaining = 0;
+}
 
 static void collect_errors(void)
 {
@@ -66,7 +100,7 @@ static void rxint(uart_dev_t *dev, bool enable)
 
 static bool rxavailable(uart_dev_t *dev)
 {
-    return (uart[IRQ_UART_STATUS] & IRQ_UART_RX_VALID) != 0;
+    return ready(IRQ_UART_RX_VALID);
 }
 
 static int receive_byte(uart_dev_t *dev, unsigned *status)
@@ -78,7 +112,9 @@ static int receive_byte(uart_dev_t *dev, unsigned *status)
     if ((next == ring->size ? 0 : next) == ring->tail)
         ++errors.buf_overrun;
     *status = 0;
-    return uart[0];
+    int byte = uart[0];
+    transferred();
+    return byte;
 }
 
 static void txint(uart_dev_t *dev, bool enable)
@@ -91,12 +127,13 @@ static void txint(uart_dev_t *dev, bool enable)
 
 static bool txready(uart_dev_t *dev)
 {
-    return (uart[IRQ_UART_STATUS] & IRQ_UART_TX_READY) != 0;
+    return ready(IRQ_UART_TX_READY);
 }
 
 static void send_byte(uart_dev_t *dev, int ch)
 {
     uart[0] = (uint8_t)ch;
+    transferred();
 }
 
 static bool txempty(uart_dev_t *dev)
@@ -106,12 +143,14 @@ static bool txempty(uart_dev_t *dev)
 
 static int serial_interrupt(int irq, void *context, void *arg)
 {
+    remaining = SERVICE_BYTES;
     if (irq == IRQ_UART_RX_LINE)
         uart_recvchars(arg);
     else if (irq == IRQ_UART_TX_LINE)
         uart_xmitchars(arg);
     else
         collect_errors();
+    remaining = UINT_MAX;
     return 0;
 }
 

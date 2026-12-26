@@ -326,8 +326,19 @@ nuttx_kernel_image(
     KERNEL
     --wrap=uart_register
 )
-nuttx_serial_test(serial-driver --wrap=uart_register --wrap=irq_attach)
+nuttx_serial_test(serial-driver --wrap=uart_register --wrap=irq_attach --wrap=uart_datareceived)
 nuttx_serial_test(serial-ring)
+nuttx_kernel_object(serial-deadline "-serial")
+nuttx_kernel_image(
+    serial-deadline
+    serial-deadline
+    60000000
+    310000000
+    OK
+    KERNEL
+    --wrap=up_enable_irq
+    ASM nuttx_displace.S
+)
 nuttx_boot_test(boot boot_continue awake)
 nuttx_boot_test(boot-panic boot_panic awake)
 nuttx_boot_test(boot-task-panic boot_continue boot_panic)

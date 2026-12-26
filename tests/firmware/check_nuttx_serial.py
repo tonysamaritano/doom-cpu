@@ -16,7 +16,7 @@ def registers(image):
     return {k: int(v) for k, v in re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M)}
 
 
-def dialog(image, command, pcs, exchanges, expected):
+def exchange(image, command, pcs, exchanges, expected):
     rtl = "--console" in command
     script = image.with_suffix(".dialog")
     trace = image.with_suffix(".events.csv")
@@ -27,7 +27,10 @@ def dialog(image, command, pcs, exchanges, expected):
     index = command.index("--stop-on-line")
     command[index:index] = options
     result = subprocess.run(command, stdout=subprocess.PIPE)
-    print(repr(result.stdout), flush=True)
+    print(
+        repr(result.stdout) if len(result.stdout) < 256 else f"{len(result.stdout)} bytes",
+        flush=True,
+    )
     result.check_returncode()
     require(result.stdout == expected, "Unexpected serial console output")
     if not rtl:
@@ -42,8 +45,17 @@ def dialog(image, command, pcs, exchanges, expected):
         return [int(row["count"]) for row in entries]
 
     sent = b"".join(b for _, b in exchanges)
+    counts("tx_push", expected)
     pushes, pops = counts("rx_push", sent), counts("rx_pop", sent)
     require(all(a < b for a, b in zip(pushes, pops)), "Read before byte arrived")
+    return rows, pushes, pops, counts("tx_end", expected[:-1])
+
+
+def dialog(image, command, pcs, exchanges, expected):
+    trace = exchange(image, command, pcs, exchanges, expected)
+    if trace is None:
+        return
+    rows, pushes, pops, ends = trace
     regs = registers(image)
     period = 10 * regs["IRQ_UART_CLKS_PER_BIT"]
     budget = (regs["IRQ_UART_RX_DEPTH"] - 1) * period
@@ -59,7 +71,20 @@ def dialog(image, command, pcs, exchanges, expected):
         print(f"RTL {len(burst)} bytes, maximum service gap {gap} clocks")
         require(gap < budget, "UART service gap outside receive budget")
         start = end
-    return rows, counts("tx_end", expected[:-1]), period
+    return rows, ends, period
+
+
+def check_deadline(image, symbols, command):
+    import nuttx_serial_deadline as sweep
+
+    regs = registers(image)
+    pcs = [symbols[name] for name in sweep.MARKERS]
+    exchanges = [(b">", bytes(range(regs["IRQ_UART_RX_DEPTH"])))] * sweep.SAMPLES
+    burst = bytes(ord("a") + i % 26 for i in range(256))
+    expected = b">" * sweep.SAMPLES + burst * sweep.SAMPLES + b"\nOK\n"
+    trace = exchange(image, command, pcs, exchanges, expected)
+    if trace is not None:
+        sweep.check(trace, regs, symbols, len(burst))
 
 
 def check(image, symbols, command):
@@ -100,21 +125,33 @@ def check_driver(image, symbols, command):
     depth = registers(image)["IRQ_UART_TX_DEPTH"]
     burst = bytes(ord("!") + i for i in range(2 * depth)) + b"\n"
     full = burst[: depth + 1]
-    expected = b"?g\r\nbatchABC" + full + b"DE\n" + burst + b"OK\n"
+    expected = b"?g\r\nbatchABC" + full + b"DE\n" + burst + b"heldIRQ\nOK\n"
     markers = ("empty_one", "empty_pair", "empty_full", "drained", "drained_refill")
     pcs = [symbols[name] for name in markers]
     functions = [symbols["tcdrain"], symbols["uart_xmitchars"]]
-    exchanges = [(b"?", b"g\r"), (b"batch", bytes(range(64)))]
+    held = bytes(range(32))
+    exchanges = [(b"?", b"g\r"), (b"batch", bytes(range(64))), (b"held", held)]
     trace = dialog(image, command, pcs + functions, exchanges, expected)
     if trace is None:
         return
     rows, ends, period = trace
+    # A shorter batch would let a broken polling loop escape this test.
+    reads = [i for i, row in enumerate(rows) if row["event"] == "rx_pop"]
+    writes = [i for i, row in enumerate(rows) if row["event"] == "tx_push"]
+    report = expected.index(b"IRQ\n")
+    require(
+        reads[-1] < writes[report]
+        and not any(
+            r["event"] in ("trap", "resume") for r in rows[reads[-len(held)] : writes[report + 3]]
+        ),
+        "Expected the entire held burst and polled report in the same interrupt",
+    )
     times = marker_times([r for r in rows if int(r["pc"]) not in functions], pcs)
     pair = expected.index(b"BC")
     final = pair + 1 + len(full)
     for i in [pair, *range(pair + 2, final)]:
         require(ends[i + 1] - ends[i] == period + 1, "Expected back-to-back frames")
-    last_stop = expected.rindex(b"\nOK")
+    last_stop = expected.index(b"\nheld")
     check_refill(rows, symbols, times[-2], ends[last_stop])
     stops = (pair - 1, pair + 1, final, last_stop - len(burst), last_stop)
     for name, time, last in zip(markers, times, stops, strict=True):
@@ -159,6 +196,8 @@ if __name__ == "__main__":
         require(output == b"Console registration failed\n", "Missing registration failure")
     elif name == "serial-driver":
         check_driver(image, symbols, command)
+    elif name == "serial-deadline":
+        check_deadline(image, symbols, command)
     elif name == "serial-ring":
         check_ring(image, symbols, command)
     else:
