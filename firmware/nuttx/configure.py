@@ -1,0 +1,71 @@
+"""Configure the staged release with the selected RD32I SoC and external board."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from stage import digest, write_if_changed
+
+
+def build_directory(src, settings):
+    # NuttX reads the defconfig and links arch headers only on first configure.
+    # Keep ordinary source edits incremental but invalidate on membership changes.
+    generation = src.parent
+    tree = json.loads((generation / "manifest.json").read_text())
+    release = json.loads((generation / "upstream.json").read_text())
+    port = {}
+    for name in tree.keys() - release.keys():
+        config = Path(name).name
+        affects_config = config.startswith("Kconfig") or config in ("defconfig", "CMakeLists.txt")
+        port[name] = tree[name] if affects_config or name.endswith(".cmake") else None
+    key = digest(json.dumps([settings, port], sort_keys=True).encode())[:20]
+    return generation / "build" / key
+
+
+def release_header(os_dir, output, cc, version):
+    # Without a header, upstream CMake describes the enclosing Git checkout.
+    tools = os_dir / "tools"
+    program = output / "mkversion"
+    header = output / "include/nuttx/version.h"
+    header.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([*cc, tools / "mkversion.c", tools / "cfgdefine.c", "-o", program], check=True)
+    data = subprocess.check_output([program, os_dir])
+    if f'#define CONFIG_VERSION_STRING "{version}"'.encode() not in data.splitlines():
+        sys.exit("The NuttX .version does not match the pinned release")
+    write_if_changed(header, data)
+
+
+def configure(work, cmake, cc, tools, llvm, march, version, board, *host_flags):
+    src = Path((work / "source.txt").read_text())
+    compiler = subprocess.check_output([Path(llvm) / "clang", "--version"], text=True)
+    output = build_directory(src, [board, llvm, compiler, march])
+    release_header(src / "nuttx", output, [cc, *host_flags], version)
+    env = dict(os.environ, PATH=tools + os.pathsep + os.environ["PATH"])
+    subprocess.run(
+        [
+            cmake,
+            "-G",
+            "Ninja",
+            "-S",
+            src / "nuttx",
+            "-B",
+            output,
+            f"-DBOARD_CONFIG={src / 'boards' / board}",
+            f"-DRD32_LLVM={llvm}",
+            f"-DRD32_MARCH={march}",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+            "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+        ],
+        env=env,
+        check=True,
+    )
+    write_if_changed(work / "build.txt", str(output).encode())
+
+
+if __name__ == "__main__":
+    configure(Path(sys.argv[1]), *sys.argv[2:])

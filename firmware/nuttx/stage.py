@@ -165,7 +165,11 @@ def update_port(generation, overlays):
 
 def stage(work, os_archive, apps_archive):
     patch = (PORT / "patches/0001-rd32i.patch").read_bytes()
-    overlays = {PORT / "arch/rd32i": "nuttx/arch/rd32i", PORT / "boards": "boards"}
+    overlays = {
+        PORT / "arch/rd32i": "nuttx/arch/rd32i",
+        PORT / "libc/rd32i": "nuttx/libs/libc/machine/rd32i",
+        PORT / "boards": "boards",
+    }
     # Only the pinned inputs and registration patch require a new extraction.
     pins = (PORT / "Inputs.cmake").read_bytes() + (PORT / "Release.cmake").read_bytes()
     key = digest(pins + patch)[:20]

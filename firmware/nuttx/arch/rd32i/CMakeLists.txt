@@ -1,0 +1,1 @@
+target_sources(arch PRIVATE src/${CONFIG_ARCH_CHIP}/idle.c)

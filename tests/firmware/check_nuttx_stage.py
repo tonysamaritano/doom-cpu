@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 port, work, tools, *archives = map(Path, sys.argv[1:])
 sys.path.insert(0, str(port))
+import configure
 import stage
 
 
@@ -41,6 +42,7 @@ def check_updates(root, original):
     kconfig = root / stage.REGISTRATION
     kconfig.parent.mkdir(parents=True)
     kconfig.write_bytes(original)
+    (root / "nuttx/libs/libc/machine").mkdir(parents=True)
     (root / "apps").mkdir()
     pair = []
     for name in ("nuttx", "apps"):
@@ -62,7 +64,23 @@ def check_updates(root, original):
             raise
         sys.exit(f"Staging accepted drift at {path}")
 
+    def build():
+        return configure.build_directory(prepare(), ["boot"])
+
     src = prepare()
+    output = build()
+    arch = local / "arch/rd32i"
+    for setting in (arch / "Kconfig", local / "boards/arty-a7-100t/configs/boot/defconfig"):
+        with setting.open("a") as stream:
+            stream.write("\n# configuration edit\n")
+        updated = build()
+        if updated == output:
+            sys.exit(f"Stale configuration after editing {setting}")
+        output = updated
+    with (arch / "src/rd32imd/idle.c").open("a") as stream:
+        stream.write("\n// incremental edit\n")
+    if build() != output:
+        sys.exit("A C source edit lost the incremental build")
     registered = src / stage.REGISTRATION
     stamp = registered.stat()
     header = local / "arch/rd32i/temporary.h"
@@ -70,6 +88,8 @@ def check_updates(root, original):
     header.write_text("first")
     if prepare() != src or copy.read_text() != "first":
         sys.exit("Adding a port file did not reuse the release tree")
+    if build() == output:
+        sys.exit("An added header reused a stale configuration")
 
     # Stop after moving one path and installing another, before committing the manifest.
     replacement = header.with_name("replacement.h")
@@ -128,7 +148,11 @@ def check_release(src):
                 expected[entry.name] = value
     if expected != json.loads((src.parent / "upstream.json").read_text()):
         sys.exit("Staged release manifest does not match the archive pair")
-    for root, dest in (("arch/rd32i", "nuttx/arch/rd32i"), ("boards", "boards")):
+    for root, dest in (
+        ("arch/rd32i", "nuttx/arch/rd32i"),
+        ("libc/rd32i", "nuttx/libs/libc/machine/rd32i"),
+        ("boards", "boards"),
+    ):
         expected[dest] = "directory"
         for name, value in stage.inventory(port / root).items():
             expected[f"{dest}/{name}"] = value
@@ -173,6 +197,7 @@ def check_config(src):
         "CONFIG_ARCH_TOOLCHAIN_CLANG=y",
         "CONFIG_BUILD_FLAT=y",
         "CONFIG_LIBC_ATOMIC_IRQ=y",
+        "CONFIG_LIBC_UNAME_DISABLE_TIMESTAMP=y",
     }
     if not required <= actual or "CONFIG_LIBC_ATOMIC_TOOLCHAIN=y" in actual:
         sys.exit(f"Incorrect RD32I Kconfig defaults. Missing {sorted(required - actual)}")

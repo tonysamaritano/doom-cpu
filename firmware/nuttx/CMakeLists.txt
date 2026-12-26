@@ -20,6 +20,21 @@ add_custom_target(
     DEPENDS nuttx-inputs
     VERBATIM
 )
+get_property(core GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console.CORE)
+get_property(march GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${core}.MARCH")
+if(CMAKE_OSX_SYSROOT)
+    set(host_sdk -isysroot "${CMAKE_OSX_SYSROOT}")
+endif()
+add_custom_target(
+    nuttx-configure
+    COMMAND
+        "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/configure.py" "${boot_work}"
+        "${CMAKE_COMMAND}" "${CMAKE_C_COMPILER}" "${kconfig_bin}"
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin" "${march}" "${nuttx_version}" arty-a7-100t/configs/boot
+        ${host_sdk}
+    DEPENDS nuttx-stage clang llvm-archive-tools lld llvm-objcopy llvm-objdump
+    VERBATIM
+)
 # The root check-project runs every registered CTest. Keep downloads opt-in.
 add_custom_target(
     check-nuttx
