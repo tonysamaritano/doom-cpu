@@ -75,14 +75,12 @@ add_custom_target(
     DEPENDS nuttx-configure
     VERBATIM
 )
-function(nuttx_guest_test name library)
+function(nuttx_guest_test name library marker)
     doom_cpu_add_firmware_image(
         nuttx-${name}
         PROFILE ${profile}
         STARTUP OWN
-        CONSOLE UART_TX
         SOURCES "${PROJECT_SOURCE_DIR}/tests/firmware/nuttx_${name}.S"
-        ASM_INCLUDES "${PROJECT_SOURCE_DIR}/tests/firmware/report_ok.inc"
         LIBRARIES nuttx-${library} ${ARGN}
     )
     get_target_property(image nuttx-${name} DOOM_CPU_FIRMWARE_ROM)
@@ -90,20 +88,25 @@ function(nuttx_guest_test name library)
     add_custom_target(
         check-nuttx-${name}
         COMMAND
-            rd32-interpreter --profile "${profile}" --max-steps 2000000 --stop-on-line OK "${image}"
+            rd32-interpreter --profile "${profile}" --max-steps 2000000 --stop-on-line "${marker}"
+            "${image}"
         COMMAND
             "${CMAKE_COMMAND}" -E chdir "${sim_dir}/arty-game-rom"
-            "${sim_dir}/arty-console-sim/app/arty_game_sim" --console "${image}" --stop-on-line OK
-            --cycles 5000000
+            "${sim_dir}/arty-console-sim/app/arty_game_sim" --console "${image}" --stop-on-line
+            "${marker}" --cycles 5000000
         DEPENDS nuttx-${name} rd32-interpreter arty-console-sim arty-game-rom
         VERBATIM
     )
     add_dependencies(check-nuttx check-nuttx-${name})
 endfunction()
-nuttx_guest_test(delay board)
+set(report_ok CONSOLE UART_TX ASM_INCLUDES "${PROJECT_SOURCE_DIR}/tests/firmware/report_ok.inc")
+nuttx_guest_test(uart board UARTOK)
+nuttx_guest_test(delay board OK ${report_ok})
 nuttx_guest_test(
     start
     arch
+    OK
+    ${report_ok}
     LINKER_SCRIPT
     "${CMAKE_CURRENT_SOURCE_DIR}/arch/rd32i/src/boot.ld"
     LINK_OPTIONS

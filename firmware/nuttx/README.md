@@ -1,6 +1,10 @@
 # RD32I console port
 
-Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs two tests on the interpreter and cached RTL. The [delay test](../../tests/firmware/nuttx_delay.S) calls the NuttX board driver. The [startup test](../../tests/firmware/nuttx_start.S) substitutes a test for `nx_start`, dirties memory and enters startup again. Kernel execution is still untested.
+Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs these tests on the interpreter and cached RTL. Kernel execution is still untested.
+
+- [Delay](../../tests/firmware/nuttx_delay.S) measures the NuttX board driver against the hardware counter.
+- [Startup](../../tests/firmware/nuttx_start.S) substitutes a test for `nx_start`, dirties memory and enters startup again.
+- [Early serial](../../tests/firmware/nuttx_uart.S) checks the exact output of single-byte and bounded string writes. The [driver](boards/common/uart.c) uses the UART's blocking byte store before the scheduler or interrupts are available.
 
 The [boot profile](boards/arty-a7-100t/configs/boot/defconfig) uses integer arithmetic. The pinned freestanding toolchain supplies no math library, so this profile omits libm and conversions such as `strtold`.
 

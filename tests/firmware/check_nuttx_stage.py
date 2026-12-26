@@ -208,6 +208,7 @@ def check_config(src):
         'CONFIG_ARCH_BOARD_CUSTOM_DIR="../boards/arty-a7-100t"',
         "CONFIG_ARCH_BOARD_CUSTOM=y",
         "CONFIG_ARCH_RD32I=y",
+        "CONFIG_ARCH_LOWPUTC=y",
         "CONFIG_ARCH_TOOLCHAIN_CLANG=y",
         "CONFIG_RD32_CONSOLE_TIMER=y",
         "CONFIG_ARCH_HAVE_UDELAY=y",
