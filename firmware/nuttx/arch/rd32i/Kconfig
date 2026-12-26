@@ -1,0 +1,8 @@
+config ARCH_CHIP_RD32IMD
+	bool
+	default y
+	select LIBC_ATOMIC_IRQ
+
+config ARCH_CHIP
+	string
+	default "rd32imd" if ARCH_CHIP_RD32IMD

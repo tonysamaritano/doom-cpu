@@ -1,0 +1,19 @@
+--- a/arch/Kconfig
++++ b/arch/Kconfig
+@@ -77,1 +77,5 @@
++config ARCH_RD32I
++	bool "RISC-DOOM RD32I"
++	select ARCH_TOOLCHAIN_CLANG
++
+ config ARCH_RENESAS
+@@ -214,1 +218,2 @@
+ config ARCH
++	default "rd32i"   if ARCH_RD32I
+@@ -250,4 +255,7 @@
+ source "arch/misoc/Kconfig"
+ endif
++if ARCH_RD32I
++source "arch/rd32i/Kconfig"
++endif
+ if ARCH_RENESAS
+ source "arch/renesas/Kconfig"

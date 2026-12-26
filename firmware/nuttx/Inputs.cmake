@@ -26,15 +26,15 @@ function(verified_input url algorithm expected)
 endfunction()
 
 file(MAKE_DIRECTORY "${CACHE_DIR}")
-set(release 13.1.1)
+include("${CMAKE_CURRENT_LIST_DIR}/Release.cmake")
 set(apache "https://downloads.apache.org/nuttx")
 verified_input(
-    "${apache}/apache-nuttx-${release}.tar.gz"
+    "${apache}/${nuttx_os}"
     SHA512
     b811f48cb19b047b393426aa7bccad76cb2f4d5fb070a97436d6b089de239d589b6db590ececbe3018b430b7c2e33fe8f8c5f675bbcee08c7905508753a61054
 )
 verified_input(
-    "${apache}/apache-nuttx-apps-${release}.tar.gz"
+    "${apache}/${nuttx_apps}"
     SHA512
     adf2fcbe8ab94288717ab6d455c7bf9d2a41afd7a531d56760cd51994c8858c6f26ea3568b0b1a73287f7f6bfd38664c7ac2721c034c3cd6cdb776b8a2d51a85
 )
