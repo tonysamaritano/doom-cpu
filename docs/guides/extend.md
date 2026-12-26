@@ -55,4 +55,6 @@ Declare the exact files each stage reads and writes. A constraint change reroute
 
 The LLVM fork is in `toolchain/llvm-project`, on branch `main-risc-doom`. Run `check-rd32i-mc`, `check-rd32i-codegen`, `check-rd32i-clang` and `check-rd32i-link` for its own tests, then `check-firmware`. Update the parent pin only after the tested fork revision is available to other builders.
 
-RD32I lacks branch relaxation. If a conditional branch exceeds the [encoded range](../isa/risc-doom.md#base-encoding-map), the assembler reports `PC-relative displacement out of range`. Enabling hexadecimal floating-point parsing in the NuttX game configuration triggers this in `lib_strtold.c` at `-O3`. The small shell defaults to `CONFIG_LIBC_DISABLE_HEXSTR_TO_FLOAT=y`. Run `check-nuttx-game-config` after changing the compiler or libc options.
+RD32I lacks branch relaxation. If a conditional branch exceeds the [encoded range](../isa/risc-doom.md#base-encoding-map), the assembler reports `PC-relative displacement out of range`. Enabling hexadecimal floating-point parsing in the NuttX game configuration triggers this in `lib_strtold.c` at `-O3`. The small shell defaults to `CONFIG_LIBC_DISABLE_HEXSTR_TO_FLOAT=y`.
+
+Run `check-nuttx-game-config` after changing the compiler or libc options. Pay particular attention to `scanf` options because `vscanf_internal` has the branch closest to the limit in the game build.
