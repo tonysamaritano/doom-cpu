@@ -107,3 +107,19 @@ A predicted direct `jal` can fetch the old target before a store completes. Neit
 The base profile maps 16 KiB of ROM at address zero. The external port presents a byte offset and samples one aligned 32-bit word on the rising edge. A data load takes priority over a simultaneous instruction request. Fetch retains the stalled request and retries on the next available edge. ROM stores are acknowledged and discarded. A data access outside all enabled address windows raises an access fault with the effective byte address in `trap_value`. Faulting loads preserve their destination register. Faulting accesses have no memory or device effect.
 
 The [base SoC](../../rtl/soc/risc_doom_soc.v) synchronous SRAM, shared ROM, UART, SPI and DMA register adapters each respond one cycle after acceptance. The SRAM services CPU accesses first and records the owner of each accepted read so a DMA reply reaches the DMA engine. UART and SPI backpressure comes from device state and arbitration. DMA register readiness can also depend on an in-progress transfer. The SoC preserves order across destinations even when one request responds while another destination accepts. It sets `dmem_req_can_fault` for unmapped addresses and accesses rejected by an enabled texel register decoder. An unmapped request receives a fault response one cycle after acceptance. The [Arty data port](arty-a7-e1m1.md#cpu-data-accesses) has its own fault classification and timing.
+
+## Cycle timer and interrupt levels
+
+The standalone [irq_timer](../../rtl/peripherals/irq_timer/irq_timer.v) accepts one aligned full word per clock and replies one cycle later. Its [register list](../../cmake/designs/IrqTimer.cmake) generates byte offsets for software and word indices for RTL. Partial accesses, wrong directions and unused words fault without effects. Reads sample state before the accepting edge. Reset cancels requests and replies.
+
+| Offset | Register | Access | Effect |
+|---|---|---|---|
+| 0, 4 | COUNT_LO, COUNT_HI | Read | CPU cycles since reset. Read high, low, high and retry if the high words differ. |
+| 8 | COMPARE_LO | Write | Stage the low half without touching the active deadline. |
+| 12 | COMPARE_HI | Write | Commit both halves using the last staged low word and clear the timer source. |
+| 16 | PENDING | Read | Raw levels. Bit 0 is the timer. Bits 1 through SOURCE_COUNT are external inputs. |
+| 20 | ENABLE | Read/write | Reset to zero. Each set bit enables its source. Unused bits read as zero. |
+
+One owner writes both halves with interrupts masked. The staged word and deadline reset to all ones. A deadline of all ones disables the timer. On each running edge except a commit, the timer samples whether the unsigned count has reached the active deadline. This adds one clock of latency. An overdue deadline reasserts on the edge after commit. Do not schedule across the 64-bit wrap.
+
+IRQ is high while any enabled level is high outside reset. Masking and reading leave sources intact. Acknowledge external levels at the device. The [transition proof](../../tests/rtl/irq_timer/irq_timer_properties.svh) checks every starting count, including low-word carry, and the [bus regression](../../tests/rtl/irq_timer/irq_timer_test.cpp) checks consecutive accesses and interrupt timing.
