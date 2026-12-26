@@ -205,7 +205,7 @@ function(
     cycles
     marker
 )
-    cmake_parse_arguments(PARSE_ARGV 5 test "" "APPLICATION" "")
+    cmake_parse_arguments(PARSE_ARGV 5 test "" "APPLICATION;ASM" "")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
     file(CONFIGURE OUTPUT "${output}/memory.ld" CONTENT "@regions@" @ONLY)
@@ -216,6 +216,18 @@ function(
         nuttx_kernel_object("${test_APPLICATION}" "")
         list(APPEND objects "${PROJECT_BINARY_DIR}/targets/nuttx-${test_APPLICATION}/test.o")
         list(APPEND inputs nuttx-${test_APPLICATION}-object)
+    endif()
+    if(test_ASM)
+        get_property(asm_symbols GLOBAL PROPERTY "DOOM_CPU_SOC.${profile}.ASM")
+        file(CONFIGURE OUTPUT "${output}/soc.inc" CONTENT "@asm_symbols@" @ONLY)
+        doom_cpu_assemble_object(
+            helper
+            "${PROJECT_SOURCE_DIR}/tests/firmware/${test_ASM}"
+            "${output}"
+            ""
+        )
+        list(APPEND objects "${output}/helper.o")
+        list(APPEND inputs llvm-mc)
     endif()
     set(flags "")
     if(source STREQUAL "boot")
@@ -305,4 +317,16 @@ nuttx_boot_test(
     --wrap=mm_free
     STEPS 40000000
     CYCLES 550000000
+)
+nuttx_boot_test(
+    boot-preempt
+    boot_continue
+    test_preempt
+    APPLICATION
+    boot-preempt
+    ASM
+    nuttx_preempt.S
+    --wrap=irq_attach
+    STEPS 20000000
+    CYCLES 240000000
 )

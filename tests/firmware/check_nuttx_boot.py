@@ -65,6 +65,7 @@ def check_uart(name, version, output, symbols):
         "boot": "Awake",
         "boot-signals": "Signals delivered",
         "boot-lifetime": "Lifetimes verified",
+        "boot-preempt": "Preemption verified",
     }
     if name in success:
         require(lines[:-2] == [*banner, success[name]], "Unexpected kernel output")

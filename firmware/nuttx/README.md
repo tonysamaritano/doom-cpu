@@ -12,6 +12,8 @@ Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The in
 
 `check-nuttx-boot-lifetime` [restarts a task on caller-owned storage](../../tests/firmware/nuttx_boot-lifetime.c), then creates and retires 1,000 tasks and 1,000 detached pthreads. Each task leaves a console file open for teardown. The test checks that the kernel retires each ID, preserves the supplied stack guards and recovers the same free heap after each group. NuttX drains deferred frees during the `mallinfo` walk.
 
+`check-nuttx-boot-preempt` [sweeps timer deadlines](../../tests/firmware/nuttx_boot-preempt.c) while a minimum-stack pthread [holds register values across voluntary switches](../../tests/firmware/nuttx_preempt.S). The timer handler processes elapsed ticks before waking a higher-priority waiter. The waiter checks the saved frame and worker progress before the worker resumes. The test also compares elapsed counter time with kernel ticks after periodic operation resumes.
+
 ## Component tests
 
 - [Delay](../../tests/firmware/nuttx_delay.S) measures the NuttX board driver against the hardware counter.
