@@ -52,7 +52,7 @@ cd build/targets/arty-game-rom
   --stop-on-line OK --cycles 3000000
 ```
 
-The runner reads `boot.mem` in its working directory. It verifies the upload, starts DDR execution and prints guest UART output. Omit the binary to run a custom ROM directly. The cycle budget includes reset and upload. Success requires an exact newline-terminated marker before the limit. These simulations use the [console memory map](../architecture/arty-a7-soc.md#cpu-address-map). Hardware timing with interrupts remains unverified.
+The runner reads `boot.mem` in its working directory. It verifies the upload, starts DDR execution and prints guest UART output. Omit the binary to run a custom ROM directly. The cycle budget includes reset and upload. Success requires an exact newline-terminated marker before the limit. For a CRLF terminal, include the carriage return in the marker on both models, as in `--stop-on-line $'OK\r'` in Bash or Zsh. These simulations use the [console memory map](../architecture/arty-a7-soc.md#cpu-address-map). Hardware timing with interrupts remains unverified.
 
 To [trace CPU events](../../sim/arty_game/console_events.h), insert `--events events.csv 20000000,20000004` before `--stop-on-line` in the example. Supply aligned hexadecimal PCs without prefixes. This option and `--exchange` are mutually exclusive. Each CSV row uses the timer count just before a CPU edge. The [timer regression](../../tests/firmware/check_console_events.py) compares observed and ordinary runs.
 

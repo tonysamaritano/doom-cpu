@@ -1039,9 +1039,7 @@ int main(int argc, char **argv)
              !(scripted && argc == 9) && (prompt.empty() || burst.empty())) ||
             prompt.find_first_of("\r\n") != std::string_view::npos ||
             std::string_view(argv[argc - 4]) != "--stop-on-line" ||
-            !*argv[argc - 3] ||
-            std::string_view(argv[argc - 3]).find_first_of("\r\n") !=
-                std::string_view::npos ||
+            !UartStopLine::valid(argv[argc - 3]) ||
             std::string_view(argv[argc - 2]) != "--cycles" ||
             parsed.ec != std::errc{} || parsed.ptr != end || !limit)
         {

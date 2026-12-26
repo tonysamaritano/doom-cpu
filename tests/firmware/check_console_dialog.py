@@ -23,16 +23,17 @@ def check(engine, simulator, image):
     else:
         command = [simulator, "--console", image, *options, "--cycles", "3000000"]
 
-    def run(text, error=None, events=()):
+    def run(text, error=None, events=(), marker="OK", transcript=None):
         script.write_text(text)
         args = command.copy()
         start = args.index("--stop-on-line")
+        args[start + 1] = marker
         args[start:start] = events
         result = subprocess.run(args, capture_output=True, timeout=15)
         if error:
             if not result.returncode or error not in result.stderr:
                 raise ValueError(f"Expected {error!r}, got {result.stderr!r}")
-        elif result.returncode or result.stdout != expected:
+        elif result.returncode or result.stdout != (expected if transcript is None else transcript):
             raise ValueError(f"Incorrect duplex transcript {result.stdout!r}, {result.stderr!r}")
         return result.stderr
 
@@ -42,6 +43,15 @@ def check(engine, simulator, image):
     expected = b"U" + prompt + up + prompt + down + b"\nOK\n"
     first = f"- 55\n{prompt.hex()} {up.hex()}\n"
     both = first + f"{prompt.hex()} {down.hex()}\n"
+    # Each marker must ignore the other line ending, even when it comes first.
+    for marker, reply in (("OK\r", b"\nOK\nOK\r\n"), ("OK", b"\nOK\r\nOK\n")):
+        run(
+            f"- 55\n{prompt.hex()} {reply.hex()}\n",
+            marker=marker,
+            transcript=b"U" + prompt + reply,
+        )
+    for marker in ("\r", "O\rK", "OK\r\r", "OK\n"):
+        run(both, b"Usage", marker=marker)
     run(first + "00 41\n", b"Overlapping UART burst")
     run(both + "1122 55\n", b"Incomplete UART dialog")
     run(both + "4f4b0a 55\n", b"Incomplete UART dialog")

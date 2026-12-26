@@ -7,6 +7,14 @@
 class UartStopLine
 {
   public:
+    // LF ends a line. A terminal CR belongs to the exact byte match.
+    static bool valid(std::string_view text)
+    {
+        if (!text.empty() && text.back() == '\r')
+            text.remove_suffix(1);
+        return !text.empty() && text.find_first_of("\r\n") == text.npos;
+    }
+
     explicit UartStopLine(std::optional<std::string_view> text) : marker(text)
     {
     }

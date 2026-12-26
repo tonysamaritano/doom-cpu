@@ -57,7 +57,7 @@ bool parse(int argc, char **argv, Options &options)
         const std::string_view arg = argv[i++];
         if (flag == "--profile")
             options.profile = rd::find_profile(arg);
-        else if (flag == "--stop-on-line" && !arg.empty())
+        else if (flag == "--stop-on-line" && UartStopLine::valid(arg))
             options.marker = arg;
         else if (flag == "--dialog" && !options.dialog &&
                  options.prompt.empty() && !arg.empty())
