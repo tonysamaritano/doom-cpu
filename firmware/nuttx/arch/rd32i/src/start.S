@@ -1,5 +1,7 @@
-#include <nuttx/config.h>
+#include <arch/irq.h>
 
+    .globl __frame_size
+    .equ __frame_size, XCPTCONTEXT_SIZE
     .globl __idle_size
     .equ __idle_size, CONFIG_IDLETHREAD_STACKSIZE
     .globl __irq_size

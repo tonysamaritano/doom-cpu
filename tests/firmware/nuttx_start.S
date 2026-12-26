@@ -20,7 +20,7 @@ nx_start:
     beq   r3, r0, .failed
     li    r3, STACK_TOP
     bne   sp, r3, .failed
-    /* Check both allocations and the 16-byte guard below each one. */
+    /* The IRQ guard is 16 bytes. The idle guard must fit a full frame. */
     li    r3, 0
     jal   r1, up_get_intstackbase
     la    r4, __irq_base
@@ -36,7 +36,7 @@ nx_start:
     bne   r3, r4, .failed
     la    r4, __idle_guard
     bne   r3, r4, .failed
-    addi  r3, r3, 16
+    addi  r3, r3, 144
     la    r4, __idle_base
     bne   r3, r4, .failed
     la    r4, __idle_size

@@ -11,6 +11,7 @@
     .data
 .cases:
     .long __idle_top, __irq_top, __idle_top, 1
+    .long __idle_base + 64, __irq_top, __idle_top, 1
     .long SCRATCH_BASE + 512, __irq_top, TASK, 1
     .long TASK, __irq_top, __idle_top, 0
     .long __irq_top, __irq_top - FRAME, TASK, 0
@@ -66,6 +67,10 @@ nx_start:
     /* Check the assembly-to-C boundary before choosing a return frame. */
     .globl rd32_dispatch
 rd32_dispatch:
+    /* A C prologue must not overwrite a frame from deep in idle. */
+    .irp n,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16
+    sw    r0, (-4 * \n)(sp)
+    .endr
     li    r6, 2
     bne   r4, r6, .failed
     li    r6, 0x00201013
@@ -94,6 +99,11 @@ rd32_dispatch:
     jal   r1, .check_registers
     lw    r11, 8(r10)
     addi  r3, r11, -FRAME
+    /* The selected SP is a saved register, independent of frame placement. */
+    li    r4, TASK
+    bne   r4, r11, 1f
+    addi  r3, r3, -32
+1:
     li    r4, 31
 1:
     slli  r5, r4, 2

@@ -30,8 +30,8 @@ SECTIONS
     __heap_end = ORIGIN(SRAM) + LENGTH(SRAM);
     __idle_top = ORIGIN(STACK) + LENGTH(STACK);
     __idle_base = __idle_top - __idle_size;
-    /* Leave the bottom of the idle allocation available for TLS. */
-    __idle_guard = __idle_base - 16;
+    /* Even a frame saved at the idle limit must clear the IRQ prologue. */
+    __idle_guard = __idle_base - __frame_size;
     __irq_top = __idle_guard;
     __irq_base = __irq_top - __irq_size;
     __irq_guard = __irq_base - 16;
