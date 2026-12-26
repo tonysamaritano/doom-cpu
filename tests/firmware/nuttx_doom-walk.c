@@ -2,6 +2,7 @@
 #include "console_buttons.h"
 #include "doom_state.h"
 
+#include <inttypes.h>
 #include <stdlib.h>
 
 void __real_console_buttons_start(struct console_game *game, uint32_t hz);
@@ -37,7 +38,9 @@ void __wrap_I_WaitVBL(int count)
      * inside TryRunTics, so its command has no corresponding picture. */
     if (session)
     {
-        printf("Walk %u %u\n", epoch, frames);
+        const struct console_input *input = &session->input;
+        printf("Walk %u %u %" PRIu64 " %" PRIu64 " %" PRIu64 "\n", epoch,
+               frames, input->losses, input->discarded, input->dropped_tics);
         for (unsigned i = 0; i < frames; ++i)
         {
             print_state(&samples[i]);

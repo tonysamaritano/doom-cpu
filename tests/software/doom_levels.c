@@ -198,21 +198,36 @@ static void record_frame(void)
     printf(" %08x\n", (unsigned)frame_digest(doom_framebuffer));
 }
 
-/* One held mask per command. Always draw, including the startup frame,
- * so the guest can compare any presentation with the same native tic. */
+static uint16_t read_mask(char **text)
+{
+    char *start = *text;
+    unsigned long mask = strtoul(start, text, 10);
+    CHECK(*text != start && *text - start <= 3 && mask < (1u << BUTTON_COUNT));
+    return (uint16_t)mask;
+}
+
+/* One held mask per command. A load takes trigger:held because the input
+ * can change during setup. Always draw, including the startup frame. */
 static void walk(uint32_t hz)
 {
     live = true;
     console_buttons_start(&game, hz);
     record_frame();
-    char line[5];
+    char line[sizeof("511:511\n")];
     while (fgets(line, sizeof(line), stdin))
     {
-        char *end;
-        unsigned long mask = strtoul(line, &end, 10);
-        CHECK(end != line && !strcmp(end, "\n") && mask < (1u << BUTTON_COUNT));
+        char *next = line;
+        uint16_t mask = read_mask(&next);
+        bool load = *next == ':';
+        uint16_t held = mask;
+        if (load)
+        {
+            ++next;
+            held = read_mask(&next);
+        }
+        CHECK(!strcmp(next, "\n"));
         I_StartFrame();
-        advance((uint16_t)mask, PLAY);
+        advance_to(mask, load ? LOAD : PLAY, held);
         S_UpdateSounds(players[consoleplayer].mo);
         CHECK(screenvisible);
         D_Display();

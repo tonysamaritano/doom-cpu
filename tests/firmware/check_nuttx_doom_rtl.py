@@ -68,7 +68,8 @@ def quit_reference(native, wad, hz):
     return render(QUIT_MASKS), render([0, *QUIT_MASKS[:-1]])
 
 
-def completed_frames(rows, calls, pcs, masks):
+def completed_frames(rows, calls, pcs, masks, *, loads=None):
+    loads = loads or {}
     draw = ["DG_DrawFrame", "tp_fence", "draw_return"]
     expected = [*draw, "console_buttons_start"]
     previous = 0
@@ -76,7 +77,7 @@ def completed_frames(rows, calls, pcs, masks):
         expected.append("console_advance")
         if previous != mask:
             expected.append("console_pop")
-        previous = mask
+        previous = loads.get(tic, mask)
         expected.append("TryRunTics")
         if tic <= len(masks):
             expected.extend(draw)

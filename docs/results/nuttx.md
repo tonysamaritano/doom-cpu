@@ -77,7 +77,7 @@ The RTL Quit session made 1,135,653 TP1 writes. The delay from `I_WaitVBL` to `I
 
 ### Live movement
 
-The [walk](../../tests/firmware/check_nuttx_walk.py) ran on the same headless game and a test link with SHA-256 `554d542c6eb0190fb47d95d9f396a581b04ec3e0c537f918fe7753d3ce4c6ba7`. The test link reserves a buffer for player state and reports it at Quit. The original game and error image hashes above stayed unchanged.
+The [walk](../../tests/firmware/check_nuttx_walk.py) ran on the same headless game and a test link with SHA-256 `e06d58b38ff8ae19461a64ac3f4f8b6158f80622fd0c836d789eebddb3ee11d1`. The test link buffers player state and reports it at Quit. Adding three counters grew it by 40 bytes to 4,765,608 bytes and lengthened the UART report. The original game and error image hashes above stayed unchanged.
 
 | Simulation | First forward tic | Matching native states | Matching native picture digests | Distinct digests |
 |---|---:|---:|---:|---:|
@@ -85,7 +85,15 @@ The [walk](../../tests/firmware/check_nuttx_walk.py) ran on the same headless ga
 | Cached RTL, test link | 29 | 110/110 | 110/110 | 67 |
 | Cached RTL, game | 29 | — | 110/110 | 67 |
 
-The same UART trigger reached different game tics, so each reference used the confirmed pin reads from that run. A 17.9 ms Left press registered once. Two shorter Map pulses in one tic produced no command. Forward cleared on release under both Pause and Menu. A press during Pause took effect on resume. The player turned and fired, spending two rounds. Both cached runs made 3,291,301 TP1 writes.
+The UART trigger reached different game tics, so each reference used the confirmed pin reads from that run. A 21 ms Left press registered once. Two shorter Map pulses in one tic produced no command. Forward cleared on release under both Pause and Menu. A press during Pause took effect on resume. The player turned and fired, spending two rounds. Both cached runs made 3,291,301 TP1 writes.
+
+### New Game
+
+The [restart script](../../tests/firmware/nuttx_restart.py) moved, turned and fired before each of two loads. Both restored the starting position, ammunition and random index. Holding Fire through skill selection did not shoot. Releasing and pressing it again spent one round.
+
+The interpreter matched all 121 native states in each of two runs. Debouncing the Right release finished just before the second input reset in one run and just after it in the other. Both stopped turning on the following tic. On cached RTL both links matched all 116 native pictures (64 distinct) and made 2,826,133 TP1 writes each. The test link also matched all 116 states.
+
+Only cached RTL spent enough time inside the first load to sample a full Use press and release twice each. The next command ignored that tap. Keeping the old queue depth still produced matching pictures but reported one input loss and one discarded event. Normal runs reported zero losses, discarded events and dropped tics.
 
 ### Child assertion recovery
 

@@ -33,11 +33,16 @@ def walk():
     return masks[:598] + [0, 0]
 
 
-def render_walk(binary, wad, frequency, masks):
-    """Render the startup picture followed by one picture per command."""
+def render_walk(binary, wad, frequency, masks, *, loads=None):
+    """Render each command. A load maps its tic to the held mask after setup."""
+    loads = loads or {}
+    commands = [
+        f"{mask}:{loads[tic]}\n" if tic in loads else f"{mask}\n"
+        for tic, mask in enumerate(masks, 1)
+    ]
     output = subprocess.run(
         [binary, wad, frequency, "--walk"],
-        input="".join(f"{mask}\n" for mask in masks),
+        input="".join(commands),
         stdout=subprocess.PIPE,
         text=True,
         check=True,
@@ -48,7 +53,7 @@ def render_walk(binary, wad, frequency, masks):
     frames = []
     for tic, (row, mask) in enumerate(zip(rows, [0, *masks])):
         fields, digest = row.rsplit(" ", 1)
-        if not fields.startswith(f"{tic} {mask} {tic + 1} "):
+        if not fields.startswith(f"{tic} {loads.get(tic, mask)} {tic + 1} "):
             raise ValueError(f"Unexpected command at tic {tic}: {row}")
         frames.append((fields, int(digest, 16)))
     return frames
