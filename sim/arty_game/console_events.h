@@ -13,6 +13,8 @@ class ConsoleEvents
     std::ofstream out;
     std::vector<uint32_t> watch;
     bool handler = false, resuming = false, uart = false;
+    unsigned stop_samples = 0;
+    uint8_t tx_byte = 0;
 
     bool watched(uint32_t pc) const
     {
@@ -59,6 +61,17 @@ class ConsoleEvents
         uart = true;
     }
 
+    // The pin decoder returns at mid-stop. Keep observing without delaying
+    // a prompt reply or advancing past the simulation's final marker.
+    void stop_bit(uint8_t byte, unsigned remaining)
+    {
+        if (uart)
+        {
+            tx_byte = byte;
+            stop_samples = remaining + 1;
+        }
+    }
+
     // Only the console models instantiate the timer.
     template <class Model>
     void sample(const Model &soc, uint64_t retired, uint64_t reads,
@@ -75,6 +88,17 @@ class ConsoleEvents
                 << ',' << writes << ',' << draws << '\n';
         };
 
+        // The first sample is still at mid-stop. A new start bit is legal
+        // on the boundary itself.
+        if (stop_samples)
+        {
+            --stop_samples;
+            if (!stop_samples || !soc.tx)
+            {
+                record(stop_samples ? "tx_short" : "tx_end", 0, tx_byte);
+                stop_samples = 0;
+            }
+        }
         // FIFO events have no retirement PC. Sample the old head even on a
         // simultaneous arrival. An empty DATA read does not consume a byte.
         if (uart && SOC(console__DOT__pop))

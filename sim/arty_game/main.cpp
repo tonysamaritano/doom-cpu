@@ -478,6 +478,8 @@ class Board
         for (;;)
         {
             const auto byte = receive(UINT64_MAX);
+            if (events)
+                events->stop_bit(byte, bit - bit / 2);
             if (std::putchar(byte) == EOF ||
                 (byte == '\n' && std::fflush(stdout)))
                 fail("UART output failed");

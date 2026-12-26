@@ -61,7 +61,8 @@ def check(engine, simulator, image):
     model = subprocess.check_output([simulator, "--model"], text=True)
     params = dict(re.findall(r"(\w+)=(\d+)", model))
     baud = int(params["UART0_BAUD"])
-    period = 10 * ((int(params["CLOCK_HZ"]) + baud // 2) // baud)
+    bit = (int(params["CLOCK_HZ"]) + baud // 2) // baud
+    period = 10 * bit
     # The same echo can hide two unread bytes at the end of a burst.
     consumed = b"U" + up + down
     for extra in (b"xy", b""):
@@ -72,6 +73,10 @@ def check(engine, simulator, image):
             rows = list(csv.DictReader(source))
         pushes = [r for r in rows if r["event"] == "rx_push"]
         pops = [r for r in rows if r["event"] == "rx_pop"]
+        ends = [r for r in rows if r["event"] == "tx_end"]
+        # The runner stops at the midpoint of the marker's final stop bit.
+        if bytes(int(r["value"]) for r in ends) != expected[:-1]:
+            raise ValueError("Incorrect completed TX frames")
         if bytes(int(r["value"]) for r in pushes) != consumed + extra:
             raise ValueError("Incorrect RX arrivals")
         if bytes(int(r["value"]) for r in pops) != consumed:
@@ -79,8 +84,13 @@ def check(engine, simulator, image):
         for push, pop in zip(pushes, pops):
             if int(push["count"]) >= int(pop["count"]):
                 raise ValueError("Read before arrival")
-        for burst in (pushes[1:257], pushes[257:]):
+        # Host start coincides with the end of each prompt. The receiver
+        # synchronizes for two clocks and samples the middle of the stop bit.
+        prompts = [len(prompt), len(prompt) * 2 + len(up)]
+        for index, burst in zip(prompts, (pushes[1:257], pushes[257:]), strict=True):
             times = [int(r["count"]) for r in burst]
+            if times[0] - int(ends[index]["count"]) != 2 + 9 * bit + bit // 2:
+                raise ValueError("Wrong TX stop boundary")
             if any(b - a != period for a, b in zip(times, times[1:])):
                 raise ValueError("Host did not send at line rate")
 
