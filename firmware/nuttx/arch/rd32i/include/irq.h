@@ -7,6 +7,7 @@
 // follow r31 in the same frame for preemption and voluntary switches.
 #define REG_RA 1
 #define REG_SP 2
+#define REG_ARG0 3
 #define REG_PC 32
 #define REG_IE 33
 #define XCPTCONTEXT_SIZE                                                       \
@@ -42,6 +43,8 @@ extern "C"
     bool up_interrupt_context(void);
     void rd32_install_trap_vector(void);
     int rd32_pending_irq(void);
+    uintreg_t *rd32_dispatch(uintreg_t *frame, uintreg_t cause,
+                             uintreg_t value);
 #ifdef __cplusplus
 }
 #endif

@@ -140,7 +140,7 @@ nuttx_guest_test(fault arch UNREACHABLE ${boot_link})
 
 # Kernel fixtures use the real TCB layout and scheduler helpers from the
 # configured release. Compile with its flags and link only reachable routines.
-function(nuttx_kernel_test name cycles suffix)
+function(nuttx_kernel_test name cycles suffix marker)
     set(result "${boot_work}${suffix}")
     set(target "nuttx-${name}")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
@@ -164,11 +164,13 @@ function(nuttx_kernel_test name cycles suffix)
             "${result}/libboard.a"
             "${result}/libsched.a"
             "${result}/libc.a"
-        OPTIONS ${boot_flags} --gc-sections --wrap=nx_start
+        OPTIONS ${boot_flags} --gc-sections --wrap=nx_start ${ARGN}
     )
     add_custom_target(${target} DEPENDS "${output}/${target}.bin")
     add_dependencies(${target} ${target}-object)
-    nuttx_sim_test("${name}" OK "${output}/${target}.bin" ${cycles})
+    nuttx_sim_test("${name}" "${marker}" "${output}/${target}.bin" ${cycles})
 endfunction()
-nuttx_kernel_test(stack 16000000 -release)
-nuttx_kernel_test(irq 16000000 "")
+nuttx_kernel_test(stack 16000000 -release OK)
+nuttx_kernel_test(irq 16000000 "" OK --wrap=rd32_dispatch)
+nuttx_kernel_test(dispatch 16000000 "" OK)
+nuttx_kernel_test(reject 16000000 "" REJECTED)

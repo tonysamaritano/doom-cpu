@@ -1,4 +1,4 @@
-#include <arch/irq.h>
+#include "trap.h"
 
     /* r2 is the frame pointer until the last load. Its slot holds the
        stack pointer from before entry, even across a task switch. */
@@ -9,6 +9,11 @@
     .endm
 
     .text
+    .globl rd32_switch
+rd32_switch:
+    .long RD32_SWITCH_WORD
+    ret
+
     .globl rd32_install_trap_vector
 rd32_install_trap_vector:
     la    r3, rd32_trap_entry

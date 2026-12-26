@@ -1,5 +1,7 @@
 #include <nuttx/arch.h>
 
+#include "trap.h"
+
 // A panic can interrupt stdio or the allocator. Use the low console directly.
 static void put_word(uintreg_t word)
 {
@@ -7,6 +9,17 @@ static void put_word(uintreg_t word)
     {
         up_putc("0123456789abcdef"[(word >> shift) & 15]);
     }
+}
+
+void rd32_report_fault(uintreg_t cause, uintreg_t value, uintreg_t pc)
+{
+    up_puts("Trap cause=");
+    put_word(cause);
+    up_puts(" value=");
+    put_word(value);
+    up_puts(" PC=");
+    put_word(pc);
+    up_putc('\n');
 }
 
 void up_dump_register(void *context)

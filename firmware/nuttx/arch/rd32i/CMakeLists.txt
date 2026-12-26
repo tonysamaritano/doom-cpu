@@ -4,6 +4,7 @@ target_sources(
         src/${CONFIG_ARCH_CHIP}/idle.c
         src/control.S
         src/context.c
+        src/dispatch.c
         src/dump.c
         src/heap.c
         src/stack.c

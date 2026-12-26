@@ -11,7 +11,8 @@ static volatile uint32_t *const enabled =
 
 // The timer and TX are both level-sensitive. Mask one per trap and let
 // the remaining enabled level interrupt again on return.
-uintreg_t *rd32_dispatch(uintreg_t *frame, uintreg_t cause, uintreg_t value)
+uintreg_t *__wrap_rd32_dispatch(uintreg_t *frame, uintreg_t cause,
+                                uintreg_t value)
 {
     CHECK(cause == 0x8000000b && value == 0);
     CHECK(frame[REG_IE] == 1 && up_irq_save() == 0);
