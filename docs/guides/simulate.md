@@ -112,8 +112,10 @@ Run the [level test](../../tests/software/doom_levels.c) to exercise the same in
 
 ```sh
 cmake --build --preset default --target doom-level-test
-ctest --test-dir build -R '^doom[.]console[.]levels$' --no-tests=error --output-on-failure
+ctest --test-dir build -R '^doom[.]console[.](levels|walk)$' --no-tests=error --output-on-failure
 ```
+
+The [walk](../../tests/software/check_doom_walk.py) drives all nine controls and compares the native state and indexed picture streams with [pins from an interpreted NuttX run](../results/nuttx.md#live-input-reference). To inspect another sequence, pass `--walk` after the IWAD path and clock frequency. Feed one decimal held mask per line. Each `T` row reports the command, player and world state, pause, menu, automap and picture digest. Row zero is the opening frame.
 
 The [logical bindings](../../firmware/examples/doomgeneric/console_game.c) restore held movement, fire and use when the game clears its keys on load. Pause, menu and automap require a fresh press. In menus, forward and back move the cursor, fire selects or confirms, and menu cancels. Hold fire through a menu restart and the player waits for a fresh press before shooting.
 

@@ -75,6 +75,12 @@ The [guest](../../tests/firmware/nuttx_boot-idle.c) runs the same work twice aft
 
 The 89,144-byte guest (`a036ed98bea3b72d51fb1307b32cba1264e291e6e67d179a8e2a0a251baf8314`) took 13,727,528 interpreter steps from DDR and 130,758,923 cached CPU clocks including ROM upload. These runs measure a test hook that records each sample and the resulting queue depth. Physical switch bounce and sampling gaps during play remain unmeasured.
 
+## Live input reference
+
+An interpreter probe built from `9cd9b44` ran NuttX 13.1.1 and the TP1 renderer with scripted input pins. Its guest SHA-256 was `bb760e9fb5c0d80a2d0b5026da97e1d37417fb9f393ebdb39fddc7b684bdaaa2`. The [native walk](../guides/simulate.md#doom) reproduces the opening frame and 600 live commands from seed 3. The [test](../../tests/software/check_doom_walk.py) pins the state and picture streams separately. It runs on the host. The probe used a local test image and measured no board performance.
+
+All 601 states agreed before the renderer fixes. Seven pictures differed. The [composite patch](../../firmware/examples/doomgeneric/patches/demo1-composite.patch) zeroes the overhang after a short final column, fixing six pictures starting at tic 118. The [sprite patch](../../firmware/examples/doomgeneric/patches/demo1-sprites.patch) changes tic 170. It deliberately clamps a negative first sample to zero instead of wrapping to 127 as in original Doom, even when byte 127 is inside the lump. With both fixes all 601 pictures agree. The separate DEMO1 reference and guest pins are unchanged.
+
 ## Tick latency under load
 
 Rebuild with `cmake --build --preset default --target check-nuttx-boot-load`. Guest SHA-256 `486f04a791cee7dd2761d542a3ce112ff1be30b40a2f5445a51462d564bd61e0`.

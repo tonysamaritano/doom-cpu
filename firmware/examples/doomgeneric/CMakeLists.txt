@@ -273,7 +273,8 @@ if(BUILD_TESTING)
         "${patches}/console-releases.patch"
         "${input_source}"
     )
-    set(command_sources ${doomgeneric_sources})
+    # Live play needs the same composite padding and sprite clamp as DEMO1.
+    set(command_sources ${reference_sources} "${demo1_dir}/r_data.c" "${demo1_dir}/r_things.c")
     list(REMOVE_ITEM command_sources "${engine}/i_input.c" "${engine}/i_timer.c")
     add_library(
         doom-console-native
@@ -314,6 +315,12 @@ if(BUILD_TESTING)
         COMMAND doom-level-test "${doomgeneric_wad}" "${CACHED_CPU_HZ}"
     )
     add_test(
+        NAME doom.console.walk
+        COMMAND
+            "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/software/check_doom_walk.py"
+            "$<TARGET_FILE:doom-level-test>" "${doomgeneric_wad}" "${CACHED_CPU_HZ}"
+    )
+    add_test(
         NAME doom.console.commands
         COMMAND
             "${Python3_EXECUTABLE}" -I -B
@@ -323,6 +330,7 @@ if(BUILD_TESTING)
     set_tests_properties(
         doom.console.commands
         doom.console.levels
+        doom.console.walk
         PROPERTIES LABELS "doom;guest-ci"
     )
 

@@ -7,13 +7,16 @@
 #include "doomgeneric.h"
 #include "doomkeys.h"
 #include "doomstat.h"
+#include "frame_digest.h"
 #include "g_game.h"
 #include "i_timer.h"
 #include "i_video.h"
 #include "p_local.h"
+#include "s_sound.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(test)                                                            \
     do                                                                         \
@@ -32,6 +35,7 @@ static unsigned frames, reads;
 static unsigned fire_down, fire_up, forward_down;
 static unsigned takes;
 static uint64_t now = UINT64_MAX - 44;
+static uint64_t start_time, elapsed_tics;
 static bool live;
 uint8_t doom_framebuffer[SCREENWIDTH * SCREENHEIGHT];
 const uint8_t *doomgeneric_benchmark_wad;
@@ -49,6 +53,8 @@ enum button_result rd32_buttons_take(struct button_sample *sample)
 
 struct button_sample rd32_buttons_flush(void)
 {
+    start_time = now;
+    elapsed_tics = 0;
     return (struct button_sample){now, button_stream_flush(&buttons)};
 }
 
@@ -151,8 +157,9 @@ static void advance_to(uint16_t keys, enum step step, uint16_t after_load)
     qualify(now, keys, gap);
     if (step == LOAD_WITH_DEFERRED_PRESS)
         qualify(now + 2 * gap, keys | (1u << BUTTON_FIRE), gap);
-    uint64_t due = step == LOAD_IN_BATCH ? 6 : 1;
-    now += (due * game.hz + TICRATE - 1) / TICRATE;
+    /* Rounding each interval separately drifts on fractional clocks. */
+    elapsed_tics += step == LOAD_IN_BATCH ? 6 : 1;
+    now = start_time + (elapsed_tics * game.hz + TICRATE - 1) / TICRATE;
     uint64_t poll = now;
     unsigned loads = game.restarts;
     int before = gametic;
@@ -178,6 +185,45 @@ static void advance_to(uint16_t keys, enum step step, uint16_t after_load)
 static void advance(uint16_t keys, enum step step)
 {
     advance_to(keys, step, keys);
+}
+
+extern int prndindex;
+void D_Display(void);
+
+static void record_frame(void)
+{
+    const player_t *p = &players[0];
+    CHECK(frames == game.tics + 1);
+    printf("T %u %u %d %d %d %d %u %d %d %d %u %d %d %d %d %d %d %d %08x\n",
+           game.tics, (unsigned)game.input.held, gametic, p->cmd.forwardmove,
+           p->cmd.sidemove, p->cmd.angleturn, (unsigned)p->cmd.buttons,
+           p->mo->x, p->mo->y, p->mo->z, (unsigned)p->mo->angle, p->health,
+           p->ammo[am_clip], leveltime, prndindex, paused, menuactive,
+           automapactive, (unsigned)frame_digest(doom_framebuffer));
+}
+
+/* One held mask per command. Always draw, including the startup frame,
+ * so the guest can compare any presentation with the same native tic. */
+static void walk(uint32_t hz)
+{
+    live = true;
+    console_buttons_start(&game, hz);
+    record_frame();
+    char line[5];
+    while (fgets(line, sizeof(line), stdin))
+    {
+        char *end;
+        unsigned long mask = strtoul(line, &end, 10);
+        CHECK(end != line && !strcmp(end, "\n") && mask < (1u << BUTTON_COUNT));
+        I_StartFrame();
+        advance((uint16_t)mask, PLAY);
+        S_UpdateSounds(players[consoleplayer].mo);
+        CHECK(screenvisible);
+        D_Display();
+        record_frame();
+    }
+    CHECK(feof(stdin) && !ferror(stdin) && game.tics);
+    CHECK(!console_buttons_finish() && intact());
 }
 
 static void transition(void)
@@ -485,7 +531,7 @@ static void check_queue(bool retain, bool overflow)
 
 int main(int argc, char **argv)
 {
-    CHECK(argc == 3);
+    CHECK(argc == 3 || (argc == 4 && !strcmp(argv[3], "--walk")));
     char *end;
     unsigned long hz = strtoul(argv[2], &end, 10);
     CHECK(!*end && hz >= TICRATE && hz <= UINT32_MAX);
@@ -505,6 +551,11 @@ int main(int argc, char **argv)
     doomgeneric_Create(sizeof(args) / sizeof(*args) - 1, args);
     CHECK(gamestate == GS_LEVEL && gamemap == 1 && gameepisode == 1);
     CHECK(frames == 1 && gametic == 1 && reads == 1);
+    if (argc == 4)
+    {
+        walk((uint32_t)hz);
+        return 0;
+    }
     /* The hook can fill the queue while the player is still at the shell. */
     overflow_until_now((uint32_t)hz);
     CHECK(!rd32_buttons_stats().resyncs);
