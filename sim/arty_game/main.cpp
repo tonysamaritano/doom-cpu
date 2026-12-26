@@ -183,7 +183,12 @@ class Board
     size_t written = 0;
     const std::vector<unsigned> edges = clock_schedule();
     Tp1Profile *observer = nullptr;
+    std::optional<uint32_t> profile_pc;
     ConsoleEvents *events = nullptr;
+    uint32_t frame_limit = 0;
+    struct EndOfFrames
+    {
+    };
     PinScript *pins;
     size_t index = 0;
     uint64_t cycles = 0, retired = 0, draws = 0;
@@ -259,6 +264,9 @@ class Board
                                    completed_frame_digest);
             if ((rising & cpu) && soc.retire_valid)
             {
+                // Sample the same pre-edge counters as the console trace.
+                if (profile_pc && soc.retire_pc == *profile_pc)
+                    observer->mark(cycles, retired);
                 ++retired;
                 last_pc = soc.retire_pc;
             }
@@ -306,6 +314,10 @@ class Board
             fail("CPU halted");
         if (++cycles % 20'000'000 == 0)
             progress();
+        // A marker can retire during a UART byte, even the final loader
+        // acknowledgement. Stop on that exact edge, not at the next byte.
+        if (frame_limit && events->frames() == frame_limit)
+            throw EndOfFrames{};
     }
 
     void run(unsigned count)
@@ -509,11 +521,17 @@ class Board
         reset();
     }
 
-    void console(const Image &image, std::string_view marker,
-                 std::string_view prompt, std::string_view burst,
-                 ConsoleEvents *trace, UartDialog &dialog, bool preload)
+    void profile_at(uint32_t pc, Tp1Profile &profile)
     {
-        events = trace;
+        profile_pc = pc;
+        observer = &profile;
+    }
+
+  private:
+    void run_console(const Image &image, std::string_view marker,
+                     std::string_view prompt, std::string_view burst,
+                     UartDialog &dialog, bool preload)
+    {
         const bool trace_uart = events && !dialog.done();
         auto boot_guest = [&]()
         {
@@ -561,7 +579,7 @@ class Board
             if (std::putchar(byte) == EOF ||
                 (byte == '\n' && std::fflush(stdout)))
                 fail("UART output failed");
-            if (stop.consume(byte))
+            if (!frame_limit && stop.consume(byte))
                 break;
             const auto reply = dialog.consume(byte);
             if (!reply.reset && reply.bytes.empty())
@@ -580,12 +598,31 @@ class Board
             else
                 outgoing = reply;
         }
+    }
+
+  public:
+    void console(const Image &image, std::string_view marker,
+                 std::string_view prompt, std::string_view burst,
+                 ConsoleEvents *trace, UartDialog &dialog, bool preload,
+                 uint32_t limit)
+    {
+        events = trace;
+        frame_limit = limit;
+        try
+        {
+            run_console(image, marker, prompt, burst, dialog, preload);
+        }
+        catch (const EndOfFrames &)
+        {
+            // The serial and frame stops share the same completion checks.
+        }
         if (!dialog.done() || !outgoing.bytes.empty())
             fail("Incomplete UART dialog");
         if (pins && !pins->done())
             fail("Incomplete pin script");
         if (!image.empty() && !soc.executing)
             fail("Guest did not execute from DDR");
+        frame_limit = 0;
         events = nullptr;
         progress();
     }
@@ -1097,11 +1134,27 @@ class Board
 } // namespace
 
 int main(int argc, char **argv)
+try
 {
     if (argc == 2 && std::string_view(argv[1]) == "--model")
     {
         std::puts(MODEL_CONFIG);
         return 0;
+    }
+    std::optional<uint32_t> profile_pc;
+    const char *profile_file = nullptr;
+    if (argc >= 8 && std::string_view(argv[argc - 3]) == "--profile-pc" &&
+        (std::string_view(argv[1]) == "--demo1-timed" ||
+         std::string_view(argv[argc - 5]) == "--cycles"))
+    {
+        profile_pc = ConsoleEvents::address(argv[argc - 2]);
+        profile_file = argv[argc - 1];
+        if (!profile_pc || !*profile_file)
+        {
+            std::fputs("Invalid profile PC or file\n", stderr);
+            return 1;
+        }
+        argc -= 3;
     }
     const bool data_port =
         argc == 2 && std::string_view(argv[1]) == "--data-port";
@@ -1115,6 +1168,7 @@ int main(int argc, char **argv)
         (console &&
          (argc == 6 || (argc >= 3 && std::string_view(argv[2]) == "--pins")));
     bool preload = false;
+    uint32_t frame_limit = 0;
     int event_arg = 0;
     const char *frame_pc = nullptr;
     if (console)
@@ -1161,18 +1215,30 @@ int main(int argc, char **argv)
         std::string_view count(argv[argc - 1]);
         const auto end = count.data() + count.size();
         const auto parsed = std::from_chars(count.data(), end, limit);
+        bool valid_stop = false;
+        if (i == stop)
+        {
+            const std::string_view option(argv[stop]), value(argv[stop + 1]);
+            if (option == "--stop-on-line")
+                valid_stop = UartStopLine::valid(value);
+            else if (frame_pc && option == "--stop-after-frames")
+            {
+                const auto last = value.data() + value.size();
+                auto result = std::from_chars(value.data(), last, frame_limit);
+                valid_stop = result.ec == std::errc{} && result.ptr == last &&
+                             frame_limit != 0;
+            }
+        }
         if (i != stop || std::string_view(argv[2]) == "--preload" ||
             prompt.find_first_of("\r\n") != std::string_view::npos ||
-            std::string_view(argv[argc - 4]) != "--stop-on-line" ||
-            !UartStopLine::valid(argv[argc - 3]) ||
-            std::string_view(argv[argc - 2]) != "--cycles" ||
+            !valid_stop || std::string_view(argv[argc - 2]) != "--cycles" ||
             parsed.ec != std::errc{} || parsed.ptr != end || !limit)
         {
             std::fprintf(
                 stderr,
                 "Usage: %s --console [image.bin] %s[--exchange PROMPT "
-                "BYTES | --dialog FILE]%s --stop-on-line LINE "
-                "--cycles N\n",
+                "BYTES | --dialog FILE]%s (--stop-on-line LINE | "
+                "--stop-after-frames N) --cycles N [--profile-pc HEX FILE]\n",
                 argv[0],
                 ConsoleEvents::available ? "[--preload] [--pins FILE] " : "",
                 ConsoleEvents::available
@@ -1212,6 +1278,12 @@ int main(int argc, char **argv)
                            ? (argc == 6 || prefix)
                            : (argc == 3 || argc == 5 || prefix) &&
                                  std::string_view(argv[1]) == "--demo1-timed";
+    if (profile_pc && !((console && ConsoleEvents::available && !rom_only) ||
+                        (timed && !profile && argc >= 5)))
+    {
+        std::fputs("Invalid profile mode\n", stderr);
+        return 1;
+    }
     if (!console && !map && !((smoke || data_port) && RESET_PC == 0) &&
         !((game || demo1 || timed || bars || replay) && RESET_PC == DDR_BASE))
     {
@@ -1224,7 +1296,8 @@ int main(int argc, char **argv)
                 : "--game image.bin frame.idx [--require-tp1] | "
                   "--demo1 image.bin reference_dir | "
                   "--demo1-timed image.bin [reference_dir frames.csv "
-                  "[--short]] | --demo1-profile image.bin reference_dir "
+                  "[--short] [--profile-pc HEX FILE]] | "
+                  "--demo1-profile image.bin reference_dir "
                   "frames.csv metrics.csv [--short]");
         if (simulate_lcd)
             std::fprintf(stderr, "LCD options: --map image.bin | "
@@ -1236,6 +1309,13 @@ int main(int argc, char **argv)
     }
     // A failed replay must never leave a previous run looking current.
     std::ofstream trace, metrics;
+    if (profile_pc &&
+        ((timed && std::string_view(argv[4]) == profile_file) ||
+         (event_arg && std::string_view(argv[event_arg + 1]) == profile_file)))
+    {
+        std::fputs("Invalid profile file: same as trace\n", stderr);
+        return 1;
+    }
     if (timed && argc >= 5)
     {
         trace.open(argv[4]);
@@ -1245,12 +1325,13 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    if (profile)
+    if (profile || profile_pc)
     {
-        metrics.open(argv[5]);
+        const char *file = profile ? argv[5] : profile_file;
+        metrics.open(file);
         if (!metrics)
         {
-            std::fprintf(stderr, "Cannot open TP1 metrics %s\n", argv[5]);
+            std::fprintf(stderr, "Cannot open TP1 metrics %s\n", file);
             return 1;
         }
     }
@@ -1302,6 +1383,9 @@ int main(int argc, char **argv)
     }
 #endif
     Board board(soc, limit, pins ? &*pins : nullptr);
+    Tp1Profile samples;
+    if (profile_pc)
+        board.profile_at(*profile_pc, samples);
     if (console)
     {
         UartDialog dialog;
@@ -1317,18 +1401,11 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "Invalid event path or PC list\n");
             return 1;
         }
-        try
-        {
-            board.console(image, argv[argc - 3], prompt, burst,
-                          event_arg ? &events : nullptr, dialog, preload);
-            if (event_arg)
-                events.close();
-        }
-        catch (const std::runtime_error &e)
-        {
-            std::fprintf(stderr, "%s\n", e.what());
-            return 1;
-        }
+        board.console(image, argv[argc - 3], prompt, burst,
+                      event_arg ? &events : nullptr, dialog, preload,
+                      frame_limit);
+        if (event_arg)
+            events.close();
     }
     else if (map)
         board.check_map(image);
@@ -1350,4 +1427,24 @@ int main(int argc, char **argv)
     else if (game || (smoke && !handshake_only))
         board.check(expected, smoke, require_tp1);
     soc.final();
+    if (profile_pc)
+    {
+        if (samples.empty())
+        {
+            std::fputs("Profile PC never retired\n", stderr);
+            return 1;
+        }
+        samples.write(metrics);
+        metrics.close();
+        if (!metrics)
+        {
+            std::fputs("Cannot save PC profile\n", stderr);
+            return 1;
+        }
+    }
+}
+catch (const std::runtime_error &e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

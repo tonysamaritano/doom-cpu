@@ -20,26 +20,26 @@ def check(simulator, image):
     counter = int(constants["IRQ_TIMER_BASE"]) + int(constants["IRQ_TIMER_COUNT_LO"])
     trace = image.with_suffix(".csv")
 
-    def run(*options):
+    def run(*options, frames=None, profile=()):
         result = subprocess.run(
             [
                 simulator,
                 "--console",
                 image,
                 *options,
-                "--stop-on-line",
-                "OK",
+                *(["--stop-on-line", "OK"] if frames is None else ["--stop-after-frames", frames]),
                 "--cycles",
                 "3000000",
+                *profile,
             ],
             check=True,
             capture_output=True,
         )
         return result.stdout, result.stderr
 
-    def reject(message, *options):
+    def reject(message, *options, **kwargs):
         try:
-            run("--events", trace, *options)
+            run("--events", trace, *options, **kwargs)
         except subprocess.CalledProcessError as error:
             require(message in error.stderr, f"Unexpected failure: {error.stderr!r}")
         else:
@@ -67,6 +67,30 @@ def check(simulator, image):
     [retirement] = [r for r in rows if r["event"] == "retire" and int(r["pc"]) == entry]
     [frame] = [r for r in rows if r["event"] == "frame"]
     require(frame == dict(retirement, event="frame", value=str(digest)), "Wrong frame sample")
+
+    metrics = image.with_suffix(".metrics.csv")
+    profile = ("--profile-pc", f"{entry:x}", metrics)
+    observe = (pcs, "--frame-pc", f"{entry:x}")
+    measured = run("--events", trace, *observe, profile=profile)
+    require(measured == baseline, "Profiling changed console behavior")
+    with metrics.open() as source:
+        [sample] = csv.DictReader(source)
+    require(int(sample["retired"]) == int(frame["retired"]), "Profile missed retirement")
+    require(int(sample["commands"]) == 0, "Unexpected TP1 work")
+    prefix, _ = run("--events", trace, *observe, frames="1", profile=profile)
+    require(not prefix, "Prefix ran into the timer report")
+    with trace.open() as source:
+        early = list(csv.DictReader(source))
+    require(early == rows[: rows.index(frame) + 1], "Frame stop changed the prefix")
+    with metrics.open() as source:
+        require(list(csv.DictReader(source)) == [sample], "Frame stop changed profile")
+    reject(b"Usage:", pcs, frames="1")
+    for bad in ("0", "-1", "1x", "4294967296"):
+        reject(b"Usage:", *observe, frames=bad)
+    reject(b"Console cycle limit", *observe, frames="2")
+    reject(b"Invalid profile", *observe, profile=("--profile-pc", "1", metrics))
+    reject(b"Invalid profile", *observe, profile=("--profile-pc", f"{entry:x}", trace))
+    reject(b"Profile PC never retired", *observe, profile=("--profile-pc", "fffffffc", metrics))
     counts = [int(row["count"]) for row in rows]
     require(counts == sorted(counts), "Timer samples out of order")
 

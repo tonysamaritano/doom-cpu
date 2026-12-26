@@ -16,7 +16,7 @@ class ConsoleEvents
     std::ofstream out;
     std::vector<uint32_t> watch;
     std::optional<uint32_t> frame_pc;
-    bool sampled_frame = false;
+    uint64_t sampled_frames = 0;
     bool handler = false, resuming = false, uart = false;
     bool waiting_for_panel = false;
     uint32_t displayed = 0;
@@ -37,6 +37,12 @@ class ConsoleEvents
             << edge.writes << ',' << edge.draws << '\n';
     }
 
+    bool watched(uint32_t pc) const
+    {
+        return std::find(watch.begin(), watch.end(), pc) != watch.end();
+    }
+
+  public:
     static std::optional<uint32_t> address(std::string_view field)
     {
         const auto end = field.data() + field.size();
@@ -47,12 +53,11 @@ class ConsoleEvents
         return pc;
     }
 
-    bool watched(uint32_t pc) const
+    uint64_t frames() const
     {
-        return std::find(watch.begin(), watch.end(), pc) != watch.end();
+        return sampled_frames;
     }
 
-  public:
 #ifdef CACHED_CONSOLE
     static constexpr bool available = true;
 #else
@@ -89,7 +94,7 @@ class ConsoleEvents
         out.close();
         if (!out)
             throw std::runtime_error("Could not save console events");
-        if (frame_pc && !sampled_frame)
+        if (frame_pc && !sampled_frames)
             throw std::runtime_error("Frame PC never retired");
     }
 
@@ -236,7 +241,7 @@ class ConsoleEvents
                 if (frame_pc == soc.retire_pc)
                 {
                     record("frame", soc.retire_pc, snapshot(soc));
-                    sampled_frame = true;
+                    ++sampled_frames;
                 }
             }
         }

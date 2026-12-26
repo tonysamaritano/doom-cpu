@@ -171,6 +171,11 @@ class Tp1Profile
         markers.push_back(current);
     }
 
+    bool empty() const
+    {
+        return markers.empty();
+    }
+
     void write(std::ostream &out) const
     {
         out << "frame,cpu,retired,gfx,setup,pixel,both,grants,other,denied,"

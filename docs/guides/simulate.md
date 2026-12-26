@@ -65,11 +65,15 @@ cd build/targets/arty-game-rom
   --stop-on-line OK --cycles 3000000
 ```
 
-The runner reads `boot.mem` in its working directory. It verifies the upload, starts DDR execution and prints guest UART output. Omit the binary to run a custom ROM directly. The cycle budget includes reset and upload. Success requires an exact newline-terminated marker before the limit. For a CRLF terminal, include the carriage return in the marker on both models, as in `--stop-on-line $'OK\r'` in Bash or Zsh. These simulations use the [console memory map](../architecture/arty-a7-soc.md#cpu-address-map). Hardware timing with interrupts remains unverified.
+The runner reads `boot.mem` in its working directory. It verifies the upload, starts DDR execution and prints guest UART output. Omit the binary to run a custom ROM directly. The cycle budget includes reset and upload. The line stop requires an exact newline-terminated marker before the limit. For a CRLF terminal, include the carriage return in the marker on both models, as in `--stop-on-line $'OK\r'` in Bash or Zsh. These simulations use the [console memory map](../architecture/arty-a7-soc.md#cpu-address-map). Hardware timing with interrupts remains unverified.
 
 To [trace CPU events](../../sim/arty_game/console_events.h), insert `--events events.csv 20000000,20000004` after any `--exchange` or `--dialog` and before `--stop-on-line`. Supply aligned hexadecimal PCs without prefixes. Each CSV row uses the timer count just before a CPU edge. The [timer regression](../../tests/firmware/check_console_events.py) compares observed and ordinary runs.
 
 For a completed picture, add `--frame-pc HEX_PC` after the watch list. Choose a watched instruction after the graphics fence. Each retirement there adds a `frame` row with the digest of the 320 × 200 pixel indices in `value`. The runner fails if TP1 has active or queued work at that edge or the PC never retires. The check covers writes through the fence. A later CPU store can still be queued at the marker. Check draw and fence order separately since an early sample can find TP1 idle.
+
+To measure a prefix without changing the guest, replace `--stop-on-line LINE` with `--stop-after-frames N` when using `--frame-pc`. The simulation stops on the Nth frame edge, even during a UART byte. The dialog and input script must be complete by then.
+
+Append `--profile-pc HEX_PC metrics.csv` to a cached console run or a `--demo1-timed` run with a frame CSV. Each retirement of that PC samples the cumulative [TP1 counters](../../sim/arty_game/tp1_profile.h) just before the CPU edge. For a matched measurement, locate the first instruction after the call to `tp_fence` in each guest's `DG_DrawFrame`. Compare differences between consecutive rows. The ordinary bare-metal frame CSV still uses UART markers.
 
 The [frame regression](../../tests/firmware/check_console_frame.py) needs no game data. On both cached console models it checks that an empty plane prevents sampling during setup and a direct span prevents sampling during pixel writes. After the fence it compares the full picture with an independently generated pattern.
 
