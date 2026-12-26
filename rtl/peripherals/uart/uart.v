@@ -16,7 +16,8 @@ module uart
     localparam [COUNT_BITS - 1 : 0] BIT_DELAY = FULL_COUNT[COUNT_BITS - 1 : 0];
     localparam [COUNT_BITS - 1 : 0] HALF_DELAY = HALF_COUNT[COUNT_BITS - 1 : 0];
     reg pending, tx_full, overrun, framing;
-    reg [7 : 0] tx_byte, rx_byte;
+    reg [7 : 0] tx_byte;
+    wire [7 : 0] rx_byte;
     // The byte-wide data and status registers ignore the other bus lanes.
     wire [26 : 0] unused_upper_lanes = {req_mask[3 : 1], req_data[31 : 8]};
     wire tx_write = req_write && !req_word && req_mask[0];
@@ -105,18 +106,19 @@ module uart
     reg [7 : 0] rx_shift;
     reg [COUNT_BITS - 1 : 0] rx_timer;
     localparam integer LEVEL_BITS = $clog2(RX_DEPTH + 1);
-    reg [LEVEL_BITS - 1 : 0] level;
+    wire [LEVEL_BITS - 1 : 0] level;
     assign rx_available = !reset && level != 0;
     wire arrival = state == STOP && rx_timer == 0 && rx_sync;
     wire room = level != RX_DEPTH[LEVEL_BITS - 1 : 0] || pop;
     wire push = !reset && arrival && room;
-    always @(posedge clk)
-    begin
-        if (reset)
-            level <= 0;
-        else if (push != pop)
-            level <= push ? level + 1'b1 : level - 1'b1;
-    end
+    uart_byte_queue #(.DEPTH(RX_DEPTH))
+        receive(.clk(clk),
+                .reset(reset),
+                .push(push),
+                .data(rx_shift),
+                .pop(pop),
+                .front(rx_byte),
+                .level(level));
 
     // Only the interrupt is batched. A poll or an active drain can read
     // every byte immediately. Two quiet 8N1 frames release a short batch.
@@ -124,7 +126,11 @@ module uart
     localparam integer QUIET_BITS = $clog2(QUIET + 1);
     reg [QUIET_BITS - 1 : 0] rx_wait;
     generate
-        if (RX_TRIGGER == 1)
+        if (RX_TRIGGER < 1 || RX_TRIGGER > RX_DEPTH)
+        begin : invalid_trigger
+            unsupported_rx_trigger invalid();
+        end
+        else if (RX_TRIGGER == 1)
         begin : immediate
             assign rx_irq = rx_available;
         end
@@ -140,49 +146,6 @@ module uart
             assign rx_irq = rx_available &&
                             (level >= RX_TRIGGER[LEVEL_BITS - 1 : 0] ||
                              rx_wait == 0);
-        end
-    endgenerate
-
-    // Keep the oldest byte in a register for the single-cycle MMIO reply.
-    // The tail has one spare slot, so even a full simultaneous read and
-    // write never depend on a memory's read-during-write behavior.
-    localparam integer INDEX_BITS = RX_DEPTH > 1 ? $clog2(RX_DEPTH) : 1;
-    reg [7 : 0] bytes[0 : RX_DEPTH - 1];
-    reg [INDEX_BITS - 1 : 0] head;
-    generate
-        if (RX_DEPTH < 1 || (RX_DEPTH & (RX_DEPTH - 1)) != 0)
-        begin : invalid_depth
-            unsupported_rx_depth invalid();
-        end
-        else if (RX_TRIGGER < 1 || RX_TRIGGER > RX_DEPTH)
-        begin : invalid_trigger
-            unsupported_rx_trigger invalid();
-        end
-        else if (RX_DEPTH == 1)
-        begin : single
-            always @(posedge clk)
-                if (push)
-                    rx_byte <= rx_shift;
-        end
-        else
-        begin : buffered
-            wire [INDEX_BITS - 1 : 0] tail = head + level[INDEX_BITS - 1 : 0] -
-                                             1'b1;
-            wire direct = !rx_available || (pop && level == 1);
-            always @(posedge clk)
-            begin
-                if (reset)
-                    head <= 0;
-                else if (pop && level > 1)
-                begin
-                    rx_byte <= bytes[head];
-                    head <= head + 1'b1;
-                end
-                else if (push && direct)
-                    rx_byte <= rx_shift;
-                if (push && !direct)
-                    bytes[tail] <= rx_shift;
-            end
         end
     endgenerate
 

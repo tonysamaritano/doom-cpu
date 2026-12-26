@@ -4,33 +4,32 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/flows/Proof.cmake")
 function(doom_cpu_add_transition_proof module comment)
     string(REPLACE "_" "-" name "${module}")
     set(dir "${PROJECT_BINARY_DIR}/targets/${name}-proof")
-    get_property(source GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.${module}.SOURCES)
+    get_property(sources GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.${module}.SOURCES)
     get_property(headers GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.${module}.HEADERS)
     get_property(includes GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.${module}.INCLUDE_DIRS)
     list(TRANSFORM includes PREPEND "-I")
     list(JOIN includes " " flags)
-    set(properties "${CMAKE_CURRENT_LIST_DIR}/${module}_properties.svh")
-
-    # Inspect internal registers in the proof copy only.
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
-    file(READ "${source}" rtl)
-    string(REGEX REPLACE "\nendmodule[ \t\r\n]*$" "" body "${rtl}")
-    if(body STREQUAL rtl OR body MATCHES "endmodule")
-        message(FATAL_ERROR "Expected a single ${module} module ending in endmodule")
-    endif()
-    file(
-        CONFIGURE
-        OUTPUT "${dir}/${module}.sv"
-        CONTENT
-            "@body@
-`include \"@properties@\"
-endmodule
-"
-        @ONLY
-    )
+    # Inspect each module's internal registers in the proof copy only.
+    # Check submodule assertions with the actual wiring of every instance.
+    set(properties "")
+    set(model "")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${sources})
+    foreach(source IN LISTS sources)
+        cmake_path(GET source STEM unit)
+        file(READ "${source}" rtl)
+        string(REGEX REPLACE "\nendmodule[ \t\r\n]*$" "" body "${rtl}")
+        if(body STREQUAL rtl OR body MATCHES "endmodule")
+            message(FATAL_ERROR "Expected a single ${unit} module ending in endmodule")
+        endif()
+        set(checks "${CMAKE_CURRENT_LIST_DIR}/${unit}_properties.svh")
+        list(APPEND properties "${checks}")
+        string(APPEND model "${body}\n`include \"${checks}\"\nendmodule\n")
+    endforeach()
+    file(CONFIGURE OUTPUT "${dir}/${module}.sv" CONTENT "@model@" @ONLY)
     set(check
         "hierarchy -check -top ${module}
 proc
+flatten
 async2sync
 chformal -lower
 memory_map
@@ -54,7 +53,7 @@ sat -verify -prove-asserts -seq 3 -timeout 30
         "${name}-proof"
         "${module}.proof"
         "${dir}/run.ys"
-        DEPENDS "${source}" ${headers} "${dir}/${module}.sv" "${properties}"
+        DEPENDS ${sources} ${headers} "${dir}/${module}.sv" ${properties}
         COMMENT "${comment}"
     )
 endfunction()

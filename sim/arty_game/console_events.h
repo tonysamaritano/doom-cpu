@@ -102,7 +102,7 @@ class ConsoleEvents
         // FIFO events have no retirement PC. Sample the old head even on a
         // simultaneous arrival. An empty DATA read does not consume a byte.
         if (uart && SOC(console__DOT__pop))
-            record("rx_pop", 0, SOC(console__DOT__rx_byte));
+            record("rx_pop", 0, SOC(console__DOT__receive__DOT__front));
         if (uart && SOC(console__DOT__push))
             record("rx_push", 0, SOC(console__DOT__rx_shift));
         // WB retains the next architectural PC even when the stage is empty.
