@@ -4,7 +4,7 @@
 
 NuttX 13.1.1 on the cached headless console, kernel at `a489299`, guest SHA-256 `f6c8403bb76bf3bf81d2341e72174d914ee2f1f7097fcea0c8b501d5bea0028f`. Rebuild with `cmake --build --preset default --target check-nuttx-boot-handoff`. These are simulated CPU clocks. Hardware frequency with interrupts remains unverified.
 
-The switch stayed below 1,000 clocks with either cache displaced alone. **Displacing both missed the goal on every sample.** Each cell shows minimum / median / maximum across 32 uninterrupted handoffs. No measured handoff overlapped a timer interrupt.
+The test requires fewer than 1,000 switch clocks with warm caches or either cache displaced alone. **Displacing both missed the goal on every sample.** Each cell shows minimum / median / maximum across 32 uninterrupted handoffs. No measured handoff overlapped a timer interrupt. The display and TP1 were idle and no other workload used DDR.
 
 | Cache displaced before posting | Switch | Post to first retirement | Post to caller | DDR reads during switch |
 |---|---:|---:|---:|---:|

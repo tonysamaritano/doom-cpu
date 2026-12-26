@@ -110,6 +110,9 @@ def handoffs(trace, symbols):
             print(
                 f"  {key} n={len(values)} min={min(values)} median={median(values)} max={max(values)}"
             )
+        # Only displacement of both caches still misses the switch budget.
+        if phase != "both" and worst >= 1000:
+            raise ValueError(f"{phase} switch took {worst} clocks, expected fewer than 1000")
     # Check that both sweeps actually evicted lines used in the switch.
     for phase in ("data", "instructions"):
         if not reads["warm"] < reads[phase] < reads["both"]:
