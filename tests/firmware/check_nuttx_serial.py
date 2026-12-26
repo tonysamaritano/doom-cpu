@@ -76,28 +76,60 @@ def marker_times(rows, pcs):
     return [int(r["count"]) for r in retired]
 
 
+def check_refill(rows, symbols, start, stop):
+    # Require a real refill inside the last tcdrain, before the last
+    # stop bit. A transfer completed entirely by write would miss this.
+    draining = interrupt = False
+    for row in rows:
+        if not start < int(row["count"]) < stop:
+            continue
+        if row["event"] == "trap":
+            interrupt = int(row["value"]) == 0x8000000B
+        elif row["event"] == "resume":
+            interrupt = False
+        elif row["event"] == "retire":
+            pc = int(row["pc"])
+            if pc == symbols["tcdrain"]:
+                draining = True
+            elif draining and interrupt and pc == symbols["uart_xmitchars"]:
+                return
+    sys.exit("No interrupt refill during tcdrain")
+
+
 def check_driver(image, symbols, command):
-    full = bytes(ord("!") + i for i in range(registers(image)["IRQ_UART_TX_DEPTH"] + 1))
-    expected = b"?g\r\nbatchABC" + full + b"DE\nOK\n"
-    markers = ("empty_one", "empty_pair", "empty_full", "drained")
+    depth = registers(image)["IRQ_UART_TX_DEPTH"]
+    burst = bytes(ord("!") + i for i in range(2 * depth)) + b"\n"
+    full = burst[: depth + 1]
+    expected = b"?g\r\nbatchABC" + full + b"DE\n" + burst + b"OK\n"
+    markers = ("empty_one", "empty_pair", "empty_full", "drained", "drained_refill")
     pcs = [symbols[name] for name in markers]
+    functions = [symbols["tcdrain"], symbols["uart_xmitchars"]]
     exchanges = [(b"?", b"g\r"), (b"batch", bytes(range(64)))]
-    trace = dialog(image, command, pcs, exchanges, expected)
+    trace = dialog(image, command, pcs + functions, exchanges, expected)
     if trace is None:
         return
     rows, ends, period = trace
-    times = marker_times(rows, pcs)
+    times = marker_times([r for r in rows if int(r["pc"]) not in functions], pcs)
     pair = expected.index(b"BC")
     final = pair + 1 + len(full)
     for i in [pair, *range(pair + 2, final)]:
         require(ends[i + 1] - ends[i] == period + 1, "Expected back-to-back frames")
-    stops = (pair - 1, pair + 1, final, expected.rindex(b"\nOK"))
+    last_stop = expected.rindex(b"\nOK")
+    check_refill(rows, symbols, times[-2], ends[last_stop])
+    stops = (pair - 1, pair + 1, final, last_stop - len(burst), last_stop)
     for name, time, last in zip(markers, times, stops, strict=True):
         delay = time - ends[last]
         print(f"RTL {name} marker {delay} clocks after stop")
         require(delay >= 0, f"{name} before final stop bit")
-        if name != "drained":
+        if name.startswith("empty_"):
             require(delay < 2 * period, "Excessive lower-half drain delay")
+        else:
+            # The upper half polls with a 1 ms sleep. On a 100 Hz kernel
+            # that can span two tick boundaries depending on the phase.
+            ticks = sum(
+                r["event"] == "deadline" and ends[last] < int(r["count"]) <= time for r in rows
+            )
+            require(ticks <= 2, "Excessive tcdrain wakeup delay")
 
 
 def check_ring(image, symbols, command):

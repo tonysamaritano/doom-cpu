@@ -154,6 +154,16 @@ int main(int argc, char **argv)
     CHECK(write(STDOUT_FILENO, "DE\n", 3) == 3);
     CHECK(tcdrain(STDOUT_FILENO) == 0);
     MARK(drained);
+
+    // Leave more than a FIFO of output to send. The pin observer checks
+    // that a TX interrupt actually refills it while tcdrain is waiting.
+    unsigned char burst[2 * IRQ_UART_TX_DEPTH + 1];
+    for (unsigned i = 0; i < sizeof(burst) - 1; ++i)
+        burst[i] = '!' + i;
+    burst[sizeof(burst) - 1] = '\n';
+    CHECK(write(STDOUT_FILENO, burst, sizeof(burst)) == sizeof(burst));
+    CHECK(tcdrain(STDOUT_FILENO) == 0);
+    MARK(drained_refill);
     CHECK(write(STDOUT_FILENO, "OK\n", 3) == 3);
     for (;;)
     {
