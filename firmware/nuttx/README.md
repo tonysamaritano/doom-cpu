@@ -60,9 +60,13 @@ Build all NuttX code with the [port flags](arch/rd32i/src/cmake/platform.cmake).
 
 ### Game task
 
-Build `nuttx-doom` for the headless console. The [image](../examples/doomgeneric/NuttX.cmake) combines NSH, the TP1 renderer and the pinned shareware IWAD. The port exports its public headers and ABI in `application.rsp`. NuttX supplies startup, libc and the scheduler. The [console adapter](../examples/doomgeneric/console_platform.c) uses one game clock for command cutoffs and waits for TP1 at each draw.
+Build `nuttx-doom` for the headless console or `nuttx-doom-lcd` for the simulated LCD. Both [images](../examples/doomgeneric/NuttX.cmake) combine NSH, the TP1 renderer and the pinned shareware IWAD. The port exports its public headers and ABI in `application.rsp`. NuttX supplies startup, libc and the scheduler. The [console adapter](../examples/doomgeneric/console_platform.c) uses one game clock for command cutoffs and waits for TP1 at each draw.
 
-At the prompt, run `doom` for E1M1. Use New Game to restart before quitting. Quit returns to the shell. Reload the image to launch again. Save games and LCD output are unavailable in this image.
+At the prompt, run `doom` for E1M1. Use New Game to restart before quitting. Quit returns to the shell. Reload the image to launch again. Neither image supports saving games.
+
+The [LCD adapter](../examples/doomgeneric/console_display.c) requests a fast classic snapshot only when the panel is idle. A busy PRESENT would stall interrupt service. The game keeps processing controls and drawing during panel startup and scanout. Each snapshot retains its own palette. After Quit the backlight stays on with the last picture.
+
+Run `check-nuttx-doom-lcd-rtl` to take a health bonus and quit on cached RTL. The [checker](../../tests/firmware/check_nuttx_lcd.py) compares headless and LCD game state against native Doom, then checks each completed SPI transfer against the draw that requested it. Find traces in `build/targets/nuttx-doom-lcd/pickup/` and [results here](../../docs/results/nuttx.md#lcd-pickup).
 
 Run `cmake --build --preset default --target check-nuttx-doom` for the [interpreter test](../../tests/firmware/check_nuttx_doom.py). It checks the linked IWAD, rejects extra arguments, drives the menu through simulated control pins and verifies shell recovery. The final graphics SRAM snapshot must match the native Quit prompt. This test is separate from `check-nuttx` so kernel tests need no game data. See the [simulation results](../../docs/results/nuttx.md#headless-e1m1).
 

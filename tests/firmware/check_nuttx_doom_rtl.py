@@ -115,7 +115,7 @@ def check_quit_frames(rows, calls, pcs, reference):
     print(f"Matched {len(pictures)} native Quit pictures. Rejected delayed Menu.", flush=True)
 
 
-def check_lifetime(case, rows, pcs, log, hz, reference):
+def check_lifetime(case, rows, pcs, log, hz):
     calls = [(int(r["count"]), pcs[int(r["pc"])]) for r in rows if r["event"] == "retire"]
 
     def times(name):
@@ -209,7 +209,17 @@ def check_lifetime(case, rows, pcs, log, hz, reference):
             "Short Quit delay",
         )
         require(any(begin < t < end for t in times("usleep")), "Quit delay did not block")
-        check_quit_frames(rows, calls, pcs, reference)
+    return calls
+
+
+def check_serial(rows, regs, text, uart):
+    bursts = [bytes.fromhex(line.split()[1]) for line in text.splitlines()]
+    # At the marker's last stop bit the shell can already be writing the
+    # next prompt. Only a prefix of that exact prompt may be queued.
+    queued = sum(r["event"] == "tx_push" for r in rows) - len(uart)
+    require(0 <= queued <= len(PROMPT), "Unexpected TX queue depth")
+    _, pushes, pops, _ = wire_events(rows, b"".join(bursts), uart, PROMPT[:queued])
+    check_bursts(regs, pushes, pops, bursts)
 
 
 def replay(simulator, image, case, pcs, regs, reference):
@@ -241,16 +251,12 @@ def replay(simulator, image, case, pcs, regs, reference):
             output, command, pcs, text, diagnostics=diagnostics, frame_pc=marker_pc
         )
     require(uart == expected, f"{case}: different UART output")
-    bursts = [bytes.fromhex(line.split()[1]) for line in text.splitlines()]
-    # At the marker's last stop bit the shell can already be writing the
-    # next prompt. Only a prefix of that exact prompt may be queued.
-    queued = sum(r["event"] == "tx_push" for r in rows) - len(uart)
-    require(0 <= queued <= len(PROMPT), f"{case}: unexpected TX queue depth")
-    _, pushes, pops, _ = wire_events(rows, b"".join(bursts), uart, PROMPT[:queued])
-    check_bursts(regs, pushes, pops, bursts)
+    check_serial(rows, regs, text, uart)
     trace = log.read_text()
     require(trace.count("DDR preloaded, upload skipped") == 1, "Expected direct DDR launch")
-    check_lifetime(case, rows, pcs, trace, regs["IRQ_TIMER_HZ"], reference)
+    calls = check_lifetime(case, rows, pcs, trace, regs["IRQ_TIMER_HZ"])
+    if case == "quit":
+        check_quit_frames(rows, calls, pcs, reference)
     print(f"Verified cached RTL {case}: {trace.splitlines()[-1]}", flush=True)
 
 

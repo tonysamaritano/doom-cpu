@@ -148,12 +148,7 @@ static uint8_t *load_wad(const char *path)
  * pickups and power-ups. Only PRESENT makes the new colors visible. */
 void I_SetPalette(byte *palette)
 {
-    for (unsigned i = 0; i < 256; ++i, palette += 3)
-    {
-        uint16_t rgb565 = ((palette[0] & 0xf8) << 8) |
-                          ((palette[1] & 0xfc) << 3) | (palette[2] >> 3);
-        lcd_set_color(i, rgb565);
-    }
+    lcd_set_palette(palette);
 }
 #endif
 

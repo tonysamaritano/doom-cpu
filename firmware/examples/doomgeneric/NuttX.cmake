@@ -1,14 +1,23 @@
 # The game image shares NSH's kernel, startup and libraries. Only this
 # application target pulls in the renderer and the shareware data.
-function(add_nuttx_doom target)
+function(add_nuttx_doom target PROFILE)
     set(provider nuttx-libraries-game)
     foreach(
         key
         IN
-        ITEMS PROFILE FLAGS SCRIPT LINK_OPTIONS ARCHIVES VERSION
+        ITEMS FLAGS SCRIPT LINK_OPTIONS ARCHIVES VERSION
     )
         get_target_property(${key} ${provider} NUTTX_${key})
     endforeach()
+    get_target_property(kernel ${provider} NUTTX_PROFILE)
+    foreach(key IN ITEMS CORE REGIONS)
+        get_property(base GLOBAL PROPERTY "DOOM_CPU_SOC.${kernel}.${key}")
+        get_property(game GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.${key}")
+        if(NOT game STREQUAL base)
+            message(FATAL_ERROR "${PROFILE} and ${kernel} disagree on ${key}")
+        endif()
+    endforeach()
+    get_property(instances GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.INSTANCES")
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
     get_property(regions GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.REGIONS")
     get_property(header GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.C_HEADER")
@@ -46,6 +55,9 @@ function(add_nuttx_doom target)
     foreach(define IN LISTS doomgeneric_defines)
         list(APPEND options "-D${define}")
     endforeach()
+    if("lcd" IN_LIST instances)
+        list(APPEND options -DARTY_LCD=1)
+    endif()
     set(platform
         console_platform.c
         console_buttons.c
@@ -101,6 +113,39 @@ function(add_nuttx_doom target)
             OPTIONS ${LINK_OPTIONS} ${hooks}
         )
     endfunction()
+    set(sim_dir "${PROJECT_BINARY_DIR}/targets")
+    if(BUILD_TESTING)
+        link_game_test(walk console_buttons_start D_Display I_WaitVBL)
+    endif()
+    if("lcd" IN_LIST instances)
+        # The functional interpreter models the headless console only.
+        if(BUILD_TESTING)
+            get_target_property(headless nuttx-doom DOOM_CPU_FIRMWARE_ROM)
+            add_custom_target(
+                check-${target}-rtl
+                COMMAND
+                    "${Python3_EXECUTABLE}" -I -B
+                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_lcd.py"
+                    "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${headless}"
+                    "${output}/${target}.bin" "${output}/${target}-walk.bin"
+                    "${sim_dir}/arty-console-sim/app/arty_game_sim"
+                    "${sim_dir}/arty-console-lcd-sim/app/arty_game_sim"
+                    "$<TARGET_FILE:doom-level-test>" "${doomgeneric_wad}"
+                WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
+                DEPENDS
+                    ${target}
+                    "${output}/${target}-walk.bin"
+                    check-nuttx-doom
+                    "${sim_dir}/nuttx-doom/nuttx-doom-walk.bin"
+                    arty-console-sim
+                    arty-console-lcd-sim
+                    arty-console-preload-rom
+                    doom-level-test
+                VERBATIM
+            )
+        endif()
+        return()
+    endif()
     link_game_test(
         error
         doom_run
@@ -123,8 +168,6 @@ function(add_nuttx_doom target)
     if(NOT BUILD_TESTING)
         return()
     endif()
-    set(sim_dir "${PROJECT_BINARY_DIR}/targets")
-    link_game_test(walk console_buttons_start D_Display I_WaitVBL)
     set(walk
         "${Python3_EXECUTABLE}"
         -I
@@ -163,4 +206,5 @@ function(add_nuttx_doom target)
     )
 endfunction()
 
-add_nuttx_doom(nuttx-doom)
+add_nuttx_doom(nuttx-doom rd32imd-console)
+add_nuttx_doom(nuttx-doom-lcd rd32imd-console-lcd)

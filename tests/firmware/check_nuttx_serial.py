@@ -28,7 +28,7 @@ def exchange(image, command, pcs, exchanges, expected, queued=b""):
     return check_wire(image, command, pcs, script, sent, expected, queued)
 
 
-def run_script(image, command, pcs, text, *, diagnostics=None, frame_pc=None):
+def run_script(image, command, pcs, text, *, diagnostics=None, frame_pc=None, collect=list):
     rtl = "--console" in command
     script = image.with_suffix(".dialog")
     trace = image.with_suffix(".events.csv")
@@ -50,7 +50,7 @@ def run_script(image, command, pcs, text, *, diagnostics=None, frame_pc=None):
     if not rtl:
         return result.stdout, None
     with trace.open() as source:
-        return result.stdout, list(csv.DictReader(source))
+        return result.stdout, collect(csv.DictReader(source))
 
 
 def wire_events(rows, accepted, output, queued, *, reset=False):

@@ -24,6 +24,17 @@ static inline void lcd_set_color(unsigned index, uint16_t rgb565)
     lcd[LCD_PALETTE] = (index << 16) | rgb565;
 }
 
+/* Stage a full RGB888 palette. Only PRESENT makes the new colors visible. */
+static inline void lcd_set_palette(const uint8_t *palette)
+{
+    for (unsigned i = 0; i < 256; ++i, palette += 3)
+    {
+        uint16_t rgb565 = ((palette[0] & 0xf8) << 8) |
+                          ((palette[1] & 0xfc) << 3) | (palette[2] >> 3);
+        lcd_set_color(i, rgb565);
+    }
+}
+
 /* PRESENT holds the live framebuffer until the graphics engine has
  * copied all indices and the palette. SPI can then overlap rendering. */
 static inline void lcd_present(void)

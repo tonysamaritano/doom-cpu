@@ -1,6 +1,6 @@
 # RD32I NuttX scheduling and console in simulation
 
-NuttX 13.1.1 on the cached headless console. All times use simulated CPU clocks. The shell has had no FPGA route or board run. Operation at 65 MHz with interrupts remains unverified.
+NuttX 13.1.1 on the cached console, headless unless marked LCD. All times use simulated CPU clocks. The shell has had no FPGA route or board run. Operation at 65 MHz with interrupts remains unverified.
 
 The [NuttX port](../../firmware/nuttx/README.md#nuttshell) now builds the kernel and Apps with unsigned `char` so that a received byte cannot equal EOF. This changed code generation and placement. The tables use rebuilt images unless marked otherwise. See this file at `93fe50c` for the signed builds.
 
@@ -94,6 +94,18 @@ The [restart script](../../tests/firmware/nuttx_restart.py) moved, turned and fi
 The interpreter matched all 121 native states in each of two runs. Debouncing the Right release finished just before the second input reset in one run and just after it in the other. Both stopped turning on the following tic. On cached RTL both links matched all 116 native pictures (64 distinct) and made 2,826,133 TP1 writes each. The test link also matched all 116 states.
 
 Only cached RTL spent enough time inside the first load to sample a full Use press and release twice each. The next command ignored that tap. Keeping the old queue depth still produced matching pictures but reported one input loss and one discarded event. Normal runs reported zero losses, discarded events and dropped tics.
+
+### LCD pickup
+
+In [cached RTL simulation](../../firmware/nuttx/README.md#game-task), `check-nuttx-doom-lcd-rtl` preloaded DDR and drove the same E1M1 inputs on three links. The LCD game SHA-256 was `5aef38d7c9aa23b62b43e32aa4b604bdf09cc1644357f08b27352afd345893da` and its state-reporting link was `d9999e32bb6c1de039cee6ec10ef972044791e0964fc57d75e849b89080303d6`. The headless link was the [walk build](#live-movement).
+
+| Link | Native states | Indexed pictures | Decoded SPI pictures | Longest button gap in clocks |
+|---|---:|---:|---:|---:|
+| Headless test | 104/104 | 104/104 | — | 653,715 |
+| LCD test | 104/104 | 104/104 | 94/94 | 681,380 |
+| LCD game | — | 104/104 | 94/94 | 694,425 |
+
+Both test links reported zero dropped tics and zero lost or discarded inputs. The panel displayed the opening picture, skipped tics 1–10 during startup and resumed with tic 11. Both palette changes overlapped the preceding transfer. Tics 60–65 showed the bonus colors and tic 66 restored the base palette. A control that uploaded only the initial palette failed exactly those six SPI digests while all indices matched. Panel visibility on hardware remains untested.
 
 ### Child assertion recovery
 
