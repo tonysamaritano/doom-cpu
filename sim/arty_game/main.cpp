@@ -274,27 +274,31 @@ class Board
 
     // Drive RX independently while sampling TX. Each character spans the
     // midpoint of the previous stop bit to the midpoint of its own stop bit.
-    std::string_view outgoing;
+    UartBurst outgoing;
     unsigned elapsed = 0;
 
     void advance_uart(unsigned count)
     {
-        while (count && !outgoing.empty())
+        while (count && !outgoing.bytes.empty())
         {
-            const unsigned frame =
-                1 | (uint8_t(outgoing.front()) << 2) | (1 << 10);
+            // A bad stop stays low for the entire bit, then returns to idle.
+            const unsigned duration =
+                10 * bit + (outgoing.bad_stop ? bit - bit / 2 : 0);
+            const unsigned frame = 1 | (uint8_t(outgoing.bytes.front()) << 2) |
+                                   (outgoing.bad_stop ? 0 : 1 << 10);
             const unsigned slot = (elapsed + bit / 2) / bit;
             soc.rx = (frame >> slot) & 1;
             const auto boundary =
-                std::min((slot + 1) * bit - bit / 2, 10 * bit);
+                std::min((slot + 1) * bit - bit / 2, duration);
             const auto n = std::min(count, boundary - elapsed);
             run(n);
             count -= n;
             elapsed += n;
-            if (elapsed == 10 * bit)
+            if (elapsed == duration)
             {
                 elapsed = 0;
-                outgoing.remove_prefix(1);
+                outgoing.bytes.remove_prefix(1);
+                soc.rx = 1;
             }
         }
         run(count);
@@ -303,7 +307,7 @@ class Board
     void send(uint8_t value)
     {
         const char byte = static_cast<char>(value);
-        outgoing = {&byte, 1};
+        outgoing = {{&byte, 1}};
         advance_uart(10 * bit);
         outgoing = {};
     }
@@ -483,16 +487,16 @@ class Board
             if (std::putchar(byte) == EOF ||
                 (byte == '\n' && std::fflush(stdout)))
                 fail("UART output failed");
-            if (auto reply = dialog.consume(byte); !reply.empty())
+            if (auto reply = dialog.consume(byte); !reply.bytes.empty())
             {
-                if (!outgoing.empty())
+                if (!outgoing.bytes.empty())
                     fail("Overlapping UART burst");
                 outgoing = reply;
             }
             if (stop.consume(byte))
                 break;
         }
-        if (!dialog.done() || !outgoing.empty())
+        if (!dialog.done() || !outgoing.bytes.empty())
             fail("Incomplete UART dialog");
         if (!image.empty() && !soc.executing)
             fail("Guest did not execute from DDR");

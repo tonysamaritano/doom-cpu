@@ -43,6 +43,14 @@ def check(engine, simulator, image):
     expected = b"U" + prompt + up + prompt + down + b"\nOK\n"
     first = f"- 55\n{prompt.hex()} {up.hex()}\n"
     both = first + f"{prompt.hex()} {down.hex()}\n"
+    # Each bad frame must cause exactly one retry and leave no data behind.
+    run(
+        f"- ff bad-stop\n21 55\n{prompt.hex()} 00 bad-stop\n"
+        f"21 {up.hex()}\n{prompt.hex()} {down.hex()}\n",
+        transcript=b"!U" + prompt + b"!" + up + prompt + down + b"\nOK\n",
+    )
+    for invalid in ("55 bad", "00ff bad-stop", "ff bad-stop ", " bad-stop"):
+        run(f"- {invalid}\n", b"Invalid UART dialog")
     # Each marker must ignore the other line ending, even when it comes first.
     for marker, reply in (("OK\r", b"\nOK\nOK\r\n"), ("OK", b"\nOK\r\nOK\n")):
         run(

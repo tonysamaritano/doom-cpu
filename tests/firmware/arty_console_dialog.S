@@ -30,10 +30,22 @@ _start:
 .stop:
     jal   r0, .stop
 .read:
-    lbu   r4, 4(r5)
-    andi  r3, r4, 12
-    bne   r3, r0, .stop
-    andi  r4, r4, 2
+    lbu   r4, IRQ_UART_STATUS(r5)
+    andi  r3, r4, (IRQ_UART_FRAMING | IRQ_UART_OVERRUN)
+    bne   r3, r0, .error
+    andi  r4, r4, IRQ_UART_RX_VALID
     beq   r4, r0, .read
     lbu   r3, 0(r5)
     ret
+.error:
+    /* Only a framing error with an empty FIFO may request a retry. */
+    andi  r4, r4, IRQ_UART_RX_VALID
+    bne   r4, r0, .stop
+    li    r4, IRQ_UART_FRAMING
+    bne   r3, r4, .stop
+    sb    r3, IRQ_UART_STATUS(r5)
+    addi  r8, r1, 0
+    li    r3, '!'
+    jal   r1, uart_tx_byte
+    addi  r1, r8, 0
+    jal   r0, .read

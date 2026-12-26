@@ -42,6 +42,8 @@ For a half-duplex test, insert `--exchange PROMPT BYTES` before `--stop-on-line`
 
 For full duplex, use `--dialog FILE` before `--stop-on-line`. Each line contains a prompt and a reply in hex, separated by one space. For example, `3e20 68690d` sends `hi` and a carriage return after the guest prints `> `. A dash in place of the first prompt starts input at handoff. Each match starts one burst. Overlapping bursts and unfinished scripts fail. The runner prints all guest output, including echoes during transmission. The [dialog test](../../tests/firmware/check_console_dialog.py) compares it byte for byte.
 
+Append ` bad-stop` to a single-byte reply to inject a framing error. For example, `3e20 ff bad-stop` drives the stop bit low for one bit period after sending `ff`, then returns RX to idle. The UART discards the byte and sets its framing flag. The interpreter models the same error at frame reception.
+
 The [LCD load guest](../../tests/firmware/arty_console_load.S) initializes the panel before its prompt. The RTL runner allows the first prompt byte to use the remaining cycle budget. Run `ctest --preset default -V -R '^arty_console_lcd\.load\.'` to see receive gaps, timer ticks and cache misses. The [checks](../../tests/firmware/check_console_load.py) require ordered reception with an idle panel. Halving the FIFO or skipping the idle check must each produce a reported overrun and a normal exit.
 
 To run another DDR guest, link it for `rd32imd-console` or `rd32imd-console-lcd` and substitute its binary and success line below.

@@ -271,11 +271,11 @@ int main(int argc, char **argv)
             throw std::runtime_error("Guest replied during UART burst");
         if (std::putchar(ch) == EOF)
             throw std::runtime_error("UART output failed");
-        if (auto reply = dialog.consume(ch); !reply.empty())
+        if (auto reply = dialog.consume(ch); !reply.bytes.empty())
         {
             if (bus.receiving_uart())
                 throw std::runtime_error("Overlapping UART burst");
-            bus.schedule_uart(reply);
+            bus.schedule_uart(reply.bytes, 0, reply.bad_stop);
         }
         stopped |= stop_line.consume(ch);
         if (stopped && (!dialog.done() || bus.receiving_uart()))
@@ -299,8 +299,8 @@ int main(int argc, char **argv)
     uint64_t steps = 0, saved = 0, reported = 0;
     try
     {
-        if (auto reply = dialog.initial(); !reply.empty())
-            bus.schedule_uart(reply);
+        if (auto reply = dialog.initial(); !reply.bytes.empty())
+            bus.schedule_uart(reply.bytes, 0, reply.bad_stop);
         while (steps < options.limit && !stopped && !cpu.halted)
         {
             const uint64_t remaining = options.limit - steps;
