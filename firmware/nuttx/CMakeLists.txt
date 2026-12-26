@@ -311,8 +311,11 @@ function(nuttx_boot_test name startup task)
         ${run_UNPARSED_ARGUMENTS}
     )
 endfunction()
-nuttx_kernel_object(serial "-serial")
-nuttx_kernel_image(serial serial 8000000 190000000 OK KERNEL)
+function(nuttx_serial_test name)
+    nuttx_kernel_object("${name}" "-serial")
+    nuttx_kernel_image("${name}" "${name}" 8000000 190000000 OK KERNEL ${ARGN})
+endfunction()
+nuttx_serial_test(serial)
 nuttx_kernel_image(
     serial-registration
     serial
@@ -322,17 +325,8 @@ nuttx_kernel_image(
     KERNEL
     --wrap=uart_register
 )
-nuttx_kernel_object(serial-driver "-serial")
-nuttx_kernel_image(
-    serial-driver
-    serial-driver
-    8000000
-    190000000
-    OK
-    KERNEL
-    --wrap=uart_register
-    --wrap=irq_attach
-)
+nuttx_serial_test(serial-driver --wrap=uart_register --wrap=irq_attach)
+nuttx_serial_test(serial-ring)
 nuttx_boot_test(boot boot_continue awake)
 nuttx_boot_test(boot-panic boot_panic awake)
 nuttx_boot_test(boot-task-panic boot_continue boot_panic)

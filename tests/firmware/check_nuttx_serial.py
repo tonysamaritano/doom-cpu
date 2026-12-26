@@ -66,6 +66,12 @@ def check(image, symbols, command):
     dialog(image, command, [symbols["_start"]], [(b"", early), (prompt, b"ping\r")], expected)
 
 
+def marker_times(rows, pcs):
+    retired = [r for r in rows if r["event"] == "retire"]
+    require([int(r["pc"]) for r in retired] == pcs, "Missing or repeated serial marker")
+    return [int(r["count"]) for r in retired]
+
+
 def check_driver(image, symbols, command):
     expected = b"?g\r\nABCDE\nOK\n"
     markers = ("empty_one", "empty_pair", "drained")
@@ -74,18 +80,35 @@ def check_driver(image, symbols, command):
     if trace is None:
         return
     rows, ends, period = trace
-    retired = [r for r in rows if r["event"] == "retire"]
-    require([int(r["pc"]) for r in retired] == pcs, "Missing or repeated drain marker")
+    times = marker_times(rows, pcs)
     pair = expected.index(b"BC")
     require(ends[pair + 1] - ends[pair] == period + 1, "Expected back-to-back frames")
-    for name, event, last in zip(
-        markers, retired, (pair - 1, pair + 1, expected.rindex(b"\nOK")), strict=True
+    for name, time, last in zip(
+        markers, times, (pair - 1, pair + 1, expected.rindex(b"\nOK")), strict=True
     ):
-        delay = int(event["count"]) - ends[last]
+        delay = time - ends[last]
         print(f"RTL {name} marker {delay} clocks after stop")
         require(delay >= 0, f"{name} before final stop bit")
         if name != "drained":
             require(delay < 2 * period, "Excessive lower-half drain delay")
+
+
+def check_ring(image, symbols, command):
+    full = bytes(range(255))
+    over = bytes(range(255, 0, -1)) + bytes(range(17))
+    exchanges = [(b"fill", full), (b"more", over), (b"next", b"\xa5")]
+    pcs = [symbols[name] for name in ("log_begin", "log_end", "ring_reader")]
+    trace = dialog(image, command, pcs, exchanges, b"fillmorenext\nOK\n")
+    if trace is None:
+        return
+    rows, _, _ = trace
+    begin, end, first, second = marker_times(rows, pcs + [pcs[-1]])
+    pops = [int(r["count"]) for r in rows if r["event"] == "rx_pop"]
+    require(pops[len(full) - 1] < first < pops[len(full)], "First read outside hold window")
+    require(pops[-2] < second < pops[-1], "Second read outside hold window")
+    active = sum(begin < t < end for t in pops)
+    require(active > 0 and pops[0] < begin < pops[len(full) - 1], "No RX during log write")
+    print(f"RTL 300-character log took {end - begin} clocks with {active} RX reads")
 
 
 if __name__ == "__main__":
@@ -97,5 +120,7 @@ if __name__ == "__main__":
         require(output == b"Console registration failed\n", "Missing registration failure")
     elif name == "serial-driver":
         check_driver(image, symbols, command)
+    elif name == "serial-ring":
+        check_ring(image, symbols, command)
     else:
         check(image, symbols, command)

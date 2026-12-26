@@ -28,6 +28,8 @@ The [guest](../../tests/firmware/nuttx_serial.c) reads a line sent at handoff, p
 
 `check-nuttx-serial-driver` [fails each IRQ attachment](../../tests/firmware/nuttx_serial-driver.c), retries the first open and exercises the last close before idle takes its permanent reference. It checks unsigned COUNT rollover and polls `txempty` directly because `tcdrain` can sleep past an early result. Cached RTL compares both paths with [stop bits observed on TX](../../docs/guides/simulate.md).
 
+`check-nuttx-serial-ring` [holds the reader](../../tests/firmware/nuttx_serial-ring.c) while interrupts fill the receive ring. It verifies a full ring, counts excess bytes discarded across wrap, and checks the next read. The trace must show receive service during a log write whose contents are read back from RAM.
+
 ## Scheduler timing
 
 Use the [simulation results](../../docs/results/nuttx.md) for measured costs. The [checker](../../tests/firmware/nuttx_timing.py) saves raw events and sample tables beside each guest image. Only cached RTL supplies clocks.
