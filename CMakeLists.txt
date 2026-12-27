@@ -208,24 +208,21 @@ doom_cpu_add_simulation(
     APP sim/arty_game
     ROM arty-game-rom
 )
-doom_cpu_add_xc7_synthesis(
-    arty-game-synth
-    DESIGN arty_a7_game
-    CONFIG default
-    ROM arty-game-rom
-    ABC9
-    PARTITIONS arty_graphics xc7_ddr3
-)
-doom_cpu_add_xc7_synthesis(
-    arty-lcd-synth
-    DESIGN arty_a7_game
-    CONFIG lcd
-    ROM arty-game-rom
-    ABC9
-    PARTITIONS arty_graphics xc7_ddr3
-)
-add_dependencies(arty-lcd-synth uberddr3)
-add_dependencies(arty-game-synth uberddr3)
+function(arty_cached_synthesis name config)
+    doom_cpu_add_xc7_synthesis(
+        arty-${name}-synth
+        DESIGN arty_a7_game
+        CONFIG ${config}
+        ROM arty-game-rom
+        ABC9
+        PARTITIONS arty_graphics xc7_ddr3
+    )
+    add_dependencies(arty-${name}-synth uberddr3)
+endfunction()
+arty_cached_synthesis(game default)
+arty_cached_synthesis(lcd lcd)
+arty_cached_synthesis(console console)
+arty_cached_synthesis(console-lcd console-lcd)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
 doom_cpu_add_simulation(arty-a7-tp1-sim DESIGN arty_a7 CONFIG rd32imd-arty-tp1 ROM arty-a7-tp1-rom)
 doom_cpu_add_xc7_synthesis(
@@ -277,28 +274,25 @@ block()
         SEED 9
         ${placement}
     )
-    doom_cpu_add_xc7_bitstream(
-        arty-a7-100t-game
-        arty-game-synth
-        ${board}
-        ${ddr_mhz}
-        CLOCKS ${game_clocks}
-        EXTRA_XDC ${ddr_xdc}
-        VERIFY_IO ${ddr_verify}
-        SEED 4
-        ${placement}
-    )
-    doom_cpu_add_xc7_bitstream(
-        arty-a7-100t-lcd
-        arty-lcd-synth
-        ${board}
-        ${ddr_mhz}
-        CLOCKS ${game_clocks}
-        EXTRA_XDC ${ddr_xdc} cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc
-        VERIFY_IO ${ddr_verify}
-        SEED 4
-        ${placement}
-    )
+    function(arty_cached_bitstream name seed)
+        doom_cpu_add_xc7_bitstream(
+            arty-a7-100t-${name}
+            arty-${name}-synth
+            ${board}
+            ${ddr_mhz}
+            CLOCKS ${game_clocks}
+            EXTRA_XDC ${ddr_xdc} ${ARGN}
+            VERIFY_IO ${ddr_verify}
+            SEED ${seed}
+            ${placement}
+        )
+    endfunction()
+    set(lcd_xdc cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc)
+    set(console_xdc cmake/platforms/arty-a7/arty-a7-100t-console.xdc)
+    arty_cached_bitstream(game 4)
+    arty_cached_bitstream(lcd 4 ${lcd_xdc} cmake/platforms/arty-a7/arty-a7-100t-replay.xdc)
+    arty_cached_bitstream(console 4 ${console_xdc})
+    arty_cached_bitstream(console-lcd 3 ${console_xdc} ${lcd_xdc})
     doom_cpu_add_xc7_bitstream(
         arty-a7-100t-ddr3
         arty-a7-ddr3-synth

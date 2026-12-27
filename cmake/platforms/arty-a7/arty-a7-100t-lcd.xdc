@@ -6,5 +6,3 @@ set_property -dict {PACKAGE_PIN V17 IOSTANDARD LVCMOS33} [get_ports {lcd_cs_n}]
 set_property -dict {PACKAGE_PIN U18 IOSTANDARD LVCMOS33} [get_ports {lcd_din}]
 set_property -dict {PACKAGE_PIN R17 IOSTANDARD LVCMOS33} [get_ports {lcd_bl}]
 set_property -dict {PACKAGE_PIN P17 IOSTANDARD LVCMOS33} [get_ports {lcd_clk}]
-# Active-high BTN0 on the Arty itself, independent of RESET and the LCD keys.
-set_property -dict {PACKAGE_PIN D9 IOSTANDARD LVCMOS33} [get_ports {btn0}]

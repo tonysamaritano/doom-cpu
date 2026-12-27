@@ -12,7 +12,9 @@ import results
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
+CONSOLES = {"nuttx": "nuttx-nsh", "nuttx-lcd": "nuttx-doom-lcd"}
 DDR_GUESTS = {
+    **CONSOLES,
     "e1m1-smoke": "arty-game-smoke",
     "e1m1-cpu": "arty-e1m1-game",
     "e1m1": "arty-e1m1-game-tp1",
@@ -32,6 +34,8 @@ IMAGES = {
     "ddr3": "arty-a7-100t-ddr3",
     **dict.fromkeys(DDR_GUESTS, "arty-a7-100t-game"),
     **dict.fromkeys(LCD_GUESTS, "arty-a7-100t-lcd"),
+    "nuttx": "arty-a7-100t-console",
+    "nuttx-lcd": "arty-a7-100t-console-lcd",
 }
 
 
@@ -168,7 +172,10 @@ def run(args):
     guest = DDR_GUESTS.get(args.mode)
     extra = []
     expected = None
-    if guest:
+    if args.mode in CONSOLES:
+        check = "check-arty-ci"
+        extra.append(guest)
+    elif guest:
         check = "check-arty-lcd" if args.mode in LCD_GUESTS else "check-arty-game"
         extra.append(guest)
         if args.mode in DEMO1_MODES:
@@ -225,6 +232,11 @@ def prepare_guest(args, image, expected, hardware):
         )
     guest = game.Guest(program)
     hardware.update(guest.identity)
+    if image in CONSOLES:
+        import nuttx
+
+        release = ROOT / "build/targets/nuttx-arty-a7-100t-boot/release.txt"
+        return nuttx.prepare(guest, release.read_bytes().strip(), out, image, args.ask_panel)
     return game.prepare(guest, expected, out, bars=image == "lcd-bars", ask_panel=args.ask_panel)
 
 
@@ -295,7 +307,8 @@ def parse_args(argv=None):
         default="detect",
         nargs="?",
         help="all runs lights and CPU. tp1 runs the 25 MHz RD32IMD and TP1 benchmark. "
-        "ddr3, e1m1 and demo1 modes overwrite volatile DDR3L. e1m1 (TP1) and e1m1-cpu check the first "
+        "nuttx checks NuttShell. nuttx-lcd also launches the LCD game. "
+        "ddr3, e1m1, demo1 and nuttx modes overwrite volatile DDR3L. e1m1 (TP1) and e1m1-cpu check the first "
         "320x200 index buffer against DoomGeneric on the host. demo1 (TP1) and demo1-cpu play the recording. "
         "lcd-bars and demo1-lcd use DDR3L and the Pico-LCD-1.3 on shield pins IO8 through IO13.",
     )
@@ -328,7 +341,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--ask-panel",
         action="store_true",
-        help="ask whether the image stayed visible after lcd-bars or demo1-lcd (default unknown)",
+        help="record the operator’s LCD observation (default unknown)",
     )
     args = parser.parse_args(argv)
     if (args.timed or args.frames) and args.mode not in DEMO1_MODES:
@@ -345,8 +358,8 @@ def parse_args(argv=None):
             parser.error("--play cannot be combined with --timed, --frames or --ask-panel")
         if args.lcd_speed != "fast":
             parser.error("--play requires --lcd-speed fast")
-    if args.ask_panel and args.mode not in LCD_GUESTS:
-        parser.error("--ask-panel requires lcd-bars or demo1-lcd")
+    if args.ask_panel and args.mode not in (*LCD_GUESTS, "nuttx-lcd"):
+        parser.error("--ask-panel requires lcd-bars, demo1-lcd or nuttx-lcd")
     if args.trials is not None and (args.mode not in ("pixels", "tp1", "ddr3") or args.trials < 1):
         parser.error("--trials requires pixels, tp1 or ddr3 mode and a positive integer")
     return args

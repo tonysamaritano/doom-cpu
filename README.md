@@ -37,6 +37,7 @@ ctest --preset default -R '^risc_doom\.core\.(programs|random|coverage)$'
 | Run Doom in simulation, or build firmware | [Simulation guide](docs/guides/simulate.md) |
 | Change the CPU, a peripheral or a SoC | [Extension guide](docs/guides/extend.md) |
 | Move the SoC to another FPGA | [Portability contract](docs/architecture/portability.md) |
+| Boot NuttShell and launch E1M1 over UART | [Arty console](firmware/nuttx/README.md#arty-bring-up) |
 | Run on the Arty board | [Arty setup](docs/architecture/arty-a7-e1m1.md#run-on-hardware) |
 | Build or view a chip layout | [Physical design guide](docs/guides/physical.md) |
 | Look up an instruction | [ISA](docs/isa/risc-doom.md) |

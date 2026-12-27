@@ -10,6 +10,20 @@ Each `checkpoint_sha256` entry hashes an available raw frame. We recovered 44 of
 
 `panel_visibility` is the receipt's observation. Null means the field was absent, and `unknown` means no observation was recorded. `panel_in_notes` preserves the separate early observations from the [LCD test notes](arty-games.md#lcd-playback). See [earlier runs](#earlier-runs) for the two LCD runs that measured the same rounded rate with different visual outcomes.
 
+## Routed NuttX console images
+
+The [console builds](../../firmware/nuttx/README.md#arty-bring-up) on top of `35d4b8c` enable the interrupt lines, UART queues and input pins. Routed frequency estimates below are in MHz. The board clocks remain 65, 83⅓ and 25 MHz. The two packaged images passed DDR I/O, PLL, crossing and decoded frame checks. These checks do not establish a physical boot.
+
+| Image | Netlist SHA-256 prefix | Seed | CPU | DDR controller | Graphics | Result |
+|---|---|---:|---:|---:|---:|---|
+| Headless | `7ab8900aa78b` | 4 | 66.81 | 99.08 | 45.78 | Pass |
+| LCD | `abf72282161f` | 4 | 60.63 | 87.93 | 35.19 | CPU miss |
+| Headless | `8e816871a100` | 4 | 66.81 | 99.08 | 45.78 | Packaged |
+| LCD | `c86af78dfc4c` | 2 | 62.33 | 95.91 | 37.10 | CPU miss |
+| LCD | `c86af78dfc4c` | 3 | 65.97 | 84.51 | 42.73 | Packaged |
+
+The first pair predates formatting the wrapper. Source locations changed in the netlist. Both headless builds produced the same configuration hash prefix `382b565161a4`. The LCD configuration starts with `fa8caf5c387d`.
+
 ## Routed game images on 2026-12-25
 
 Only seed 4 met all three clock requirements in the headless sweep. The

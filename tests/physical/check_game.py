@@ -15,6 +15,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/arty"))
 import game
+import nuttx
 
 
 class Port:
@@ -31,6 +32,11 @@ class Port:
 
     def read(self, count):
         return self.stream.read(count)
+
+    def read_until(self, marker, size):
+        data, end, rest = self.read(size).partition(marker)
+        self.stream.seek(-len(rest), 1)
+        return data + end
 
     def write(self, command):
         self.sent.append(bytes(command))
@@ -58,6 +64,54 @@ class LoaderTests(unittest.TestCase):
             return game.run(
                 self.port, self.image, None if smoke or bars else self.expected, self.out, bars=bars
             )
+
+    def test_nuttx(self):
+        prompt = b"nsh> \x1b[K"
+        shell = prompt.join(
+            (
+                b"\r\nNuttShell (NSH) NuttX-1.2.3\r\n",
+                b"uname -srm\r\nNuttX 1.2.3 rd32i\r\n",
+                b"usleep 100000\r\n",
+                b"echo $?\r\n0\r\n",
+                b"",
+            )
+        )
+        startup = b"doom\r\n adding doom1.wad\r\nST_Init: Init status bar.\r\n"
+
+        def boot(reply, lcd=False, wake=2.1):
+            mode = "nuttx-lcd" if lcd else "nuttx"
+            transfer = nuttx.prepare(game.Guest(self.image), b"1.2.3", self.out, mode, False)
+            self.port = Port(self.start + reply)
+            with (
+                patch.object(game.time, "sleep"),
+                patch.object(game.time, "monotonic", side_effect=[0, 1, 2, wake]),
+                redirect_stdout(StringIO()),
+            ):
+                transfer(self.port, {})
+            return json.loads((self.out / "receipt.json").read_text())
+
+        report = boot(shell)
+        self.assertEqual(report["release"], "1.2.3")
+        self.assertEqual(report["panel_visibility"], "unknown")
+        self.assertEqual(self.port.sent[-3:], [b"uname -srm\r", b"usleep 100000\r", b"echo $?\r"])
+        self.assertEqual(self.port.timeout, 1)
+        self.assertEqual(boot(shell + startup, True)["mode"], "nuttx-lcd")
+        self.assertEqual(self.port.sent[-1], b"doom\r")
+        self.assertEqual((self.out / "startup.uart").read_bytes(), startup)
+        with self.assertRaisesRegex(RuntimeError, "too early"):
+            boot(shell, True, 2.001)
+        self.assertNotIn(b"doom\r", self.port.sent)
+        for invalid in (
+            shell.replace(b"rd32i", b"other"),
+            shell.replace(b"0\r\n" + prompt, b"1\r\n" + prompt),
+            shell[:-1],
+            shell + startup.replace(b"doom1.wad", b"other.wad"),
+            shell + startup[:-1],
+            shell + prompt + startup,
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                boot(invalid, True)
+            self.assertEqual(self.port.timeout, 1)
 
     def test_lcd_bars(self):
         frame = bytes(

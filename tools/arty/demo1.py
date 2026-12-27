@@ -1,6 +1,5 @@
 """Verify, time or play DEMO1 on the Arty."""
 
-from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -132,27 +131,6 @@ def read_guest(image, variant):
     return game.Guest(image, PINS["guests"][variant])
 
 
-@contextmanager
-def launch(port, payload, digest):
-    """Upload and verify DDR, then hand the UART to the guest."""
-    old_timeout = port.timeout
-    try:
-        time.sleep(0.25)
-        port.reset_input_buffer()
-        game.wait_for_boot(port)
-        port.timeout = 5
-        print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
-        start = time.monotonic()
-        game.upload(port, payload, digest)
-        load_seconds = time.monotonic() - start
-        print(f"DDR verified ({digest:08x})", flush=True)
-        port.timeout = 30
-        game.expect(port, b"DEMO1\n", "Guest")
-        yield load_seconds
-    finally:
-        port.timeout = old_timeout
-
-
 def play(port, image, lcd_mode):
     """Start standalone playback without a benchmark or a host readback."""
     prepare_play(read_guest(image, "LCD"), lcd_mode)(port, None)
@@ -162,7 +140,8 @@ def prepare_play(guest, lcd_mode):
     prefix = lcd_prefix(lcd_mode, "fast")
 
     def start(port, hardware):
-        with launch(port, guest.payload, guest.digest):
+        with game.launch(port, guest):
+            game.expect(port, b"DEMO1\n", "Guest")
             game.send(port, prefix + b"P")
             game.expect(port, b"PLAY\n", "Playback start")
         print("DEMO1 is playing at full speed. Press BTN0 to restart at any time.", flush=True)
@@ -268,10 +247,10 @@ def prepare(
     out = out / (mode if frames == TICS else f"{mode}-{frames}")
 
     def transfer(port, hardware):
-        payload, digest = guest.payload, guest.digest
         with results.Run(out, hardware, ask_panel=ask_panel) as run:
             run.metadata.update(guest.identity)
-            with launch(port, payload, digest) as load_seconds:
+            with game.launch(port, guest) as (load_seconds, _):
+                game.expect(port, b"DEMO1\n", "Guest")
                 print(f"Starting DEMO1 {mode}, {frames:,} frames", flush=True)
                 report, files = playback(
                     port, run.path, frames, timed, digests, snapshots, prefix, frame_clocks
@@ -282,7 +261,7 @@ def prepare(
                 uart=port.name,
                 baud=port.baudrate,
                 mode=mode,
-                padded_word_digest=f"{digest:08x}",
+                padded_word_digest=f"{guest.digest:08x}",
                 load_and_verify_s=load_seconds,
                 width=pixels.WIDTH,
                 height=pixels.HEIGHT,

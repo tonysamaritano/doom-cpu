@@ -1,6 +1,7 @@
 """Load a linked RD32IMD image into DDR3 and verify the on-chip pixel buffer."""
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import partial
 import hashlib
@@ -109,6 +110,27 @@ def upload(port, payload, digest):
     expect(port, b"+", "Execute")
 
 
+@contextmanager
+def launch(port, guest):
+    """Hand the serial port to the guest only after ROM readback succeeds."""
+    old_timeout = port.timeout
+    try:
+        # Opening channel B can reset the board via JP2.
+        time.sleep(0.25)
+        port.reset_input_buffer()
+        wait_for_boot(port)
+        port.timeout = 5
+        print(f"Sending {len(guest.payload):,} bytes on {port.name}", flush=True)
+        start = time.monotonic()
+        upload(port, guest.payload, guest.digest)
+        launched = time.monotonic()
+        print(f"DDR verified ({guest.digest:08x})", flush=True)
+        port.timeout = 30
+        yield launched - start, launched
+    finally:
+        port.timeout = old_timeout
+
+
 def collect(port, reference, marker):
     send(port, b"m")
     raw = receive(port, 4 * len(COUNTERS), "Performance counters")
@@ -164,36 +186,23 @@ def prepare(guest, expected, out, *, ask_panel=False, bars=False):
 
 
 def transfer(guest, reference, marker, out, ask_panel, bars, port, hardware):
-    payload, digest = guest.payload, guest.digest
     with results.Run(out, hardware, ask_panel=ask_panel) as run:
         run.metadata.update(guest.identity)
-        old_timeout = port.timeout
-        try:
-            # Opening channel B can reset the board via JP2.
-            time.sleep(0.25)
-            port.reset_input_buffer()
-            wait_for_boot(port)
-            port.timeout = 5
-            print(f"Sending {len(payload):,} bytes on {port.name}", flush=True)
-            start = time.monotonic()
-            upload(port, payload, digest)
-            launch = time.monotonic()
-            print(f"DDR verified ({digest:08x}). Waiting for {marker.strip()!r}", flush=True)
+        with launch(port, guest) as (load_seconds, launched):
+            print(f"Waiting for {marker.strip()!r}", flush=True)
             port.timeout = 300
             expect(port, marker, "Guest")
             ready = time.monotonic()
             port.timeout = 30
             frame, counters = collect(port, reference, marker)
-        finally:
-            port.timeout = old_timeout
 
         report = {
             "utc": datetime.now(timezone.utc).isoformat(),
             "uart": port.name,
             "baud": port.baudrate,
-            "padded_word_digest": f"{digest:08x}",
-            "load_and_verify_s": launch - start,
-            "launch_to_marker_s": ready - launch,
+            "padded_word_digest": f"{guest.digest:08x}",
+            "load_and_verify_s": load_seconds,
+            "launch_to_marker_s": ready - launched,
             "counters": counters,
             "cpi": counters["clocks"] / counters["retired"],
             "frame_sha256": hashlib.sha256(frame).hexdigest(),

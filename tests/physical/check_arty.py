@@ -21,6 +21,25 @@ import verify_ddr3
 
 
 class ArtyTests(unittest.TestCase):
+    def test_console_selection(self):
+        for name, guest, image in (
+            ("nuttx", "nuttx-nsh", "arty-a7-100t-console"),
+            ("nuttx-lcd", "nuttx-doom-lcd", "arty-a7-100t-console-lcd"),
+        ):
+            args = bringup.parse_args([name])
+            with (
+                patch.object(bringup, "loader", return_value=""),
+                patch.object(bringup, "select_board", return_value="test"),
+                patch.object(bringup.subprocess, "run") as build,
+                patch.object(bringup, "run_image") as run,
+            ):
+                bringup.run(args)
+                self.assertEqual(build.call_args.args[0][-3:], ["check-arty-ci", image, guest])
+                run.assert_called_once_with(args, name, "test", None)
+        self.assertTrue(bringup.parse_args(["nuttx-lcd", "--ask-panel"]).ask_panel)
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            bringup.parse_args(["nuttx", "--ask-panel"])
+
     def test_lcd_selection(self):
         for mode in ("lcd-bars", "demo1-lcd"):
             self.assertEqual(bringup.IMAGES[mode], "arty-a7-100t-lcd")

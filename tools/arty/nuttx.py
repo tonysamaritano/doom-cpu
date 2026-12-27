@@ -1,0 +1,73 @@
+"""Boot the flat NuttX image over the verified Arty DDR loader."""
+
+import time
+
+import game
+import results
+
+
+PROMPT = b"nsh> \x1b[K"
+EOL = b"\r\n"
+
+
+def check_shell(port, version):
+    banner = EOL + b"NuttShell (NSH) NuttX-" + version + EOL + PROMPT
+    game.expect(port, banner, "NuttShell startup")
+    print(banner.strip().splitlines()[0].decode("ascii"), flush=True)
+
+    def command(line, answer=b""):
+        game.send(port, line + b"\r")
+        game.expect(port, line + EOL + answer + PROMPT, line.decode("ascii"))
+
+    command(b"uname -srm", b"NuttX " + version + b" rd32i" + EOL)
+    # A returned prompt alone would also accept a stub that never blocked.
+    start = time.monotonic()
+    command(b"usleep 100000")
+    elapsed = time.monotonic() - start
+    command(b"echo $?", b"0" + EOL)
+    if elapsed < 0.08:
+        raise RuntimeError(f"100 ms sleep returned too early ({elapsed:.3f} s)")
+    print(f"NuttShell answered uname and woke after {elapsed:.3f} s", flush=True)
+    return elapsed
+
+
+def start_game(port):
+    game.send(port, b"doom\r")
+    marker = b"ST_Init: Init status bar.\r\n"
+    output = port.read_until(marker, size=4096)
+    if (
+        not output.startswith(b"doom\r\n")
+        or b" adding doom1.wad\r\n" not in output
+        or PROMPT in output
+        or not output.endswith(marker)
+    ):
+        raise RuntimeError(f"Unexpected Doom startup ending in {output[-128:]!r}")
+    print("Doom reached status bar initialization. Check the LCD for E1M1.", flush=True)
+    return output
+
+
+def prepare(guest, version, out, mode, ask_panel):
+    def transfer(port, hardware):
+        with results.Run(out, hardware, ask_panel=ask_panel) as run:
+            run.metadata.update(guest.identity)
+            with game.launch(port, guest) as (load_seconds, _):
+                port.timeout = 5
+                elapsed = check_shell(port, version)
+                files = {}
+                if mode == "nuttx-lcd":
+                    port.timeout = 30
+                    files["startup.uart"] = start_game(port)
+            run.publish(
+                dict(
+                    mode=mode,
+                    release=version.decode("ascii"),
+                    baud=port.baudrate,
+                    padded_word_digest=f"{guest.digest:08x}",
+                    load_and_verify_s=load_seconds,
+                    sleep_round_trip_s=elapsed,
+                ),
+                files,
+            )
+        print(f"Receipt {run.path / 'result.json'}", flush=True)
+
+    return transfer
