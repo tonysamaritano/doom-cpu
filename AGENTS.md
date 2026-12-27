@@ -13,6 +13,7 @@ Dependencies point inward. An outer layer can be replaced without editing an inn
 | Core, `rtl/cores/` | Pipeline, registers, traps | Address maps, devices, clocks |
 | SoC, `rtl/soc/`, `rtl/memory/`, `rtl/peripherals/` | Address decode, caches, devices, clock-crossing queues | Vendor primitives, pins, PLLs |
 | Board, `rtl/boards/` | Clocks, reset, pins, the external memory adapter | Game or firmware behavior |
+| OS port, `firmware/nuttx/` | RD32I context switching, startup, drivers and board configuration | Vendor primitives, simulator internals, test registration |
 | Flow, `cmake/flows/`, `cmake/platforms/` | Tools, cell mapping, constraints | Design internals |
 
 - The [CPU boundary](rtl/soc/risc_doom_system.v) owns address comparison and early fault classification. Its ports stay fixed.

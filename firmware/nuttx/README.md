@@ -2,6 +2,8 @@
 
 Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs the kernel and component tests on the interpreter and cached RTL.
 
+The [port build](CMakeLists.txt) stages NuttX and builds the release variants. Register [kernel fixtures](../../tests/firmware/NuttX.cmake) and [game checks](../../tests/firmware/NuttXDoom.cmake) with the other firmware tests. Choose the checker explicitly when a stop line alone cannot establish success.
+
 ## Boot the kernel in simulation
 
 Use `check-nuttx-boot` for the shortest path through the real `nx_start`. The interpreter starts in DDR. The cached RTL receives the flat image over UART through the ROM loader. The [boot test](../../tests/firmware/nuttx_boot.c) registers a panic notifier on the board initialization thread. The first application writes the release to stdout, sleeps and checks that the kernel clock advanced. These tests use the [output-only console](boards/arty-a7-100t/configs/boot/polled.config).
