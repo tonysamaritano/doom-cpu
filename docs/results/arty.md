@@ -12,7 +12,7 @@ Each `checkpoint_sha256` entry hashes an available raw frame. We recovered 44 of
 
 ## Routed NuttX console images
 
-The [console builds](../../firmware/nuttx/README.md#arty-bring-up) on top of `35d4b8c` enable the interrupt lines, UART queues and input pins. Routed frequency estimates below are in MHz. The board clocks remain 65, 83⅓ and 25 MHz. The two packaged images passed DDR I/O, PLL, crossing and decoded frame checks. These checks do not establish a physical boot.
+The [console builds](../../firmware/nuttx/README.md#arty-bring-up) on top of `35d4b8c` enable the interrupt lines, UART queues and input pins. Routed frequency estimates below are in MHz. The board clocks remain 65, 83⅓ and 25 MHz. The two packaged images passed DDR I/O, PLL, crossing and decoded frame checks. The [board runs](#nuttx-over-uart) tested both packages.
 
 | Image | Netlist SHA-256 prefix | Seed | CPU | DDR controller | Graphics | Result |
 |---|---|---:|---:|---:|---:|---|
@@ -23,6 +23,19 @@ The [console builds](../../firmware/nuttx/README.md#arty-bring-up) on top of `35
 | LCD | `c86af78dfc4c` | 3 | 65.97 | 84.51 | 42.73 | Packaged |
 
 The first pair predates formatting the wrapper. Source locations changed in the netlist. Both headless builds produced the same configuration hash prefix `382b565161a4`. The LCD configuration starts with `fa8caf5c387d`.
+
+## NuttX over UART
+
+On 2026-12-27 UTC, the [runner](../../tools/arty/nuttx.py) at `5c5567e` loaded each FPGA image into SRAM and verified the guest in DDR before starting it. The two bitstreams were packaged from the working tree on `35d4b8c` before the board changes were committed as `1d77607`. Flash was untouched.
+
+Both shells reported `NuttX 13.1.1 rd32i` and returned zero from `usleep 100000`. Sleep time includes the USB round trip. Transfer time includes ROM readback. Configuration, guest and receipt identifiers are SHA-256 prefixes.
+
+| Guest | Configuration | Guest SHA | DDR digest | Transfer (s) | Sleep (ms) | Receipt |
+|---|---|---|---|---:|---:|---|
+| NuttShell | `382b565161a4` | `af45062a0eea` | `a813a68c` | 2.958 | 114.1 | `8efae48efd77` |
+| NuttShell + Doom LCD | `fa8caf5c387d` | `ade4e1be934c` | `db4191ca` | 112.378 | 112.2 | `13eae4cf9cd0` |
+
+The LCD guest loaded `doom1.wad` and selected episode 1, map 1. The 1,278 UART bytes from the echoed `doom` command through status bar initialization matched the [LCD simulation](nuttx.md#lcd-pickup) byte for byte. The operator confirmed the game was visible after the receipt closed with panel visibility marked `unknown`. Individual buttons were not separately confirmed.
 
 ## Routed game images on 2026-12-25
 
