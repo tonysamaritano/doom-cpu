@@ -17,6 +17,14 @@ SPI0 uses mode 0, eight bits, MSB first. It samples MISO on rising SCLK and chan
 
 Only lane 0 accesses these registers. A control write takes effect when the shifter is idle, so CS and D/C persist across bytes and CPU/DMA gaps. Firmware selects the device before sending and releases CS after the transaction. Each completed byte replaces the received byte. Reset discards an incomplete byte, releases CS, and drives SCLK and D/C low.
 
+## Read-only serial flash
+
+The [reader](../../rtl/peripherals/spi/flash_reader.v) is a standalone RTL block. The [Arty console](../../firmware/nuttx/README.md#arty-bring-up) still boots over UART. The reader shares the mode 0 byte shifter with SPI0 and has no firmware-controlled opcode. It assumes three-byte addressing as specified for [S25FL127S](https://www.infineon.com/assets/row/public/documents/10/49/infineon-s25fl127s-128-mb-16-mb-3.0-v-spi-flash-memory-datasheet-en.pdf?fileId=8ac78c8c7d0d8da4017d0ecfa58c49f7#page=100) and [S25FL128S](https://www.infineon.com/assets/row/public/documents/10/49/infineon-s25fl128s-s25fl256s-128-mb-16-mb-256-mb-32-mb-fl-s-flash-spi-multi-io-3-v-datasheet-en.pdf#page=90).
+
+On acceptance it latches a 22-bit word index, holds CS low across `03`, the aligned byte address and four data bytes, then returns one little-endian word. Reset releases CS and cancels the reply. An absent chip can still return data. The loader must validate the image before executing it.
+
+Build `flash-reader-sim` and `flash-reader-proof`, then run `ctest --test-dir build/targets/flash-reader-sim`. The [pin regression](../../tests/rtl/flash_reader/flash_reader_test.cpp) interrupts and restarts reads at every clock. The [bounded proof](../../tests/rtl/flash_reader/flash_reader_contract.sv) checks one transaction at the default divider with arbitrary address, input data and cancellation.
+
 ## DMA0
 
 | Byte offset from DMA0_BASE (0x40000020) | Read | Write while idle |
