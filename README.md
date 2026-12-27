@@ -6,6 +6,8 @@ RISC-DOOM is a 32-bit CPU and system-on-chip built to run Doom. It has a [five-s
 
 The [Arty A7-100T](docs/architecture/arty-a7-soc.md) played all 5,026 frames of shareware DEMO1 at [42.58 FPS](docs/results/arty.md#demo1-on-2026-12-25) in fast LCD mode, measured over UART. The processor also runs in simulation and maps to ASIC standard cells. Board clocks, pins and memory interfaces live outside the core.
 
+The [NuttX console](firmware/nuttx/README.md) runs in simulation. Start Doom from the shell, play E1M1 with scripted controls and quit back to the prompt. The [headless comparison](docs/results/nuttx.md#headless-demo1-throughput) measures the cost against bare TP1.
+
 ## Quick start
 
 You need Git, CMake 3.28 or newer, Ninja, Clang with C++20, GNU Make, Bison and Python 3. On macOS, install the Xcode Command Line Tools.

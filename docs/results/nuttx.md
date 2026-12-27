@@ -1,8 +1,10 @@
 # RD32I NuttX scheduling and console in simulation
 
-NuttX 13.1.1 on the cached console, headless unless marked LCD. All times use simulated CPU clocks. The shell has had no FPGA route or board run. Operation at 65 MHz with interrupts remains unverified.
+NuttX 13.1.1 on the cached console, headless unless marked LCD. All times use simulated CPU clocks. The console has had no FPGA route or board run. Timing at 65 MHz with live interrupts, physical DDR timing, UART traffic, button response and panel visibility remain unverified.
 
 The [NuttX port](../../firmware/nuttx/README.md#nuttshell) now builds the kernel and Apps with unsigned `char` so that a received byte cannot equal EOF. This changed code generation and placement. The tables use rebuilt images unless marked otherwise. See this file at `93fe50c` for the signed builds.
+
+The [interpreter suite](../../firmware/nuttx/README.md#ctest) passed 70/70 on macOS at `445a83e`. A separate clean build at `a379654` passed all 70 and reproduced all 56 guest binaries it built. Omitting r27 from the [trap save and restore](../../firmware/nuttx/arch/rd32i/src/trap.S) in that copy failed eight tests and blocked the dependent walk. The new workflow step has yet to run on GitHub or Linux.
 
 ## NuttShell
 
@@ -97,7 +99,22 @@ A 1 KiB local array increased the walk, menu and restart readings by 1,040 bytes
 
 The [unpaced test link](../../firmware/nuttx/README.md#measure-demo1-in-simulation) uses the game objects from `771e3b4`. It changes the launch arguments and Doom clock. The 4,764,532-byte binary has SHA-256 `039df10b082753cd03f8b797706b0c48c80fb3a95f62410dd1476911e3694920`. The [bare TP1 guest and native stream](../../firmware/examples/doomgeneric/demo1-pins.json) kept their pins.
 
-The first 256 pictures matched native in each cached RTL simulation. TP1 command, pixel and write counts matched at every fence. Timing spans the 255 intervals between returns from `tp_fence` in `DG_DrawFrame`. The bare guest still sends a UART marker each frame. Its UART observation follows the fence by 3,855 clocks and counts different retired instructions.
+**NuttX took 1.54% more clocks over the full demo.** Both cached RTL runs matched all 5,026 native frame digests. TP1 command, pixel and write counts agreed at every fence. The 5,025 intervals run between returns from `tp_fence` in `DG_DrawFrame`, excluding startup and the first draw. Times assume a 65 MHz CPU and 25 MHz TP1.
+
+| Full DEMO1 | Clocks | Retired | CPI | FPS | Mean ms | p95 ms | p99 ms | Worst ms | Late at 35 Hz |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Bare TP1 | 5,448,799,803 | 2,089,883,098 | 2.607 | 59.94 | 16.682 | 24.403 | 27.561 | 33.172 | 26 |
+| NuttX | 5,532,504,994 | 2,126,511,273 | 2.602 | 59.04 | 16.938 | 24.789 | 27.822 | 33.329 | 32 |
+
+Frame 4054 was slowest in both runs. All 26 late frames stayed late. Frames 2601, 2603, 2604, 4109, 4253 and 4257 crossed the deadline on NuttX. The bare UART markers followed the fences by 3,855 clocks throughout, with 431 more retired instructions across the measured interval.
+
+The timer generated 8,512 interrupts between fences. Four delays exceeded the 62,400 clocks of receive headroom. The longest, 87,284 clocks at frame 444, followed a TP1 STATUS load in `arty_sprite_column`. An empty UART FIFO fills in 83,200 clocks at full rate, so sustained input could lose bytes. This run sent no serial input during play. The longest gap between button samples was 11.35 ms.
+
+The original host checker rejected the draw sequence after simulation. The [corrected checker](../../tests/firmware/check_nuttx_demo1.py) at `bbee921` verified the saved recording, including exit status zero, an empty kernel log and return to NSH. The guest and simulator stayed unchanged.
+
+#### Opening experiments
+
+These shorter runs compare the first 256 native pictures and 255 timed intervals. TP1 work matched at each fence.
 
 | Opening comparison | Stack | Copy and fill | Clocks | Retired | Mean ms | Worst ms | Late frames |
 |---|---|---|---:|---:|---:|---:|---|

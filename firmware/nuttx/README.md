@@ -1,5 +1,7 @@
 # RD32I console port
 
+This is a flat NuttX image with built-in applications. The simulated boot ROM loads it into DDR over UART. [Start with the shell](#nuttshell) or [play E1M1](#game-task). Flash boot, separate program loading and Ethernet remain open. Check the [compiler's branch range](../../docs/guides/extend.md#change-the-compiler) before enabling larger libraries.
+
 Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs the kernel and component tests on the interpreter and cached RTL.
 
 ## CTest
@@ -115,7 +117,14 @@ Run `check-nuttx-nsh-game` for the [small shell fixture](../../tests/firmware/nu
 
 ### Measure DEMO1 in simulation
 
-Run `cmake --build --preset default --target check-nuttx-doom-demo1-short-rtl` for the opening or `check-nuttx-doom-demo1-rtl` for the full replay. Each target preloads DDR, starts NSH and sends `doom` over the simulated UART. The [test link](../../tests/firmware/nuttx_doom-demo1.c) advances Doom time one command at a time. The scheduler clock, input sampling and TP1 run normally. The full test also checks the exit status, RAM log and return to NSH.
+With the [Doom inputs](../../docs/guides/simulate.md#doom) installed, run the two headless simulations separately. Replace `full` with `short` for the bare opening and use `check-nuttx-doom-demo1-short-rtl` for the NuttX opening.
+
+```sh
+cmake --build --preset default --target profile-arty-demo1-tp1-full
+cmake --build --preset default --target check-nuttx-doom-demo1-rtl
+```
+
+The NuttX test preloads DDR, starts NSH and sends `doom` over the simulated UART. The [test link](../../tests/firmware/nuttx_doom-demo1.c) advances Doom time one command at a time. The scheduler clock, input sampling and TP1 run normally. The full test also checks the exit status, RAM log and return to NSH.
 
 The [checker](../../tests/firmware/check_nuttx_demo1.py) compares the indexed framebuffer with the pinned native stream when the TP1 fence returns in `DG_DrawFrame`. It excludes startup and the first draw from timing. Find the UART, event trace and per-frame counters under `build/targets/nuttx-doom/demo1/`. The [results](../../docs/results/nuttx.md#headless-demo1-throughput) measure unpaced rendering. Live play uses a separate game clock and can skip display transfers.
 

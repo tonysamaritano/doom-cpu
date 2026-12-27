@@ -11,7 +11,7 @@ The bus uses the [data-port handshake](../../../docs/architecture/memory.md). Ex
 
 Set `RX_DEPTH` to a power of two in bytes. The default holds one byte. A full queue drops the incoming byte and sets overrun. A simultaneous read makes room, returns the oldest byte and keeps the arrival. A read of an empty queue returns zero even if a byte arrives on that edge. A low stop bit discards the frame and sets framing error. A new error wins over a simultaneous clear.
 
-The [UART manifest](../../../cmake/designs/Uart.cmake) assigns STATUS bits in list order and generates the RTL indices and software masks. The [console view](../../../cmake/designs/ArtyGameMap.cmake) exports the masks as `IRQ_UART_*` in `soc.h` and `soc.inc`.
+The [UART manifest](../../../cmake/designs/Uart.cmake) assigns STATUS bits in list order and generates the RTL indices and software masks. Keep `TX_READY` at bit 0 and `RX_VALID` at bit 1 because [bare transmit](../../../firmware/platforms/rd32i-base/uart_tx_byte.S), [echo](../../../firmware/examples/uart-echo/console.inc) and [pixel commands](../../../firmware/examples/arty-pixels/main.S) read those bits directly. The [console view](../../../cmake/designs/ArtyGameMap.cmake) exports the masks as `IRQ_UART_*` in `soc.h` and `soc.inc`.
 
 `rx_available` and `tx_ready` follow the corresponding STATUS flags. `rx_error` reports either error. Reset suppresses requests, replies and interrupts. Its rising clock edge empties both directions, clears errors and returns TX to idle.
 
