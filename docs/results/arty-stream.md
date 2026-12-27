@@ -24,14 +24,18 @@ After that reload, the same benchmark received **1,051 complete pictures at 35.0
 
 On the mirrored design the unpaced test guest (`9f7fb70117fd`) waits for the initial black LCD frame, then disables mirroring to isolate Ethernet throughput. In `check-nuttx-doom-stream-demo1-short-rtl` both runs matched all 256 native digests. The active run sent 255 complete pictures and palettes (13,005 datagrams) before the last fence stopped simulation. Across 255 intervals it took 2,720 more CPU clocks and retired 1,794 more instructions. Neither run had a late frame. This startup and CONFIG change affects only the test guest.
 
-The full results below predate the mirror. Both runs used the same binary (`fc1bee7532ee`), simulator and ROM. Both sent the opening frame and staged palettes. A debounced test input then detached the viewer in the control run. The [benchmark](../../firmware/nuttx/README.md#ethernet-game) measures between consecutive TP1 fences and checks each image against the existing native reference. There is no client input during DEMO1.
+The full [benchmark](../../firmware/nuttx/README.md#ethernet-game) uses `check-nuttx-doom-stream-demo1-rtl`. Each pair shares a binary, simulator and ROM. Both runs send the opening frame and stage palettes. A debounced test input then detaches the viewer in the control run. The test measures between consecutive TP1 fences. There is no client input during DEMO1.
 
 | Viewer | CPU clocks | Retired | FPS | Mean ms | p95 ms | p99 ms | Worst ms (frame) | Late |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Detached | 5,589,568,949 | 2,127,622,445 | 58.43 | 17.113 | 25.249 | 28.167 | 33.673 (4054) | 44 |
-| Streaming | 5,589,597,223 | 2,127,660,593 | 58.43 | 17.113 | 25.240 | 28.168 | 33.674 (4054) | 44 |
+| Detached, `9f7fb70117fd` | 5,589,810,744 | 2,127,630,609 | 58.43 | 17.114 | 25.252 | 28.166 | 33.665 (4054) | 44 |
+| Streaming, `9f7fb70117fd` | 5,589,823,900 | 2,127,664,737 | 58.43 | 17.114 | 25.264 | 28.154 | 33.666 (4054) | 44 |
+| Earlier detached, `fc1bee7532ee` | 5,589,568,949 | 2,127,622,445 | 58.43 | 17.113 | 25.249 | 28.167 | 33.673 (4054) | 44 |
+| Earlier streaming, `fc1bee7532ee` | 5,589,597,223 | 2,127,660,593 | 58.43 | 17.113 | 25.240 | 28.168 | 33.674 (4054) | 44 |
 
-The net difference over 5,025 intervals was **+5.63 clocks and +7.59 instructions per frame** (+0.00051% elapsed time). No frame became newly late. Timer phase and cache effects contribute to this small difference. Both runs sampled every complete 100 Hz input period. Each saw one 11.11 ms gap between reads.
+With `9f7fb70117fd`, streaming added 13,156 clocks and 34,128 retired instructions over 5,025 intervals, or **+2.62 clocks and +6.79 instructions per frame** (+0.00024% elapsed time). The same 44 frames missed the 35 Hz budget. Both runs sampled every complete 100 Hz input period. The longest gap between reads was 10.97 ms detached and 11.11 ms streaming.
+
+Before the LCD mirror, streaming added 5.63 clocks and 7.59 instructions per frame on `fc1bee7532ee`. Compare within each pair. Test startup, code layout, timer phase and cache effects can change these small differences.
 
 All 5,026 frame digests matched in both runs. The [wire checker](../../tests/firmware/stream_wire.py) verified all 256,326 transmitted UDP datagrams, frame digests and palettes at the MII pins. The [browser decoder](../../src/doom-stream/README.md#browser-viewer) reproduced the same 5,026 indexed frames and palettes from that recording.
 
