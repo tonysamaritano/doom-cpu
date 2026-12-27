@@ -120,7 +120,7 @@ function(_doom_cpu_console_view config)
         DATA_REGION game_data
         STACK_REGION scratch
         MEMORIES game_code game_data graphics scratch
-        PERIPHERALS uart0 perf tp1 irq_timer inputs ${ARGN}
+        PERIPHERALS console_uart perf tp1 irq_timer inputs ${ARGN}
     )
 endfunction()
 _doom_cpu_console_view(console)

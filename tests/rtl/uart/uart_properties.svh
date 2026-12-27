@@ -13,8 +13,6 @@ wire f_put = f_sample && rx_sync && !f_overrun;
 wire f_refill = f_pop && level > 1;
 wire f_front = f_put && (level == 0 || (level == 1 && f_pop));
 wire f_idle = TX_DEPTH > 1 && tx_level == 0 && tx_left == 0;
-wire [4 : 0] f_status = {f_idle, framing, overrun, level != 0,
-                         tx_level != TX_DEPTH};
 
 always @(posedge clk)
 begin
@@ -48,9 +46,11 @@ begin
                         $past((f_accept && f_tx) || (tx_full && tx_left != 0)));
             assert (level + $past(f_pop) == $past(level) + $past(f_put));
             assert (overrun ==
-                    $past(f_overrun || (overrun && !(f_clear && req_data[2]))));
-            assert (framing == $past((f_sample && !rx_sync) ||
-                                     (framing && !(f_clear && req_data[3]))));
+                    $past(f_overrun ||
+                          (overrun && !(f_clear && req_data[OVERRUN_BIT]))));
+            assert (framing ==
+                    $past((f_sample && !rx_sync) ||
+                          (framing && !(f_clear && req_data[FRAMING_BIT]))));
             if ($past(f_front))
                 assert (rx_byte == $past(rx_shift));
             else if (!$past(f_refill))
@@ -58,7 +58,15 @@ begin
             if (rsp_valid)
             begin
                 if ($past(f_read && req_word))
-                    assert (rsp_data == $past(f_status));
+                begin
+                    assert (rsp_data[31 : STATUS_BITS] == 0);
+                    assert (rsp_data[TX_IDLE_BIT] == $past(f_idle));
+                    assert (rsp_data[FRAMING_BIT] == $past(framing));
+                    assert (rsp_data[OVERRUN_BIT] == $past(overrun));
+                    assert (rsp_data[RX_VALID_BIT] == $past(level != 0));
+                    assert (rsp_data[TX_READY_BIT] ==
+                            $past(tx_level != TX_DEPTH));
+                end
                 else if ($past(f_pop))
                     assert (rsp_data == $past(rx_byte));
                 else

@@ -95,7 +95,7 @@ std::optional<uint32_t> Bus::load_device(uint32_t address, unsigned width)
     {
         access_serial(SerialAccess::Register);
         const uint32_t offset = address & uart_offset_mask;
-        if (offset == 4)
+        if (offset == IRQ_UART_STATUS)
             return uart_status();
         if (offset == 0 && !rx_queue.empty())
         {
@@ -130,8 +130,9 @@ uint32_t Bus::uart_status() const
     const bool available = !rx_queue.empty() || !uart_input.empty();
     const bool ready = tx_queue.size() < profile.uart_tx_depth;
     const bool idle = profile.uart_tx_depth > 1 && !uart_event;
-    return (ready ? 1u : 0u) | (available ? 2u : 0u) | rx_errors |
-           (idle ? 16u : 0u);
+    return (ready ? IRQ_UART_TX_READY : 0u) |
+           (available ? IRQ_UART_RX_VALID : 0u) | rx_errors |
+           (idle ? IRQ_UART_TX_IDLE : 0u);
 }
 
 uint64_t Bus::rx_irq_delay() const
@@ -154,9 +155,9 @@ uint32_t Bus::irq_sources() const
         const uint32_t flags = uart_status();
         if (tx_queue.size() <= profile.uart_tx_trigger)
             sources |= IRQ_UART_TX;
-        if ((flags & 2) && !rx_irq_delay())
+        if ((flags & IRQ_UART_RX_VALID) && !rx_irq_delay())
             sources |= IRQ_UART_RX;
-        if (flags & 12)
+        if (flags & (IRQ_UART_OVERRUN | IRQ_UART_FRAMING))
             sources |= IRQ_UART_ERROR;
     }
     return sources;
@@ -181,9 +182,9 @@ void Bus::schedule_uart(std::string_view bytes, uint64_t first_delay,
 void Bus::receive_uart()
 {
     if (rx_bad_stop)
-        rx_errors |= 8;
+        rx_errors |= IRQ_UART_FRAMING;
     else if (rx_queue.size() == profile.uart_rx_depth)
-        rx_errors |= 4;
+        rx_errors |= IRQ_UART_OVERRUN;
     else
     {
         rx_last = rx_next;
@@ -522,8 +523,8 @@ bool Bus::store_device(uint32_t address, unsigned width, uint32_t value)
                            : SerialAccess::Register);
         if (data)
             send_uart(static_cast<uint8_t>(value));
-        else if ((address & uart_offset_mask) == 4)
-            rx_errors &= ~(value & 12u);
+        else if ((address & uart_offset_mask) == IRQ_UART_STATUS)
+            rx_errors &= ~(value & (IRQ_UART_OVERRUN | IRQ_UART_FRAMING));
     }
     else if (profile.spi.contains(address))
     {

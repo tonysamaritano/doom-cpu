@@ -14,6 +14,7 @@ doom_cpu_add_soc_slice(game_data ddr 0x02000000 8388608 RTL_INSTANCE sram0)
 # Boot and runtime names for the exact same physical allocation.
 doom_cpu_add_soc_alias(game_code game rom0)
 doom_cpu_add_soc_alias(scratch arty_sram scratch)
+doom_cpu_add_soc_alias(console_uart uart0 uart0)
 doom_cpu_add_mmio_instance(perf arty_perf 0x40000080 32)
 doom_cpu_add_mmio_instance(lcd pico_lcd 0x400000a0 16)
 doom_cpu_add_mmio_instance(irq_timer irq_timer 0x400000c0 32)
@@ -36,24 +37,26 @@ get_property(base_windows GLOBAL PROPERTY DOOM_CPU_MAP.arty.WINDOWS)
 doom_cpu_cached_windows(arty_console ${base_windows} irq_timer inputs)
 block()
     get_property(header GLOBAL PROPERTY DOOM_CPU_MAP.arty_console.HEADER)
+    # Keep the interrupt-driven driver interface local to the console view.
+    get_property(uart_status GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.uart.STATUS)
+    list(TRANSFORM uart_status PREPEND "IRQ_UART_")
     set(sources TIMER UART_RX UART_TX UART_ERROR)
     set_property(
         GLOBAL
         APPEND
         PROPERTY
-            DOOM_CPU_MMIO.irq_timer.SYMBOLS
+            DOOM_CPU_MMIO.console_uart.SYMBOLS
                 "IRQ_UART_RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH}"
                 "IRQ_UART_RX_TRIGGER=${CACHED_CONSOLE_RX_TRIGGER}"
                 "IRQ_UART_TX_DEPTH=${CACHED_CONSOLE_TX_DEPTH}"
                 "IRQ_UART_TX_TRIGGER=${CACHED_CONSOLE_TX_TRIGGER}"
                 "IRQ_UART_CLKS_PER_BIT=${CACHED_UART_CLKS_PER_BIT}"
-                "IRQ_UART_STATUS=4"
-                "IRQ_UART_TX_READY=1"
-                "IRQ_UART_RX_VALID=2"
-                "IRQ_UART_OVERRUN=4"
-                "IRQ_UART_FRAMING=8"
-                "IRQ_UART_TX_IDLE=16"
-                "IRQ_TIMER_HZ=${CACHED_CPU_HZ}"
+                ${uart_status}
+    )
+    set_property(
+        GLOBAL
+        APPEND
+        PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_TIMER_HZ=${CACHED_CPU_HZ}"
     )
     foreach(source IN LISTS sources)
         list(FIND sources "${source}" bit)

@@ -12,6 +12,7 @@ module uart
      output wire req_ready, rsp_valid,
      output reg [31 : 0] rsp_data);
     localparam COUNT_BITS = $clog2(CLKS_PER_BIT);
+`include "uart_status.vh"
     localparam integer FULL_COUNT = CLKS_PER_BIT - 1,
                        HALF_COUNT = CLKS_PER_BIT / 2 - 1;
     localparam [COUNT_BITS - 1 : 0] BIT_DELAY = FULL_COUNT[COUNT_BITS - 1 : 0];
@@ -65,6 +66,13 @@ module uart
         end
     endgenerate
     assign tx = tx_shift[0];
+    wire [31 : 0] status;
+    assign status[31 : STATUS_BITS] = 0;
+    assign status[TX_IDLE_BIT] = tx_idle;
+    assign status[FRAMING_BIT] = framing;
+    assign status[OVERRUN_BIT] = overrun;
+    assign status[RX_VALID_BIT] = rx_available;
+    assign status[TX_READY_BIT] = tx_ready;
     always @(posedge clk)
     begin
         if (reset)
@@ -84,8 +92,7 @@ module uart
                 if (!req_write && req_mask[0])
                 begin
                     if (req_word)
-                        rsp_data <= {27'b0,   tx_idle,      framing,
-                                     overrun, rx_available, tx_ready};
+                        rsp_data <= status;
                     else if (rx_available)
                         rsp_data <= {24'b0, rx_byte};
                 end
@@ -188,9 +195,9 @@ module uart
         begin
             if (clear_errors)
             begin
-                if (req_data[2])
+                if (req_data[OVERRUN_BIT])
                     overrun <= 0;
-                if (req_data[3])
+                if (req_data[FRAMING_BIT])
                     framing <= 0;
             end
             case (state)

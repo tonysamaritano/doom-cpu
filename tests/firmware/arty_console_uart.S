@@ -93,11 +93,11 @@ _start:
     lbu   r15, 0(r5)
     tret
 .error:
-    lbu   r21, 4(r5)
+    lbu   r21, IRQ_UART_STATUS(r5)
     li    r22, (IRQ_UART_TX_READY | IRQ_UART_RX_VALID | IRQ_UART_OVERRUN | IRQ_UART_TX_IDLE)
     bne   r21, r22, .failed
-    li    r21, 4
-    sb    r21, 4(r5)
+    li    r21, IRQ_UART_OVERRUN
+    sb    r21, IRQ_UART_STATUS(r5)
     lbu   r15, 0(r5)
     tret
 .failed:

@@ -1,4 +1,5 @@
 #include "Vuart.h"
+#include "uart_status.h"
 #include "verilated_cov.h"
 #include <algorithm>
 #include <cstdint>
@@ -26,7 +27,8 @@ constexpr unsigned tx_trigger = TEST_TX_TRIGGER;
 constexpr unsigned tx_depth = 1;
 constexpr unsigned tx_trigger = 0;
 #endif
-constexpr unsigned idle_bit = tx_depth > 1 ? 16 : 0;
+constexpr unsigned idle_bit = tx_depth > 1 ? UART_TX_IDLE : 0;
+constexpr unsigned ready = idle_bit | UART_TX_READY;
 constexpr int character = 10 * period;
 void check(bool ok, const char *msg)
 {
@@ -82,7 +84,7 @@ class Bench
         check(dut.tx_irq == (!dut.reset && queued <= tx_trigger),
               "TX interrupt");
         if (status)
-            check(dut.rsp_valid && bool(dut.rsp_data & 16) == idle,
+            check(dut.rsp_valid && bool(dut.rsp_data & UART_TX_IDLE) == idle,
                   "TX idle boundary");
         if (trigger == 1 || !dut.rx_available)
             check(dut.rx_irq == dut.rx_available, "incorrect RX interrupt");
@@ -175,7 +177,7 @@ int main(int argc, char **argv)
     ctx.threads(1);
     Bench b(ctx);
     b.reset();
-    check(b.bus(false, true) == (idle_bit | 1) && b.bus(false, false) == 0,
+    check(b.bus(false, true) == ready && b.bus(false, false) == 0,
           "idle registers");
     b.bus(true, false, 0x11, 2); // ignored byte lane
     std::vector<unsigned> bytes;
@@ -214,7 +216,7 @@ int main(int argc, char **argv)
             b.dut.req_write = 0;
             b.dut.req_word = 1;
             b.idle(count * (character + 1) + 2);
-            check(b.dut.rsp_data == (idle_bit | 1), "TX never drained");
+            check(b.dut.rsp_data == ready, "TX never drained");
             b.dut.req_valid = 0;
             b.tick();
             b.check_tx(bytes);
@@ -224,11 +226,12 @@ int main(int argc, char **argv)
     for (unsigned v = 0; v < 256; v++)
     {
         b.frame(v);
-        check(b.dut.rx_available && b.bus(false, true) == (idle_bit | 3),
+        check(b.dut.rx_available &&
+                  b.bus(false, true) == (ready | UART_RX_VALID),
               "RX valid");
         check(b.bus(false, false, 0, 2) == 0, "inactive read lane");
         check(b.bus(false, false) == v && !b.dut.rx_available &&
-                  b.bus(false, true) == (idle_bit | 1),
+                  b.bus(false, true) == ready,
               "RX byte");
     }
 
@@ -255,29 +258,29 @@ int main(int argc, char **argv)
     for (unsigned i = 0; i < depth; ++i)
         b.frame(0x12 + i);
     b.frame(0x34);
-    check(b.dut.rx_error && b.bus(false, true) == (idle_bit | 7),
+    check(b.dut.rx_error &&
+              b.bus(false, true) == (ready | UART_RX_VALID | UART_OVERRUN),
           "overrun level");
     for (unsigned i = 0; i < depth; ++i)
         check(b.bus(false, false) == ((0x12 + i) & 255),
               "overrun changed retained bytes");
     b.check_tx({0xa7, 0x3c});
-    b.bus(true, true, 4, 2);
-    check(b.bus(false, true) == (idle_bit | 5), "masked clear");
-    b.bus(true, true, 4);
-    check(!b.dut.rx_error && b.bus(false, true) == (idle_bit | 1),
-          "clear overrun");
+    b.bus(true, true, UART_OVERRUN, 2);
+    check(b.bus(false, true) == (ready | UART_OVERRUN), "masked clear");
+    b.bus(true, true, UART_OVERRUN);
+    check(!b.dut.rx_error && b.bus(false, true) == ready, "clear overrun");
     b.bit(false, 2);
     b.bit(true, period * 12);
-    check(b.bus(false, true) == (idle_bit | 1), "false start");
+    check(b.bus(false, true) == ready, "false start");
     b.frame(0x55, false);
     b.bit(false, period * 12);
     b.bit(true);
-    check(b.dut.rx_error && b.bus(false, true) == (idle_bit | 9),
+    check(b.dut.rx_error && b.bus(false, true) == (ready | UART_FRAMING),
           "bad stop bit or break");
     b.frame(0x81);
     check(b.bus(false, false) == 0x81, "framing recovery");
-    b.bus(true, true, 8);
-    check(b.bus(false, true) == (idle_bit | 1), "clear framing");
+    b.bus(true, true, UART_FRAMING);
+    check(b.bus(false, true) == ready, "clear framing");
     // Independent sender alternates 15 and 16 clocks to model baud skew.
     for (unsigned v : {0x55u, 0x82u})
     {
@@ -301,7 +304,7 @@ int main(int argc, char **argv)
         stop_sample(0x31, true);
         b.tick();
         check(b.dut.rx_available && !b.dut.rx_irq &&
-                  b.bus(false, true) == (idle_bit | 3),
+                  b.bus(false, true) == (ready | UART_RX_VALID),
               "batching changed raw status or interrupted too early");
         b.idle(timeout - 3);
         check(!b.dut.rx_irq, "short timeout");
@@ -347,7 +350,8 @@ int main(int argc, char **argv)
     b.frame(0x69);
     stop_sample(0x96, true);
     check(b.bus(false, false) == 0x69, "coincident read returns old byte");
-    check(b.bus(false, true) == (idle_bit | 3) && b.bus(false, false) == 0x96,
+    check(b.bus(false, true) == (ready | UART_RX_VALID) &&
+              b.bus(false, false) == 0x96,
           "coincident arrival retained");
     stop_sample(0x67, true);
     check(b.bus(false, false) == 0 && b.bus(false, false) == 0x67,
@@ -373,18 +377,18 @@ int main(int argc, char **argv)
     for (unsigned i = 0; i < depth; ++i)
         b.frame(0x21 + i);
     stop_sample(0x33, true);
-    b.bus(true, true, 4);
-    check(b.bus(false, true) == (idle_bit | 7),
+    b.bus(true, true, UART_OVERRUN);
+    check(b.bus(false, true) == (ready | UART_RX_VALID | UART_OVERRUN),
           "overrun wins over simultaneous clear");
     for (unsigned i = 0; i < depth; ++i)
         check(b.bus(false, false) == ((0x21 + i) & 255),
               "overrun preserves byte");
     stop_sample(0, false);
-    b.bus(true, true, 12);
+    b.bus(true, true, UART_OVERRUN | UART_FRAMING);
     b.bit(true);
-    check(b.bus(false, true) == (idle_bit | 9),
+    check(b.bus(false, true) == (ready | UART_FRAMING),
           "new framing error wins over clear");
-    b.bus(true, true, 8);
+    b.bus(true, true, UART_FRAMING);
     for (unsigned i = 0; i < depth; ++i)
         b.frame(i);
     b.frame(0xff);
@@ -397,8 +401,7 @@ int main(int argc, char **argv)
     b.reset();
     b.wire.clear();
     b.idle((tx_depth + 1) * (character + 1) + period);
-    check(b.bus(false, true) == (idle_bit | 1),
-          "reset discarded buffered work");
+    check(b.bus(false, true) == ready, "reset discarded buffered work");
     b.check_tx({});
     b.dut.final();
     ctx.coveragep()->write(argv[1]);

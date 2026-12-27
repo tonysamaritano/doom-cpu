@@ -1,4 +1,5 @@
 add_executable(uart_test uart_test.cpp)
+target_include_directories(uart_test PRIVATE ${design_INCLUDE_DIRS})
 target_link_libraries(uart_test PRIVATE uart_model)
 set(suite uart)
 foreach(parameter IN LISTS design_PARAMETERS)

@@ -124,17 +124,17 @@ _start:
 .errors:
     andi  r21, r20, IRQ_UART_ERROR
     beq   r21, r0, .receive
-    lbu   r21, 4(r5)
-    andi  r21, r21, 12
-    li    r22, 4                     /* only FIFO overrun is expected */
+    lbu   r21, IRQ_UART_STATUS(r5)
+    andi  r21, r21, (IRQ_UART_OVERRUN | IRQ_UART_FRAMING)
+    li    r22, IRQ_UART_OVERRUN      /* only FIFO overrun is expected */
     bne   r21, r22, .failed
-    sb    r22, 4(r5)
+    sb    r22, IRQ_UART_STATUS(r5)
     addi  r19, r19, 1
 .receive:
     li    r20, 0
 .drain:
-    lbu   r21, 4(r5)
-    andi  r21, r21, 2
+    lbu   r21, IRQ_UART_STATUS(r5)
+    andi  r21, r21, IRQ_UART_RX_VALID
     beq   r21, r0, .drained
     lbu   r21, 0(r5)
     addi  r20, r20, 1
