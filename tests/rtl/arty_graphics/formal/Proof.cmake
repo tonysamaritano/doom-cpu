@@ -28,9 +28,30 @@ endmodule
     )
 
     set(checks "")
-    foreach(lcd IN ITEMS 0 1)
+    set(read
+        "read_verilog -formal -sv -Itests/rtl/arty_graphics/formal -I${headers} \"${tp1}\" \"${arbiter}\" \"${models}\" \"${dir}/arty_graphics.sv\""
+    )
+    foreach(mode IN ITEMS 0 1 stream)
+        set(lcd ${mode})
+        set(load "design -load bridge")
         set(display "")
-        if(lcd)
+        if(mode STREQUAL "stream")
+            set(lcd 1)
+            string(REPLACE "read_verilog " "read_verilog -DCACHED_STREAM " stream_read "${read}")
+            set(load
+                "design -reset
+${stream_read}"
+            )
+            set(display
+                "connect -nomap -nounset -set f_configure with_lcd.video.configure
+connect -nomap -nounset -set f_palette with_lcd.frame.palette_write
+connect -nomap -nounset -set f_present with_lcd.frame.present
+connect -nomap -nounset -set f_launch with_lcd.video.launch
+connect -nomap -nounset -set f_capture with_lcd.frame.capture
+connect -nomap -nounset -set f_busy with_lcd.frame.busy
+connect -nomap -nounset -set f_lcd_data with_lcd.frame.data"
+            )
+        elseif(lcd)
             set(display
                 "connect -nomap -nounset -set f_configure with_lcd.display.configure
 connect -nomap -nounset -set f_palette with_lcd.display.palette_write
@@ -43,7 +64,7 @@ connect -nomap -nounset -set f_lcd_data with_lcd.display.data"
         endif()
         string(
             APPEND checks
-            "design -load bridge
+            "${load}
 chparam -set ENABLE_LCD ${lcd} arty_graphics
 hierarchy -top arty_graphics
 proc
@@ -81,7 +102,7 @@ sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 8 -timeout 
         CONFIGURE
         OUTPUT "${dir}/run.ys"
         CONTENT
-            "read_verilog -formal -sv -Itests/rtl/arty_graphics/formal -I@headers@ \"@tp1@\" \"@arbiter@\" \"@models@\" \"@dir@/arty_graphics.sv\"
+            "@read@
 design -save bridge
 @checks@"
         @ONLY

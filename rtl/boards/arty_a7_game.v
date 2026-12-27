@@ -188,8 +188,18 @@ module arty_a7_game
             startup_count <= 0;
         else if (!flash_live)
             startup_count <= startup_count + 1'b1;
+    // The combined MAC and scanout add substantial reset fanout. Use
+    // the registered startup bit directly in this configuration. On loss
+    // of calibration CS still rises immediately, and the counter clears
+    // on the next CPU edge, well inside the shared cold reset interval.
+`ifdef CACHED_STREAM
+    initial
+        startup_count = 0;
+    wire soc_reset = !flash_live;
+`else
     wire soc_reset = !running || !flash_live;
-    assign flash_cs_n = soc_reset || selected_n;
+`endif
+    assign flash_cs_n = !running || !flash_live || selected_n;
     assign flash_wp_n = 1;
     assign flash_hold_n = 1;
     wire unused_cfg, unused_mclk, unused_eos, unused_preq;

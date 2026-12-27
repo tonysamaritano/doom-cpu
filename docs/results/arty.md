@@ -10,6 +10,10 @@ Each `checkpoint_sha256` entry hashes an available raw frame. We recovered 44 of
 
 `panel_visibility` is the receipt's observation. Null means the field was absent, and `unknown` means no observation was recorded. `panel_in_notes` preserves the separate early observations from the [LCD test notes](arty-games.md#lcd-playback). See [earlier runs](#earlier-runs) for the two LCD runs that measured the same rounded rate with different visual outcomes.
 
+## NuttX Ethernet game
+
+See the [indexed video results](arty-stream.md) for routed timing, board playback, input response and the simulated CPU cost of streaming.
+
 ## NuttX Ethernet shell
 
 The [direct-cable shell](../../firmware/nuttx/README.md#direct-ethernet-shell) used netlist `021cf89022ea` on top of `4eaae23`. These are routed clock estimates in MHz. The required CPU, DDR, graphics and two MII frequencies are 65, 83⅓, 25, 25 and 25 MHz.

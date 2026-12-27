@@ -44,7 +44,13 @@ module arty_game_soc
     wire retire_valid;
     wire [31 : 0] retire_pc;
 `endif
-`ifdef CACHED_ETHERNET
+`ifdef CACHED_STREAM
+`ifdef CACHED_FLASH
+`include "flash_stream_windows.vh"
+`else
+`include "stream_windows.vh"
+`endif
+`elsif CACHED_ETHERNET
 `ifdef CACHED_FLASH
 `include "flash_net_windows.vh"
 `else
@@ -147,9 +153,18 @@ module arty_game_soc
     wire inputs, inputs_response, inputs_fault, inputs_ready;
     wire [31 : 0] inputs_data;
     wire unused_rx_available, unused_tx_ready;
+`ifdef CACHED_STREAM
+    wire dma_put, dma_commit, dma_space, mac_rx_irq;
+    wire [8 : 0] dma_address;
+    wire [31 : 0] dma_data;
+    wire [10 : 0] dma_length;
+`endif
     wire uart_rx_irq, uart_tx_irq, uart_rx_error;
 `ifdef CACHED_CONSOLE
     wire [IRQ_SOURCE_COUNT : 1] sources;
+`ifdef CACHED_STREAM
+    assign sources[IRQ_ETHERNET_RX_BIT] = mac_rx_irq;
+`endif
     assign sources[IRQ_UART_RX_BIT] = uart_rx_irq;
     assign sources[IRQ_UART_TX_BIT] = uart_tx_irq;
     assign sources[IRQ_UART_ERROR_BIT] = uart_rx_error;
@@ -219,6 +234,18 @@ module arty_game_soc
 `ifdef CACHED_ETHERNET
     assign ethernet = held[ETHERNET_SLOT];
     mii_mac mac(.clk(clk),
+`ifdef CACHED_STREAM
+                .rx_irq(mac_rx_irq),
+`endif
+`ifdef CACHED_STREAM
+                .dma_put(dma_put),
+                .dma_commit(dma_commit),
+                .dma_address(dma_address),
+                .dma_data(dma_data),
+                .dma_length(dma_length),
+                .dma_space(dma_space),
+`endif
+
                 .reset(reset),
                 .req_valid(offered && ethernet),
                 .req_write(write),
@@ -385,6 +412,15 @@ module arty_game_soc
               .req_valid(offered && display),
               .req_control(control),
               .req_lcd(lcd),
+`ifdef CACHED_STREAM
+              .dma_put(dma_put),
+              .dma_commit(dma_commit),
+              .dma_address(dma_address),
+              .dma_data(dma_data),
+              .dma_length(dma_length),
+              .dma_space(dma_space),
+`endif
+
               .lcd_clk(lcd_clk),
               .lcd_din(lcd_din),
               .lcd_cs_n(lcd_cs_n),

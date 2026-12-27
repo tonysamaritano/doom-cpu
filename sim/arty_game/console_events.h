@@ -98,6 +98,11 @@ class ConsoleEvents
             throw std::runtime_error("Frame PC never retired");
     }
 
+    void packet(bool incoming, uint32_t bytes)
+    {
+        record(incoming ? "mii_in" : "mii_out", 0, bytes);
+    }
+
     void start_dialog()
     {
         uart = true;

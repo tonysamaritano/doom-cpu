@@ -150,3 +150,70 @@ module arty_lcd
     assign source = $anyseq;
     assign {lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl} = 0;
 endmodule
+
+// Abstract the scanout endpoints independently of the graphics bridge.
+// Capture can take any positive number of cycles, including after reset.
+module frame_capture
+    (input wire clk, reset, gfx_clk, gfx_reset,
+     input wire palette_write, present,
+     input wire [23 : 0] data,
+     output wire palette_ready,
+     input wire capture,
+     output wire copying,
+     output wire [13 : 0] source,
+     input wire [31 : 0] source_data,
+     input wire source_valid,
+     output wire captured,
+     input wire read,
+     input wire [13 : 0] word_address,
+     output wire [31 : 0] word,
+     input wire [7 : 0] index,
+     output wire [15 : 0] pixel);
+    (* anyseq *) reg finish;
+    reg busy;
+    always @(posedge gfx_clk)
+        busy <= !gfx_reset && (capture || copying);
+    assign copying = busy && !finish;
+    assign captured = !gfx_reset && busy && finish;
+    assign palette_ready = $anyseq;
+    assign source = $anyseq;
+    assign word = $anyseq;
+    assign pixel = $anyseq;
+endmodule
+
+module indexed_scanout
+    (input wire clk, reset, launch, configure,
+     input wire [23 : 0] data,
+     output wire idle,
+     output wire [31 : 0] frames,
+     output wire read, palette_read,
+     output wire [13 : 0] word_address,
+     input wire [31 : 0] word,
+     output wire [7 : 0] index,
+     input wire [15 : 0] pixel,
+     input wire space,
+     output wire put, commit,
+     output wire [8 : 0] address,
+     output wire [31 : 0] payload,
+     output wire [10 : 0] length);
+    assign idle = $anyseq;
+    assign frames = $anyseq;
+    assign {read, palette_read, word_address, index} = 0;
+    assign {put, commit, address, payload, length} = 0;
+endmodule
+
+module lcd_scanout
+    #(parameter integer CLOCK_HZ = 65000000)
+    (input wire clk, reset, launch, blank, grant,
+     input wire [1 : 0] mode, speed,
+     output wire busy, read,
+     output wire [13 : 0] word_address,
+     input wire [31 : 0] word,
+     output wire [7 : 0] index,
+     input wire [15 : 0] pixel,
+     output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl);
+    assign busy = $anyseq;
+    assign lcd_bl = $anyseq;
+    assign {read, word_address, index} = 0;
+    assign {lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n} = 0;
+endmodule

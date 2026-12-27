@@ -2,6 +2,7 @@
 
 #include <charconv>
 #include <deque>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -10,6 +11,7 @@
 // FCS in wire byte order. No TAP device, sockets or host network needed.
 class MiiPins
 {
+    std::ofstream trace;
     std::string incoming, outgoing;
     std::deque<std::string> packets;
     size_t index = 0;
@@ -17,6 +19,18 @@ class MiiPins
     unsigned gap = 0;
 
   public:
+    void capture(const char *path)
+    {
+        trace.exceptions(std::ios::failbit | std::ios::badbit);
+        trace.open(path, std::ios::binary);
+    }
+
+    void finish()
+    {
+        if (trace.is_open())
+            trace.close();
+    }
+
     template <class Soc> void drive(Soc &soc)
     {
         soc.eth_rxerr = 0;
@@ -51,6 +65,12 @@ class MiiPins
             throw std::runtime_error("Odd TX nibble count");
         else if (!outgoing.empty())
         {
+            if (trace.is_open())
+            {
+                trace << outgoing << '\n';
+                outgoing.clear();
+                return;
+            }
             if (packets.size() == 32)
                 throw std::runtime_error("MII test peer stalled");
             packets.push_back(outgoing);
@@ -58,7 +78,8 @@ class MiiPins
         }
     }
 
-    template <class Tick> void exchange(Tick tick)
+    template <class Tick, class Observe>
+    void exchange(Tick tick, Observe observe)
     {
         std::cout << "MII ready" << std::endl;
         for (;;)
@@ -70,6 +91,8 @@ class MiiPins
                 return;
             if (line.size() % 2 || line.size() > 3052)
                 throw std::runtime_error("Bad MII packet length");
+            if (!line.empty())
+                observe(true, line.size() / 2);
             incoming = line;
             index = 0;
             for (unsigned i = 0;
@@ -79,6 +102,7 @@ class MiiPins
             std::cout << "MII ";
             if (!packets.empty())
             {
+                observe(false, packets.front().size() / 2);
                 std::cout << packets.front();
                 packets.pop_front();
             }

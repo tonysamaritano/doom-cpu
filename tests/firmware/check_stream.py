@@ -1,0 +1,321 @@
+"""Exercise the production standalone game through simulated MII and SPI pins."""
+
+from contextlib import contextmanager
+from pathlib import Path
+import csv
+import re
+import struct
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_nuttx_telnet import Peer, checksum, wire, CLIENT, SERVER, require
+import stream_wire
+from check_console_panel import panel_digest
+
+
+class Viewer(Peer):
+    def __init__(self, proc):
+        super().__init__(proc, 5026)
+        self.frames = []
+        self.panels = [panel_digest([0] * (240 * 240))]
+        self.session = 0x12345678
+        self.fin = False
+        self.echo = False
+        self.part = 0
+        self.pixels = bytearray()
+
+    def step(self, packet=b""):
+        self.proc.stdin.write(wire(packet) + b"\n")
+        self.proc.stdin.flush()
+        line = self.proc.stdout.readline()
+        require(line.startswith(b"MII "), f"Expected MII response, got {line[:80]!r}")
+        raw = bytes.fromhex(line[4:].decode())
+        if not raw:
+            return False
+        if raw[20:22] == b"\x08\x00" and raw[31] == 17:
+            frame, part, body = stream_wire.packet(raw, self.session)
+            require((frame, part) == (len(self.frames), self.part), "Video loss")
+            if part == 50:
+                self.frames.append(bytes(self.pixels))
+                colors = struct.unpack("!256H", body)
+                # The LCD centers a nearest-neighbor 240x180 raster.
+                # Derive it from the actual wire indices and palette.
+                self.panels.append(
+                    panel_digest(
+                        colors[self.pixels[(y - 30) * 200 // 180 * 320 + x * 320 // 240]]
+                        if 30 <= y < 210
+                        else 0
+                        for y in range(240)
+                        for x in range(240)
+                    )
+                )
+                print("Video", frame, len(self.pixels), flush=True)
+                self.pixels.clear()
+                self.part = 0
+            else:
+                self.pixels.extend(body)
+                self.part += 1
+            return True
+        require(wire(raw[8:-4]) == raw.hex().encode(), "Bad FCS")
+        if raw[31] == 6:
+            flags, data = self.check_segment(self.ip_payload(raw[20:-4], 6))
+            require(not data, "Unexpected data during disconnect")
+            self.fin = bool(flags & 1)
+            return
+        # An ICMP response must get a packet slot during a video burst.
+        echo = self.ip_payload(raw[20:-4], 1)
+        require(
+            checksum(echo) == 0 and echo[:2] == bytes(2) and echo[4:] == self.probe[4:],
+            "Bad interleaved ICMP response",
+        )
+        self.echo = True
+
+    def input(self, number, held, toggles):
+        body = struct.pack("!4sIIIII", b"INP1", self.session, number, held, toggles, 0)
+        length = len(body) + 8
+        udp = struct.pack("!4H", 55001, 5028, length, 0) + body
+        check = checksum(CLIENT + SERVER + struct.pack("!BBH", 0, 17, length) + udp)
+        return self.ip(17, udp[:6] + struct.pack("!H", check or 65535) + body)
+
+    def connect(self, split=False):
+        self.segment(self.tcp(2, b""), syn=True)
+        print("TCP ready", flush=True)
+        token = struct.pack("!I", self.session)
+        hello = b"DCS1" + token
+        if split:
+            _, response = self.segment(self.tcp(24, hello[:3]))
+            require(not response, "Accepted a partial handshake")
+            hello = hello[3:]
+        _, response = self.segment(self.tcp(24, hello))
+        for _ in range(8):
+            if len(response) >= 8:
+                break
+            _, data = self.segment(b"")
+            response += data
+        require(response == b"IDX1" + token, f"Bad stream reply {response!r}")
+        print("Handshake passed", flush=True)
+        self.step(self.tcp(16, b""))
+
+    def reconnect(self):
+        self.step(self.tcp(17, b""))
+        for _ in range(600):
+            if self.fin:
+                break
+            self.step()
+        require(self.fin, "Missing server FIN after input stopped")
+        self.step(self.tcp(16, b""))
+        require(not self.part, "Disconnect tore a frame")
+        last = len(self.frames)
+        self.session += 1
+        self.port += 1
+        self.ack = 0
+        self.connect(split=True)
+        self.step(self.input(0, 0, 0))
+        for _ in range(80):
+            if len(self.frames) > last:
+                break
+            self.step()
+        require(len(self.frames) == last + 1, "No video under new session ID")
+        print("Disconnect, partial hello and reconnect verified", flush=True)
+
+    def run(self, tap):
+        self.ping()
+        self.connect()
+        self.probe = b"\x08" + bytes(7) + bytes(range(48))
+        self.probe = self.probe[:2] + struct.pack("!H", checksum(self.probe)) + self.probe[4:]
+        for i in range(500):
+            if len(self.frames) >= 6:
+                break
+            if i in (0, 53, 106, 159, 212, 265, 318):
+                self.step(self.input(i, 0, 128 if tap and i >= 53 else 0))
+            elif i == 138:
+                self.step(self.ip(1, self.probe))
+            else:
+                self.step()
+        require(
+            len(self.frames) == 6 and all(len(frame) == 64000 for frame in self.frames),
+            "Missing video",
+        )
+        require(self.echo, "Missing interleaved ICMP reply")
+
+
+@contextmanager
+def simulate(game, simulator, rom, trace, pcs):
+    entry, *_ = pcs
+    cmd = [
+        simulator,
+        "--mii",
+        "--console",
+        game,
+        "--preload",
+        "--events",
+        trace,
+        ",".join(pcs),
+        "--frame-pc",
+        entry,
+        "--stop-after-frames",
+        "1",
+        "--cycles",
+        "260000000",
+    ]
+    with subprocess.Popen(cmd, cwd=rom, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        try:
+            while True:
+                line = proc.stdout.readline()
+                require(line, "MII did not start")
+                if line == b"MII ready\n":
+                    break
+            viewer = Viewer(proc)
+            yield viewer
+            proc.stdin.write(b"quit\n")
+            proc.stdin.flush()
+            require(proc.wait(timeout=10) == 0, "Verilator failed")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+    with trace.open() as handle:
+        panel = [
+            (r["event"], int(r["value"]))
+            for r in csv.DictReader(handle)
+            if r["event"] in ("lcd_half_period", "lcd_end")
+        ]
+    expected = [
+        sample
+        for digest in viewer.panels
+        for sample in (("lcd_half_period", 1), ("lcd_end", digest))
+    ]
+    require(panel == expected, f"SPI and Ethernet disagree: got {panel}, expected {expected}")
+    print(f"Verified LCD startup and {len(viewer.frames)} mirrored frames at 32.5 MHz")
+
+
+def run(game, simulator, rom, pcs, tap):
+    entry, command = pcs
+    trace = game.with_suffix(".tap.csv" if tap else ".idle.csv")
+    with simulate(game, simulator, rom, trace, pcs) as viewer:
+        viewer.run(tap)
+        if tap:
+            viewer.reconnect()
+    with trace.open() as handle:
+        rows = list(csv.DictReader(handle))
+    arrivals = [int(r["count"]) for r in rows if r["event"] == "mii_in" and r["value"] == "78"]
+    finishes = [int(r["count"]) for r in rows if r["event"] == "mii_out" and r["value"] == "580"]
+    require(
+        len(arrivals) >= 2 and len(finishes) == len(viewer.frames) >= 6, "Missing MII timestamps"
+    )
+    calls = [r for r in rows if r["event"] == "retire"]
+    costs = [
+        int(b["count"]) - int(a["count"])
+        for a, b in zip(calls, calls[1:])
+        if int(a["pc"]) == int(entry, 16) and int(b["pc"]) == int(command, 16)
+    ]
+    require(len(costs) >= 5, "Missing control service samples")
+    print("Control service clocks before TryRunTics", costs)
+    return viewer.frames[:6], arrivals[1], finishes[:6]
+
+
+def input_cost(trace, pcs, period):
+    # The worker runs between two yields on this scene. Include switching,
+    # and count a receive interrupt in that window only once.
+    service, interrupts, work = [], [], []
+    start, command, handler, worker, switch = (int(pc, 16) for pc in pcs)
+    dispatch = previous = irq = poll = trap = None
+    pictures = 0
+    with trace.open() as handle:
+        for row in csv.DictReader(handle):
+            tick, event, pc = int(row["count"]), row["event"], int(row["pc"])
+            # The last SPI transaction can run into another input tic.
+            # End the sampling window at the original MII boundary.
+            if event == "mii_out" and row["value"] == "580":
+                pictures += 1
+                if pictures == 48:
+                    break
+            if event == "trap":
+                trap = tick
+            elif event == "resume" and irq is not None:
+                interrupts.append((irq, tick))
+                irq = None
+            elif event == "retire":
+                if pc == start:
+                    dispatch = tick
+                elif pc == command and dispatch is not None:
+                    service.append((dispatch, tick))
+                    dispatch = None
+                elif pc == handler:
+                    irq = trap
+                elif pc == worker:
+                    poll = previous
+                elif pc == switch:
+                    if poll is not None:
+                        work.append((poll, tick))
+                        poll = None
+                    previous = tick
+
+    require(pictures == len(service) == 48, "Unexpected number of input samples")
+    lo, hi = service[2][0], service[-1][0]
+    windows = service[2:-1]
+    for spans in (interrupts, work):
+        samples = [(a, b) for a, b in spans if lo <= a < hi]
+        require(len(samples) == 45 // period, "Missing receive interrupt or worker")
+        windows.extend(samples)
+    total, end = 0, lo
+    for a, b in sorted(windows):
+        require(a < b <= hi, "Incomplete input service interval")
+        total += max(0, b - max(end, a))
+        end = max(end, b)
+    print(
+        f"Simulated input every {period} picture(s), {total} of {hi - lo} clocks "
+        f"({100 * total / (hi - lo):.3f}%) over 45 tics"
+    )
+
+
+def measure(game, simulator, rom, pcs, period):
+    trace = game.with_suffix(f".period-{period}.csv")
+    with simulate(game, simulator, rom, trace, pcs) as viewer:
+        viewer.ping()
+        viewer.connect()
+        last = None
+        for _ in range(4000):
+            frame = len(viewer.frames)
+            if frame == 48:
+                break
+            if frame != last and frame % period == 0:
+                viewer.step(viewer.input(frame, 0, 0))
+                last = frame
+            else:
+                viewer.step()
+        require(len(viewer.frames) == 48, "Missing pictures under control traffic")
+    input_cost(trace, pcs, period)
+    return viewer.frames
+
+
+def main(objdump, game, simulator, rom):
+    game = Path(game)
+    symbols = subprocess.check_output([objdump, "-t", game.with_suffix(".elf")], text=True)
+
+    def address(name):
+        (pc,) = re.findall(rf"^([0-9a-f]+).*\b{name}$", symbols, re.M)
+        return pc
+
+    pcs = [address("remote_command"), address("TryRunTics")]
+    idle, _, _ = run(game, simulator, rom, pcs, False)
+    active, start, ends = run(game, simulator, rom, pcs, True)
+    changed = [i for i, (a, b) in enumerate(zip(idle, active)) if a != b]
+    require(
+        changed and changed[0] > 0 and ends[changed[0]] > start,
+        "No visible response to remote menu tap",
+    )
+    clocks = ends[changed[0]] - start
+    print(
+        f"Simulated MII input to changed video frame {changed[0]}: {clocks} clocks, {clocks / 65000:.3f} ms"
+    )
+
+    pcs.extend(map(address, ("rx_interrupt", "netdev_upper_rxpoll_work", "sched_yield")))
+    steady = measure(game, simulator, rom, pcs, 1)
+    quiet = measure(game, simulator, rom, pcs, 3)
+    require(steady == quiet, "Neutral input rate changed the game")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

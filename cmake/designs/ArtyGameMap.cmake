@@ -15,6 +15,7 @@ doom_cpu_add_soc_slice(game_data ddr 0x02000000 8388608 RTL_INSTANCE sram0)
 doom_cpu_add_soc_alias(game_code game rom0)
 doom_cpu_add_soc_alias(scratch arty_sram scratch)
 doom_cpu_add_soc_alias(console_uart uart0 uart0)
+doom_cpu_add_soc_alias(stream_uart uart0 uart0)
 doom_cpu_add_mmio_instance(perf arty_perf 0x40000080 32)
 doom_cpu_add_mmio_instance(lcd pico_lcd 0x400000a0 16)
 doom_cpu_add_mmio_instance(irq_timer irq_timer 0x400000c0 32)
@@ -45,6 +46,8 @@ set_property(
             "ETHERNET_TX_SPACE=8"
             "ETHERNET_TX_DATA=12"
 )
+doom_cpu_add_soc_alias(stream_timer irq_timer irq_timer)
+doom_cpu_cached_windows(arty_stream ${base_windows} irq_timer inputs ethernet)
 doom_cpu_cached_windows(arty_net ${base_windows} irq_timer inputs ethernet)
 set(ARTY_FLASH_OFFSET 4194304)
 set(ARTY_FLASH_MAGIC 0x31304452)
@@ -80,44 +83,70 @@ doom_cpu_cached_windows(
     flash
     ethernet
 )
+doom_cpu_cached_windows(
+    arty_flash_stream
+    ${base_windows}
+    irq_timer
+    inputs
+    flash
+    ethernet
+)
 block()
     set(header "")
     # Keep the interrupt-driven driver interface local to the console view.
     get_property(uart_status GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.uart.STATUS)
     list(TRANSFORM uart_status PREPEND "IRQ_UART_")
     set(sources TIMER UART_RX UART_TX UART_ERROR)
-    set_property(
-        GLOBAL
-        APPEND
-        PROPERTY
-            DOOM_CPU_MMIO.console_uart.SYMBOLS
-                "IRQ_UART_RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH}"
-                "IRQ_UART_RX_TRIGGER=${CACHED_CONSOLE_RX_TRIGGER}"
-                "IRQ_UART_TX_DEPTH=${CACHED_CONSOLE_TX_DEPTH}"
-                "IRQ_UART_TX_TRIGGER=${CACHED_CONSOLE_TX_TRIGGER}"
-                "IRQ_UART_CLKS_PER_BIT=${CACHED_UART_CLKS_PER_BIT}"
-                ${uart_status}
-    )
-    set_property(
-        GLOBAL
-        APPEND
-        PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_TIMER_HZ=${CACHED_CPU_HZ}"
-    )
-    foreach(source IN LISTS sources)
-        list(FIND sources "${source}" bit)
-        math(EXPR mask "1 << ${bit}")
-        string(APPEND header "localparam integer IRQ_${source}_BIT = ${bit};\n")
-        set_property(GLOBAL APPEND PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_${source}=${mask}")
+    function(_arty_uart_symbols name depth)
         set_property(
             GLOBAL
             APPEND
-            PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_${source}_LINE=${bit}"
+            PROPERTY
+                DOOM_CPU_MMIO.${name}.SYMBOLS
+                    "IRQ_UART_RX_DEPTH=${depth}"
+                    "IRQ_UART_RX_TRIGGER=${CACHED_CONSOLE_RX_TRIGGER}"
+                    "IRQ_UART_TX_DEPTH=${CACHED_CONSOLE_TX_DEPTH}"
+                    "IRQ_UART_TX_TRIGGER=${CACHED_CONSOLE_TX_TRIGGER}"
+                    "IRQ_UART_CLKS_PER_BIT=${CACHED_UART_CLKS_PER_BIT}"
+                    ${uart_status}
         )
-    endforeach()
-    list(LENGTH sources count)
-    set_property(GLOBAL APPEND PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_LINE_COUNT=${count}")
-    string(APPEND header "localparam integer IRQ_SOURCE_COUNT = ${count} - 1;\n")
-    foreach(map IN ITEMS arty_console arty_flash arty_net arty_flash_net)
-        set_property(GLOBAL APPEND_STRING PROPERTY DOOM_CPU_MAP.${map}.HEADER "${header}")
-    endforeach()
+    endfunction()
+    _arty_uart_symbols(console_uart ${CACHED_CONSOLE_RX_DEPTH})
+    _arty_uart_symbols(stream_uart ${CACHED_STREAM_RX_DEPTH})
+    function(_arty_interrupts timer)
+        set(header "")
+        set_property(
+            GLOBAL
+            APPEND
+            PROPERTY DOOM_CPU_MMIO.${timer}.SYMBOLS "IRQ_TIMER_HZ=${CACHED_CPU_HZ}"
+        )
+        foreach(source IN LISTS sources)
+            list(FIND sources "${source}" bit)
+            math(EXPR mask "1 << ${bit}")
+            string(APPEND header "localparam integer IRQ_${source}_BIT = ${bit};\n")
+            set_property(
+                GLOBAL
+                APPEND
+                PROPERTY DOOM_CPU_MMIO.${timer}.SYMBOLS "IRQ_${source}=${mask}"
+            )
+            set_property(
+                GLOBAL
+                APPEND
+                PROPERTY DOOM_CPU_MMIO.${timer}.SYMBOLS "IRQ_${source}_LINE=${bit}"
+            )
+        endforeach()
+        list(LENGTH sources count)
+        set_property(
+            GLOBAL
+            APPEND
+            PROPERTY DOOM_CPU_MMIO.${timer}.SYMBOLS "IRQ_LINE_COUNT=${count}"
+        )
+        string(APPEND header "localparam integer IRQ_SOURCE_COUNT = ${count} - 1;\n")
+        foreach(map IN LISTS ARGN)
+            set_property(GLOBAL APPEND_STRING PROPERTY DOOM_CPU_MAP.${map}.HEADER "${header}")
+        endforeach()
+    endfunction()
+    _arty_interrupts(irq_timer arty_console arty_flash arty_net arty_flash_net)
+    list(APPEND sources ETHERNET_RX)
+    _arty_interrupts(stream_timer arty_stream arty_flash_stream)
 endblock()

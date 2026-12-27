@@ -32,6 +32,11 @@
 namespace
 {
 constexpr bool simulate_lcd = SIMULATE_LCD;
+#ifdef CACHED_STREAM
+constexpr bool sample_panel = true;
+#else
+constexpr bool sample_panel = simulate_lcd;
+#endif
 constexpr unsigned width = 320, height = 200;
 using Frame = std::array<uint8_t, width * height>;
 using Image = std::vector<uint32_t>;
@@ -317,7 +322,7 @@ class Board
                     cycles, count,
                     soc.rootp->arty_game_soc__DOT__controls__DOT__rsp_data);
 #endif
-            if (simulate_lcd && (rising & cpu))
+            if (sample_panel && (rising & cpu))
             {
                 if (const char *error =
                         panel.sample(soc.lcd_cs_n, soc.lcd_clk, soc.lcd_dc,
@@ -567,13 +572,36 @@ class Board
     }
 #endif
 #ifdef CACHED_ETHERNET
-    void network()
+    void capture_wire(const char *path)
     {
+        mii.capture(path);
+    }
+    void finish_wire()
+    {
+        mii.finish();
+    }
+    void network(ConsoleEvents *trace)
+    {
+        events = trace;
         mii.exchange(
             [this]()
             {
                 tick();
+            },
+            [this](bool incoming, uint32_t bytes)
+            {
+                if (events)
+                    events->packet(incoming, bytes);
             });
+#ifdef CACHED_STREAM
+        // Ethernet finishes before the last SPI pixel. Keep observing
+        // pins through CS release, without submitting another request.
+        for (unsigned i = 0; !soc.lcd_cs_n && i < 2000000; ++i)
+            tick();
+        if (!soc.lcd_cs_n)
+            fail("Mirror did not complete its final picture");
+#endif
+        events = nullptr;
     }
 #endif
     void profile_at(uint32_t pc, Tp1Profile &profile)
@@ -811,7 +839,7 @@ class Board
 #if SIMULATE_LCD
         const auto &colors =
             soc.rootp
-                ->arty_game_soc__DOT__video__DOT__with_lcd__DOT__display__DOT__palette__DOT__colors;
+                ->arty_game_soc__DOT__video__DOT__with_lcd__DOT__display__DOT__frame__DOT__palette__DOT__colors;
         for (unsigned i = 0; i < 256; ++i)
         {
             unsigned wanted =
@@ -1209,6 +1237,13 @@ try
     argc -= 2 + wait_panel;
 #endif
 #ifdef CACHED_ETHERNET
+    const char *wire = nullptr;
+    if (argc >= 4 && std::string_view(argv[1]) == "--wire")
+    {
+        wire = argv[2];
+        argv += 2;
+        argc -= 2;
+    }
     const bool peer = argc >= 3 && std::string_view(argv[1]) == "--mii";
     if (peer)
     {
@@ -1246,8 +1281,9 @@ try
     const char *pin_file = nullptr, *dialog_file = nullptr;
     const bool rom_only =
         data_port ||
-        (console &&
-         (argc == 6 || (argc >= 3 && std::string_view(argv[2]) == "--pins")));
+        (console && (argc == 6 ||
+                     (argc >= 3 && (std::string_view(argv[2]) == "--pins" ||
+                                    std::string_view(argv[2]) == "--events"))));
     bool preload = false;
     uint32_t frame_limit = 0;
     int event_arg = 0;
@@ -1282,7 +1318,7 @@ try
             dialog_file = argv[i + 1];
             i += 2;
         }
-        if (!rom_only && ConsoleEvents::available && i + 3 <= stop &&
+        if (ConsoleEvents::available && i + 3 <= stop &&
             std::string_view(argv[i]) == "--events")
         {
             event_arg = i;
@@ -1467,6 +1503,10 @@ try
 #ifdef CACHED_FLASH
     board.load_slot(slot);
 #endif
+#ifdef CACHED_ETHERNET
+    if (wire)
+        board.capture_wire(wire);
+#endif
     Tp1Profile samples;
     if (profile_pc)
         board.profile_at(*profile_pc, samples);
@@ -1492,8 +1532,10 @@ try
         board.finish_flash(wait_panel);
 #endif
 #ifdef CACHED_ETHERNET
+        if (wire)
+            board.finish_wire();
         if (peer)
-            board.network();
+            board.network(event_arg ? &events : nullptr);
 #endif
         if (event_arg)
             events.close();

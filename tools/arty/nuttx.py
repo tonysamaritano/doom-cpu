@@ -43,7 +43,6 @@ def start_game(port):
         or not output.endswith(marker)
     ):
         raise RuntimeError(f"Unexpected Doom startup ending in {output[-128:]!r}")
-    print("Doom reached status bar initialization. Check the LCD for E1M1.", flush=True)
     return output
 
 
@@ -53,15 +52,25 @@ def prepare(guest, version, out, mode, ask_panel):
             run.metadata.update(guest.identity)
             with game.launch(port, guest) as (load_seconds, _):
                 port.timeout = 5
-                if mode == "nuttx-telnet":
+                if mode in ("nuttx-telnet", "nuttx-stream"):
                     daemon = port.read_until(EOL, size=64)
                     if not re.fullmatch(rb"telnetd \[\d+:\d+\]\r\n", daemon):
                         raise RuntimeError(f"Expected telnetd startup, got {daemon!r}")
                 elapsed = check_shell(port, version)
                 files = {}
-                if mode == "nuttx-lcd":
+                if mode in ("nuttx-lcd", "nuttx-stream"):
                     port.timeout = 30
                     files["startup.uart"] = start_game(port)
+                    if mode == "nuttx-stream":
+                        print(
+                            "Doom initialized. Run doom-stream doom://10.0.0.1 on the direct peer.",
+                            flush=True,
+                        )
+                    else:
+                        print(
+                            "Doom reached status bar initialization. Check the LCD for E1M1.",
+                            flush=True,
+                        )
             run.publish(
                 dict(
                     mode=mode,

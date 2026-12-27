@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "console_game.h"
+#ifdef ARTY_STREAM
+#include "console_remote.h"
+#include "d_event.h"
+#include "protocol.h"
+#endif
 #include "d_loop.h"
 #include "doomkeys.h"
 #include "doomstat.h"
@@ -26,11 +31,35 @@ static const struct
     [BUTTON_RIGHT] = {KEY_RIGHTARROW, HELD},
     [BUTTON_MENU] = {KEY_ESCAPE, PRESS},
     [BUTTON_MAP] = {KEY_TAB, PRESS},
+#ifdef ARTY_STREAM
+    [STREAM_STRAFE_LEFT] = {KEY_STRAFE_L, HELD},
+    [STREAM_STRAFE_RIGHT] = {KEY_STRAFE_R, HELD},
+    [STREAM_RUN] = {KEY_RSHIFT, HELD},
+    [STREAM_STRAFE] = {KEY_RALT, HELD},
+    [STREAM_ENTER] = {KEY_ENTER, PRESS},
+    [STREAM_BACKSPACE] = {KEY_BACKSPACE, PRESS},
+    [STREAM_YES] = {'y', PRESS},
+    [STREAM_NO] = {'n', PRESS},
+    [STREAM_WEAPON1] = {'1', PRESS},
+    [STREAM_WEAPON2] = {'2', PRESS},
+    [STREAM_WEAPON3] = {'3', PRESS},
+    [STREAM_WEAPON4] = {'4', PRESS},
+    [STREAM_WEAPON5] = {'5', PRESS},
+    [STREAM_WEAPON6] = {'6', PRESS},
+    [STREAM_WEAPON7] = {'7', PRESS},
+#endif
 };
 
+#ifdef ARTY_STREAM
+_Static_assert(STREAM_STRAFE_LEFT == (int)BUTTON_COUNT &&
+                   sizeof(bindings) / sizeof(bindings[0]) == STREAM_KEY_COUNT &&
+                   STREAM_KEY_COUNT < 32,
+               "remote controls extend the button mask");
+#else
 _Static_assert(sizeof(bindings) / sizeof(bindings[0]) == BUTTON_COUNT &&
                    BUTTON_COUNT <= 16,
                "every console control needs a binding and a bit");
+#endif
 
 void console_game_start(struct console_game *game, uint32_t hz)
 {
@@ -71,8 +100,21 @@ void console_advance(struct console_game *game, uint64_t now)
     while (console_command(&game->input, &held))
     {
         held &= (1u << BUTTON_COUNT) - 1;
-        game->changed = game->delivered ^ held;
-        game->delivered = held;
+#ifdef ARTY_STREAM
+        int yaw;
+        uint32_t keys = held | remote_command((uint32_t)now, &yaw);
+        if (menuactive && (keys & ((1u << STREAM_ENTER) | (1u << STREAM_YES))))
+            keys |= 1u << BUTTON_FIRE;
+        if (yaw && !menuactive)
+        {
+            event_t motion = {.type = ev_mouse, .data2 = yaw};
+            D_PostEvent(&motion);
+        }
+#else
+        uint16_t keys = held;
+#endif
+        game->changed = game->delivered ^ keys;
+        game->delivered = keys;
         int level = levelstarttic;
         ++game->tics;
         TryRunTics();

@@ -70,13 +70,22 @@ begin
     if (reset)
         assert (!inputs_response);
 end
-wire [2 : 0] f_sources;
 wire f_rx, f_tx, f_error, f_due;
+`ifdef CACHED_STREAM
+wire f_mac_irq;
+wire [3 : 0] f_sources;
+wire [4 : 0] f_enabled;
+wire [3 : 0] expected_sources = {f_mac_irq, f_error, f_tx, f_rx};
+`else
+wire [2 : 0] f_sources;
 wire [3 : 0] f_enabled;
+wire [2 : 0] expected_sources = {f_error, f_tx, f_rx};
+`endif
+
 always @*
 begin
-    assert (f_sources == {f_error, f_tx, f_rx});
-    assert (f_irq == (!reset && |(f_enabled & {f_error, f_tx, f_rx, f_due})));
+    assert (f_sources == expected_sources);
+    assert (f_irq == (!reset && |(f_enabled & {expected_sources, f_due})));
 end
 wire [31 : 0] f_timer_data;
 wire [2 : 0] f_timer_word;
@@ -230,7 +239,8 @@ begin
             if ($past(write && f_word_index == 3 && f_timer_ok))
             begin
                 assert (!f_due);
-                assert (f_irq == |(f_enabled[3 : 1] & f_sources));
+                assert (f_irq ==
+                        |(f_enabled[IRQ_SOURCE_COUNT : 1] & f_sources));
             end
 `endif
         end

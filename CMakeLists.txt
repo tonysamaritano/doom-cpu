@@ -130,6 +130,7 @@ include(cmake/RD32IBuiltins.cmake)
 add_subdirectory(sim/common "${PROJECT_BINARY_DIR}/targets/rd32-sim-common")
 add_subdirectory(sim/interpreter)
 add_subdirectory(src/doom-poc)
+add_subdirectory(src/doom-stream "${PROJECT_BINARY_DIR}/targets/doom-stream")
 if(BUILD_TESTING)
     include(tests/firmware/Tests.cmake)
     add_test(
@@ -185,6 +186,13 @@ doom_cpu_add_simulation(
     APP sim/arty_game
     ROM arty-flash-net-rom
 )
+doom_cpu_add_simulation(
+    arty-flash-stream-sim
+    DESIGN arty_game_soc
+    CONFIG console-flash-stream
+    APP sim/arty_game
+    ROM arty-flash-rom
+)
 doom_cpu_add_simulation(arty-cache-sim DESIGN arty_cache CONFIG default)
 doom_cpu_add_simulation(arty-graphics-sim DESIGN arty_graphics CONFIG default)
 doom_cpu_add_simulation(arty-graphics-lcd-sim DESIGN arty_graphics CONFIG lcd)
@@ -203,7 +211,13 @@ doom_cpu_add_simulation(
     ROM arty-game-rom
 )
 doom_cpu_add_simulation(mii-mac-sim DESIGN mii_mac CONFIG default)
-foreach(config IN ITEMS console console-lcd console-shallow-lcd console-net)
+doom_cpu_add_simulation(mii-mac-stream-sim DESIGN mii_mac CONFIG stream)
+doom_cpu_add_simulation(indexed-scanout-sim DESIGN indexed_scanout CONFIG default)
+foreach(
+    config
+    IN
+    ITEMS console console-lcd console-shallow-lcd console-net console-stream
+)
     doom_cpu_add_simulation(
         arty-${config}-sim
         DESIGN arty_game_soc
@@ -244,6 +258,7 @@ arty_cached_synthesis(console-net console-net arty-game-rom)
 arty_cached_synthesis(console-lcd console-lcd arty-game-rom)
 arty_cached_synthesis(flash flash arty-flash-rom)
 arty_cached_synthesis(flash-net flash-net arty-flash-net-rom)
+arty_cached_synthesis(stream stream arty-flash-rom)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
 doom_cpu_add_simulation(arty-a7-tp1-sim DESIGN arty_a7 CONFIG rd32imd-arty-tp1 ROM arty-a7-tp1-rom)
 doom_cpu_add_xc7_synthesis(
@@ -319,6 +334,7 @@ block()
         list(APPEND game_clocks mii_rx=25 mii_tx=25)
         arty_cached_bitstream(console-net 2 ${console_xdc} ${net_xdc})
         arty_cached_bitstream(flash-net 2 ${console_xdc} ${net_xdc} ${flash_xdc})
+        arty_cached_bitstream(stream 3 ${console_xdc} ${net_xdc} ${flash_xdc} ${lcd_xdc})
     endblock()
     arty_cached_bitstream(console-lcd 3 ${console_xdc} ${lcd_xdc})
     arty_cached_bitstream(flash 2 ${console_xdc} ${lcd_xdc} ${flash_xdc})

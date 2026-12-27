@@ -7,7 +7,7 @@ block()
     foreach(
         config
         IN
-        ITEMS default lcd console console-lcd flash console-net flash-net
+        ITEMS default lcd console console-lcd flash console-net flash-net stream
     )
         if(config STREQUAL "default")
             set(name arty_game)

@@ -56,10 +56,14 @@ list(FILTER port_libs INCLUDE REGEX "${port_pattern}")
 function(nuttx_variant suffix fragments)
     set(result "${boot_work}${suffix}")
     set(generated "${boot_work}/generated")
-    if(suffix STREQUAL "-telnet")
+    if(suffix STREQUAL "-telnet" OR suffix STREQUAL "-stream")
         set(generated "${result}/generated")
-        get_property(net_header GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console-net.C_HEADER)
-        get_property(net_regions GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console-net.REGIONS)
+        set(net_view rd32imd-console-net)
+        if(suffix STREQUAL "-stream")
+            set(net_view rd32imd-console-stream)
+        endif()
+        get_property(net_header GLOBAL PROPERTY DOOM_CPU_SOC.${net_view}.C_HEADER)
+        get_property(net_regions GLOBAL PROPERTY DOOM_CPU_SOC.${net_view}.REGIONS)
         if(NOT net_regions STREQUAL regions)
             message(FATAL_ERROR "Network console and UART guest memory regions disagree")
         endif()
@@ -97,6 +101,7 @@ nuttx_variant("" "polled.config;diagnostics.config" ${boot_libs})
 nuttx_variant(-controls "polled.config;diagnostics.config;controls.config" ${boot_libs})
 nuttx_variant(-serial "serial.config;diagnostics.config" ${boot_libs})
 set(nsh_config "serial.config;diagnostics.config;nsh.config")
+set(shell_files "files.config")
 set(nsh_libs
     ${boot_libs}
     apps/libapps.a
@@ -105,14 +110,14 @@ set(nsh_libs
     apps/builtin/libapps_builtin.a
 )
 nuttx_variant(-nsh "${nsh_config}" ${nsh_libs})
+set(net_libs ${nsh_libs} net/libnet.a apps/system/telnetd/libapps_telnetd.a)
+nuttx_variant(-telnet "${nsh_config};${shell_files};telnet.config" ${net_libs})
 nuttx_variant(
-    -telnet
-    "${nsh_config};telnet.config"
-    ${nsh_libs}
-    net/libnet.a
-    apps/system/telnetd/libapps_telnetd.a
+    -stream
+    "${nsh_config};${shell_files};telnet.config;controls.config;game.config"
+    ${net_libs}
 )
-nuttx_variant(-game "${nsh_config};controls.config;game.config" ${nsh_libs})
+nuttx_variant(-game "${nsh_config};${shell_files};controls.config;game.config" ${nsh_libs})
 # The oversized argument test must reach the release error return past DEBUGASSERT.
 nuttx_variant(-release polled.config ${port_libs})
 foreach(lib IN ITEMS board arch)
@@ -130,20 +135,30 @@ set(boot_flags --orphan-handling=error)
 set(nsh_marker NSH-session-complete)
 set(nsh_hooks --wrap=readline_fd --wrap=_exit)
 # Start reading before the last slot fills on a continuous 8N1 stream.
-math(EXPR wire_budget "(${CACHED_CONSOLE_RX_DEPTH} - 1) * 10 * ${CACHED_UART_CLKS_PER_BIT}")
 set(game_hooks ${nsh_hooks} --wrap=task_spawn)
-set(game_link "${boot_flags};--gc-sections;${game_hooks};--defsym=__handoff_clocks=${wire_budget}")
-set_target_properties(
-    nuttx-libraries-game
-    PROPERTIES
-        NUTTX_PROFILE "${profile}"
-        NUTTX_VERSION "${nuttx_version}"
-        NUTTX_FLAGS "${boot_work}-game/application.rsp"
-        NUTTX_SCRIPT "${boot_script}"
-        NUTTX_LINK_OPTIONS "${game_link}"
-        NUTTX_HANDOFF "${nuttx_version};${code_base};${code_size}"
-        NUTTX_NSH_MARKER "${nsh_marker}"
-)
+foreach(variant IN ITEMS game stream)
+    set(depth ${CACHED_CONSOLE_RX_DEPTH})
+    set(game_profile ${profile})
+    if(variant STREQUAL "stream")
+        set(depth ${CACHED_STREAM_RX_DEPTH})
+        set(game_profile rd32imd-console-stream)
+    endif()
+    math(EXPR wire_budget "(${depth} - 1) * 10 * ${CACHED_UART_CLKS_PER_BIT}")
+    set(game_link
+        "${boot_flags};--gc-sections;${game_hooks};--defsym=__handoff_clocks=${wire_budget}"
+    )
+    set_target_properties(
+        nuttx-libraries-${variant}
+        PROPERTIES
+            NUTTX_PROFILE "${game_profile}"
+            NUTTX_VERSION "${nuttx_version}"
+            NUTTX_FLAGS "${boot_work}-${variant}/application.rsp"
+            NUTTX_SCRIPT "${boot_script}"
+            NUTTX_LINK_OPTIONS "${game_link}"
+            NUTTX_HANDOFF "${nuttx_version};${code_base};${code_size}"
+            NUTTX_NSH_MARKER "${nsh_marker}"
+    )
+endforeach()
 
 # Both loaders consume the same flat image as the UART uploader.
 function(arty_boot_slot name target guest limit)
@@ -164,7 +179,7 @@ function(arty_boot_slot name target guest limit)
     set_property(TARGET ${name} PROPERTY ARTY_FLASH_SLOT "${slot}")
 endfunction()
 
-# The network shell is an independent guest. The game never runs telnetd.
+# The standalone network shell has a separate boot slot from the game.
 block()
     set(target nuttx-telnet)
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")

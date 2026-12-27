@@ -1,0 +1,80 @@
+# Indexed Ethernet on the Arty A7-100T
+
+The clocks are 65 MHz CPU, 83⅓ MHz DDR and 25 MHz graphics. Rates above 35 FPS describe unpaced TP1 throughput. The interactive guest runs at 35 tics/s. Hashes below are SHA-256 prefixes.
+
+## LCD and Ethernet on the board, 2026-12-27 UTC
+
+Configuration `10e5187f0d01` added the LCD mirror with the same boot ROM and game slot as the Ethernet-only run below. Loaded into FPGA SRAM, it delivered **1,051 complete pictures at 35.00 FPS** to the Mac with no sequence gaps. The Mac detected all six automap changes in 93 consecutive pictures, with a median of 43.30 ms from tap to decode. Chrome also reported 35.0 FPS on the live connection. Sequence numbers count transmitted pictures and exclude draws skipped before capture.
+
+Full-chip readback matched the expected 16 MiB before and after replacing only the FPGA configuration. On JPROGRAM the ROM reported `FLASH OK` at 17.79 s and Doom initialized its status bar at 18.14 s. The standalone run delivered **1,051 pictures at 35.00 FPS** with zero gaps. The same six map transitions took a median of 43.96 ms. One Space tap in Chrome produced a muzzle flash and reduced ammo from 50 to 49. Physical panel visibility and a power cycle were not verified for this image.
+
+## Ethernet alone on the board, 2026-12-27 UTC
+
+The Arty used configuration `557ba2e1ac79`, boot ROM `af4df3d16c5a` and game slot `087e67d7af97` at `0x00400000`. The slot contains NuttX 13.1.1, Doom and the IWAD (guest `2b0a971d74bc`). The Mac was the direct 100 Mb/s full-duplex peer.
+
+With the configuration in FPGA SRAM and the guest in flash, [the native client](../../src/doom-stream/README.md) received 1,051 complete E1M1 pictures at **35.00 FPS**, with no missing sequence numbers. A separate 176-picture run averaged 35.00 FPS with no gaps. Forward and horizontal mouse input changed the view. Firing changed the ammo counter.
+
+The Mac toggled each overlay six times and matched its returned pixel indices against samples from simulation. Median time from sending input to decoding the changed picture was **31.25 ms for automap** and **28.73 ms for the menu**. Both tests received 93 consecutive pictures. These small samples exclude physical input, browser rendering and monitor latency.
+
+Two 16 MiB reads agreed with the previous installation. Full-chip readback after each write confirmed that only the game slot and FPGA image changed. The separate network shell slot remained intact. With all switches off, JPROGRAM reloaded the FPGA from flash. UART reported `FLASH OK` after 17.87 s and Doom status bar initialization after 18.21 s without a host upload. This was a configuration reload with power applied. Physical power cycling and SW3 on this board image remain untested.
+
+After that reload, the same benchmark received **1,051 complete pictures at 35.00 FPS**, with zero skipped sequence numbers. All six automap transitions matched again (31.19 ms median). The [HTML viewer](../../src/doom-stream/README.md#browser-viewer) reconnected in Chrome, displayed E1M1 and opened and closed the menu with M. The browser rate is the arrival rate of complete pictures.
+
+## Video cost in cached RTL simulation
+
+On the mirrored design the unpaced test guest (`9f7fb70117fd`) waits for the initial black LCD frame, then disables mirroring to isolate Ethernet throughput. In `check-nuttx-doom-stream-demo1-short-rtl` both runs matched all 256 native digests. The active run sent 255 complete pictures and palettes (13,005 datagrams) before the last fence stopped simulation. Across 255 intervals it took 2,720 more CPU clocks and retired 1,794 more instructions. Neither run had a late frame. This startup and CONFIG change affects only the test guest.
+
+The full results below predate the mirror. Both runs used the same binary (`fc1bee7532ee`), simulator and ROM. Both sent the opening frame and staged palettes. A debounced test input then detached the viewer in the control run. The [benchmark](../../firmware/nuttx/README.md#ethernet-game) measures between consecutive TP1 fences and checks each image against the existing native reference. There is no client input during DEMO1.
+
+| Viewer | CPU clocks | Retired | FPS | Mean ms | p95 ms | p99 ms | Worst ms (frame) | Late |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Detached | 5,589,568,949 | 2,127,622,445 | 58.43 | 17.113 | 25.249 | 28.167 | 33.673 (4054) | 44 |
+| Streaming | 5,589,597,223 | 2,127,660,593 | 58.43 | 17.113 | 25.240 | 28.168 | 33.674 (4054) | 44 |
+
+The net difference over 5,025 intervals was **+5.63 clocks and +7.59 instructions per frame** (+0.00051% elapsed time). No frame became newly late. Timer phase and cache effects contribute to this small difference. Both runs sampled every complete 100 Hz input period. Each saw one 11.11 ms gap between reads.
+
+All 5,026 frame digests matched in both runs. The [wire checker](../../tests/firmware/stream_wire.py) verified all 256,326 transmitted UDP datagrams, frame digests and palettes at the MII pins. The [browser decoder](../../src/doom-stream/README.md#browser-viewer) reproduced the same 5,026 indexed frames and palettes from that recording.
+
+The initial polling implementation (`c2ffa69840e7`) combined NuttX, Telnet and the game before adding video. All 5,026 digests matched. It took 5,565,267,440 clocks and retired 2,126,934,419 instructions, averaging 58.69 FPS with 39 late frames. The [earlier headless guest](nuttx.md#headless-demo1-throughput) averaged 59.04 FPS with 32 late. The links differ, so their difference includes layout effects.
+
+## Interactive test in cached RTL simulation
+
+On the mirrored design four live runs sent 6, 15, 48 and 48 pictures. The checker decoded the LCD pins and compared each RGB565 digest with a downscaled reconstruction from the Ethernet indices and palette. All 117 matched, including the menu change and reconnect. At 32.5 MHz SPI, the median interval from the last MII packet to the end of the corresponding LCD transfer was **17.10 ms**. This measures wire completion. Panel refresh and browser repaint add their own delay.
+
+`check-nuttx-flash-stream` verified SW3 recovery without a flash read, SW2 shell override and a 1,226,633-word cold boot to the session listener. `check-nuttx-doom-stream-live-rtl` ran the standalone guest (`2b0a971d74bc`) with and without a menu tap. The first changed picture finished transmission 2,459,311 clocks (37.84 ms) after input injection. This is one MII-to-MII sample. It excludes the Mac, cable and display. ICMP interleaved with video. A second client completed a split TCP handshake after disconnect and received a full picture under a new session ID.
+
+Each picture occupies 68,592 bytes including Ethernet framing and minimum packet gaps, or 19.21 Mb/s at 35 FPS.
+
+The [input test](../../tests/firmware/check_stream.py) compared two rates of neutral input on the same guest. All 48 E1M1 images agreed. It measured 45 steady tics between calls to `remote_command`. The tally includes the receive trap through resume, the time between calls to `sched_yield` bracketing the network worker and the interval from `remote_command` to `TryRunTics`. Overlaps count once. The worker window includes scheduling time and can include unrelated work. These fractions describe input service in this scene.
+
+| Input schedule | Packets | Service clocks | Total clocks | Time in service |
+|---|---:|---:|---:|---:|
+| Every third picture | 15 | 543,088 | 83,571,468 | 0.650% |
+| Every picture | 45 | 1,187,258 | 83,571,380 | 1.421% |
+
+## FPGA timing
+
+The [stream target](../../CMakeLists.txt) uses 120 RAMB36 and 20 RAMB18 blocks, equivalent to 130 of 135 full blocks. All rows use the same constraints. Values are routed MHz. A star marks a CPU miss. Both MII clocks passed 25 MHz on every route.
+
+| Netlist | Change | Seed | CPU | DDR | Graphics | MII RX | MII TX |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `a1ce2c705121` | Initial | 1 | 60.86* | 88.82 | 40.28 | 154.70 | 97.18 |
+| | | 2 | 56.62* | 97.71 | 37.83 | 158.68 | 97.93 |
+| | | 3 | 61.81* | 89.44 | 37.94 | 156.37 | 87.99 |
+| | | 4 | 61.87* | 92.76 | 40.45 | 153.42 | 98.51 |
+| | | 5 | 60.86* | 90.33 | 37.48 | 147.78 | 96.43 |
+| | | 6 | 58.03* | 87.34 | 35.51 | 156.27 | 86.93 |
+| `995ac138f3b5` | Registered reset | 1 | 62.07* | 91.04 | 43.22 | 171.53 | 97.64 |
+| | | 2 | 66.53 | 95.31 | 38.60 | 184.50 | 106.03 |
+| `144cbaed0303` | Formatted sources | 2 | 66.53 | 95.31 | 38.60 | 184.50 | 106.03 |
+| | | 3 | 63.78* | 101.72 | 41.56 | 172.41 | 100.64 |
+| `4e6b7a026551` | UDP zero checksum and MAC completion fix | 1 | 62.96* | 86.50 | 41.94 | 190.77 | 95.25 |
+| | | 2 | 65.41 | 90.85 | 42.69 | 159.87 | 81.18 |
+| | | 3 | **66.19** | 93.14 | 38.50 | 175.87 | 94.23 |
+| `d27985eba630` | LCD mirror | 1 | 61.38* | 91.32 | 40.97 | 168.72 | 103.26 |
+| | | 2 | 58.59* | 91.65 | 39.53 | 145.24 | 89.64 |
+| | | 3 | **67.33** | 91.43 | 44.74 | 170.18 | 96.19 |
+
+Seed 3 produced bitstreams `d13d8d0f2503` for Ethernet alone and `ba9dd51ee500` with the mirror. Both passed routed clock crossings and decoded to 9,012 source frames plus 436 zero-filled frames. Mirroring added no block RAM.
+
+Netlists from `4e6b7a026551` onward implement the corrected checksum. Earlier runs emitted `0000` on frame 641 part 16 and frame 829 part 0. Both now carry `ffff` and pass independent UDP validation. [The RTL regression](../../tests/rtl/indexed_scanout/indexed_scanout_test.cpp) forces that case directly.

@@ -7,6 +7,28 @@
 #ifdef ARTY_LCD
 #include "../arty-game-boot/lcd.h"
 #include "i_video.h"
+#ifdef ARTY_STREAM
+#include "ethernet.h"
+#include "protocol.h"
+#include "scanout.h"
+#include <nuttx/config.h>
+
+static bool attached;
+bool stream_attach(const uint8_t peer[6], uint32_t session)
+{
+    if (!(lcd[LCD_STATUS] & LCD_IDLE))
+        return false;
+    scanout_headers(lcd + LCD_CONFIG, peer, rd32_ethernet_address(),
+                    CONFIG_NETINIT_IPADDR, STREAM_PEER, STREAM_VIDEO, session);
+    attached = true;
+    return true;
+}
+
+void stream_detach(void)
+{
+    attached = false;
+}
+#endif
 
 void I_SetPalette(byte *palette)
 {
@@ -17,7 +39,10 @@ void I_SetPalette(byte *palette)
 void DG_DrawFrame(void)
 {
     tp_fence();
-#ifdef ARTY_LCD
+#ifdef ARTY_STREAM
+    if (attached && (lcd[LCD_STATUS] & LCD_IDLE))
+        lcd[LCD_PRESENT] = 0;
+#elif defined(ARTY_LCD)
     /* A busy PRESENT stalls the CPU, including interrupt service. Skip
      * that draw and take the newest picture once the panel is idle. */
     if (lcd[LCD_STATUS] & LCD_IDLE)

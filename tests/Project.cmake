@@ -258,6 +258,7 @@ add_dependencies(
     rtl-firmware-test-inputs
     doom-test-inputs
     doom-poc-test
+    doom-stream-test
     spi-lcd-test
     pin-script-test
     button-stream-test
@@ -485,6 +486,7 @@ add_custom_target(
         button-stream-test
         console-drain-test
         doom-poc-test
+        doom-stream-test
         arty-samples-test
         arty-edges-test
         arty-memory-test

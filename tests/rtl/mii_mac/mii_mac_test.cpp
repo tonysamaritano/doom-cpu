@@ -134,6 +134,29 @@ struct Bench
         access(2, true, len);
     }
 
+#ifdef CACHED_STREAM
+    void dma(unsigned len)
+    {
+        check(dut.dma_space, "DMA slot available");
+        auto data = payload(len);
+        // Match scanout's random access. The header is filled last.
+        for (unsigned i = len; i > 0; i -= 4)
+        {
+            dut.dma_address = i / 4 - 1;
+            dut.dma_data = 0;
+            for (unsigned j = 0; j < 4; ++j)
+                dut.dma_data |= uint32_t(data[i - 4 + j]) << (8 * j);
+            dut.dma_put = 1;
+            tick(dut);
+        }
+        dut.dma_put = 0;
+        dut.dma_length = len;
+        dut.dma_commit = 1;
+        tick(dut);
+        dut.dma_commit = 0;
+    }
+#endif
+
     void transmit(unsigned len, unsigned min_gap = 0)
     {
         auto data = payload(len);
@@ -223,5 +246,32 @@ int main(int argc, char **argv)
     b.transmit(60);
     b.receive(nibbles(payload(60)));
     b.read(60);
+#ifdef CACHED_STREAM
+    b.reset();
+    // The PHY clock is stopped while both independent queues fill.
+    b.dma(1336);
+    b.dma(568);
+    b.queue(61);
+    b.queue(62);
+    check(!dut.dma_space && !b.access(2), "both producers backpressured");
+    b.transmit(61);
+    b.transmit(1336, 23);
+    b.transmit(62, 23);
+    b.transmit(568, 23);
+    check(dut.dma_space && b.access(2), "both producers resumed");
+    b.receive(nibbles(payload(64)));
+    check(dut.rx_irq, "level interrupt while RX occupied");
+    b.read(64);
+    b.idle();
+    check(!dut.rx_irq, "level interrupt cleared after drain");
+    b.dma(1336);
+    b.queue(65);
+    for (int i = 0; i < 60; ++i)
+        b.edge(dut.tx_clk);
+    check(dut.tx_en, "reset while DMA and CPU own slots");
+    b.reset();
+    b.dma(568);
+    b.transmit(568);
+#endif
     context.coveragep()->write(argv[1]);
 }

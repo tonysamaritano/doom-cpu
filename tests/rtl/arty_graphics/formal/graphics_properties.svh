@@ -53,16 +53,25 @@ wire f_push = f_wr_valid && space;
 // including CONTROL. Only STATUS is readable. LCD register 2 is PRESENT.
 wire f_tp_ok = ENABLE_TP1 != 0 && req_mask == 15 && req_addr[1 : 0] == 0 &&
                req_addr[5 : 2] != 15 && (req_write || req_addr[5 : 2] == 7);
+`ifdef CACHED_STREAM
+wire f_lcd_ok =
+         ENABLE_LCD != 0 && req_mask == 15 &&
+         (req_write ? (req_addr[3 : 2] == 0 && req_data < 4194304 && idle) ||
+                          (req_addr[3 : 2] == 1 && req_data < 16777216) ||
+                          (req_addr[3 : 2] == 2 && req_data == 0)
+                    : req_addr[3 : 2] != 1);
+`else
 wire f_lcd_ok = ENABLE_LCD != 0 && req_mask == 15 &&
                 (req_write ? (req_addr[3 : 2] == 0 && req_data < 12) ||
                                  (req_addr[3 : 2] == 1 && req_data < 16777216)
                            : req_addr[3 : 2] != 1);
+`endif
 wire f_fault = (req_control && !f_tp_ok) || (req_lcd && !f_lcd_ok);
-wire f_snapshot = req_lcd && !req_write && req_addr[3 : 2] == 2 && f_lcd_ok;
+wire f_snapshot = req_lcd && req_addr[3 : 2] == 2 && f_lcd_ok;
 wire f_local = req_lcd && !f_snapshot;
 wire f_accept = req_valid && req_ready;
 wire f_queue = f_accept && !f_fault && !f_local;
-wire f_remote_read = f_queue && !req_write;
+wire f_remote_read = f_queue && (!req_write || f_snapshot);
 wire f_local_write = f_accept && f_local && req_write && !f_fault;
 
 // Even a blocked PRESENT, a status poll or a rejected write must leave
@@ -120,9 +129,9 @@ always @(posedge gfx_clk)
 // through both synchronizer samples and any palette stall.
 reg [4 : 0] f_issued;
 reg [70 : 0] f_selected;
-wire [70 : 0] f_input = {f_snapshot, req_control, req_write,
+wire [70 : 0] f_input = {f_snapshot, req_control, req_write && !f_snapshot,
                          req_addr,   req_mask,    req_data};
-reg f_open, f_epoch, f_meta, f_sample, f_return;
+reg f_open, f_posted, f_epoch, f_meta, f_sample, f_return;
 reg [1 : 0] f_kind;
 reg [32 : 0] f_expected;
 wire f_arrived = f_open && f_sample != f_epoch && palette_ready;
@@ -142,7 +151,10 @@ always @(posedge clk)
     begin
         f_meta <= f_toggle;
         f_sample <= f_meta;
-        f_return <= f_arrived || (f_accept && !f_remote_read);
+        // A posted capture acknowledges once, on queue admission. Its
+        // later reply releases the barrier without a second response.
+        f_return <= (f_arrived && !f_posted) ||
+                    (f_accept && (!f_remote_read || req_write));
         if (f_queue && f_issued == f_tag)
             f_selected <= f_input;
         if (f_queue)
@@ -150,6 +162,7 @@ always @(posedge clk)
         if (f_remote_read)
         begin
             f_open <= 1;
+            f_posted <= req_write;
             f_kind <= {f_snapshot, req_control};
         end
         if (f_arrived)
@@ -247,9 +260,18 @@ begin
             assert (f_meta == f_toggle);
 
         assert (pending == f_open && observed == f_epoch);
+`ifndef CACHED_STREAM
+        assert (!posted);
+`endif
         assert (reply_sync == {f_sample, f_meta});
         if (f_open)
-            assert (presenting == f_kind[1] && !returning);
+        begin
+            assert (presenting == f_kind[1] && posted == f_posted);
+            if (f_posted)
+                assert (f_kind[1]);
+            else
+                assert (!returning);
+        end
         assert (req_ready ==
                 (!reset && !f_open && space && (!f_snapshot || idle)));
         assert (f_push == f_queue);

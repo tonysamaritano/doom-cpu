@@ -16,6 +16,7 @@ The [host runner](../../tools/arty/bringup.py) pairs a bitstream with a DDR exec
 | `nuttx-telnet` | `arty-a7-100t-console-net` | `nuttx-telnet` | [Direct Ethernet shell](../../firmware/nuttx/README.md#direct-ethernet-shell) and UART |
 | Power-on | `arty-a7-100t-flash-net` | `arty-flash-net-slot` | [Standalone Ethernet shell](../../firmware/nuttx/README.md#standalone-boot-and-recovery) with SW3 rescue |
 | `nuttx-recovery` | `arty-a7-100t-flash` | `nuttx-nsh` | [UART rescue](../../firmware/nuttx/README.md#standalone-boot-and-recovery) with SW3 on |
+| `nuttx-stream` | `arty-a7-100t-stream` | `nuttx-doom-stream` | [Ethernet game with LCD mirror](../../firmware/nuttx/README.md#ethernet-game), SW3 on for UART |
 | `nuttx-lcd` | `arty-a7-100t-console-lcd` | `nuttx-doom-lcd` | Shell checks, then E1M1 startup |
 | `demo1-lcd` | `arty-a7-100t-lcd` | `arty-demo1-game-lcd` | TP1 and physical display |
 | `lcd-bars` | `arty-a7-100t-lcd` | `arty-lcd-bars` | Color and orientation check |
@@ -47,12 +48,12 @@ The [decode proof](../../tests/rtl/arty_decode/decode_properties.svh) checks eve
 | `0x40000000` | `0x40000007` | 8 B | [UART](../../rtl/peripherals/uart/README.md). Low byte of DATA and STATUS. |
 | `0x40000040` | `0x4000007f` | 64 B | [TP1](texel-pipeline.md#tp1-wall-and-visplane-setup). Command submission and status. |
 | `0x40000080` | `0x4000009f` | 32 B | [Performance counters](arty-a7-e1m1.md). Reading word zero snapshots all eight read-only words. Counting continues. |
-| `0x400000a0` | `0x400000af` | 16 B | [LCD build only](arty-a7-lcd.md#register-contract). Configuration, palette, PRESENT and completed transfers. |
+| `0x400000a0` | `0x400000af` | 16 B | [LCD](arty-a7-lcd.md#register-contract) or [indexed Ethernet](#indexed-ethernet-video). Configuration, palette, PRESENT and completed transfers. |
 | `0x400000c0` | `0x400000df` | 32 B | [Console only](../../firmware/nuttx/README.md#arty-bring-up). [Cycle timer and interrupt levels](memory.md#cycle-timer-and-interrupt-levels). |
 | `0x400000f0` | `0x400000f3` | 4 B | Console only. [Input levels](memory.md#input-levels) in bits 0 through 8. Upper bits read as zero. |
-| `0x40000100` | `0x4000010f` | 16 B | `console-net` and `flash-net`. [Ethernet](#ethernet) packet queues. |
+| `0x40000100` | `0x4000010f` | 16 B | Network and streaming consoles. [Ethernet](#ethernet) packet queues. |
 
-The `console` and `console-lcd` configurations add two decoder slots and a [64-byte receive queue](../../cmake/designs/CachedTiming.cmake). Interrupt bits 0 through 3 are timer due, RX service, TX service and UART error. The [UART](../../rtl/peripherals/uart/README.md) raises service interrupts at the configured queue thresholds or on RX timeout. The status register still reports data and space availability. A timer acknowledgment leaves enabled UART interrupts active. The bare-metal game profiles keep eight slots, a one-byte receiver and the CPU interrupt input tied low.
+The `console` and `console-lcd` configurations add two decoder slots and a [64-byte receive queue](../../cmake/designs/CachedTiming.cmake). Interrupt bits 0 through 3 are timer due, RX service, TX service and UART error. The streaming build adds Ethernet RX on bit 4 and grows the UART RX queue to 256 bytes to cover the combined guest’s startup interval. The [UART](../../rtl/peripherals/uart/README.md) raises service interrupts at the configured queue thresholds or on RX timeout. The status register still reports data and space availability. A timer acknowledgment leaves enabled UART interrupts active. The bare-metal game profiles keep eight slots, a one-byte receiver and the CPU interrupt input tied low.
 
 Console software gets the timer frequency and receive depth from `IRQ_TIMER_HZ` and `IRQ_UART_RX_DEPTH` in the generated map. With continuous 8N1 traffic, a FIFO of depth D fills on byte D and overflows on byte D + 1 if nothing drains it. The [load regression](../guides/simulate.md#cached-console) reserves one character of margin. A single display owner must check LCD idle before reading PRESENT. The snapshot still delays interrupts, so include that delay in the receive budget.
 
@@ -60,7 +61,7 @@ Only ROM and DDR supply instructions. Other fetches return an illegal zero word.
 
 ## Ethernet
 
-The [board wrapper](../../rtl/boards/arty_a7_game.v) forwards the 25 MHz reference to the PHY. The [MII MAC](../../rtl/peripherals/ethernet/mii_mac.v) uses the PHY’s separate receive and transmit clocks. This console requires full duplex. Only the UART and standalone network configurations include this interface.
+The [board wrapper](../../rtl/boards/arty_a7_game.v) forwards the 25 MHz reference to the PHY. The [MII MAC](../../rtl/peripherals/ethernet/mii_mac.v) uses the PHY’s separate receive and transmit clocks. This console requires full duplex. The streaming console combines this interface with the indexed framebuffer.
 
 Four RX slots and two TX slots each hold 2 KiB. Asynchronous descriptor FIFOs transfer ownership across clocks. RX publishes a length only after validating size and FCS. A full queue at the start delimiter discards the whole frame. TX pads short packets, appends FCS and holds the slot through the last nibble.
 
@@ -72,6 +73,16 @@ Four RX slots and two TX slots each hold 2 KiB. Asynchronous descriptor FIFOs tr
 | `0xc` | Fault | Append TX word |
 
 Use full little-endian words. TX takes 14–1,514 bytes and requires exactly the rounded-up word count. Ignore unused bytes of the final RX word. Invalid accesses fault without advancing either queue.
+
+### Indexed Ethernet video
+
+The [graphics bridge](../../rtl/soc/arty_graphics.v) uses the LCD register window at `0x400000a0`. The LCD-only guest reads PRESENT synchronously. After the TP1 fence the streaming guest checks idle and posts a zero write to PRESENT. The write completes on queue admission. The bridge blocks later graphics accesses until [capture](../../rtl/soc/frame_capture.v) finishes and suppresses the second CPU response. Rendering can then resume against the live buffer.
+
+One snapshot holds the 320 × 200 indices and their palette until both outputs finish. [Ethernet](../../rtl/peripherals/ethernet/indexed_scanout.v) gets priority on each memory request. The [LCD reader](../../rtl/soc/lcd_scanout.v) uses the intervening cycles to scale the same picture to 240 × 180 and send RGB565 over SPI. The outputs finish at different times. If either is busy, the guest skips the next presentation for both. The panel initializes to black. CONFIG halfword 28 bit 0 disables mirroring for the unpaced DEMO1 benchmark and resets to zero.
+
+On attachment [firmware](../../firmware/nuttx/boards/common/scanout.h) writes two network-order header templates to CONFIG. Bits 21–16 select a halfword and bits 15–0 supply it. CONFIG writes while busy fault. Hardware reads the local snapshot, sums the UDP payload while writing it to a reserved TX slot, fills the header and commits the length last. No DDR round trip or per-packet CPU interrupt is involved. Two dedicated DMA slots and two software slots alternate at packet boundaries under contention. RX raises a level interrupt that stays masked until the worker drains the queue.
+
+[Wire format and controls](../../src/doom-stream/README.md) · [Board and simulation results](../results/arty-stream.md)
 
 ## From power-on to the first pixel
 
@@ -91,7 +102,8 @@ The [CPU](rd32imd-core.md) has two data slots. The SoC adapter can accept a repl
 | Graphics store or TP1 GO reply | The validated write entered the 16 × 71-bit [graphics FIFO](../../rtl/soc/arty_graphics.v). | SRAM update, job acceptance and pixel writes can follow later. |
 | `tp_fence()` returns successfully | An ordered STATUS read found TP1 idle with no sticky error. | The frame has yet to be captured for display. |
 | PRESENT read returns | Snapshot and palette are stable for scanout. | Transmission can overlap the next frame. PRESENT alone does not wait for TP1 jobs. |
-| LCD transfer count advances | The transmitter finished the window and released chip select. | The write-only panel cannot acknowledge visible output. |
+| LCD-only transfer count advances | The transmitter finished the window and released chip select. | The write-only panel cannot acknowledge visible output. |
+| Stream transfer count advances | The last packet containing the palette entered the TX queue. | Network delivery and LCD transfer can finish later. Check idle before presenting again. |
 
 The [DDR path](arty-a7-e1m1.md#ddr-ordering) allows one outstanding 64-byte line refill, split into four 128-bit transfers at 83⅓ MHz. The [physical interface](arty-a7-ddr3.md#reuse-the-controller) runs at 333⅓ MHz on 16 pins, about 666.7 million transfers/s per pin. A cache miss also pays for arbitration, crossing the clock boundary and returning the line.
 

@@ -59,6 +59,7 @@ class ArtyTests(unittest.TestCase):
     def test_console_selection(self):
         for name, guest, image in (
             ("nuttx-telnet", "nuttx-telnet", "arty-a7-100t-console-net"),
+            ("nuttx-stream", "nuttx-doom-stream", "arty-a7-100t-stream"),
             ("nuttx", "nuttx-nsh", "arty-a7-100t-console"),
             ("nuttx-recovery", "nuttx-nsh", "arty-a7-100t-flash"),
             ("nuttx-lcd", "nuttx-doom-lcd", "arty-a7-100t-console-lcd"),
@@ -73,7 +74,8 @@ class ArtyTests(unittest.TestCase):
                 bringup.run(args)
                 self.assertEqual(build.call_args.args[0][-3:], ["check-arty-ci", image, guest])
                 run.assert_called_once_with(args, name, "test", None)
-        self.assertTrue(bringup.parse_args(["nuttx-lcd", "--ask-panel"]).ask_panel)
+        for name in ("nuttx-lcd", "nuttx-stream"):
+            self.assertTrue(bringup.parse_args([name, "--ask-panel"]).ask_panel)
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
             bringup.parse_args(["nuttx", "--ask-panel"])
 

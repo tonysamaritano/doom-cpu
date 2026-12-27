@@ -6,7 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 
-def check(root, guest, slot):
+def shell_override(root, guest, runner):
     with TemporaryDirectory(dir=root / "arty-console-preload-rom") as directory:
         switches = Path(directory) / "switches"
         dialog = Path(directory) / "dialog"
@@ -17,7 +17,7 @@ def check(root, guest, slot):
         # Skip the second long SPI copy. SW2 is sampled inside the guest.
         shell = subprocess.run(
             [
-                root / "arty-console-lcd-sim/app/arty_game_sim",
+                runner,
                 "--console",
                 guest,
                 "--preload",
@@ -37,6 +37,9 @@ def check(root, guest, slot):
         if not shell.stdout.endswith(prompt + command + b"\nSHELL-OK\r\n"):
             raise RuntimeError(f"SW2 did not select NSH: {shell.stdout!r}")
 
+
+def check(root, guest, slot):
+    shell_override(root, guest, root / "arty-console-lcd-sim/app/arty_game_sim")
     cold = subprocess.run(
         [
             root / "arty-flash-sim/app/arty_game_sim",

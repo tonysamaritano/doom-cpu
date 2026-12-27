@@ -2,8 +2,8 @@ include("${PROJECT_SOURCE_DIR}/tests/firmware/NuttXDoom.cmake")
 
 # The game image shares NSH's kernel, startup and libraries. Only this
 # application target pulls in the renderer and the shareware data.
-function(add_nuttx_doom target PROFILE)
-    set(provider nuttx-libraries-game)
+function(add_nuttx_doom target PROFILE variant)
+    set(provider nuttx-libraries-${variant})
     foreach(
         key
         IN
@@ -59,6 +59,14 @@ function(add_nuttx_doom target PROFILE)
     endforeach()
     if("lcd" IN_LIST instances)
         list(APPEND options -DARTY_LCD=1)
+        if("ethernet" IN_LIST instances)
+            list(
+                APPEND options
+                -DARTY_STREAM=1
+                "-I${PROJECT_SOURCE_DIR}/src/doom-stream"
+                "-I${CMAKE_CURRENT_SOURCE_DIR}/../arty-game-boot"
+            )
+        endif()
     endif()
     set(platform
         console_platform.c
@@ -67,6 +75,9 @@ function(add_nuttx_doom target PROFILE)
         console_game.c
         console_input.c
     )
+    if("ethernet" IN_LIST instances)
+        list(APPEND platform console_remote.c)
+    endif()
     foreach(source IN LISTS sources platform)
         cmake_path(GET source STEM name)
         string(APPEND name ".deferred")
@@ -105,7 +116,13 @@ function(add_nuttx_doom target PROFILE)
 
     if("lcd" IN_LIST instances)
         # Retain the UART image unchanged. Only the cold boot image starts a game.
-        set(flash_guest nuttx-doom-boot)
+        if("ethernet" IN_LIST instances)
+            set(flash_guest nuttx-doom-stream-boot)
+            set(slot_target arty-stream-slot)
+        else()
+            set(flash_guest nuttx-doom-boot)
+            set(slot_target arty-flash-slot)
+        endif()
         doom_cpu_compile_source(
             autostart
             "${PROJECT_SOURCE_DIR}/firmware/nuttx/apps/autostart.c"
@@ -122,15 +139,19 @@ function(add_nuttx_doom target PROFILE)
             OPTIONS ${LINK_OPTIONS} --wrap=readline_fd_ex
         )
         arty_boot_slot(
-            arty-flash-slot
+            ${slot_target}
             ${target}
             "${output}/${flash_guest}.bin"
             ${ARTY_GAME_IMAGE_SIZE}
         )
     endif()
 
+    if(slot_target)
+        get_target_property(slot ${slot_target} ARTY_FLASH_SLOT)
+    endif()
     nuttx_game_tests("${target}")
 endfunction()
 
-add_nuttx_doom(nuttx-doom rd32imd-console)
-add_nuttx_doom(nuttx-doom-lcd rd32imd-console-lcd)
+add_nuttx_doom(nuttx-doom rd32imd-console game)
+add_nuttx_doom(nuttx-doom-lcd rd32imd-console-lcd game)
+add_nuttx_doom(nuttx-doom-stream rd32imd-console-stream stream)

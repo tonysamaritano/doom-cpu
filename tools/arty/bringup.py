@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
 CONSOLES = {
     "nuttx-telnet": "nuttx-telnet",
+    "nuttx-stream": "nuttx-doom-stream",
     "nuttx": "nuttx-nsh",
     "nuttx-recovery": "nuttx-nsh",
     "nuttx-lcd": "nuttx-doom-lcd",
@@ -41,6 +42,7 @@ IMAGES = {
     **dict.fromkeys(LCD_GUESTS, "arty-a7-100t-lcd"),
     "nuttx": "arty-a7-100t-console",
     "nuttx-telnet": "arty-a7-100t-console-net",
+    "nuttx-stream": "arty-a7-100t-stream",
     "nuttx-recovery": "arty-a7-100t-flash",
     "nuttx-lcd": "arty-a7-100t-console-lcd",
 }
@@ -326,7 +328,8 @@ def parse_args(argv=None):
         nargs="?",
         help="all runs lights and CPU. tp1 runs the 25 MHz RD32IMD and TP1 benchmark. "
         "nuttx checks NuttShell. nuttx-lcd also launches the LCD game. "
-        "nuttx-telnet starts an unauthenticated shell on 10.0.0.1 (direct cable only). "
+        "nuttx-telnet and nuttx-stream start an unauthenticated shell on 10.0.0.1 (direct cable only). "
+        "nuttx-stream drives LCD pins IO8–IO13 and needs SW3 on for UART boot. "
         "nuttx-recovery tests UART rescue on the flash reader image (hold SW3 on). "
         "ddr3, e1m1, demo1 and nuttx modes overwrite volatile DDR3L. e1m1 (TP1) and e1m1-cpu check the first "
         "320x200 index buffer against DoomGeneric on the host. demo1 (TP1) and demo1-cpu play the recording. "
@@ -385,8 +388,9 @@ def parse_args(argv=None):
             parser.error("--play cannot be combined with --timed, --frames or --ask-panel")
         if args.lcd_speed != "fast":
             parser.error("--play requires --lcd-speed fast")
-    if args.ask_panel and args.mode not in (*LCD_GUESTS, "nuttx-lcd"):
-        parser.error("--ask-panel requires lcd-bars, demo1-lcd or nuttx-lcd")
+    panel_modes = (*LCD_GUESTS, "nuttx-lcd", "nuttx-stream")
+    if args.ask_panel and args.mode not in panel_modes:
+        parser.error(f"--ask-panel requires one of {', '.join(panel_modes)}")
     if args.trials is not None and (args.mode not in ("pixels", "tp1", "ddr3") or args.trials < 1):
         parser.error("--trials requires pixels, tp1 or ddr3 mode and a positive integer")
     return args

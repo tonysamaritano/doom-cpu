@@ -22,7 +22,11 @@ struct console_game
 {
     struct console_input input;
     uint32_t hz, tics, restarts;
+#ifdef ARTY_STREAM
+    uint32_t delivered, changed;
+#else
     uint16_t delivered, changed;
+#endif
     bool menu_fire;
 };
 

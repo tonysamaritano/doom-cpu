@@ -11,6 +11,13 @@ module arty_graphics
      input wire [3 : 0] req_mask,
      output wire req_ready, rsp_valid, rsp_available,
      output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
+`ifdef CACHED_STREAM
+     output wire dma_put, dma_commit,
+     output wire [8 : 0] dma_address,
+     output wire [31 : 0] dma_data,
+     output wire [10 : 0] dma_length,
+     input wire dma_space,
+`endif
      output reg rsp_fault,
      output reg [31 : 0] rsp_data
 `ifdef VERILATOR
@@ -28,19 +35,28 @@ module arty_graphics
                                     .mask(req_mask),
                                     .fault(control_fault));
     // LCD configuration and the staging palette live in the CPU domain.
-    // Only PRESENT needs to own the ordered graphics port. It is a read,
-    // so neither framebuffer nor palette writes can pass its snapshot.
+    // PRESENT enters the queue as a read barrier. Neither framebuffer nor
+    // palette writes can pass its snapshot, even if the CPU posts it.
+    wire idle, palette_ready;
     wire [1 : 0] reg_id = req_addr[3 : 2];
+`ifdef CACHED_STREAM
+    // CONFIG writes a template word. Reject mutation during scanout.
+    wire bad_write = reg_id == 0   ? (|req_data[31 : 22] || !idle)
+                     : reg_id == 1 ? |req_data[31 : 24]
+                     : reg_id == 2 ? |req_data
+                                   : 1'b1;
+`else
     wire bad_write = reg_id == 0   ? (|req_data[31 : 4] || &req_data[3 : 2])
                      : reg_id == 1 ? |req_data[31 : 24]
                                    : 1'b1;
+`endif
     wire lcd_fault = ENABLE_LCD == 0 || !(&req_mask) ||
                      (req_write ? bad_write : reg_id == 1);
     wire reject = req_lcd ? lcd_fault
                           : req_control && (ENABLE_TP1 == 0 || control_fault);
     wire present = req_lcd && reg_id == 2 && !reject;
     wire local_access = req_lcd && !present;
-    wire idle, palette_ready;
+
     wire [31 : 0] frames;
     wire replay;
     wire [31 : 0] local_data = reg_id == 0 ? {30'b0, replay, idle} : frames;
@@ -48,7 +64,9 @@ module arty_graphics
     // A write completes when queued. A read blocks all subsequent CPU
     // requests until its own response has crossed back. The single read
     // owner keeps the reply payload stable through synchronization.
-    reg pending, returning, observed, presenting;
+    // A stream PRESENT write posts the capture. Keep ownership of the
+    // graphics port until its reply. Other CPU traffic may proceed.
+    reg pending, returning, observed, presenting, posted;
     reg completed;
     reg [32 : 0] reply;
     (* async_reg = "true" *) reg [1 : 0] reply_sync;
@@ -67,6 +85,7 @@ module arty_graphics
         begin
             pending <= 0;
             presenting <= 0;
+            posted <= 0;
             observed <= 0;
             reply_sync <= 0;
             returning <= 0;
@@ -76,11 +95,12 @@ module arty_graphics
         else
         begin
             reply_sync <= {reply_sync[0], completed};
-            returning <=
-                answer || (accepted && (req_write || reject || local_access));
+            returning <= (answer && !posted) ||
+                         (accepted && (req_write || reject || local_access));
             if (accepted)
             begin
-                pending <= !req_write && !reject && !local_access;
+                pending <= (!req_write || present) && !reject && !local_access;
+                posted <= req_write && present;
                 presenting <= present;
                 rsp_fault <= reject;
                 rsp_data <= local_access ? local_data : 0;
@@ -103,8 +123,8 @@ module arty_graphics
                  .wr_valid(req_valid && !pending && !reject && !local_access &&
                            (!present || idle)),
                  .wr_ready(space),
-                 .wr_data({present, req_control, req_write, req_addr, req_mask,
-                           req_data}),
+                 .wr_data({present, req_control, req_write && !present,
+                           req_addr, req_mask, req_data}),
                  .rd_clk(gfx_clk),
                  .rd_reset(gfx_reset),
                  .rd_valid(valid),
@@ -126,6 +146,90 @@ module arty_graphics
     generate
         if (ENABLE_LCD != 0)
         begin : with_lcd
+`ifdef CACHED_STREAM
+            wire unused_button = btn0;
+            // One frozen image feeds both readers. Ethernet needs either
+            // port only on REQUEST, always followed by a free SAMPLE cycle.
+            // SPI consumes one pixel every 34 clocks at full speed.
+            wire [13 : 0] net_address, panel_address;
+            wire [7 : 0] net_index, panel_index;
+            wire net_idle, net_read, net_color, panel_busy, panel_read;
+            wire [31 : 0] word;
+            wire [15 : 0] pixel;
+            wire launch = answer && presenting;
+            wire configure = lcd_write && reg_id == 0;
+            reg network_only;
+            always @(posedge clk)
+                if (reset)
+                    network_only <= 0;
+                else if (configure && req_data[21 : 16] == 28)
+                    network_only <= req_data[0];
+
+            // Initialize with black during boot. No live snapshot is
+            // needed until the first attached viewer requests a picture.
+            wire prime = !lcd_bl && !panel_busy;
+            assign replay = 0;
+            assign idle = net_idle && !panel_busy && lcd_bl;
+            frame_capture frame(.clk(clk),
+                                .reset(reset),
+                                .gfx_clk(gfx_clk),
+                                .gfx_reset(gfx_reset),
+                                .palette_write(lcd_write && reg_id == 1),
+                                .present(accepted && present),
+                                .data(req_data[23 : 0]),
+                                .palette_ready(palette_ready),
+                                .capture(offer && snapshot),
+                                .copying(copying),
+                                .source(source),
+                                .source_data(memory_data),
+                                .source_valid(cpu_response),
+                                .captured(captured),
+                                .read(net_read || panel_read),
+                                .word_address(net_read ? net_address
+                                                       : panel_address),
+                                .word(word),
+                                .index(net_color ? net_index : panel_index),
+                                .pixel(pixel));
+            indexed_scanout video(.clk(clk),
+                                  .reset(reset),
+                                  .launch(launch),
+                                  .configure(configure),
+                                  .data(req_data[23 : 0]),
+                                  .idle(net_idle),
+                                  .frames(frames),
+                                  .read(net_read),
+                                  .palette_read(net_color),
+                                  .word_address(net_address),
+                                  .word(word),
+                                  .index(net_index),
+                                  .pixel(pixel),
+                                  .space(dma_space),
+                                  .put(dma_put),
+                                  .commit(dma_commit),
+                                  .address(dma_address),
+                                  .payload(dma_data),
+                                  .length(dma_length));
+            lcd_scanout #(.CLOCK_HZ(CLOCK_HZ))
+                mirror(.clk(clk),
+                       .reset(reset),
+                       .launch(prime || (launch && !network_only)),
+                       .blank(!lcd_bl),
+                       .grant(!(net_read || net_color)),
+                       .mode(2'd0),
+                       .speed(2'd2),
+                       .busy(panel_busy),
+                       .read(panel_read),
+                       .word_address(panel_address),
+                       .word(word),
+                       .index(panel_index),
+                       .pixel(pixel),
+                       .lcd_clk(lcd_clk),
+                       .lcd_din(lcd_din),
+                       .lcd_cs_n(lcd_cs_n),
+                       .lcd_dc(lcd_dc),
+                       .lcd_reset_n(lcd_reset_n),
+                       .lcd_bl(lcd_bl));
+`else
             // BTN0 is asynchronous. Require 10 ms at the new level on
             // both edges, so a held button can only request one replay.
             localparam integer TICKS = CLOCK_HZ / 100;
@@ -191,6 +295,7 @@ module arty_graphics
                         .lcd_dc(lcd_dc),
                         .lcd_reset_n(lcd_reset_n),
                         .lcd_bl(lcd_bl));
+`endif
         end
         else
         begin : no_lcd

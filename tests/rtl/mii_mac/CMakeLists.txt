@@ -1,2 +1,7 @@
 include(../PeripheralTests.cmake)
-add_peripheral_regression(mii_mac_test mii_mac_test.cpp mii_mac_model mii_mac.packets)
+if("CACHED_STREAM" IN_LIST design_DEFINES)
+    add_peripheral_regression(mii_mac_test mii_mac_test.cpp mii_mac_model mii_mac.stream)
+    target_compile_definitions(mii_mac_test PRIVATE CACHED_STREAM)
+else()
+    add_peripheral_regression(mii_mac_test mii_mac_test.cpp mii_mac_model mii_mac.packets)
+endif()

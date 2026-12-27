@@ -63,6 +63,77 @@ function(nuttx_game_tests target)
         )
     endfunction()
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
+    function(demo_replay runner)
+        link_game_test(demo1 doom_run I_GetTime I_GetTimeMS)
+        add_custom_target(${target}-demo1 DEPENDS ${target} "${output}/${target}-demo1.bin")
+        foreach(length IN ITEMS short full)
+            set(name check-${target}-demo1)
+            set(suite nuttx-long 10800)
+            if(length STREQUAL "short")
+                string(APPEND name "-short")
+                set(suite nuttx-rtl 1200)
+            endif()
+            nuttx_game_check(
+                ${name}-rtl
+                ${suite}
+                COMMAND
+                    "${Python3_EXECUTABLE}"
+                    -I
+                    -B
+                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_demo1.py"
+                    "${VERSION}"
+                    "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                    "${output}/${target}-demo1.bin"
+                    "${sim_dir}/${runner}/app/arty_game_sim"
+                    "${demo1_reference}/hashes.bin"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/demo1-pins.json"
+                    "${length}"
+                WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
+                DEPENDS ${target}-demo1 ${runner} arty-console-preload-rom arty-demo1-reference
+            )
+        endforeach()
+    endfunction()
+    if("ethernet" IN_LIST instances)
+        if(BUILD_TESTING)
+            demo_replay(arty-console-stream-sim)
+            nuttx_game_check(
+                check-${target}-live-rtl
+                nuttx-rtl
+                600
+                COMMAND
+                    "${Python3_EXECUTABLE}"
+                    -I
+                    -B
+                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_stream.py"
+                    "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                    "${output}/${flash_guest}.bin"
+                    "${sim_dir}/arty-console-stream-sim/app/arty_game_sim"
+                    "${sim_dir}/arty-console-preload-rom"
+                DEPENDS ${slot_target} arty-console-stream-sim arty-console-preload-rom
+            )
+            nuttx_game_check(
+                check-nuttx-flash-stream
+                nuttx-long
+                3600
+                COMMAND
+                    "${Python3_EXECUTABLE}"
+                    -I
+                    -B
+                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_stream_boot.py"
+                    "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                    "${sim_dir}"
+                    "${output}/${flash_guest}.bin"
+                    "${slot}"
+                DEPENDS
+                    ${slot_target}
+                    arty-flash-rom
+                    arty-flash-stream-sim
+                    arty-console-preload-rom
+                    arty-console-stream-sim
+            )
+        endif()
+        return()
+    endif()
     if(BUILD_TESTING)
         link_game_test(walk console_buttons_start D_Display I_WaitVBL)
         get_target_property(handoff ${provider} NUTTX_HANDOFF)
@@ -255,34 +326,7 @@ function(nuttx_game_tests target)
     if(NOT BUILD_TESTING)
         return()
     endif()
-    link_game_test(demo1 doom_run I_GetTime I_GetTimeMS)
-    add_custom_target(${target}-demo1 DEPENDS ${target} "${output}/${target}-demo1.bin")
-    foreach(length IN ITEMS short full)
-        set(name check-${target}-demo1)
-        set(suite nuttx-long 10800)
-        if(length STREQUAL "short")
-            string(APPEND name "-short")
-            set(suite nuttx-rtl 1200)
-        endif()
-        nuttx_game_check(
-            ${name}-rtl
-            ${suite}
-            COMMAND
-                "${Python3_EXECUTABLE}"
-                -I
-                -B
-                "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_demo1.py"
-                "${VERSION}"
-                "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
-                "${output}/${target}-demo1.bin"
-                "${sim_dir}/arty-console-sim/app/arty_game_sim"
-                "${demo1_reference}/hashes.bin"
-                "${CMAKE_CURRENT_SOURCE_DIR}/demo1-pins.json"
-                "${length}"
-            WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
-            DEPENDS ${target}-demo1 arty-console-sim arty-console-preload-rom arty-demo1-reference
-        )
-    endforeach()
+    demo_replay(arty-console-sim)
     link_game_test(setup doom_prepare_memory memcpy doom_run)
     nuttx_game_check(
         check-${target}-setup

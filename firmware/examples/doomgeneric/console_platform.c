@@ -3,6 +3,9 @@
 #include "console_buttons.h"
 #include "console_display.h"
 #include "console_wait.h"
+#ifdef ARTY_STREAM
+#include "console_remote.h"
+#endif
 #include "game.h"
 
 #include "d_loop.h"
@@ -89,6 +92,10 @@ int doom_run(void)
 
     /* Give a waiting shell a chance to cancel startup before the first
      * input cutoff. A slow frame can require more than one command. */
+#ifdef ARTY_STREAM
+    if (!remote_start())
+        return EXIT_FAILURE;
+#endif
     sched_yield();
     console_buttons_start(&game, IRQ_TIMER_HZ);
     playing = true;

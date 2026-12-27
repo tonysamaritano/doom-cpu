@@ -1,0 +1,30 @@
+# The client is optional. Decoder and control tests have no SDL dependency.
+find_package(SDL2 QUIET CONFIG)
+if(TARGET SDL2::SDL2)
+    add_executable(doom-stream EXCLUDE_FROM_ALL client.cpp)
+    target_compile_features(doom-stream PRIVATE cxx_std_17)
+    target_link_libraries(doom-stream PRIVATE SDL2::SDL2)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(
+        doom-stream-test
+        EXCLUDE_FROM_ALL
+        "${PROJECT_SOURCE_DIR}/tests/software/stream.cpp"
+    )
+    target_include_directories(doom-stream-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_features(doom-stream-test PRIVATE cxx_std_17)
+    add_test(NAME doom_stream.protocol COMMAND doom-stream-test)
+    set_property(TEST doom_stream.protocol PROPERTY LABELS host)
+    if(TARGET doom-stream)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_dependencies(doom-stream-test doom-stream)
+        add_test(
+            NAME doom_stream.viewer
+            COMMAND
+                "${Python3_EXECUTABLE}" -I -B
+                "${PROJECT_SOURCE_DIR}/tests/software/stream_viewer.py" "$<TARGET_FILE:doom-stream>"
+        )
+        set_property(TEST doom_stream.viewer PROPERTY LABELS host)
+    endif()
+endif()

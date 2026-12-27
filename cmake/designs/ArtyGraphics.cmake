@@ -7,9 +7,15 @@ doom_cpu_add_memory_macro(arty_snapshot BLOCK arty_snapshot)
 doom_cpu_add_rtl_block(NAME arty_palette SOURCES "../../rtl/memory/arty_palette.v")
 doom_cpu_add_memory_macro(arty_palette BLOCK arty_palette)
 doom_cpu_add_rtl_block(
+    NAME frame_capture
+    SOURCES "../../rtl/soc/frame_capture.v"
+    DEPENDS arty_snapshot arty_palette
+)
+doom_cpu_add_rtl_block(NAME lcd_scanout SOURCES "../../rtl/soc/lcd_scanout.v" DEPENDS pico_lcd)
+doom_cpu_add_rtl_block(
     NAME arty_lcd
     SOURCES "../../rtl/soc/arty_lcd.v"
-    DEPENDS arty_snapshot arty_palette pico_lcd
+    DEPENDS frame_capture lcd_scanout
 )
 doom_cpu_add_rtl_block(
     NAME arty_graphics

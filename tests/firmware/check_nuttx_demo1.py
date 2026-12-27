@@ -26,15 +26,15 @@ def fence_marker(objdump, image):
     return int(hits[0], 16) + 4
 
 
-def check_ticks(rows, trace, hz):
+def check_ticks(rows, trace, hz, held):
     # Each complete 100 Hz period during play must have one input read.
     # The last period can end early at the frame stop or task exit.
     period = hz // 100
     deadlines = [int(r["count"]) for r in rows if r["event"] == "deadline"]
     last = max(int(r["count"]) for r in rows if r["event"] == "frame")
-    samples = [int(t) for t in re.findall(r"^pins read \d+ (\d+) 0$", trace, re.M)]
+    samples = [int(t) for t in re.findall(rf"^pins read \d+ (\d+) {held}$", trace, re.M)]
     require(deadlines and len(samples) >= 2, "Missing timer or button trace")
-    require(trace.count("pins read ") == len(samples), "Expected idle buttons")
+    require(trace.count("pins read ") == len(samples), "Unexpected input levels")
     require(
         deadlines == list(range(deadlines[0], deadlines[-1] + 1, period)), "Timer deadline skipped"
     )
@@ -98,12 +98,13 @@ def check_frames(rows, metrics, marker, origin, expected, regs):
     frame_times.summarize(intervals, hz, "TP1 fence returns", cpu_boundary="TP1 fence returns")
     tp.summarize(tp.difference(samples[0], samples[-1]))
     print("Late frames", [i.frame for i in intervals if i.clocks * 35 > hz])
+    return intervals
 
 
-def capture(simulator, image, out, pcs, marker, dialog, stop, short):
+def capture(simulator, image, out, pcs, marker, dialog, stop, short, held):
     out.parent.mkdir(exist_ok=True)
     levels = out.with_suffix(".pins")
-    levels.write_text("initial 0\n")
+    levels.write_text(f"initial {held}\n")
     metrics = out.with_suffix(".profile.csv")
     command = [
         simulator,
@@ -119,6 +120,8 @@ def capture(simulator, image, out, pcs, marker, dialog, stop, short):
         f"{marker:x}",
         metrics,
     ]
+    if "IRQ_ETHERNET_RX" in registers(image):
+        command[1:1] = ["--wire", out.with_suffix(".mii")]
     log = out.with_suffix(".log")
     sha = file_digest(image)
     print(
@@ -132,12 +135,15 @@ def capture(simulator, image, out, pcs, marker, dialog, stop, short):
     return uart, rows
 
 
-def main(version, objdump, binary, simulator, hashes, pins, length):
+def run(version, objdump, binary, simulator, hashes, pins, length, held):
     image = Path(binary)
     regs = registers(image)
     hz = regs["IRQ_TIMER_HZ"]
     short = length == "short"
-    require(length in ("short", "full") and hz == 65_000_000, "Unexpected replay configuration")
+    require(
+        length in ("short", "full") and hz == 65_000_000,
+        "Unexpected replay configuration",
+    )
     reference = Path(hashes)
     require(
         file_digest(reference) == json.loads(Path(pins).read_text())["native"]["hashes.bin"],
@@ -152,7 +158,7 @@ def main(version, objdump, binary, simulator, hashes, pins, length):
     pcs = {symbols[name]: name for name in [*startup, *draw[:-1], *finish, "I_Error"]}
     pcs[marker] = "marker"
 
-    out = image.parent / "demo1" / length
+    out = image.parent / "demo1" / (length + "-idle" if held else length)
     commands = [b"doom"]
     if short:
         expected = expected[:256]
@@ -161,10 +167,14 @@ def main(version, objdump, binary, simulator, hashes, pins, length):
         commands += [b"echo $?", b"dmesg", b"echo ShellBack"]
         stop = ["--stop-on-line", "ShellBack\r"]
     dialog = script_text([(PROMPT, cmd + b"\r") for cmd in commands])
-    uart, rows = capture(simulator, image, out, pcs, marker, dialog, stop, short)
+    uart, rows = capture(simulator, image, out, pcs, marker, dialog, stop, short, held)
     metrics = out.with_suffix(".profile.csv")
     log = out.with_suffix(".log")
     check_serial(rows, regs, dialog, uart, complete_tx=short)
+    if "ETHERNET_BASE" in regs:
+        daemon = re.match(rb"telnetd \[\d+:\d+\]\r\n", uart)
+        require(daemon, "Missing Ethernet daemon")
+        uart = uart[daemon.end() :]
     require(
         uart.startswith(greeting(version.encode()) + PROMPT + b"doom" + EOL), "Missing NSH launch"
     )
@@ -186,8 +196,54 @@ def main(version, objdump, binary, simulator, hashes, pins, length):
     trace = log.read_text()
     require(trace.count("DDR preloaded, upload skipped") == 1, "Expected preloaded DDR")
     (origin,) = re.findall(r"^pins epoch (\d+)$", trace, re.M)
-    check_frames(rows, metrics, marker, int(origin), expected, regs)
-    check_ticks(rows, trace, hz)
+    intervals = check_frames(rows, metrics, marker, int(origin), expected, regs)
+    check_ticks(rows, trace, hz, held)
+    if "IRQ_ETHERNET_RX" in regs:
+        import stream_wire
+
+        # A short run stops exactly at the last fence, before PRESENT.
+        stream_wire.verify(
+            out.with_suffix(".mii"),
+            reference.with_name("palettes.bin"),
+            json.loads(Path(pins).read_text())["native"]["palettes.bin"],
+            expected[:1] if held else expected[:-1] if short else expected,
+        )
+
+    return intervals
+
+
+def compare(idle, active, hz):
+    pairs = list(zip(idle, active, strict=True))
+    require(all(a.frame == b.frame for a, b in pairs), "Mismatched frames")
+    ticks = sum(b.clocks - a.clocks for a, b in pairs)
+    retired = sum(b.retired - a.retired for a, b in pairs)
+    late = [a.frame for a, b in pairs if a.clocks * 35 <= hz < b.clocks * 35]
+    print(
+        f"Simulated video delta over {len(pairs)} intervals: {ticks:+,} clocks, "
+        f"{retired:+,} retired ({ticks / len(pairs):+.2f} clocks and "
+        f"{retired / len(pairs):+.2f} instructions per frame)"
+    )
+    print("Newly late frames", late)
+
+
+def main(version, objdump, binary, simulator, hashes, pins, length):
+    args = version, objdump, binary, simulator, hashes, pins, length
+    regs = registers(Path(binary))
+    if "IRQ_ETHERNET_RX" not in regs:
+        run(*args, 0)
+        return
+
+    # Both runs use the same link, simulated SoC and ROM. Only the
+    # debounced test switch differs after the common warm-up frame.
+    def identity():
+        return tuple(file_digest(Path(path)) for path in (binary, simulator, "boot.mem"))
+
+    original = identity()
+    idle = run(*args, 1)
+    require(identity() == original, "Replay inputs changed after idle run")
+    active = run(*args, 0)
+    require(identity() == original, "Replay inputs changed after video run")
+    compare(idle, active, regs["IRQ_TIMER_HZ"])
 
 
 if __name__ == "__main__":

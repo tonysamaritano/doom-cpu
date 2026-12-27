@@ -53,7 +53,8 @@ def arp(op, destination):
 
 
 class Peer:
-    def __init__(self, proc):
+    def __init__(self, proc, service=23):
+        self.service = service
         self.proc = proc
         self.ident = 0
         self.port = 49152
@@ -101,7 +102,10 @@ class Peer:
         )
 
     def receive(self, packet, proto):
-        data = self.exchange(packet)
+        return self.ip_payload(self.exchange(packet), proto)
+
+    @staticmethod
+    def ip_payload(data, proto):
         require(data[:3] == b"\x08\x00\x45", f"Expected IPv4: {data.hex()}")
         hdr = data[2:22]
         length = int.from_bytes(hdr[2:4], "big")
@@ -132,7 +136,9 @@ class Peer:
 
     def tcp(self, flags, body):
         msg = (
-            struct.pack("!HHIIBBHHH", self.port, 23, self.seq, self.ack, 0x50, flags, 60000, 0, 0)
+            struct.pack(
+                "!HHIIBBHHH", self.port, self.service, self.seq, self.ack, 0x50, flags, 60000, 0, 0
+            )
             + body
         )
         self.seq += len(body) + bool(flags & 3)
@@ -140,13 +146,15 @@ class Peer:
         return self.ip(6, msg[:16] + struct.pack("!H", csum) + msg[18:])
 
     def segment(self, packet, syn=False):
-        msg = self.receive(packet, 6)
+        return self.check_segment(self.receive(packet, 6), syn)
+
+    def check_segment(self, msg, syn=False):
         require(len(msg) >= 20, "Short TCP segment")
         src, dst, seq, ack, offset, flags = struct.unpack("!HHIIBB", msg[:14])
         start = (offset >> 4) * 4
         require(
             checksum(SERVER + CLIENT + struct.pack("!BBH", 0, 6, len(msg)) + msg) == 0
-            and (src, dst) == (23, self.port)
+            and (src, dst) == (self.service, self.port)
             and 20 <= start <= len(msg),
             "Invalid TCP segment",
         )

@@ -41,6 +41,8 @@ endmodule
             console-flash-lcd
             console-net
             console-flash-net
+            console-stream
+            console-flash-stream
     )
         doom_cpu_resolve_design(arty_game_soc ${config} model)
         set(cells ${model_SOURCES})
@@ -87,7 +89,7 @@ connect -nounset -set f_flash_valid reader.req_valid
 connect -nounset -set f_flash_word reader.req_word"
             )
         endif()
-        if(config MATCHES "-net$")
+        if(config MATCHES "-(net|stream)$")
             set(net 1)
             string(APPEND extra " c:mac")
             string(
@@ -99,6 +101,9 @@ connect -nounset -set f_net_write mac.req_write
 connect -nounset -set f_net_mask mac.req_mask
 connect -nounset -set f_net_data mac.req_data"
             )
+        endif()
+        if(config MATCHES "-stream$")
+            string(APPEND device_ports "\nconnect -nounset -set f_mac_irq mac.rx_irq")
         endif()
         list(APPEND inputs ${cells} ${model_HEADERS} ${devices})
         list(TRANSFORM model_INCLUDE_DIRS PREPEND "-I")
@@ -112,7 +117,7 @@ connect -nounset -set f_net_data mac.req_data"
         list(TRANSFORM model_PARAMETERS REPLACE "=" " ")
         list(JOIN model_PARAMETERS " -set " params)
         set(lcd 0)
-        if(config MATCHES "lcd$")
+        if(config MATCHES "(lcd|stream)$")
             set(lcd 1)
         endif()
         string(

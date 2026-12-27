@@ -6,7 +6,7 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 
 ## Standalone boot and recovery
 
-The FPGA configuration selects one slot. Both payloads can coexist. Changing which one boots requires changing the configuration. The network image is headless and starts **unauthenticated, plaintext Telnet on every boot**. Use only a [direct cable to a trusted host](#direct-ethernet-shell).
+The configuration selects the shell slot or the game slot. The LCD and Ethernet games share the latter, so install only the guest that matches the FPGA configuration. Both Ethernet builds start **unauthenticated, plaintext Telnet on every boot**. Use only a [direct cable to a trusted host](#direct-ethernet-shell).
 
 Build and test offline. Neither command programs the board.
 
@@ -22,7 +22,7 @@ The [layout](../../cmake/designs/ArtyGameMap.cmake) uses byte offsets from the s
 | Flash offset | Contents |
 |---|---|
 | `0x00000000` | First 4 MiB reserved for one FPGA configuration, including its ROM and [NOR reader](../../docs/architecture/spi-dma.md). For raw writes extract the [configuration bytes](../../tools/arty/bitstream.py) from the selected target’s `.bit` file. |
-| `0x00400000` | `arty-a7-100t-flash` reads `arty-flash-slot/slot.bin` with NuttX, Doom and the IWAD. |
+| `0x00400000` | The LCD configuration uses `arty-flash-slot/slot.bin`. The [Ethernet game](#ethernet-game) uses `arty-stream-slot/slot.bin`. Each contains NuttX, Doom and the IWAD. |
 | `0x00d00000` | `arty-a7-100t-flash-net` reads `arty-flash-net-slot/slot.bin` with the same `nuttx-telnet` executable used over UART. |
 
 Each [header](../../tools/arty/flash.py) holds four little-endian words, `RD01`, padded byte length, its complement and the UART loader’s word digest. The ROM checks the length against the slot and DDR limits before copying. It hashes the DDR copy before entry. Use trusted images.
@@ -31,8 +31,8 @@ Set switches **before** pressing red RESET. SW3 takes precedence.
 
 | Switches | Result |
 |---|---|
-| All off | `FLASH OK`, then the [network shell](../../docs/results/arty.md#standalone-ethernet-shell) or [LCD game](../../docs/results/arty.md#standalone-nuttx-boot) according to the installed configuration. |
-| SW2 on | LCD build only. Boot to NuttShell. Turn SW2 off before typing `doom`. |
+| All off | `FLASH OK`, then the [network shell](../../docs/results/arty.md#standalone-ethernet-shell), [LCD game](../../docs/results/arty.md#standalone-nuttx-boot) or [Ethernet game](#ethernet-game) selected by the configuration. |
+| SW2 on | Both game builds. Boot to NuttShell. Turn SW2 off before typing `doom`. |
 | SW3 on | Skip every ROM flash read and enter the 500,000 baud UART loader. |
 | Missing or bad slot | The same `RECOVERY` prompt. A jump is refused until a fresh UART load. |
 
@@ -97,7 +97,34 @@ The network image uses the [board timer](boards/common/tick.c) to charge elapsed
 
 [`rdperf`](apps/rdperf.c) samples all eight hardware counters around a 100 ms sleep. The actual interval includes wakeup latency. Counts include idle, interrupts and other tasks. RD32IMD spins in [idle](arch/rd32i/src/rd32imd/idle.c), so a high instruction count can coincide with low CPU load. The two wait counts can overlap. See the [measurements](../../docs/results/arty.md#nuttx-ethernet-shell).
 
-The [driver](boards/common/ethernet.c) polls the [MAC](../../docs/architecture/arty-a7-soc.md#ethernet) from the low-priority worker. It assumes carrier while enabled. Check physical link and duplex at the host. The PHY negotiates through board straps, with no MDIO monitor or PHY device file. The guest explicitly enables ARP, IPv4, ICMP, TCP and UDP. It uses neither DHCP nor a DNS resolver.
+In the shell image, the [driver](boards/common/ethernet.c) polls the [MAC](../../docs/architecture/arty-a7-soc.md#ethernet) from the low-priority worker. It assumes carrier while enabled. Check physical link and duplex at the host. The PHY negotiates through board straps, with no MDIO monitor or PHY device file. The guest explicitly enables ARP, IPv4, ICMP, TCP and UDP. It uses neither DHCP nor a DNS resolver.
+
+## Ethernet game
+
+Use the [direct cable](#direct-ethernet-shell) and a full-duplex 100 Mb/s link. The FPGA drives IO8–IO13. Connect the [bare Pico LCD](../../docs/architecture/arty-a7-lcd.md#connect-and-check-the-panel) with power off or leave those pins free. SDL2 is optional for RTL checks. Install its development package before configuring CMake to build the client.
+
+```sh
+cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
+cmake --build --preset default --target doom-stream check-nuttx-doom-stream-live-rtl
+cmake --build --preset default --target check-nuttx-flash-stream arty-a7-100t-stream
+```
+
+With the operator’s approval, set SW3 on and the other switches off for the volatile UART test. This bypasses any old game stored in flash. Close the serial terminal, then run the following from the repository root.
+
+```sh
+python3 tools/arty/bringup.py nuttx-stream
+build/targets/doom-stream/doom-stream doom://10.0.0.1
+```
+
+The launcher checks NSH, starts `doom` and returns after status bar initialization. Return SW3 to off after the upload so it releases the menu key. Reassert it before resetting a volatile image with a mismatched flash slot. The separate network shell stays available.
+
+The first client starts play. The LCD starts black and [mirrors the live stream](../../docs/architecture/arty-a7-soc.md#indexed-ethernet-video) while a viewer is attached. For an [HTML viewer](../../src/doom-stream/README.md#browser-viewer), use the browser bridge in place of the last command. See [controls and protocol](../../src/doom-stream/README.md).
+
+To record a visual check, pass `--ask-panel` to the launcher and start the client in a second terminal. Toggle the map with Tab and compare both displays before answering the prompt.
+
+For offline playback use `check-nuttx-doom-stream-demo1-short-rtl`, then `build/targets/doom-stream/doom-stream --replay build/targets/nuttx-doom-stream/demo1/short.mii`. Add `--headless` before `--replay` to decode without a display. The reported offline replay rate measures only the host decoder and display.
+
+For standalone boot, `arty-stream-slot` packages the autostart guest for the **game slot**. The matching bitstream uses the game loader. SW2 selects the shell and SW3 selects UART recovery. An LCD guest and an Ethernet guest have different peripherals. Keep each image with its matching guest and obtain separate approval before replacing either flash region.
 
 ## CTest
 
