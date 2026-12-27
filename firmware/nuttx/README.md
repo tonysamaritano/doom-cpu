@@ -72,8 +72,9 @@ Wait for `nsh>`, then use `exit` to log out. Leave the host address in place whi
 
 | NuttShell command | What to look for |
 |---|---|
-| `ps` | Tasks, priorities, wait events, stack sizes and sampled CPU use |
+| `ps` | Tasks, priorities, wait events, stack sizes and CPU use |
 | `top` | Live task, CPU and memory summary. Press `q` to quit. |
+| `cat /proc/cpuload` | Recent non-idle task time across the system |
 | `free` | Heap use and largest free block |
 | `rdperf` | SoC cycles, retired instructions, CPI and instruction/data cache activity |
 | `dmesg` | Kernel messages, including network errors and warnings |
@@ -82,7 +83,9 @@ Wait for `nsh>`, then use `exit` to log out. Leave the host address in place whi
 | `ifconfig` | `eth0` address, mask and protocol counters |
 | `ls /proc/net` | Interface, protocol statistics and TCP/UDP tables |
 
-[`rdperf`](apps/rdperf.c) samples all eight hardware counters around a 100 ms sleep. The actual interval includes wakeup latency. Counts include idle, interrupts and other tasks. The two wait counts can overlap. See the [measurements](../../docs/results/arty.md#nuttx-ethernet-shell).
+The network image uses the [board timer](boards/common/tick.c) to charge elapsed microseconds to the [running task](arch/rd32i/src/dispatch.c) at interrupts, switches and exit. Interrupt time belongs to the interrupted task. This avoids sampling `lpwork` just as the scheduler wakes it to poll Ethernet. NuttX decays the totals, and each row of `ps` is read separately.
+
+[`rdperf`](apps/rdperf.c) samples all eight hardware counters around a 100 ms sleep. The actual interval includes wakeup latency. Counts include idle, interrupts and other tasks. RD32IMD spins in [idle](arch/rd32i/src/rd32imd/idle.c), so a high instruction count can coincide with low CPU load. The two wait counts can overlap. See the [measurements](../../docs/results/arty.md#nuttx-ethernet-shell).
 
 The [driver](boards/common/ethernet.c) polls the [MAC](../../docs/architecture/arty-a7-soc.md#ethernet) from the low-priority worker. It assumes carrier while enabled. Check physical link and duplex at the host. The PHY negotiates through board straps, with no MDIO monitor or PHY device file. The guest explicitly enables ARP, IPv4, ICMP, TCP and UDP. It uses neither DHCP nor a DNS resolver.
 

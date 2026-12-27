@@ -249,9 +249,28 @@ def check_sample(output):
         )
 
 
+def check_load(uart):
+    # No incoming MII frames during the sleep. The worker wakes up on the
+    # same ticks a SYSCLK sampler uses, so that sampler reports ~50% here.
+    load = re.search(rb"cat /proc/cpuload\r\n +(\d+\.\d)%", uart)
+    require(load and 0 < float(load[1]) < 10, f"Unexpected idle CPU load: {uart!r}")
+
+    def percent(task):
+        row = re.search(rb"(\d+\.\d)% " + task + rb"\b", uart)
+        require(row, f"Missing CPU usage for {task!r}")
+        return float(row[1])
+
+    require(percent(b"Idle_Task") > 90, "Sleeping shell should be mostly idle")
+    require(0 < percent(b"lpwork") < 1, "Charge actual polling time, including sub-tick work")
+    require(percent(b"nsh_main") > 0, "Shell used no CPU")
+
+
 def test(root, guest, version, scratch):
     dialog = scratch / "telnet.uart"
     turns = [
+        (PROMPT, b"usleep 300000\r"),
+        (PROMPT, b"cat /proc/cpuload\r"),
+        (PROMPT, b"ps\r"),
         (PROMPT, b'time "uname -srm"\r'),
         (PROMPT, b"top -d 1\r"),
         (b"\x1b[J", b"q"),
@@ -290,6 +309,7 @@ def test(root, guest, version, scratch):
                 and b"SERIAL-OK\r\n" in uart,
                 f"Bad UART diagnostics: {uart!r}",
             )
+            check_load(uart)
             peer = Peer(proc)
             peer.ping()
             peer.diagnostics(version)

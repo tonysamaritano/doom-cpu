@@ -43,6 +43,9 @@ extern "C"
     bool up_interrupt_context(void);
     void rd32_install_trap_vector(void);
     int rd32_pending_irq(void);
+#ifdef CONFIG_SCHED_CPULOAD_EXTCLK
+    uint32_t rd32_elapsed_load_ticks(void);
+#endif
     uintreg_t *rd32_dispatch(uintreg_t *frame, uintreg_t cause,
                              uintreg_t value);
 #ifdef __cplusplus

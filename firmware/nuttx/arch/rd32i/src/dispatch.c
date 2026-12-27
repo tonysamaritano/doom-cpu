@@ -25,10 +25,25 @@ void up_switch_context(struct tcb_s *to, struct tcb_s *from)
         rd32_switch(RD32_SWITCH);
 }
 
+#ifdef CONFIG_SCHED_CPULOAD_EXTCLK
+// NuttX 13.1.1 exports the per-task routine but its private prototype
+// is guarded by SYSCLK or CRITMONITOR. The public tick routine samples
+// the ready-list head, which may already be the incoming task.
+void nxsched_process_taskload_ticks(struct tcb_s *tcb, clock_t ticks);
+
+static void account(struct tcb_s *running)
+{
+    nxsched_process_taskload_ticks(running, rd32_elapsed_load_ticks());
+}
+#endif
+
 void rd32_finish_exit(void)
 {
     // nxtask_exit can merge pending tasks. Take the final head only after
     // teardown and replace the stale running pointer before trapping.
+#ifdef CONFIG_SCHED_CPULOAD_EXTCLK
+    account(g_running_tasks[this_cpu()]);
+#endif
     nxtask_exit();
     g_running_tasks[this_cpu()] = this_task();
 }
@@ -103,6 +118,11 @@ uintreg_t *rd32_dispatch(uintreg_t *frame, uintreg_t cause, uintreg_t value)
     // Keep the faulting PC intact until both frames are known to be valid.
     if (request && !restore)
         frame[REG_PC] += sizeof(uintreg_t);
+#ifdef CONFIG_SCHED_CPULOAD_EXTCLK
+    // Charge interrupt handling to the interrupted context. Also account
+    // ticks without a switch, so a busy loop cannot freeze /proc/cpuload.
+    account(from);
+#endif
     if (from != to || restore)
     {
         nxsched_switch_context(from, to);

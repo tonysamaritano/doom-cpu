@@ -30,6 +30,21 @@ The direct cable negotiated 100 Mb/s full duplex. All 12 consecutive Mac Telnet 
 
 One `rdperf` sample at the shell counted 7,024,562 clocks and 1,247,308 retired instructions, or 5.63 CPI. Instruction requests, misses and wait clocks were 7,013,034, 95 and 6,353. Data counts were 3,196, 6 and 3,308. The sample includes the idle loop and says nothing about Doom frame time.
 
+### CPU load accounting
+
+**Simulation.** On `81d6c7a`, the Ethernet worker woke every second tick. The SYSCLK watchdog sampled the task at that same boundary. During a quiet 300 ms UART sleep the following `cat /proc/cpuload` reported 50.0%. Counting elapsed timer cycles gave 2.4% for the same test, including startup and the shell. The following `ps` reported 0.2% for `lpwork`.
+
+For an independent check, the RTL event trace watched retirements at `poll_mac` and `nxsched_switch_context`. Each worker interval ran from the switch before a poll to the switch after it. Twelve consecutive poll periods spanned 15,600,000 clocks in each run.
+
+| Guest SHA-256 prefix | Accounting | Median worker clocks | Worker share of elapsed clocks |
+|---|---|---:|---:|
+| `52ca43e3f676` | System tick samples | 2,650 | 0.204% |
+| `f5ca80a96e63` | Elapsed timer counts | 2,910 | 0.224% |
+
+Accounting added about 260 clocks per quiet poll interval. The [idle loop](../../firmware/nuttx/arch/rd32i/src/rd32imd/idle.c) still retires a call, a return and a jump per iteration. Both samples reported 5.63 CPI.
+
+**Board, 2026-12-27 UTC.** With the same volatile configuration and guest `f5ca80a96e63`, receipt `e1b0b63381fc` records the 274,972-byte upload. Two Telnet sessions read 0.6% and 0.7% total CPU load. Their `ps` readings for `lpwork` were 0.4% and 0.5%, including network activity. `rdperf` reported 7,024,167 clocks, 1,246,389 instructions and 5.64 CPI. Another 12 interactive logins passed the blank-line test. All four subsequent pings received replies. At 61 and 72 seconds of uptime, spanning a wrap of the 65 MHz timer’s low word, total load read 1.0% both times.
+
 ## Routed NuttX console images
 
 The [console builds](../../firmware/nuttx/README.md#arty-bring-up) on top of `35d4b8c` enable the interrupt lines, UART queues and input pins. Routed frequency estimates below are in MHz. The board clocks remain 65, 83⅓ and 25 MHz. The two packaged images passed DDR I/O, PLL, crossing and decoded frame checks. The [board runs](#nuttx-over-uart) tested both packages.
