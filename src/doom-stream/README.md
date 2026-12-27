@@ -14,9 +14,23 @@ python3.11 src/doom-stream/viewer.py
 
 For a recorded simulation, append `--replay build/targets/nuttx-doom-stream/demo1/short.mii` after [building the recording](../../firmware/nuttx/README.md#ethernet-game). Replay loops at 35 FPS with input disabled.
 
-The browser and SDL window share one native decoder. Only the Mac speaks WebSocket. A local binary message carries the frame number, RGB565 palette and 64,000 indices. The return message carries the last three input fields [below](#protocol-version-1). Closing the tab releases the player. Stop the bridge with Ctrl+C before running the SDL client.
+The bridge uses the SDL client's native decoder. Each WebSocket picture carries the frame number, RGB565 palette and 64,000 indices. The return message carries the last three input fields [below](#protocol-version-1). Closing the last tab releases the game connection. Stop the bridge with Ctrl+C before running the SDL client.
 
 Click the picture to capture the mouse. Escape releases it. Use M for the menu and Tab for the map with the picture focused. Gamepads use the SDL window.
+
+### Play from a phone
+
+The bridge defaults to loopback. To share the same game with one phone, start it with the Mac's Wi-Fi address and network prefix. For example, on a private /24 network run
+
+```sh
+python3.11 src/doom-stream/viewer.py --lan 192.168.1.8/24
+```
+
+Open the printed phone link on the same Wi-Fi. Keep it private. The link gives control over plain HTTP and changes when the bridge restarts. Leave the Arty on its direct cable. The Mac shares decoded pictures and game input only.
+
+Rotate to landscape for controls beside the picture. Drag the left stick to move and strafe. Push to the rim to run. Swipe the picture or drag Fire to turn, or hold either arrow. Use opens doors. Arms selects a weapon. In menus use the stick vertically and Fire to confirm.
+
+The Mac watches while the phone plays. Hide or close the phone tab to return control. The [relay](relay.py) releases held buttons on each handoff and keeps only the newest queued picture per viewer.
 
 ## Player controls
 

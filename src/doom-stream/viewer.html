@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>RD32IMD · Arty A7</title>
     <style>
       :root {
@@ -195,6 +195,7 @@
         }
       }
     </style>
+    <link rel="stylesheet" href="touch.css" />
   </head>
   <body>
     <main>
@@ -228,10 +229,51 @@
           <span>Skipped <b id="skips">0</b></span>
         </div>
       </footer>
+      <nav class="pad" aria-label="Game controls">
+        <button data-key="KeyM">Menu</button>
+        <button data-key="Tab">Map</button>
+        <button data-key="KeyP">Pause</button>
+        <button id="arms" aria-expanded="false" aria-controls="weapons">Arms</button>
+        <div id="weapons" hidden></div>
+      </nav>
+      <div class="pad" id="stick" role="group" aria-label="Move, strafe and run">
+        <div id="track">
+          <i></i><i></i><i></i><i></i>
+          <div id="knob"><span class="mark"></span></div>
+        </div>
+      </div>
+      <div class="pad" id="actions">
+        <button data-key="KeyE" class="use">Use</button>
+        <button data-key="Space" class="fire">
+          <svg
+            viewBox="0 0 24 24"
+            width="28"
+            height="28"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="8" />
+            <path d="M12 0v8m0 8v8M0 12h8m8 0h8" />
+          </svg>
+          Fire
+        </button>
+        <div class="turn">
+          <button data-key="ArrowLeft" aria-label="Turn left">
+            <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
+          </button>
+          <button data-key="ArrowRight" aria-label="Turn right">
+            <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg>
+          </button>
+        </div>
+      </div>
       <p id="instructions">320 × 200 indexed video</p>
     </main>
+    <script src="touch.js"></script>
     <script>
       const pick = (selector) => document.querySelector(selector);
+      const phone = location.pathname !== "/";
       const panel = pick("figure"),
         canvas = pick("canvas"),
         mode = pick("#mode"),
@@ -281,10 +323,15 @@
         pick("#skips").textContent = skipped;
       }
       pick("#full").onclick = () => {
-        if (panel.requestFullscreen) panel.requestFullscreen();
+        const target = phone ? pick("main") : panel;
+        if (document.fullscreenElement) document.exitFullscreen();
+        else target.requestFullscreen?.();
       };
+      if (!document.fullscreenEnabled) pick("#full").hidden = true;
       function connect() {
-        ws = new WebSocket("ws://" + location.host + "/video");
+        if ((phone && document.hidden) || (ws && ws.readyState !== WebSocket.CLOSED)) return;
+        ws = new WebSocket("ws://" + location.host + location.pathname + "video");
+        toggles = yaw = 0;
         ws.binaryType = "arraybuffer";
         ws.onmessage = ({ data }) => {
           if (typeof data !== "string") {
@@ -292,27 +339,32 @@
             return;
           }
           live = data === "live";
+          const watching = data === "watch";
           previous = undefined;
           skipped = frames = 0;
-          held = toggles = yaw = 0;
-          down.clear();
-          mode.textContent = live ? "Live · Ethernet" : "Simulation";
-          mode.style.setProperty("--lamp", live ? "#79dfbd" : "var(--gold)");
-          pick("#instructions").textContent = live
-            ? "Click for mouse · WASD move · Space fire · E use · M menu · Esc release"
-            : "DEMO1 · Recorded RTL replay · Controls off";
-          if (live) send();
+          document.body.classList.toggle("playing", live);
+          if (watching) document.exitPointerLock?.();
+          mode.textContent = watching ? "Phone playing" : live ? "Live · Ethernet" : "Simulation";
+          mode.style.setProperty("--lamp", live || watching ? "#79dfbd" : "var(--gold)");
+          pick("#instructions").textContent = watching
+            ? "Watching live · Close the phone view to play here"
+            : !live
+              ? "DEMO1 · Recorded RTL replay · Controls off"
+              : phone
+                ? "Drag to move · Push farther to run · Swipe the picture to turn"
+                : "Click for mouse · WASD move · Space fire · E use · M menu · Esc release";
+          release();
         };
         ws.onclose = ({ code }) => {
           live = false;
+          release();
+          document.body.classList.remove("playing");
           document.exitPointerLock?.();
           mode.textContent = "Connecting";
           pick("#fps").textContent = "—";
-          if (code === 1013 || previous === undefined) {
-            notice.textContent =
-              code === 1013 ? "Close the other viewer to play here." : "Waiting for video…";
-            notice.hidden = false;
-          }
+          notice.textContent =
+            code === 1013 ? "Close the other player to connect here." : "Reconnecting…";
+          notice.hidden = false;
           setTimeout(connect, code === 1013 ? 2000 : 700);
         };
       }
@@ -365,7 +417,10 @@
       function change(code, pressed) {
         if (pressed) down.add(code);
         else down.delete(code);
-        let next = 0;
+        update();
+      }
+      function update() {
+        let next = pad?.held() ?? 0;
         for (const name of down) next |= 1 << keys[name];
         if (next === held) return;
         toggles ^= next & ~held;
@@ -374,10 +429,23 @@
       }
       function release() {
         down.clear();
+        pad?.clear();
         held = 0;
         send();
       }
+      const pad = phone ? touchPad(keys, () => live, update, turn) : null;
       window.addEventListener("blur", release);
+      if (phone) {
+        const leave = () => {
+          release();
+          ws?.close();
+        };
+        window.addEventListener("pagehide", leave);
+        window.addEventListener("pageshow", connect);
+        document.addEventListener("visibilitychange", () =>
+          document.hidden ? leave() : connect(),
+        );
+      }
       document.addEventListener("pointerlockchange", () => {
         if (!document.pointerLockElement) release();
       });
@@ -396,7 +464,7 @@
         });
       canvas.oncontextmenu = (e) => e.preventDefault();
       canvas.onmousedown = (e) => {
-        if (!live) return;
+        if (!live || phone) return;
         canvas.focus();
         if (!document.pointerLockElement && canvas.requestPointerLock) {
           canvas.requestPointerLock();
@@ -407,12 +475,15 @@
       window.onmouseup = (e) => change("Mouse" + e.button, false);
       canvas.onmousemove = (e) => {
         if (!live || !document.pointerLockElement) return;
-        yaw = (yaw + e.movementX * 4) >>> 0;
+        turn(e.movementX);
+      };
+      function turn(dx) {
+        yaw = (yaw + Math.round(dx * 4)) >>> 0;
         if (performance.now() - lastMotion >= 28) {
           lastMotion = performance.now();
           send();
         }
-      };
+      }
       setInterval(send, 80);
       connect();
     </script>

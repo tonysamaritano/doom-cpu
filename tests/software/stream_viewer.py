@@ -6,8 +6,53 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/doom-stream"))
+from relay import CONTROL, Relay
+
+
+def handoff():
+    class Pipe:
+        def is_closing(self):
+            return False
+
+        def write(self, data):
+            sent.append(CONTROL.unpack(data))
+
+    sent = []
+    game = Relay(Pipe())
+    desktop = game.join("desktop")
+    game.control(desktop, CONTROL.pack(1, 1, 8))
+    phone = game.join("phone")
+    game.control(desktop, CONTROL.pack(2, 3, 12))
+    game.control(phone, CONTROL.pack(0, 0, 0))
+    game.control(phone, CONTROL.pack(4, 4, 0xFFFFFFFD))
+    game.leave("phone")
+    game.control(desktop, CONTROL.pack(0, 3, 12))
+    game.control(desktop, CONTROL.pack(1, 2, 14))
+    game.leave("desktop")
+    if sent != [
+        (1, 1, 8),
+        (0, 1, 8),  # Release fire on takeover.
+        (0, 1, 8),  # Phone starts at zero with no turn or tap.
+        (4, 5, 5),
+        (0, 5, 5),
+        (0, 5, 5),  # Ignore desktop input from the spectator period.
+        (1, 4, 7),
+        (0, 4, 7),
+    ]:
+        raise RuntimeError(f"Controller handoff changed input history: {sent}")
+
+    for n in range(4):
+        phone.offer(n)
+        desktop.offer(n)
+        if desktop.frames.get_nowait() != n:
+            raise RuntimeError("Stalled phone blocked desktop video")
+    if phone.frames.get_nowait() != 3 or not phone.frames.empty():
+        raise RuntimeError("Stalled phone queued old frames")
+
 
 def main(client):
+    handoff()
     pixels = bytes(range(256)) * 250
     palette = struct.pack("!256H", *(i * 256 + 255 - i for i in range(256)))
     stripes = [pixels[i : i + 1280] for i in range(0, 64000, 1280)] + [palette]
