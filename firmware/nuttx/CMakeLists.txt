@@ -145,7 +145,26 @@ set_target_properties(
         NUTTX_NSH_MARKER "${nsh_marker}"
 )
 
-# The network shell is an independent UART guest. The game never runs telnetd.
+# Both loaders consume the same flat image as the UART uploader.
+function(arty_boot_slot name target guest limit)
+    set(dir "${PROJECT_BINARY_DIR}/targets/${name}")
+    set(slot "${dir}/slot.bin")
+    set(tools "${PROJECT_SOURCE_DIR}/tools/arty")
+    add_custom_command(
+        OUTPUT "${slot}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}"
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${tools}/flash.py" "${guest}" "${slot}"
+            "${ARTY_FLASH_MAGIC}" "${limit}"
+        DEPENDS "${tools}/flash.py" "${tools}/pixels.py" "${guest}"
+        VERBATIM
+    )
+    add_custom_target(${name} DEPENDS "${slot}")
+    add_dependencies(${name} ${target})
+    set_property(TARGET ${name} PROPERTY ARTY_FLASH_SLOT "${slot}")
+endfunction()
+
+# The network shell is an independent guest. The game never runs telnetd.
 block()
     set(target nuttx-telnet)
     set(output "${PROJECT_BINARY_DIR}/targets/${target}")
@@ -163,5 +182,6 @@ block()
     add_custom_target(${target} DEPENDS "${output}/${target}.bin")
     add_dependencies(${target} ${provider})
     set_property(TARGET ${target} PROPERTY DOOM_CPU_FIRMWARE_ROM "${output}/${target}.bin")
+    arty_boot_slot(arty-flash-net-slot ${target} "${output}/${target}.bin" ${ARTY_NET_FLASH_LIMIT})
 endblock()
 include("${PROJECT_SOURCE_DIR}/tests/firmware/NuttX.cmake")

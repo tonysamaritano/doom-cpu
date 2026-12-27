@@ -50,15 +50,36 @@ set(ARTY_FLASH_OFFSET 4194304)
 set(ARTY_FLASH_MAGIC 0x31304452)
 set(ARTY_FLASH_BYTES 16777216)
 doom_cpu_add_mmio_instance(flash flash_reader 0x30000000 ${ARTY_FLASH_BYTES})
-set_property(
-    GLOBAL
-    PROPERTY
-        DOOM_CPU_MMIO.flash.SYMBOLS
-            "FLASH_OFFSET=${ARTY_FLASH_OFFSET}"
-            "FLASH_MAGIC=${ARTY_FLASH_MAGIC}"
-            "FLASH_RECOVERY=128"
-)
+# Keep the entire game slot, including its header, below the network slot.
+set(ARTY_NET_FLASH_OFFSET 13631488)
+math(EXPR ARTY_NET_FLASH_LIMIT "${ARTY_FLASH_BYTES} - ${ARTY_NET_FLASH_OFFSET} - 16")
+math(EXPR game_end "${ARTY_FLASH_OFFSET} + 16 + ${ARTY_GAME_IMAGE_SIZE}")
+if(game_end GREATER ARTY_NET_FLASH_OFFSET OR ARTY_NET_FLASH_LIMIT LESS 4)
+    message(FATAL_ERROR "Arty boot slots overlap or exceed flash")
+endif()
+doom_cpu_add_soc_alias(net_flash flash flash)
+function(_arty_boot_slot view offset limit)
+    set_property(
+        GLOBAL
+        PROPERTY
+            DOOM_CPU_MMIO.${view}.SYMBOLS
+                "FLASH_OFFSET=${offset}"
+                "FLASH_LIMIT=${limit}"
+                "FLASH_MAGIC=${ARTY_FLASH_MAGIC}"
+                "FLASH_RECOVERY=128"
+    )
+endfunction()
+_arty_boot_slot(flash ${ARTY_FLASH_OFFSET} ${ARTY_GAME_IMAGE_SIZE})
+_arty_boot_slot(net_flash ${ARTY_NET_FLASH_OFFSET} ${ARTY_NET_FLASH_LIMIT})
 doom_cpu_cached_windows(arty_flash ${base_windows} irq_timer inputs flash)
+doom_cpu_cached_windows(
+    arty_flash_net
+    ${base_windows}
+    irq_timer
+    inputs
+    flash
+    ethernet
+)
 block()
     set(header "")
     # Keep the interrupt-driven driver interface local to the console view.
@@ -96,7 +117,7 @@ block()
     list(LENGTH sources count)
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_LINE_COUNT=${count}")
     string(APPEND header "localparam integer IRQ_SOURCE_COUNT = ${count} - 1;\n")
-    foreach(map IN ITEMS arty_console arty_flash arty_net)
+    foreach(map IN ITEMS arty_console arty_flash arty_net arty_flash_net)
         set_property(GLOBAL APPEND_STRING PROPERTY DOOM_CPU_MAP.${map}.HEADER "${header}")
     endforeach()
 endblock()

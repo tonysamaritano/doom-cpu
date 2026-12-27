@@ -1,34 +1,44 @@
 # RD32I console port
 
-This is a flat NuttX image with built-in applications. The same boot ROM loads it into DDR over UART in simulation and on the [Arty](#arty-bring-up). [Start with the shell](#nuttshell) or [play E1M1](#game-task). The [standalone image](#standalone-boot-and-recovery) can also start the game from flash. The [network shell](#direct-ethernet-shell) is a separate diagnostic image. Separate program loading remains open. Check the [compiler's branch range](../../docs/guides/extend.md#change-the-compiler) before enabling larger libraries.
+This is a flat NuttX image with built-in applications. The same boot ROM loads it into DDR over UART in simulation and on the [Arty](#arty-bring-up). [Start with the shell](#nuttshell) or [play E1M1](#game-task). Choose a [standalone image](#standalone-boot-and-recovery) to boot the game or the [network shell](#direct-ethernet-shell) from flash. Separate program loading remains open. Check the [compiler's branch range](../../docs/guides/extend.md#change-the-compiler) before enabling larger libraries.
 
 Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs the kernel and component tests on the interpreter and cached RTL.
 
 ## Standalone boot and recovery
 
-Build and test offline with `cmake --build --preset default --target check-nuttx-flash-boot`. This runs [Verilator](../../tests/firmware/check_nuttx_flash.py) from reset through the first LCD frame, plus a preloaded shell test. Build `arty-a7-100t-flash` separately for the FPGA. Neither target writes hardware.
+The FPGA configuration selects one slot. Both payloads can coexist. Changing which one boots requires changing the configuration. The network image is headless and starts **unauthenticated, plaintext Telnet on every boot**. Use only a [direct cable to a trusted host](#direct-ethernet-shell).
 
-The [tested layout](../../docs/results/arty.md#standalone-nuttx-boot) has two independent regions. Paths are relative to `build/targets/`.
+Build and test offline. Neither command programs the board.
+
+```sh
+# Network shell, including flash recovery and a simulated Ethernet peer
+cmake --build --preset default --target arty-a7-100t-flash-net check-nuttx-flash-net
+# LCD game, including the shell override and first frame
+cmake --build --preset default --target arty-a7-100t-flash check-nuttx-flash-boot
+```
+
+The [layout](../../cmake/designs/ArtyGameMap.cmake) uses byte offsets from the start of the 16 MiB NOR. Paths are relative to `build/targets/`.
 
 | Flash offset | Contents |
 |---|---|
-| `0x00000000` | Reserve the first 4 MiB for the [configuration bytes](../../tools/arty/bitstream.py) from `arty-a7-100t-flash/arty-a7-100t-flash.bit`. Strip the file header for raw writes. This image includes the boot ROM and [read-only NOR interface](../../docs/architecture/spi-dma.md). |
-| `0x00400000` | `arty-flash-slot/slot.bin` contains a [header](../../tools/arty/flash.py) and a flat NuttX image including Doom and the IWAD. |
+| `0x00000000` | First 4 MiB reserved for one FPGA configuration, including its ROM and [NOR reader](../../docs/architecture/spi-dma.md). For raw writes extract the [configuration bytes](../../tools/arty/bitstream.py) from the selected target’s `.bit` file. |
+| `0x00400000` | `arty-a7-100t-flash` reads `arty-flash-slot/slot.bin` with NuttX, Doom and the IWAD. |
+| `0x00d00000` | `arty-a7-100t-flash-net` reads `arty-flash-net-slot/slot.bin` with the same `nuttx-telnet` executable used over UART. |
 
-The four little-endian header words are `RD01`, padded byte length, its complement and the UART loader's word digest. The ROM checks the header, copies at most 8 MiB to DDR, then checks the entire copy before entry. This detects corruption and assumes trusted images.
+Each [header](../../tools/arty/flash.py) holds four little-endian words, `RD01`, padded byte length, its complement and the UART loader’s word digest. The ROM checks the length against the slot and DDR limits before copying. It hashes the DDR copy before entry. Use trusted images.
 
 Set switches **before** pressing red RESET. SW3 takes precedence.
 
 | Switches | Result |
 |---|---|
-| All off | `FLASH OK`, then NSH runs `doom` once. Quitting the game returns to the shell. |
-| SW2 on | Boot the same image to NuttShell. Turn SW2 off before typing `doom`. |
+| All off | `FLASH OK`, then the [network shell](../../docs/results/arty.md#standalone-ethernet-shell) or [LCD game](../../docs/results/arty.md#standalone-nuttx-boot) according to the installed configuration. |
+| SW2 on | LCD build only. Boot to NuttShell. Turn SW2 off before typing `doom`. |
 | SW3 on | Skip every ROM flash read and enter the 500,000 baud UART loader. |
 | Missing or bad slot | The same `RECOVERY` prompt. A jump is refused until a fresh UART load. |
 
 With operator approval, run `python3 tools/arty/bringup.py nuttx-recovery --uart-only` to load and test NuttShell in DDR. Keep SW3 on when opening UART B because JP2 can reset the board. Clear SW3 and press RESET for normal startup. This recovery works even if the kernel hangs.
 
-If the FPGA cannot configure, SW3 cannot help. Power down, remove [JP1](https://digilent.com/reference/_media/programmable-logic/arty-a7/arty-a7-e2-sch.pdf#page=6) for [JTAG mode](https://docs.amd.com/api/khub/documents/FOs3lXmlcWxBhTIFxVKyGA/content#page=17), reconnect USB and use the known-good `nuttx` command below. It bypasses the entire flash design. To test the flash-capable FPGA over JTAG with SW3 on, use `nuttx-recovery` without `--uart-only`. Both reload only volatile memory.
+If the FPGA cannot configure, SW3 cannot help. Power down, remove [JP1](https://digilent.com/reference/_media/programmable-logic/arty-a7/arty-a7-e2-sch.pdf#page=6) for [JTAG mode](https://docs.amd.com/api/khub/documents/FOs3lXmlcWxBhTIFxVKyGA/content#page=17), reconnect USB and use the known-good `nuttx` command below. It bypasses the entire flash design. To test the LCD flash configuration over JTAG with SW3 on, use `nuttx-recovery` without `--uart-only`. Both reload only volatile memory.
 
 Before changing persistent storage, preserve two matching complete dumps and a known-good JTAG image outside the build tree. Test the slot first with a volatile configuration and verify the untouched bytes. Replace the configuration separately only after recovery works. JP1 installed selects SPI boot at power-on. Change the jumper with power off.
 
@@ -53,11 +63,11 @@ The [pin assignment](../../cmake/platforms/arty-a7/arty-a7-100t-console.xdc) use
 
 ## Direct Ethernet shell
 
-Use a **direct cable to one trusted host**. The [Telnet daemon](https://nuttx.apache.org/docs/latest/applications/netutils/telnetd/index.html) opens a plaintext shell without authentication. Keep this image off shared networks. Only `nuttx-telnet` starts it. It replaces the running game in volatile memory. Power cycling restores the installed flash image.
+Use a **direct cable to one trusted host**. The [Telnet daemon](https://nuttx.apache.org/docs/latest/applications/netutils/telnetd/index.html) opens a plaintext shell without authentication. Keep this image off shared networks. Only `nuttx-telnet` starts it. Choose [standalone boot](#standalone-boot-and-recovery) for persistent access or upload over UART for a single run.
 
 Build offline with `cmake --build --preset default --target arty-a7-100t-console-net check-nuttx-telnet`. The [pin-level test](../../tests/firmware/check_nuttx_telnet.py) runs the guest in Verilator, checks UART diagnostics, resolves ARP, verifies ICMP echo and runs shell commands over TCP. It needs no network privileges.
 
-1. Close serial terminals. With operator approval, run `python3 tools/arty/bringup.py nuttx-telnet`. The loader verifies DDR and the UART shell. Leave UART B closed after upload if JP2 resets the board.
+1. For standalone use, start with SW3 off and skip the upload. For a volatile run, close serial terminals and, with operator approval, run `python3 tools/arty/bringup.py nuttx-telnet`. The loader verifies DDR and the UART shell. Leave UART B closed after upload if JP2 resets the board.
 2. Use `10.0.0.2/30` on the host adapter with no gateway. The [guest](boards/arty-a7-100t/configs/boot/telnet.config) uses `10.0.0.1/30`. The subnet address is `10.0.0.0`.
 3. Verify the route goes to that adapter before connecting. For example, on macOS replace `en8` with the direct adapter and remove only the alias you added.
 
@@ -95,10 +105,10 @@ The [guest workflow](../../.github/workflows/rtl.yml) caches the verified archiv
 
 ```sh
 cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
-cmake --build --preset default --target check-nuttx-ci check-nuttx-telnet
+cmake --build --preset default --target check-nuttx-ci check-nuttx-telnet check-nuttx-flash-net
 ```
 
-This runs the interpreter and port checks (`-L '^nuttx$'`) and the pin-level Ethernet test. To include all cached RTL (`nuttx-rtl`) and long replays (`nuttx-long`), build `nuttx-test-inputs` and run `ctest --test-dir build -L nuttx --output-on-failure`. CTest prepares the shared game transcript before its readers and serializes writers of the same dialog. The option also adds these tests to `check-project`. Allow about 90 minutes for the long replays alone on the development Mac. Set it back to `OFF` to keep OS downloads out of the default suites.
+This runs the interpreter and port checks (`-L '^nuttx$'`) and the pin-level Ethernet tests for both boot paths. To include all cached RTL (`nuttx-rtl`) and long replays (`nuttx-long`), build `nuttx-test-inputs` and run `ctest --test-dir build -L nuttx --output-on-failure`. CTest prepares the shared game transcript before its readers and serializes writers of the same dialog. The option also adds these tests to `check-project`. Allow about 90 minutes for the long replays alone on the development Mac. Set it back to `OFF` to keep OS downloads out of the default suites.
 
 The [port build](CMakeLists.txt) stages NuttX and builds the release variants. Register [kernel fixtures](../../tests/firmware/NuttX.cmake) and [game checks](../../tests/firmware/NuttXDoom.cmake) with the other firmware tests. Choose the checker explicitly when a stop line alone cannot establish success.
 

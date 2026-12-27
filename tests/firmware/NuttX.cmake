@@ -49,8 +49,18 @@ set(telnet_check
 set(telnet_inputs nuttx-telnet arty-console-net-sim arty-console-preload-rom)
 add_custom_target(check-nuttx-telnet COMMAND ${telnet_check} DEPENDS ${telnet_inputs} VERBATIM)
 nuttx_register(nuttx-telnet-rtl nuttx-rtl 900 COMMAND ${telnet_check})
+get_target_property(net_slot arty-flash-net-slot ARTY_FLASH_SLOT)
+set(net_boot_check ${telnet_check} "${net_slot}")
+set(net_boot_inputs arty-flash-net-slot arty-flash-net-sim arty-flash-net-rom)
+add_custom_target(
+    check-nuttx-flash-net
+    COMMAND ${net_boot_check}
+    DEPENDS ${net_boot_inputs}
+    VERBATIM
+)
+nuttx_register(nuttx-flash-net-rtl nuttx-rtl 900 COMMAND ${net_boot_check})
 if(TARGET nuttx-test-inputs)
-    add_dependencies(nuttx-test-inputs ${telnet_inputs})
+    add_dependencies(nuttx-test-inputs ${telnet_inputs} ${net_boot_inputs})
     add_dependencies(nuttx-interpreter-inputs nuttx-configure nuttx-libraries-game rd32-interpreter)
     add_dependencies(nuttx-test-inputs arty-console-sim arty-game-rom)
 endif()

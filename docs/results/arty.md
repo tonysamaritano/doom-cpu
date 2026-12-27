@@ -45,6 +45,26 @@ Accounting added about 260 clocks per quiet poll interval. The [idle loop](../..
 
 **Board, 2026-12-27 UTC.** With the same volatile configuration and guest `f5ca80a96e63`, receipt `e1b0b63381fc` records the 274,972-byte upload. Two Telnet sessions read 0.6% and 0.7% total CPU load. Their `ps` readings for `lpwork` were 0.4% and 0.5%, including network activity. `rdperf` reported 7,024,167 clocks, 1,246,389 instructions and 5.64 CPI. Another 12 interactive logins passed the blank-line test. All four subsequent pings received replies. At 61 and 72 seconds of uptime, spanning a wrap of the 65 MHz timer’s low word, total load read 1.0% both times.
 
+### Standalone Ethernet shell
+
+The [standalone network build](../../firmware/nuttx/README.md#standalone-boot-and-recovery) adds the read-only NOR port to the MII console. Netlist `3bd53784ce98` uses boot ROM `473056e99c78`. The table shows routed estimates in MHz under the same constraints as the UART network build.
+
+| Seed | CPU | DDR | Graphics | MII RX | MII TX | Result |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 60.92 | 94.48 | 40.92 | 172.50 | 105.14 | CPU miss |
+| 2 | 65.91 | 89.37 | 38.07 | 153.54 | 99.74 | Packaged |
+| 3 | 58.25 | 89.65 | 38.57 | 181.88 | 98.76 | CPU miss |
+
+Seed 2 passed the clock crossing checks. The decoder verified 9,012 source frames and 436 zero-filled frames.
+
+**Simulation.** The [pin test](../../tests/firmware/check_nuttx_telnet.py) booted guest `f5ca80a96e63` from slot `06bcb1de46e6` in 68,747 NOR word reads. ARP, ICMP echo, shell diagnostics and four TCP sessions passed. SW3 skipped all reads. An oversized length and a bad payload digest each selected UART recovery.
+
+**Board, 2026-12-27 UTC.** With FPGA configuration `e314848fb40b` in SRAM and the network slot empty, the ROM refused a stale DDR jump. UART recovery loaded NuttShell and passed `uname` and the sleep test. After the slot write, the same volatile configuration reached `FLASH OK` in 0.339 s from the start of UART observation. It started the daemon and shell without host input (receipt `cad57a047558`). Four ICMP replies and two diagnostic sessions passed.
+
+**Standalone.** Both 16 MiB backups matched the previous Doom installation. The full readback after each write preserved the LCD game slot. Reconfiguring via JPROGRAM with no host bitstream reached `FLASH OK` in 12.276 s, then started Telnet and NuttShell without UART input (receipt `d6609de12c25`). Two earlier five-second listeners timed out before the banner. On the first reboot all four pings returned, one later than the one-second wait, and both Telnet sessions passed.
+
+After the captured reboot, all four pings returned within 34 ms. Two diagnostic sessions, 12 interactive connections alternating implicit and explicit port 23, and two CPU load checks passed. Total CPU load read 0.8% and 0.7%, with `lpwork` at 0.6% and 0.5%. These readings include the Telnet session.
+
 ## Routed NuttX console images
 
 The [console builds](../../firmware/nuttx/README.md#arty-bring-up) on top of `35d4b8c` enable the interrupt lines, UART queues and input pins. Routed frequency estimates below are in MHz. The board clocks remain 65, 83⅓ and 25 MHz. The two packaged images passed DDR I/O, PLL, crossing and decoded frame checks. The [board runs](#nuttx-over-uart) tested both packages.

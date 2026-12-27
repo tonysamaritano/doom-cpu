@@ -52,6 +52,13 @@ doom_cpu_add_firmware_image(
     SOURCES examples/arty-game-boot/main.c
 )
 doom_cpu_add_firmware_image(
+    arty-flash-net-boot
+    PROFILE rd32imd-flash-net-boot
+    STARTUP CRT0
+    OPTIMIZATION Oz
+    SOURCES examples/arty-game-boot/main.c
+)
+doom_cpu_add_firmware_image(
     arty-game-smoke
     PROFILE rd32imd-e1m1
     STARTUP CRT0

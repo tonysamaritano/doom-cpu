@@ -14,6 +14,7 @@ The [host runner](../../tools/arty/bringup.py) pairs a bitstream with a DDR exec
 |---|---|---|---|
 | `nuttx` | `arty-a7-100t-console` | `nuttx-nsh` | NuttShell, CPU identity and timer wakeup |
 | `nuttx-telnet` | `arty-a7-100t-console-net` | `nuttx-telnet` | [Direct Ethernet shell](../../firmware/nuttx/README.md#direct-ethernet-shell) and UART |
+| Power-on | `arty-a7-100t-flash-net` | `arty-flash-net-slot` | [Standalone Ethernet shell](../../firmware/nuttx/README.md#standalone-boot-and-recovery) with SW3 rescue |
 | `nuttx-recovery` | `arty-a7-100t-flash` | `nuttx-nsh` | [UART rescue](../../firmware/nuttx/README.md#standalone-boot-and-recovery) with SW3 on |
 | `nuttx-lcd` | `arty-a7-100t-console-lcd` | `nuttx-doom-lcd` | Shell checks, then E1M1 startup |
 | `demo1-lcd` | `arty-a7-100t-lcd` | `arty-demo1-game-lcd` | TP1 and physical display |
@@ -49,7 +50,7 @@ The [decode proof](../../tests/rtl/arty_decode/decode_properties.svh) checks eve
 | `0x400000a0` | `0x400000af` | 16 B | [LCD build only](arty-a7-lcd.md#register-contract). Configuration, palette, PRESENT and completed transfers. |
 | `0x400000c0` | `0x400000df` | 32 B | [Console only](../../firmware/nuttx/README.md#arty-bring-up). [Cycle timer and interrupt levels](memory.md#cycle-timer-and-interrupt-levels). |
 | `0x400000f0` | `0x400000f3` | 4 B | Console only. [Input levels](memory.md#input-levels) in bits 0 through 8. Upper bits read as zero. |
-| `0x40000100` | `0x4000010f` | 16 B | `console-net` only. [Ethernet](#ethernet) packet queues. |
+| `0x40000100` | `0x4000010f` | 16 B | `console-net` and `flash-net`. [Ethernet](#ethernet) packet queues. |
 
 The `console` and `console-lcd` configurations add two decoder slots and a [64-byte receive queue](../../cmake/designs/CachedTiming.cmake). Interrupt bits 0 through 3 are timer due, RX service, TX service and UART error. The [UART](../../rtl/peripherals/uart/README.md) raises service interrupts at the configured queue thresholds or on RX timeout. The status register still reports data and space availability. A timer acknowledgment leaves enabled UART interrupts active. The bare-metal game profiles keep eight slots, a one-byte receiver and the CPU interrupt input tied low.
 
@@ -59,7 +60,7 @@ Only ROM and DDR supply instructions. Other fetches return an illegal zero word.
 
 ## Ethernet
 
-The [board wrapper](../../rtl/boards/arty_a7_game.v) forwards the 25 MHz reference to the PHY. The [MII MAC](../../rtl/peripherals/ethernet/mii_mac.v) uses the PHY’s separate receive and transmit clocks. This console requires full duplex. The game, LCD and flash builds omit Ethernet.
+The [board wrapper](../../rtl/boards/arty_a7_game.v) forwards the 25 MHz reference to the PHY. The [MII MAC](../../rtl/peripherals/ethernet/mii_mac.v) uses the PHY’s separate receive and transmit clocks. This console requires full duplex. Only the UART and standalone network configurations include this interface.
 
 Four RX slots and two TX slots each hold 2 KiB. Asynchronous descriptor FIFOs transfer ownership across clocks. RX publishes a length only after validating size and FCS. A full queue at the start delimiter discards the whole frame. TX pads short packets, appends FCS and holds the slot through the last nibble.
 

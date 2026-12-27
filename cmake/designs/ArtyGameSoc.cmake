@@ -12,27 +12,11 @@ set(layout arty)
 get_property(header GLOBAL PROPERTY "DOOM_CPU_MAP.${layout}.HEADER")
 if(NOT CMAKE_SCRIPT_MODE_FILE)
     file(CONFIGURE OUTPUT "${map_dir}/cached_windows.vh" CONTENT "@header@" @ONLY)
-    foreach(variant IN ITEMS console flash net)
+    foreach(variant IN ITEMS console flash net flash_net)
         get_property(header GLOBAL PROPERTY "DOOM_CPU_MAP.arty_${variant}.HEADER")
         file(CONFIGURE OUTPUT "${map_dir}/${variant}_windows.vh" CONTENT "@header@" @ONLY)
     endforeach()
 endif()
-doom_cpu_add_rtl_block(
-    NAME arty_console_map
-    HEADERS "${map_dir}/console_windows.vh"
-    DEPENDS irq_timer input_levels
-)
-set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.LAYOUT arty_console)
-set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.DEFINES CACHED_CONSOLE)
-set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.DEPENDS arty_console_map)
-doom_cpu_add_rtl_block(
-    NAME arty_flash_map
-    HEADERS "${map_dir}/flash_windows.vh"
-    DEPENDS irq_timer input_levels flash_reader
-)
-set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.flash.LAYOUT arty_flash)
-set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.flash.DEFINES CACHED_CONSOLE CACHED_FLASH)
-set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.flash.DEPENDS arty_flash_map)
 include("${CMAKE_CURRENT_LIST_DIR}/AsyncFifo.cmake")
 doom_cpu_add_rtl_block(
     NAME mii_mac
@@ -47,14 +31,28 @@ doom_cpu_add_design(
     SIM_TESTS "../../tests/rtl/mii_mac"
 )
 doom_cpu_add_design_config(DESIGN mii_mac NAME default)
-doom_cpu_add_rtl_block(
-    NAME arty_net_map
-    HEADERS "${map_dir}/net_windows.vh"
-    DEPENDS irq_timer input_levels mii_mac
-)
-set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.net.LAYOUT arty_net)
-set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.net.DEFINES CACHED_CONSOLE CACHED_ETHERNET)
-set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.net.DEPENDS arty_net_map)
+function(_arty_console_map variant)
+    set(key "DOOM_CPU_MAP.arty.VARIANT.${variant}")
+    set(defines CACHED_CONSOLE)
+    if(flash_reader IN_LIST ARGN)
+        list(APPEND defines CACHED_FLASH)
+    endif()
+    if(mii_mac IN_LIST ARGN)
+        list(APPEND defines CACHED_ETHERNET)
+    endif()
+    doom_cpu_add_rtl_block(
+        NAME arty_${variant}_map
+        HEADERS "${map_dir}/${variant}_windows.vh"
+        DEPENDS irq_timer input_levels ${ARGN}
+    )
+    set_property(GLOBAL PROPERTY "${key}.LAYOUT" arty_${variant})
+    set_property(GLOBAL PROPERTY "${key}.DEFINES" ${defines})
+    set_property(GLOBAL PROPERTY "${key}.DEPENDS" arty_${variant}_map)
+endfunction()
+_arty_console_map(console)
+_arty_console_map(flash flash_reader)
+_arty_console_map(net mii_mac)
+_arty_console_map(flash_net flash_reader mii_mac)
 doom_cpu_add_rtl_block(NAME arty_boot_rom SOURCES "../../rtl/memory/arty_boot_rom.v")
 doom_cpu_add_memory_macro(arty_boot_rom BLOCK arty_boot_rom)
 doom_cpu_add_rtl_block(
@@ -123,6 +121,9 @@ function(_doom_cpu_console_hardware config depth)
     set(loader rd32imd-arty-boot)
     if(config STREQUAL "console-net")
         set(variant net)
+    elseif(config STREQUAL "console-flash-net")
+        set(variant flash_net)
+        set(loader rd32imd-flash-net-boot)
     elseif(config STREQUAL "console-flash-lcd")
         set(variant flash)
         set(loader rd32imd-flash-boot)
@@ -149,6 +150,7 @@ _doom_cpu_console_hardware(console ${CACHED_CONSOLE_RX_DEPTH})
 _doom_cpu_console_hardware(console-net ${CACHED_CONSOLE_RX_DEPTH})
 _doom_cpu_console_hardware(console-lcd ${CACHED_CONSOLE_RX_DEPTH} ENABLE_LCD=1)
 _doom_cpu_console_hardware(console-flash-lcd ${CACHED_CONSOLE_RX_DEPTH} ENABLE_LCD=1)
+_doom_cpu_console_hardware(console-flash-net ${CACHED_CONSOLE_RX_DEPTH})
 doom_cpu_add_soc_view(
     rd32imd-flash-boot
     HARDWARE arty-console-flash-lcd
@@ -157,6 +159,15 @@ doom_cpu_add_soc_view(
     STACK_REGION arty_sram
     MEMORIES rom0 arty_sram game
     PERIPHERALS uart0 inputs flash
+)
+doom_cpu_add_soc_view(
+    rd32imd-flash-net-boot
+    HARDWARE arty-console-flash-net
+    BSP rd32i-base
+    ROM_REGION rom0
+    STACK_REGION arty_sram
+    MEMORIES rom0 arty_sram game
+    PERIPHERALS uart0 inputs net_flash
 )
 # Negative control only. Run the same LCD guest with half the receive capacity.
 math(EXPR shallow_depth "${CACHED_CONSOLE_RX_DEPTH} / 2")

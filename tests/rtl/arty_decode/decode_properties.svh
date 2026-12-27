@@ -25,7 +25,7 @@ wire [13 : 0] f_scratch_word;
 
 // Check the published byte ranges independently of the generated masks.
 // No alignment, mask, direction or request-valid assumptions.
-function [10 : 0] f_windows;
+function [11 : 0] f_windows;
     input [31 : 0] a;
     begin
         f_windows[0] = a < 32'h00004000;
@@ -38,15 +38,18 @@ function [10 : 0] f_windows;
         f_windows[7] = f_lcd && a >= 32'h400000a0 && a < 32'h400000b0;
         f_windows[8] = f_console && a >= 32'h400000c0 && a < 32'h400000e0;
         f_windows[9] = f_console && a >= 32'h400000f0 && a < 32'h400000f4;
-        f_windows[10] = (f_flash && a >= 32'h30000000 && a < 32'h31000000) ||
-                        (f_net && a >= 32'h40000100 && a < 32'h40000110);
+        f_windows[10] =
+            (f_flash && a >= 32'h30000000 && a < 32'h31000000) ||
+            (!f_flash && f_net && a >= 32'h40000100 && a < 32'h40000110);
+        f_windows[11] =
+            f_flash && f_net && a >= 32'h40000100 && a < 32'h40000110;
     end
 endfunction
 
-wire [10 : 0] f_live = f_windows(data_address);
-wire [10 : 0] f_held = f_windows(address);
-wire [10 : 0] f_pc = f_windows(pc);
-wire [10 : 0] f_retire = f_windows(retire_pc);
+wire [11 : 0] f_live = f_windows(data_address);
+wire [11 : 0] f_held = f_windows(address);
+wire [11 : 0] f_pc = f_windows(pc);
+wire [11 : 0] f_retire = f_windows(retire_pc);
 wire [2 : 0] f_word_index = address[4 : 2];
 wire f_timer_ok =
          mask == 15 && (f_word_index == 5 ||
@@ -94,12 +97,13 @@ wire f_display = f_held[2] || f_held[5] || f_held[7];
 wire f_bad_fetch = fetching && !f_pc[0] && !f_pc[3];
 always @*
 begin
-    assert (WINDOW_COUNT == ((f_flash || f_net) ? 11 : f_console ? 10 : 8));
+    assert (WINDOW_COUNT == ((f_console ? 10 : 8) + f_flash + f_net));
     assert (f_irq == irq);
     if (!f_console)
         assert (!f_irq && !timer_response && !inputs_response);
-    assert (ethernet == (f_net && f_held[10]));
-    assert (f_net_valid == (offered && f_net && f_held[10]));
+    assert (!(f_flash_valid && f_net_valid));
+    assert (ethernet == (f_net && f_held[f_flash ? 11 : 10]));
+    assert (f_net_valid == (offered && f_net && f_held[f_flash ? 11 : 10]));
 `ifdef CACHED_ETHERNET
     if (f_net_valid)
     begin
@@ -242,12 +246,12 @@ begin
             if ($past(inputs_response && !d_response && !local_response &&
                       !uart_response && !timer_response))
                 assert (load == $past(inputs_data));
-            if ($past(eth_response && !d_response && !local_response &&
-                      !uart_response && !timer_response && !inputs_response))
-                assert (load == $past(eth_data));
-            if ($past(flash_response && !d_response && !local_response &&
-                      !uart_response && !timer_response && !inputs_response))
-                assert (load == $past(flash_data));
+            // Everted endpoints can reply together. Check the full
+            // priority mux, including that collision, without assumptions.
+            if ($past((eth_response || flash_response) && !d_response &&
+                      !local_response && !uart_response && !timer_response &&
+                      !inputs_response))
+                assert (load == $past(eth_response ? eth_data : flash_data));
         end
         if ($past(fetch_ready && fetch))
             assert (fetching && pc == $past(fetch_address));

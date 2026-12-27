@@ -177,6 +177,14 @@ doom_cpu_add_simulation(
     APP sim/arty_game
     ROM arty-flash-rom
 )
+doom_cpu_add_fpga_rom(arty-flash-net-rom arty-flash-net-boot rd32imd-flash-net-boot)
+doom_cpu_add_simulation(
+    arty-flash-net-sim
+    DESIGN arty_game_soc
+    CONFIG console-flash-net
+    APP sim/arty_game
+    ROM arty-flash-net-rom
+)
 doom_cpu_add_simulation(arty-cache-sim DESIGN arty_cache CONFIG default)
 doom_cpu_add_simulation(arty-graphics-sim DESIGN arty_graphics CONFIG default)
 doom_cpu_add_simulation(arty-graphics-lcd-sim DESIGN arty_graphics CONFIG lcd)
@@ -235,6 +243,7 @@ arty_cached_synthesis(console console arty-game-rom)
 arty_cached_synthesis(console-net console-net arty-game-rom)
 arty_cached_synthesis(console-lcd console-lcd arty-game-rom)
 arty_cached_synthesis(flash flash arty-flash-rom)
+arty_cached_synthesis(flash-net flash-net arty-flash-net-rom)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
 doom_cpu_add_simulation(arty-a7-tp1-sim DESIGN arty_a7 CONFIG rd32imd-arty-tp1 ROM arty-a7-tp1-rom)
 doom_cpu_add_xc7_synthesis(
@@ -304,23 +313,15 @@ block()
     arty_cached_bitstream(game 4)
     arty_cached_bitstream(lcd 4 ${lcd_xdc} cmake/platforms/arty-a7/arty-a7-100t-replay.xdc)
     arty_cached_bitstream(console 4 ${console_xdc})
+    set(net_xdc cmake/platforms/arty-a7/arty-a7-100t-net.xdc)
+    set(flash_xdc cmake/platforms/arty-a7/arty-a7-100t-flash.xdc)
     block()
         list(APPEND game_clocks mii_rx=25 mii_tx=25)
-        arty_cached_bitstream(
-            console-net
-            2
-            ${console_xdc}
-            cmake/platforms/arty-a7/arty-a7-100t-net.xdc
-        )
+        arty_cached_bitstream(console-net 2 ${console_xdc} ${net_xdc})
+        arty_cached_bitstream(flash-net 2 ${console_xdc} ${net_xdc} ${flash_xdc})
     endblock()
     arty_cached_bitstream(console-lcd 3 ${console_xdc} ${lcd_xdc})
-    arty_cached_bitstream(
-        flash
-        2
-        ${console_xdc}
-        ${lcd_xdc}
-        cmake/platforms/arty-a7/arty-a7-100t-flash.xdc
-    )
+    arty_cached_bitstream(flash 2 ${console_xdc} ${lcd_xdc} ${flash_xdc})
     doom_cpu_add_xc7_bitstream(
         arty-a7-100t-ddr3
         arty-a7-ddr3-synth

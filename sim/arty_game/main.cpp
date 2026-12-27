@@ -1199,6 +1199,15 @@ try
         std::puts(MODEL_CONFIG);
         return 0;
     }
+#ifdef CACHED_FLASH
+    if (argc < 4 || std::string_view(argv[1]) != "--flash")
+        throw std::runtime_error(
+            "Expected --flash SLOT [--panel] --console ...");
+    const char *slot = argv[2];
+    bool wait_panel = std::string_view(argv[3]) == "--panel";
+    argv += 2 + wait_panel;
+    argc -= 2 + wait_panel;
+#endif
 #ifdef CACHED_ETHERNET
     const bool peer = argc >= 3 && std::string_view(argv[1]) == "--mii";
     if (peer)
@@ -1210,13 +1219,6 @@ try
     }
 #endif
 #ifdef CACHED_FLASH
-    if (argc < 4 || std::string_view(argv[1]) != "--flash")
-        throw std::runtime_error(
-            "Expected --flash SLOT [--panel] --console ...");
-    const char *slot = argv[2];
-    bool wait_panel = std::string_view(argv[3]) == "--panel";
-    argv += 2 + wait_panel;
-    argc -= 2 + wait_panel;
     if (argc < 6 || std::string_view(argv[1]) != "--console")
         throw std::runtime_error("Expected a console stop condition");
 #endif

@@ -60,6 +60,7 @@ Run each with `cmake --build --preset default --target <name>`. None needs a boa
 | `check-rd32-interpreter`, `check-firmware`, `check-rtl-firmware` | Focused interpreter or firmware runs | LLVM for firmware |
 | `check-nuttx` | Verify the [NuttX port](firmware/nuttx/README.md), staged sources and configuration | Opt-in download on first use |
 | `check-nuttx-telnet` | Exercise the [Ethernet shell](firmware/nuttx/README.md#direct-ethernet-shell) and hardware counters over simulated MII | No board or host network setup |
+| `check-nuttx-flash-net` | Boot the [network slot](firmware/nuttx/README.md#standalone-boot-and-recovery) over simulated SPI, verify fallback and reconnect over Ethernet | No board or host network setup |
 | `check-nuttx-ci` | Run the [NuttX interpreter suite](firmware/nuttx/README.md#ctest) including Doom | Configure with `-DDOOM_CPU_NUTTX_TESTS=ON` |
 | `check-nuttx-doom-walk-rtl` | Play and restart E1M1 through [simulated controls](firmware/nuttx/README.md#game-task) | NuttX and game inputs |
 | `check-nuttx-doom-demo1-rtl` | Measure [headless DEMO1 throughput](firmware/nuttx/README.md#measure-demo1-in-simulation) on NuttX | NuttX and game inputs |

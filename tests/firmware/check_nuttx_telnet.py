@@ -290,9 +290,23 @@ def test(root, guest, version, scratch):
         "--cycles",
         "240000000",
     ]
-    with subprocess.Popen(
-        cmd, cwd=root / "arty-console-preload-rom", stdin=subprocess.PIPE, stdout=subprocess.PIPE
-    ) as proc:
+
+    def check_uart(uart):
+        require(
+            uart.startswith(b"telnetd [")
+            and b" sec\r\n" in uart
+            and b"%Cpu(s)" in uart
+            and b"Idle_Task" in uart
+            and b"SERIAL-OK\r\n" in uart,
+            f"Bad UART diagnostics: {uart!r}",
+        )
+        check_load(uart)
+
+    exercise(cmd, root / "arty-console-preload-rom", version, check_uart)
+
+
+def exercise(cmd, rom, version, check_uart):
+    with subprocess.Popen(cmd, cwd=rom, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             uart = bytearray()
             while True:
@@ -301,15 +315,7 @@ def test(root, guest, version, scratch):
                 if line == b"MII ready\n":
                     break
                 uart.extend(line)
-            require(
-                uart.startswith(b"telnetd [")
-                and b" sec\r\n" in uart
-                and b"%Cpu(s)" in uart
-                and b"Idle_Task" in uart
-                and b"SERIAL-OK\r\n" in uart,
-                f"Bad UART diagnostics: {uart!r}",
-            )
-            check_load(uart)
+            check_uart(uart)
             peer = Peer(proc)
             peer.ping()
             peer.diagnostics(version)
@@ -321,6 +327,72 @@ def test(root, guest, version, scratch):
                 proc.terminate()
 
 
+def flash_boot(root, guest, version, scratch, slot):
+    sim = root / "arty-flash-net-sim/app/arty_game_sim"
+    rom = root / "arty-flash-net-rom"
+    image = slot.read_bytes()
+    require(image[16:] == guest.read_bytes(), "Slot differs from the tested UART guest")
+    pins = scratch / "sw3"
+    pins.write_text("initial 128\n")
+
+    def recovery(path, words, *options):
+        run = subprocess.run(
+            [
+                sim,
+                "--flash",
+                path,
+                "--console",
+                *options,
+                "--stop-on-line",
+                "RECOVERY",
+                "--cycles",
+                "1000000",
+            ],
+            cwd=rom,
+            check=True,
+            capture_output=True,
+        )
+        require(run.stdout == b"RECOVERY\n", f"Bad recovery: {run.stdout!r}")
+        require(
+            f"Flash words {words}, LCD frames 0, executing 0".encode() in run.stderr.splitlines(),
+            f"Unexpected flash access: {run.stderr!r}",
+        )
+
+    recovery(slot, 0, "--pins", pins)
+    # A length legal in DDR that would wrap the 24-bit NOR address.
+    bad = scratch / "bad.bin"
+    bad.write_bytes(image[:4] + struct.pack("<II", 0x300000, 0xFFCFFFFF))
+    recovery(bad, 2)
+    # Force a digest mismatch after the copy, using a short payload.
+    bad.write_bytes(image[:4] + struct.pack("<IIII", 4, 0xFFFFFFFB, 0, 1))
+    recovery(bad, 5)
+
+    def startup(uart):
+        require(
+            uart.startswith(b"FLASH OK\ntelnetd [")
+            and uart.endswith(b"NuttX-" + version + b"\r\n"),
+            f"Failed flash boot: {uart!r}",
+        )
+
+    banner = "NuttShell (NSH) NuttX-" + version.decode() + "\r"
+    cmd = [
+        sim,
+        "--flash",
+        slot,
+        "--mii",
+        "--console",
+        "--stop-on-line",
+        banner,
+        "--cycles",
+        "240000000",
+    ]
+    exercise(cmd, rom, version, startup)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
-        test(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3].encode(), Path(directory))
+        args = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3].encode(), Path(directory)
+        if len(sys.argv) == 4:
+            test(*args)
+        else:
+            flash_boot(*args, Path(sys.argv[4]))

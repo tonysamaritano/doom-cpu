@@ -45,7 +45,11 @@ module arty_game_soc
     wire [31 : 0] retire_pc;
 `endif
 `ifdef CACHED_ETHERNET
+`ifdef CACHED_FLASH
+`include "flash_net_windows.vh"
+`else
 `include "net_windows.vh"
+`endif
 `elsif CACHED_FLASH
 `include "flash_windows.vh"
 `elsif CACHED_CONSOLE

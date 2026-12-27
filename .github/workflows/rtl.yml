@@ -125,4 +125,4 @@ jobs:
       - name: Check the NuttX port, interpreter guests and Ethernet RTL
         run: |
           cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON -DDOOM_CPU_NUTTX_TESTS=ON
-          cmake --build --preset default --target check-nuttx-ci check-nuttx-telnet
+          cmake --build --preset default --target check-nuttx-ci check-nuttx-telnet check-nuttx-flash-net

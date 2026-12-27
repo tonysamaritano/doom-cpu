@@ -37,12 +37,13 @@ static int boot_flash(void)
         return 0;
     const volatile uint32_t *slot =
         (const volatile uint32_t *)(uintptr_t)(FLASH_BASE + FLASH_OFFSET);
-    _Static_assert(FLASH_OFFSET + 16 + GAME_SIZE <= FLASH_SIZE,
+    _Static_assert(FLASH_LIMIT <= GAME_SIZE &&
+                       FLASH_OFFSET + 16 + FLASH_LIMIT <= FLASH_SIZE,
                    "the boot slot must fit in flash");
     if (slot[0] != FLASH_MAGIC)
         return 0;
     uint32_t size = slot[1];
-    if (!size || (size & 3) || size > GAME_SIZE || slot[2] != ~size)
+    if (!size || (size & 3) || size > FLASH_LIMIT || slot[2] != ~size)
         return 0;
     uint32_t expected = slot[3];
     for (uint32_t i = 0; i < size / 4; ++i)

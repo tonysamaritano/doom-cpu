@@ -32,7 +32,15 @@ endmodule
     foreach(
         config
         IN
-        ITEMS game lcd console console-lcd console-shallow-lcd console-flash-lcd console-net
+        ITEMS
+            game
+            lcd
+            console
+            console-lcd
+            console-shallow-lcd
+            console-flash-lcd
+            console-net
+            console-flash-net
     )
         doom_cpu_resolve_design(arty_game_soc ${config} model)
         set(cells ${model_SOURCES})
@@ -69,7 +77,7 @@ connect -nounset -set f_inputs_levels controls.levels"
         set(flash 0)
         set(net 0)
         set(extra "")
-        if(config STREQUAL "console-flash-lcd")
+        if(config MATCHES "^console-flash-")
             set(flash 1)
             set(extra " c:reader")
             string(
@@ -78,9 +86,10 @@ connect -nounset -set f_inputs_levels controls.levels"
 connect -nounset -set f_flash_valid reader.req_valid
 connect -nounset -set f_flash_word reader.req_word"
             )
-        elseif(config STREQUAL "console-net")
+        endif()
+        if(config MATCHES "-net$")
             set(net 1)
-            set(extra " c:mac")
+            string(APPEND extra " c:mac")
             string(
                 APPEND device_ports
                 "

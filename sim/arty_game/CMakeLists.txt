@@ -7,9 +7,14 @@ if("CACHED_ETHERNET" IN_LIST design_DEFINES)
     target_compile_definitions(arty_game_sim PRIVATE CACHED_ETHERNET)
 endif()
 if("CACHED_FLASH" IN_LIST design_DEFINES)
+    if("CACHED_ETHERNET" IN_LIST design_DEFINES)
+        set(slot_offset ${ARTY_NET_FLASH_OFFSET})
+    else()
+        set(slot_offset ${ARTY_FLASH_OFFSET})
+    endif()
     target_compile_definitions(
         arty_game_sim
-        PRIVATE CACHED_FLASH FLASH_OFFSET=${ARTY_FLASH_OFFSET} FLASH_BYTES=${ARTY_FLASH_BYTES}
+        PRIVATE CACHED_FLASH FLASH_OFFSET=${slot_offset} FLASH_BYTES=${ARTY_FLASH_BYTES}
     )
 endif()
 target_include_directories(arty_game_sim PRIVATE ../common "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}")
