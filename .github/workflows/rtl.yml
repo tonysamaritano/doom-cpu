@@ -122,7 +122,7 @@ jobs:
             build/downloads/apache-nuttx-*.tar.gz
             build/downloads/kconfiglib-*.whl
           key: nuttx-${{ hashFiles('firmware/nuttx/Release.cmake', 'firmware/nuttx/Inputs.cmake') }}
-      - name: Check the NuttX port and interpreter guests
+      - name: Check the NuttX port, interpreter guests and Ethernet RTL
         run: |
           cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON -DDOOM_CPU_NUTTX_TESTS=ON
-          cmake --build --preset default --target check-nuttx-ci
+          cmake --build --preset default --target check-nuttx-ci check-nuttx-telnet

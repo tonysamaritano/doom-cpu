@@ -58,6 +58,7 @@ class ArtyTests(unittest.TestCase):
 
     def test_console_selection(self):
         for name, guest, image in (
+            ("nuttx-telnet", "nuttx-telnet", "arty-a7-100t-console-net"),
             ("nuttx", "nuttx-nsh", "arty-a7-100t-console"),
             ("nuttx-recovery", "nuttx-nsh", "arty-a7-100t-flash"),
             ("nuttx-lcd", "nuttx-doom-lcd", "arty-a7-100t-console-lcd"),
@@ -370,7 +371,12 @@ class ArtyTests(unittest.TestCase):
         slow = dict(clocks, cpu_clk=40)
         verify_ddr3.check_plls(direct, slow)
         verify_ddr3.check_plls(cpu + reference, clocks)
+        network = dict(clocks, mii_rx=25, mii_tx=25)
+        verify_ddr3.check_plls(cpu + reference, network)
         for features, targets in [
+            (reference + cpu, dict(network, mii_tx=20)),
+            (reference + cpu, dict(clocks, mii_tx=25)),
+            (reference + cpu, dict(network, gfx_clk=20)),
             (direct + cpu, slow),
             (direct + cpu, clocks),
             (reference, clocks),

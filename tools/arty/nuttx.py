@@ -1,5 +1,6 @@
 """Boot the flat NuttX image over the verified Arty DDR loader."""
 
+import re
 import time
 
 import game
@@ -52,6 +53,10 @@ def prepare(guest, version, out, mode, ask_panel):
             run.metadata.update(guest.identity)
             with game.launch(port, guest) as (load_seconds, _):
                 port.timeout = 5
+                if mode == "nuttx-telnet":
+                    daemon = port.read_until(EOL, size=64)
+                    if not re.fullmatch(rb"telnetd \[\d+:\d+\]\r\n", daemon):
+                        raise RuntimeError(f"Expected telnetd startup, got {daemon!r}")
                 elapsed = check_shell(port, version)
                 files = {}
                 if mode == "nuttx-lcd":

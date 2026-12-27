@@ -3,7 +3,15 @@
 wire f_boot;
 wire [11 : 0] f_word;
 wire f_lcd, f_can_fault, f_fetch, f_ddr, f_sram, f_uart, f_perf;
-wire f_console, f_irq, f_flash;
+wire f_console, f_irq, f_flash, f_net;
+`ifdef CACHED_ETHERNET
+wire f_net_valid, f_net_write;
+wire [1 : 0] f_net_word;
+wire [3 : 0] f_net_mask;
+wire [31 : 0] f_net_data;
+`else
+wire f_net_valid = 0;
+`endif
 `ifdef CACHED_FLASH
 wire f_flash_valid;
 wire [21 : 0] f_flash_word;
@@ -30,7 +38,8 @@ function [10 : 0] f_windows;
         f_windows[7] = f_lcd && a >= 32'h400000a0 && a < 32'h400000b0;
         f_windows[8] = f_console && a >= 32'h400000c0 && a < 32'h400000e0;
         f_windows[9] = f_console && a >= 32'h400000f0 && a < 32'h400000f4;
-        f_windows[10] = f_flash && a >= 32'h30000000 && a < 32'h31000000;
+        f_windows[10] = (f_flash && a >= 32'h30000000 && a < 32'h31000000) ||
+                        (f_net && a >= 32'h40000100 && a < 32'h40000110);
     end
 endfunction
 
@@ -79,17 +88,30 @@ always @*
             assert (f_timer_data == data);
     end
 `endif
-wire f_invalid = !(|f_held) || ((f_held[6] || f_held[10]) && write);
+wire f_invalid =
+         !(|f_held) || ((f_held[6] || (f_flash && f_held[10])) && write);
 wire f_display = f_held[2] || f_held[5] || f_held[7];
 wire f_bad_fetch = fetching && !f_pc[0] && !f_pc[3];
 always @*
 begin
-    assert (WINDOW_COUNT == (f_flash ? 11 : f_console ? 10 : 8));
+    assert (WINDOW_COUNT == ((f_flash || f_net) ? 11 : f_console ? 10 : 8));
     assert (f_irq == irq);
     if (!f_console)
         assert (!f_irq && !timer_response && !inputs_response);
-    assert (flash == (f_held[10] && !write));
-    assert (f_flash_valid == (offered && f_held[10] && !write));
+    assert (ethernet == (f_net && f_held[10]));
+    assert (f_net_valid == (offered && f_net && f_held[10]));
+`ifdef CACHED_ETHERNET
+    if (f_net_valid)
+    begin
+        assert (accepted == eth_ready);
+        assert ({f_net_word, f_net_mask, f_net_write, f_net_data} ==
+                {address[3 : 2], mask, write, data});
+    end
+`endif
+    if (eth_response)
+        assert (answered && other_response && ready);
+    assert (flash == (f_flash && f_held[10] && !write));
+    assert (f_flash_valid == (offered && f_flash && f_held[10] && !write));
     if (f_flash_valid)
     begin
         assert (accepted == flash_ready);
@@ -135,8 +157,9 @@ begin
     assert (f_ddr == (offered ? f_held[3] : early && f_live[3]));
     assert (literal == (offered && f_held[0]));
     if (offered && f_invalid)
-        assert (accepted && !(f_uart || f_ddr || f_video || f_perf ||
-                              f_flash_valid || f_sram || literal));
+        assert (accepted &&
+                !(f_uart || f_ddr || f_video || f_perf || f_flash_valid ||
+                  f_net_valid || f_sram || literal));
     if (immediate)
         assert (answered);
 
@@ -155,7 +178,8 @@ begin
     begin
         assert (!f_fetch && !i_accepted);
         if (!offered)
-            assert (!f_uart && !f_video && !f_perf && !f_flash_valid);
+            assert (!f_uart && !f_video && !f_perf && !f_flash_valid &&
+                    !f_net_valid);
         assert (fetch_ready == (!reset && !literal && filling == 0));
     end
 end
@@ -210,13 +234,17 @@ begin
         begin
             assert (fault == $past(f_invalid || (gfx_response && gfx_fault) ||
                                    (timer_response && timer_fault) ||
-                                   (inputs_response && inputs_fault)));
+                                   (inputs_response && inputs_fault) ||
+                                   (eth_response && eth_fault)));
             if ($past(timer_response && !d_response && !local_response &&
                       !uart_response))
                 assert (load == $past(timer_data));
             if ($past(inputs_response && !d_response && !local_response &&
                       !uart_response && !timer_response))
                 assert (load == $past(inputs_data));
+            if ($past(eth_response && !d_response && !local_response &&
+                      !uart_response && !timer_response && !inputs_response))
+                assert (load == $past(eth_data));
             if ($past(flash_response && !d_response && !local_response &&
                       !uart_response && !timer_response && !inputs_response))
                 assert (load == $past(flash_data));

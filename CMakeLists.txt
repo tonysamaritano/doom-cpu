@@ -194,7 +194,8 @@ doom_cpu_add_simulation(
     APP sim/arty_game
     ROM arty-game-rom
 )
-foreach(config IN ITEMS console console-lcd console-shallow-lcd)
+doom_cpu_add_simulation(mii-mac-sim DESIGN mii_mac CONFIG default)
+foreach(config IN ITEMS console console-lcd console-shallow-lcd console-net)
     doom_cpu_add_simulation(
         arty-${config}-sim
         DESIGN arty_game_soc
@@ -231,6 +232,7 @@ endfunction()
 arty_cached_synthesis(game default arty-game-rom)
 arty_cached_synthesis(lcd lcd arty-game-rom)
 arty_cached_synthesis(console console arty-game-rom)
+arty_cached_synthesis(console-net console-net arty-game-rom)
 arty_cached_synthesis(console-lcd console-lcd arty-game-rom)
 arty_cached_synthesis(flash flash arty-flash-rom)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
@@ -302,6 +304,15 @@ block()
     arty_cached_bitstream(game 4)
     arty_cached_bitstream(lcd 4 ${lcd_xdc} cmake/platforms/arty-a7/arty-a7-100t-replay.xdc)
     arty_cached_bitstream(console 4 ${console_xdc})
+    block()
+        list(APPEND game_clocks mii_rx=25 mii_tx=25)
+        arty_cached_bitstream(
+            console-net
+            2
+            ${console_xdc}
+            cmake/platforms/arty-a7/arty-a7-100t-net.xdc
+        )
+    endblock()
     arty_cached_bitstream(console-lcd 3 ${console_xdc} ${lcd_xdc})
     arty_cached_bitstream(
         flash

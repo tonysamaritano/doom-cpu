@@ -65,13 +65,28 @@ def release_header(os_dir, output, cc, version):
 
 
 def configure(
-    work, result, fragments, cmake, cc, tools, llvm, march, version, board, base, size, *host_flags
+    work,
+    result,
+    fragments,
+    cmake,
+    cc,
+    tools,
+    llvm,
+    march,
+    version,
+    board,
+    generated,
+    base,
+    size,
+    *host_flags,
 ):
     env = guest_environment(tools)
     src = Path((work / "source.txt").read_text())
     compiler = subprocess.check_output([Path(llvm) / "clang", "--version"], text=True)
     regions = (work / "generated/memory.ld").read_text()
-    output = build_directory(src, [board, fragments, llvm, compiler, march, base, size, regions])
+    output = build_directory(
+        src, [board, fragments, llvm, compiler, march, base, size, regions, generated]
+    )
     # NuttX calls the RAM where code executes primary RAM. The writable
     # data and stack windows are separate linker regions on this SoC.
     config = output / "boards" / board
@@ -95,7 +110,7 @@ def configure(
             f"-DBOARD_CONFIG={config}",
             f"-DRD32_LLVM={llvm}",
             f"-DRD32_MARCH={march}",
-            f"-DRD32_GENERATED={work / 'generated'}",
+            f"-DRD32_GENERATED={generated}",
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
             "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",

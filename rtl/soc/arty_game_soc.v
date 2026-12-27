@@ -14,6 +14,12 @@ module arty_game_soc
 `ifdef CACHED_CONSOLE
      input wire [INPUTS_BITS - 1 : 0] buttons,
 `endif
+`ifdef CACHED_ETHERNET
+     input wire eth_rx_clk, eth_rx_dv, eth_rxerr, eth_tx_clk,
+     input wire [3 : 0] eth_rxd,
+     output wire eth_tx_en,
+     output wire [3 : 0] eth_txd,
+`endif
 `ifdef CACHED_FLASH
      input wire flash_miso,
      output wire flash_cs_n, flash_clk, flash_mosi,
@@ -38,7 +44,9 @@ module arty_game_soc
     wire retire_valid;
     wire [31 : 0] retire_pc;
 `endif
-`ifdef CACHED_FLASH
+`ifdef CACHED_ETHERNET
+`include "net_windows.vh"
+`elsif CACHED_FLASH
 `include "flash_windows.vh"
 `elsif CACHED_CONSOLE
 `include "console_windows.vh"
@@ -202,8 +210,37 @@ module arty_game_soc
     assign flash_response = 0;
     assign flash_data = 0;
 `endif
+    wire ethernet, eth_response, eth_fault, eth_ready;
+    wire [31 : 0] eth_data;
+`ifdef CACHED_ETHERNET
+    assign ethernet = held[ETHERNET_SLOT];
+    mii_mac mac(.clk(clk),
+                .reset(reset),
+                .req_valid(offered && ethernet),
+                .req_write(write),
+                .req_word(address[3 : 2]),
+                .req_mask(mask),
+                .req_data(data),
+                .req_ready(eth_ready),
+                .rsp_valid(eth_response),
+                .rsp_fault(eth_fault),
+                .rsp_data(eth_data),
+                .rx_clk(eth_rx_clk),
+                .rx_dv(eth_rx_dv),
+                .rx_er(eth_rxerr),
+                .rxd(eth_rxd),
+                .tx_clk(eth_tx_clk),
+                .tx_en(eth_tx_en),
+                .txd(eth_txd));
+`else
+    assign ethernet = 0;
+    assign eth_response = 0;
+    assign eth_fault = 0;
+    assign eth_ready = 1;
+    assign eth_data = 0;
+`endif
     wire invalid = !(external_data || rom || scratch || display || serial ||
-                     counters || timer || inputs || flash);
+                     counters || timer || inputs || flash || ethernet);
     wire i_ready, i_response, d_response, i_miss, d_miss;
     wire [31 : 0] i_data, d_data;
     wire i_accepted = fetching && code && i_ready;
@@ -400,12 +437,13 @@ module arty_game_soc
                     : serial      ? uart_ready
                     : timer       ? timer_ready
                     : inputs      ? inputs_ready
+                    : ethernet    ? eth_ready
                     : flash       ? flash_ready
                     : display     ? gfx_ready
                                   : 1'b1;
     assign other_response = d_response || local_response || uart_response ||
                             timer_response || inputs_response ||
-                            flash_response || immediate;
+                            flash_response || eth_response || immediate;
     assign answered = other_response || gfx_response;
     always @(posedge clk)
     begin
@@ -428,12 +466,14 @@ module arty_game_soc
                 busy <= 0;
                 fault <= invalid || (gfx_response && gfx_fault) ||
                          (timer_response && timer_fault) ||
-                         (inputs_response && inputs_fault);
+                         (inputs_response && inputs_fault) ||
+                         (eth_response && eth_fault);
                 load <= d_response        ? d_data
                         : local_response  ? local_data
                         : uart_response   ? uart_data
                         : timer_response  ? timer_data
                         : inputs_response ? inputs_data
+                        : eth_response    ? eth_data
                         : flash_response  ? flash_data
                         : gfx_response    ? gfx_data
                         : counters        ? perf_data

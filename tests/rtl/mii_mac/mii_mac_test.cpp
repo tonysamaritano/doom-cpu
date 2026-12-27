@@ -1,0 +1,227 @@
+#include "../peripheral_test.h"
+#include "Vmii_mac.h"
+#include "verilated_cov.h"
+#include <cstdint>
+#include <vector>
+
+using Bytes = std::vector<uint8_t>;
+
+static Bytes payload(unsigned length)
+{
+    Bytes data(length);
+    for (unsigned i = 0; i < length; ++i)
+        data[i] = length + 37 * i;
+    return data;
+}
+
+// Reference wire image, including the little-endian Ethernet FCS.
+static Bytes nibbles(Bytes packet)
+{
+    uint32_t crc = UINT32_MAX;
+    for (auto byte : packet)
+    {
+        crc ^= byte;
+        for (unsigned i = 0; i < 8; ++i)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    for (unsigned i = 0; i < 4; ++i)
+        packet.push_back(~crc >> (8 * i));
+    Bytes wire(15, 5);
+    wire.push_back(13);
+    for (auto byte : packet)
+    {
+        wire.push_back(byte & 15);
+        wire.push_back(byte >> 4);
+    }
+    return wire;
+}
+
+struct Bench
+{
+    Vmii_mac &dut;
+    void edge(CData &clock)
+    {
+        clock = 0;
+        dut.eval();
+        clock = 1;
+        dut.eval();
+    }
+    void idle()
+    {
+        for (int i = 0; i < 4; ++i)
+        {
+            tick(dut);
+            edge(dut.rx_clk);
+            edge(dut.tx_clk);
+        }
+    }
+    void reset()
+    {
+        dut.reset = 1;
+        dut.req_valid = 1;
+        tick(dut);
+        check(!dut.req_ready && !dut.rsp_valid, "reset cancels requests");
+        dut.req_valid = dut.rx_dv = dut.rx_er = dut.reset = 0;
+        idle();
+        check(!dut.tx_en && !dut.rsp_valid, "idle after reset");
+        check(access(0) == 0 && access(2) == 1, "empty queues");
+    }
+
+    uint32_t access(unsigned word, bool write = false, uint32_t data = 0,
+                    bool fault = false, unsigned mask = 15)
+    {
+        dut.req_valid = 1;
+        dut.req_word = word;
+        dut.req_write = write;
+        dut.req_data = data;
+        dut.req_mask = mask;
+        tick(dut);
+        check(dut.req_ready && dut.rsp_valid && dut.rsp_fault == fault,
+              "MMIO response");
+        dut.req_valid = 0;
+        return dut.rsp_data;
+    }
+
+    void receive(const Bytes &frame, int error = -1, bool release = false)
+    {
+        dut.rx_dv = 1;
+        for (int i = 0; i < int(frame.size()); ++i)
+        {
+            dut.rxd = frame[i];
+            dut.rx_er = i == error;
+            edge(dut.rx_clk);
+            if (release && i == 32)
+                access(0, true);
+        }
+        dut.rx_dv = dut.rx_er = 0;
+        edge(dut.rx_clk);
+        for (int i = 0; i < 3; ++i)
+            tick(dut);
+    }
+
+    void read(unsigned len)
+    {
+        const auto data = payload(len);
+        check(access(0) == len, "RX length without FCS");
+        access(1, false, 0, true, 7);
+        uint32_t word = 0;
+        for (unsigned i = 0; i < len; ++i)
+        {
+            if (i % 4 == 0)
+                word = access(1);
+            check((word & 255) == data[i], "RX byte");
+            word >>= 8;
+        }
+        access(1, false, 0, true);
+        access(0, true);
+    }
+
+    void queue(unsigned len)
+    {
+        auto data = payload(len);
+        data.resize((len + 3) & ~3u, 0xff);
+        check(access(2) == 1, "TX space");
+        for (unsigned i = 0; i < len; i += 4)
+        {
+            uint32_t word = 0;
+            for (unsigned j = 0; j < 4; ++j)
+                word |= uint32_t(data[i + j]) << (8 * j);
+            access(3, true, word);
+        }
+        if (len == 1514)
+            access(3, true, 0, true);
+        access(2, true, len + 4, true);
+        access(2, true, len);
+    }
+
+    void transmit(unsigned len, unsigned min_gap = 0)
+    {
+        auto data = payload(len);
+        if (len < 60)
+            data.resize(60);
+        unsigned gap = 0;
+        for (auto nibble : nibbles(data))
+        {
+            edge(dut.tx_clk);
+            if (!gap)
+            {
+                while (!dut.tx_en && gap < 40)
+                {
+                    ++gap;
+                    edge(dut.tx_clk);
+                }
+                check(gap >= min_gap, "TX gap");
+            }
+            check(dut.tx_en && dut.txd == nibble,
+                  "TX preamble, data, padding or FCS");
+        }
+        edge(dut.tx_clk);
+        check(!dut.tx_en, "TX ended");
+        for (int i = 0; i < 3; ++i)
+            tick(dut);
+    }
+};
+
+int main(int argc, char **argv)
+{
+    check(argc == 2, "expected coverage path");
+    VerilatedContext context;
+    Vmii_mac dut(&context);
+    Bench b{dut};
+    b.reset();
+    b.access(0, true, 1, true);
+    b.access(1, true, 1, true);
+    b.access(1, false, 0, true);
+    b.access(3, false, 0, true);
+    b.access(3, true, 1, true, 1);
+    b.access(2, true, 13, true);
+    b.access(2, true, 1515, true);
+
+    auto frame = nibbles(payload(60));
+    b.receive(frame, 3);
+    b.receive(frame, 15);
+    b.receive(frame, 29);
+    b.receive(nibbles(payload(59)));
+    b.receive(nibbles(payload(1515)));
+    frame[0] = 0;
+    b.receive(frame);
+    frame[0] = 5;
+    frame[19] ^= 1;
+    b.receive(frame);
+    frame.pop_back();
+    b.receive(frame);
+    check(b.access(0) == 0, "RX rejects errors and malformed frames");
+
+    for (unsigned i = 60; i <= 63; ++i)
+        b.receive(nibbles(payload(i)));
+    b.receive(nibbles(payload(70)), -1, true);
+    for (unsigned i = 61; i <= 63; ++i)
+        b.read(i);
+    check(b.access(0) == 0, "full at SFD discards entire frame");
+    b.receive(nibbles(payload(1514)));
+    b.read(1514);
+    b.queue(14);
+    b.queue(1514);
+    check(!b.access(2), "both TX slots owned by PHY");
+    b.access(3, true, 0, true);
+    b.transmit(14);
+    b.queue(61);
+    b.transmit(1514, 23);
+    b.transmit(61, 23);
+    b.queue(63);
+    b.receive(nibbles(payload(63)));
+    dut.rx_dv = 1;
+    for (int i = 0; i < 70; ++i)
+    {
+        dut.rxd = frame[i];
+        b.edge(dut.rx_clk);
+        b.edge(dut.tx_clk);
+    }
+    check(dut.tx_en, "reset during TX");
+    b.reset();
+    b.queue(60);
+    b.transmit(60);
+    b.receive(nibbles(payload(60)));
+    b.read(60);
+    context.coveragep()->write(argv[1]);
+}

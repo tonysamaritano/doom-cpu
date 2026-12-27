@@ -12,7 +12,12 @@ import results
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
-CONSOLES = {"nuttx": "nuttx-nsh", "nuttx-recovery": "nuttx-nsh", "nuttx-lcd": "nuttx-doom-lcd"}
+CONSOLES = {
+    "nuttx-telnet": "nuttx-telnet",
+    "nuttx": "nuttx-nsh",
+    "nuttx-recovery": "nuttx-nsh",
+    "nuttx-lcd": "nuttx-doom-lcd",
+}
 DDR_GUESTS = {
     **CONSOLES,
     "e1m1-smoke": "arty-game-smoke",
@@ -35,6 +40,7 @@ IMAGES = {
     **dict.fromkeys(DDR_GUESTS, "arty-a7-100t-game"),
     **dict.fromkeys(LCD_GUESTS, "arty-a7-100t-lcd"),
     "nuttx": "arty-a7-100t-console",
+    "nuttx-telnet": "arty-a7-100t-console-net",
     "nuttx-recovery": "arty-a7-100t-flash",
     "nuttx-lcd": "arty-a7-100t-console-lcd",
 }
@@ -320,6 +326,7 @@ def parse_args(argv=None):
         nargs="?",
         help="all runs lights and CPU. tp1 runs the 25 MHz RD32IMD and TP1 benchmark. "
         "nuttx checks NuttShell. nuttx-lcd also launches the LCD game. "
+        "nuttx-telnet starts an unauthenticated shell on 10.0.0.1 (direct cable only). "
         "nuttx-recovery tests UART rescue on the flash reader image (hold SW3 on). "
         "ddr3, e1m1, demo1 and nuttx modes overwrite volatile DDR3L. e1m1 (TP1) and e1m1-cpu check the first "
         "320x200 index buffer against DoomGeneric on the host. demo1 (TP1) and demo1-cpu play the recording. "

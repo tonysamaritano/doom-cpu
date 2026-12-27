@@ -1,6 +1,6 @@
 # RD32I console port
 
-This is a flat NuttX image with built-in applications. The same boot ROM loads it into DDR over UART in simulation and on the [Arty](#arty-bring-up). [Start with the shell](#nuttshell) or [play E1M1](#game-task). The [standalone image](#standalone-boot-and-recovery) can also start the game from flash. Separate program loading and Ethernet remain open. Check the [compiler's branch range](../../docs/guides/extend.md#change-the-compiler) before enabling larger libraries.
+This is a flat NuttX image with built-in applications. The same boot ROM loads it into DDR over UART in simulation and on the [Arty](#arty-bring-up). [Start with the shell](#nuttshell) or [play E1M1](#game-task). The [standalone image](#standalone-boot-and-recovery) can also start the game from flash. The [network shell](#direct-ethernet-shell) is a separate diagnostic image. Separate program loading remains open. Check the [compiler's branch range](../../docs/guides/extend.md#change-the-compiler) before enabling larger libraries.
 
 Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs the kernel and component tests on the interpreter and cached RTL.
 
@@ -34,7 +34,7 @@ Before changing persistent storage, preserve two matching complete dumps and a k
 
 ## Arty bring-up
 
-Build either [board and guest pair](../../docs/architecture/arty-a7-soc.md#which-system-is-running) offline. These commands never contact the board.
+Build a [board and guest pair](../../docs/architecture/arty-a7-soc.md#which-system-is-running) offline. These commands never contact the board.
 
 ```sh
 cmake --build --preset default --target arty-a7-100t-console nuttx-nsh
@@ -51,16 +51,51 @@ For E1M1, check the [LCD wiring](../../docs/architecture/arty-a7-lcd.md#connect-
 
 The [pin assignment](../../cmake/platforms/arty-a7/arty-a7-100t-console.xdc) uses the existing [debounced control stream](boards/common/button_stream.c). Return a switch to off before repeating a press. Automap has no onboard input. BTN0 restarts playback only in the separate bare-metal DEMO1 image.
 
+## Direct Ethernet shell
+
+Use a **direct cable to one trusted host**. The [Telnet daemon](https://nuttx.apache.org/docs/latest/applications/netutils/telnetd/index.html) opens a plaintext shell without authentication. Keep this image off shared networks. Only `nuttx-telnet` starts it. It replaces the running game in volatile memory. Power cycling restores the installed flash image.
+
+Build offline with `cmake --build --preset default --target arty-a7-100t-console-net check-nuttx-telnet`. The [pin-level test](../../tests/firmware/check_nuttx_telnet.py) runs the guest in Verilator, checks UART diagnostics, resolves ARP, verifies ICMP echo and runs shell commands over TCP. It needs no network privileges.
+
+1. Close serial terminals. With operator approval, run `python3 tools/arty/bringup.py nuttx-telnet`. The loader verifies DDR and the UART shell. Leave UART B closed after upload if JP2 resets the board.
+2. Use `10.0.0.2/30` on the host adapter with no gateway. The [guest](boards/arty-a7-100t/configs/boot/telnet.config) uses `10.0.0.1/30`. The subnet address is `10.0.0.0`.
+3. Verify the route goes to that adapter before connecting. For example, on macOS replace `en8` with the direct adapter and remove only the alias you added.
+
+```sh
+sudo ifconfig en8 inet 10.0.0.2 netmask 255.255.255.252 alias
+route -n get 10.0.0.1   # check the interface before continuing
+ping -c 4 10.0.0.1
+telnet 10.0.0.1 23
+```
+
+Wait for `nsh>`, then use `exit` to log out. Leave the host address in place while using the board. Once finished, `sudo ifconfig en8 -alias 10.0.0.2` removes the temporary address. A VPN may then route the same IP elsewhere. Check the interface again after a cable or power cycle.
+
+| NuttShell command | What to look for |
+|---|---|
+| `ps` | Tasks, priorities, wait events, stack sizes and sampled CPU use |
+| `top` | Live task, CPU and memory summary. Press `q` to quit. |
+| `free` | Heap use and largest free block |
+| `rdperf` | SoC cycles, retired instructions, CPI and instruction/data cache activity |
+| `dmesg` | Kernel messages, including network errors and warnings |
+| `uptime` | Time since startup and load averages |
+| `time "uname -srm"` | Elapsed command time. Quote the entire command with its arguments. |
+| `ifconfig` | `eth0` address, mask and protocol counters |
+| `ls /proc/net` | Interface, protocol statistics and TCP/UDP tables |
+
+[`rdperf`](apps/rdperf.c) samples all eight hardware counters around a 100 ms sleep. The actual interval includes wakeup latency. Counts include idle, interrupts and other tasks. The two wait counts can overlap. See the [measurements](../../docs/results/arty.md#nuttx-ethernet-shell).
+
+The [driver](boards/common/ethernet.c) polls the [MAC](../../docs/architecture/arty-a7-soc.md#ethernet) from the low-priority worker. It assumes carrier while enabled. Check physical link and duplex at the host. The PHY negotiates through board straps, with no MDIO monitor or PHY device file. The guest explicitly enables ARP, IPv4, ICMP, TCP and UDP. It uses neither DHCP nor a DNS resolver.
+
 ## CTest
 
 The [guest workflow](../../.github/workflows/rtl.yml) caches the verified archives and wheel. Reproduce its NuttX checks locally with
 
 ```sh
 cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
-cmake --build --preset default --target check-nuttx-ci
+cmake --build --preset default --target check-nuttx-ci check-nuttx-telnet
 ```
 
-This runs the interpreter and port checks (`-L '^nuttx$'`). To include cached RTL (`nuttx-rtl`) and long replays (`nuttx-long`), build `nuttx-test-inputs` and run `ctest --test-dir build -L nuttx --output-on-failure`. CTest prepares the shared game transcript before its readers and serializes writers of the same dialog. The option also adds these tests to `check-project`. Allow about 90 minutes for the long replays alone on the development Mac. Set it back to `OFF` to keep OS downloads out of the default suites.
+This runs the interpreter and port checks (`-L '^nuttx$'`) and the pin-level Ethernet test. To include all cached RTL (`nuttx-rtl`) and long replays (`nuttx-long`), build `nuttx-test-inputs` and run `ctest --test-dir build -L nuttx --output-on-failure`. CTest prepares the shared game transcript before its readers and serializes writers of the same dialog. The option also adds these tests to `check-project`. Allow about 90 minutes for the long replays alone on the development Mac. Set it back to `OFF` to keep OS downloads out of the default suites.
 
 The [port build](CMakeLists.txt) stages NuttX and builds the release variants. Register [kernel fixtures](../../tests/firmware/NuttX.cmake) and [game checks](../../tests/firmware/NuttXDoom.cmake) with the other firmware tests. Choose the checker explicitly when a stop line alone cannot establish success.
 

@@ -78,8 +78,7 @@ class LoaderTests(unittest.TestCase):
         )
         startup = b"doom\r\n adding doom1.wad\r\nST_Init: Init status bar.\r\n"
 
-        def boot(reply, lcd=False, wake=2.1):
-            mode = "nuttx-lcd" if lcd else "nuttx"
+        def boot(reply, mode="nuttx", wake=2.1):
             transfer = nuttx.prepare(game.Guest(self.image), b"1.2.3", self.out, mode, False)
             self.port = Port(self.start + reply)
             with (
@@ -90,16 +89,21 @@ class LoaderTests(unittest.TestCase):
                 transfer(self.port, {})
             return json.loads((self.out / "receipt.json").read_text())
 
+        self.assertEqual(
+            boot(b"telnetd [4:100]\r\n" + shell, "nuttx-telnet")["mode"], "nuttx-telnet"
+        )
+        with self.assertRaisesRegex(RuntimeError, "Expected telnetd"):
+            boot(b"telnetd failed\r\n" + shell, "nuttx-telnet")
         report = boot(shell)
         self.assertEqual(report["release"], "1.2.3")
         self.assertEqual(report["panel_visibility"], "unknown")
         self.assertEqual(self.port.sent[-3:], [b"uname -srm\r", b"usleep 100000\r", b"echo $?\r"])
         self.assertEqual(self.port.timeout, 1)
-        self.assertEqual(boot(shell + startup, True)["mode"], "nuttx-lcd")
+        self.assertEqual(boot(shell + startup, "nuttx-lcd")["mode"], "nuttx-lcd")
         self.assertEqual(self.port.sent[-1], b"doom\r")
         self.assertEqual((self.out / "startup.uart").read_bytes(), startup)
         with self.assertRaisesRegex(RuntimeError, "too early"):
-            boot(shell, True, 2.001)
+            boot(shell, "nuttx-lcd", 2.001)
         self.assertNotIn(b"doom\r", self.port.sent)
         for invalid in (
             shell.replace(b"rd32i", b"other"),
@@ -110,7 +114,7 @@ class LoaderTests(unittest.TestCase):
             shell + prompt + startup,
         ):
             with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
-                boot(invalid, True)
+                boot(invalid, "nuttx-lcd")
             self.assertEqual(self.port.timeout, 1)
 
     def test_lcd_bars(self):

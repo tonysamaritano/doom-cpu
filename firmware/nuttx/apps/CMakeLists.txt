@@ -28,3 +28,7 @@ if(CONFIG_RD32_GAME)
     # Register only. The outer image supplies the application and its data.
     nuttx_add_application(NAME doom PRIORITY ${CONFIG_SYSTEM_NSH_PRIORITY} STACKSIZE ${game_stack_size})
 endif()
+if(CONFIG_RD32_PERF)
+    target_sources(apps PRIVATE rdperf.c)
+    nuttx_add_application(NAME rdperf PRIORITY ${CONFIG_SYSTEM_NSH_PRIORITY} STACKSIZE 4096)
+endif()

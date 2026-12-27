@@ -12,7 +12,7 @@ set(layout arty)
 get_property(header GLOBAL PROPERTY "DOOM_CPU_MAP.${layout}.HEADER")
 if(NOT CMAKE_SCRIPT_MODE_FILE)
     file(CONFIGURE OUTPUT "${map_dir}/cached_windows.vh" CONTENT "@header@" @ONLY)
-    foreach(variant IN ITEMS console flash)
+    foreach(variant IN ITEMS console flash net)
         get_property(header GLOBAL PROPERTY "DOOM_CPU_MAP.arty_${variant}.HEADER")
         file(CONFIGURE OUTPUT "${map_dir}/${variant}_windows.vh" CONTENT "@header@" @ONLY)
     endforeach()
@@ -33,6 +33,28 @@ doom_cpu_add_rtl_block(
 set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.flash.LAYOUT arty_flash)
 set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.flash.DEFINES CACHED_CONSOLE CACHED_FLASH)
 set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.flash.DEPENDS arty_flash_map)
+include("${CMAKE_CURRENT_LIST_DIR}/AsyncFifo.cmake")
+doom_cpu_add_rtl_block(
+    NAME mii_mac
+    SOURCES "../../rtl/peripherals/ethernet/mii_mac.v"
+    DEPENDS async_fifo
+)
+doom_cpu_add_design(
+    NAME mii_mac
+    ROOT mii_mac
+    TOP mii_mac
+    HDL verilog-2005
+    SIM_TESTS "../../tests/rtl/mii_mac"
+)
+doom_cpu_add_design_config(DESIGN mii_mac NAME default)
+doom_cpu_add_rtl_block(
+    NAME arty_net_map
+    HEADERS "${map_dir}/net_windows.vh"
+    DEPENDS irq_timer input_levels mii_mac
+)
+set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.net.LAYOUT arty_net)
+set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.net.DEFINES CACHED_CONSOLE CACHED_ETHERNET)
+set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.net.DEPENDS arty_net_map)
 doom_cpu_add_rtl_block(NAME arty_boot_rom SOURCES "../../rtl/memory/arty_boot_rom.v")
 doom_cpu_add_memory_macro(arty_boot_rom BLOCK arty_boot_rom)
 doom_cpu_add_rtl_block(
@@ -99,7 +121,9 @@ _doom_cpu_game_application(rd32imd-demo1-lcd arty-lcd scratch tp1 lcd)
 function(_doom_cpu_console_hardware config depth)
     set(variant console)
     set(loader rd32imd-arty-boot)
-    if(config STREQUAL "console-flash-lcd")
+    if(config STREQUAL "console-net")
+        set(variant net)
+    elseif(config STREQUAL "console-flash-lcd")
         set(variant flash)
         set(loader rd32imd-flash-boot)
     endif()
@@ -122,6 +146,7 @@ function(_doom_cpu_console_hardware config depth)
     )
 endfunction()
 _doom_cpu_console_hardware(console ${CACHED_CONSOLE_RX_DEPTH})
+_doom_cpu_console_hardware(console-net ${CACHED_CONSOLE_RX_DEPTH})
 _doom_cpu_console_hardware(console-lcd ${CACHED_CONSOLE_RX_DEPTH} ENABLE_LCD=1)
 _doom_cpu_console_hardware(console-flash-lcd ${CACHED_CONSOLE_RX_DEPTH} ENABLE_LCD=1)
 doom_cpu_add_soc_view(
@@ -150,6 +175,7 @@ function(_doom_cpu_console_view config)
 endfunction()
 _doom_cpu_console_view(console)
 _doom_cpu_console_view(console-lcd lcd)
+_doom_cpu_console_view(console-net ethernet)
 # The functional runner enters the headless application after boot.
 set_property(
     GLOBAL

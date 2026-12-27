@@ -5,6 +5,9 @@
 #ifdef CACHED_FLASH
 #include "flash_pins.h"
 #endif
+#ifdef CACHED_ETHERNET
+#include "mii_pins.h"
+#endif
 #include "pico_lcd.h"
 #include "pin_script.h"
 #include "rom_image.h"
@@ -177,6 +180,9 @@ class Board
 #ifdef CACHED_FLASH
     FlashPins flash;
 #endif
+#ifdef CACHED_ETHERNET
+    MiiPins mii;
+#endif
     PicoLcd panel;
     struct Marker
     {
@@ -288,6 +294,13 @@ class Board
             soc.clk = (rising & cpu) != 0;
             soc.gfx_clk = (rising & graphics) != 0;
             soc.mem_clk = (rising & memory) != 0;
+#ifdef CACHED_ETHERNET
+            // The integration test uses 100 Mb/s MII. Independent edge
+            // phasing and clock stoppage are exercised in the MAC tests.
+            soc.eth_tx_clk = soc.eth_rx_clk = (rising & graphics) != 0;
+            if (soc.eth_rx_clk)
+                mii.drive(soc);
+#endif
             soc.eval();
 #ifdef CACHED_FLASH
             if (rising & cpu)
@@ -551,6 +564,16 @@ class Board
                      "Flash words %" PRIu64 ", LCD frames %u, executing %u\n",
                      flash.reads, panel.frame_count(), unsigned(soc.executing));
         progress();
+    }
+#endif
+#ifdef CACHED_ETHERNET
+    void network()
+    {
+        mii.exchange(
+            [this]()
+            {
+                tick();
+            });
     }
 #endif
     void profile_at(uint32_t pc, Tp1Profile &profile)
@@ -1176,6 +1199,16 @@ try
         std::puts(MODEL_CONFIG);
         return 0;
     }
+#ifdef CACHED_ETHERNET
+    const bool peer = argc >= 3 && std::string_view(argv[1]) == "--mii";
+    if (peer)
+    {
+        ++argv;
+        --argc;
+        if (std::string_view(argv[1]) != "--console")
+            throw std::runtime_error("Expected --mii --console ...");
+    }
+#endif
 #ifdef CACHED_FLASH
     if (argc < 4 || std::string_view(argv[1]) != "--flash")
         throw std::runtime_error(
@@ -1455,6 +1488,10 @@ try
                       frame_limit);
 #ifdef CACHED_FLASH
         board.finish_flash(wait_panel);
+#endif
+#ifdef CACHED_ETHERNET
+        if (peer)
+            board.network();
 #endif
         if (event_arg)
             events.close();

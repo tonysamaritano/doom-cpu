@@ -18,6 +18,12 @@ module arty_a7_game
 `ifdef ARTY_LCD_PINS
      output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
 `endif
+`ifdef CACHED_ETHERNET
+     input wire eth_rx_clk, eth_rx_dv, eth_rxerr, eth_tx_clk,
+     input wire [3 : 0] eth_rxd,
+     output wire eth_tx_en, eth_ref_clk, eth_rstn, eth_mdc,
+     output wire [3 : 0] eth_txd,
+`endif
 `ifdef CACHED_FLASH
      input wire flash_miso,
      output wire flash_mosi, flash_cs_n, flash_wp_n, flash_hold_n,
@@ -204,6 +210,26 @@ module arty_a7_game
 `else
     wire soc_reset = !running;
 `endif
+`ifdef CACHED_ETHERNET
+    // The PHY negotiates speed using the board straps. Forward a continuous
+    // 25 MHz reference and leave management idle. RX and TX clocks come back
+    // from the PHY and need not be synchronous with the reference.
+    wire mii_rx, mii_tx;
+    BUFG receive_clock(.I(eth_rx_clk),
+                       .O(mii_rx));
+    BUFG transmit_clock(.I(eth_tx_clk),
+                        .O(mii_tx));
+    ODDR #(.DDR_CLK_EDGE("SAME_EDGE"))
+        reference_pin(.C(gfx_clk),
+                      .CE(1'b1),
+                      .D1(1'b1),
+                      .D2(1'b0),
+                      .R(1'b0),
+                      .S(1'b0),
+                      .Q(eth_ref_clk));
+    assign eth_rstn = running;
+    assign eth_mdc = 0;
+`endif
     wire halted, executing;
 `ifdef VERILATOR
     wire unused_retire, unused_draw, unused_load_wait;
@@ -224,6 +250,15 @@ module arty_a7_game
                     .D_INDEX_BITS(D_INDEX_BITS))
         system_on_chip(.clk(cpu_clk),
                        .reset(soc_reset),
+`ifdef CACHED_ETHERNET
+                       .eth_rx_clk(mii_rx),
+                       .eth_tx_clk(mii_tx),
+                       .eth_rx_dv(eth_rx_dv),
+                       .eth_rxerr(eth_rxerr),
+                       .eth_rxd(eth_rxd),
+                       .eth_tx_en(eth_tx_en),
+                       .eth_txd(eth_txd),
+`endif
 `ifdef CACHED_FLASH
                        .flash_clk(flash_clk),
                        .flash_cs_n(selected_n),

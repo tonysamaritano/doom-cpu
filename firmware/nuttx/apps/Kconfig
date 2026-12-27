@@ -2,3 +2,7 @@ config RD32_GAME
 	bool "Register the Doom console application"
 	depends on SYSTEM_NSH && NSH_BUILTIN_APPS && RD32_CONSOLE_SERIAL
 	depends on SIG_DEFAULT && SYSTEMTICK_HOOK && FILE_STREAM && LIBM && !SMP
+
+config RD32_PERF
+	bool "RD32 cached SoC performance sample"
+	depends on SYSTEM_NSH && NSH_BUILTIN_APPS && RD32_CONSOLE_TIMER && !SMP

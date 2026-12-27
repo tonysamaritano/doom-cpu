@@ -35,6 +35,17 @@ doom_cpu_cached_windows(
 )
 get_property(base_windows GLOBAL PROPERTY DOOM_CPU_MAP.arty.WINDOWS)
 doom_cpu_cached_windows(arty_console ${base_windows} irq_timer inputs)
+doom_cpu_add_mmio_instance(ethernet mii_mac 0x40000100 16)
+set_property(
+    GLOBAL
+    PROPERTY
+        DOOM_CPU_MMIO.ethernet.SYMBOLS
+            "ETHERNET_RX_LENGTH=0"
+            "ETHERNET_RX_DATA=4"
+            "ETHERNET_TX_SPACE=8"
+            "ETHERNET_TX_DATA=12"
+)
+doom_cpu_cached_windows(arty_net ${base_windows} irq_timer inputs ethernet)
 set(ARTY_FLASH_OFFSET 4194304)
 set(ARTY_FLASH_MAGIC 0x31304452)
 set(ARTY_FLASH_BYTES 16777216)
@@ -85,7 +96,7 @@ block()
     list(LENGTH sources count)
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_LINE_COUNT=${count}")
     string(APPEND header "localparam integer IRQ_SOURCE_COUNT = ${count} - 1;\n")
-    foreach(map IN ITEMS arty_console arty_flash)
+    foreach(map IN ITEMS arty_console arty_flash arty_net)
         set_property(GLOBAL APPEND_STRING PROPERTY DOOM_CPU_MAP.${map}.HEADER "${header}")
     endforeach()
 endblock()

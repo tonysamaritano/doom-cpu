@@ -3,6 +3,9 @@ target_link_libraries(arty_game_sim PRIVATE ${model_target})
 if("CACHED_CONSOLE" IN_LIST design_DEFINES)
     target_compile_definitions(arty_game_sim PRIVATE CACHED_CONSOLE)
 endif()
+if("CACHED_ETHERNET" IN_LIST design_DEFINES)
+    target_compile_definitions(arty_game_sim PRIVATE CACHED_ETHERNET)
+endif()
 if("CACHED_FLASH" IN_LIST design_DEFINES)
     target_compile_definitions(
         arty_game_sim

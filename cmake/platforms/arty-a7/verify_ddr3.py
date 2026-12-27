@@ -80,7 +80,16 @@ def check_plls(features, clocks=None):
     ddr = take_pll(10)
     dividers = [12, 3, 5, 3]
     if clocks is not None:
-        if clocks.keys() != {"clk", "cpu_clk", "gfx_clk"} or divider_for(clocks["clk"]) != 12:
+        expected = {"clk", "cpu_clk", "gfx_clk"}
+        if "mii_rx" in clocks or "mii_tx" in clocks:
+            if (
+                clocks.get("mii_rx") != 25
+                or clocks.get("mii_tx") != 25
+                or clocks.get("gfx_clk") != 25
+            ):
+                raise ValueError("MII requires both PHY clocks and a 25 MHz reference")
+            expected.update(("mii_rx", "mii_tx"))
+        if clocks.keys() != expected or divider_for(clocks["clk"]) != 12:
             raise ValueError(f"Unexpected Arty DDR3 clock configuration {clocks}")
         if clocks["cpu_clk"] == 65:
             # Output 4 feeds a buffered 100 MHz reference to the second PLL.

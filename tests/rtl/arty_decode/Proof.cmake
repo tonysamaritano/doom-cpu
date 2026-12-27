@@ -32,7 +32,7 @@ endmodule
     foreach(
         config
         IN
-        ITEMS game lcd console console-lcd console-shallow-lcd console-flash-lcd
+        ITEMS game lcd console console-lcd console-shallow-lcd console-flash-lcd console-net
     )
         doom_cpu_resolve_design(arty_game_soc ${config} model)
         set(cells ${model_SOURCES})
@@ -40,7 +40,7 @@ endmodule
             FILTER cells
             INCLUDE
             REGEX
-                "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf|flash_reader|arty_boot_rom)[.]v$"
+                "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf|flash_reader|mii_mac|arty_boot_rom)[.]v$"
         )
         set(devices ${model_SOURCES})
         list(FILTER devices INCLUDE REGEX "/(irq_timer|input_levels)[.]v$")
@@ -67,15 +67,28 @@ connect -nounset -set f_inputs_levels controls.levels"
             )
         endif()
         set(flash 0)
-        set(reader "")
+        set(net 0)
+        set(extra "")
         if(config STREQUAL "console-flash-lcd")
             set(flash 1)
-            set(reader " c:reader")
+            set(extra " c:reader")
             string(
                 APPEND device_ports
                 "
 connect -nounset -set f_flash_valid reader.req_valid
 connect -nounset -set f_flash_word reader.req_word"
+            )
+        elseif(config STREQUAL "console-net")
+            set(net 1)
+            set(extra " c:mac")
+            string(
+                APPEND device_ports
+                "
+connect -nounset -set f_net_valid mac.req_valid
+connect -nounset -set f_net_word mac.req_word
+connect -nounset -set f_net_write mac.req_write
+connect -nounset -set f_net_mask mac.req_mask
+connect -nounset -set f_net_data mac.req_data"
             )
         endif()
         list(APPEND inputs ${cells} ${model_HEADERS} ${devices})
@@ -106,10 +119,11 @@ select -assert-count 4 *sram*/r:SIZE=${words} *sram*/r:WIDTH=8 %i
 blackbox *sram*
 flatten
 select -assert-count 1 c:processor.core
-expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf c:boot_rom${reader}
+expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf c:boot_rom${extra}
 cd arty_game_soc
 connect -nounset -set f_lcd 1'b${lcd}
 connect -nounset -set f_flash 1'b${flash}
+connect -nounset -set f_net 1'b${net}
 connect -nounset -set f_console 1'b${console}
 ${device_ports}
 connect -nounset -set f_irq processor.core.irq_external
