@@ -1,5 +1,6 @@
 # Both checks compile the same pinned sources that enter the board bitstream.
 # CTest runs them from scratch, without a programmer or an FPGA database.
+include("${PROJECT_SOURCE_DIR}/cmake/flows/simulation/VerilatorOptions.cmake")
 block()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     ExternalProject_Get_Property(verilator INSTALL_DIR)
@@ -16,10 +17,11 @@ block()
     doom_cpu_resolve_design(xc7_ddr3 default controller)
     add_custom_target(ddr3-controller-test-inputs DEPENDS ${controller_SOURCES})
     add_dependencies(ddr3-controller-test-inputs iverilog uberddr3 verilator yosys)
+    doom_cpu_verilator_options(board options)
     add_test(
         NAME ddr3_controller.lint
         COMMAND
-            "${verilator}" --lint-only -Wall --timescale 1ps/1ps --language 1364-2005 --top-module
+            "${verilator}" --lint-only -Wall --timescale 1ps/1ps ${options} --top-module
             "${board_TOP}" --Mdir "${lint}" "${CMAKE_CURRENT_LIST_DIR}/ddr3_lint/third_party.vlt" -v
             "${cells}/cells_sim.v" -v "${cells}/cells_xtra.v" ${board_SOURCES}
         WORKING_DIRECTORY "${lint}"

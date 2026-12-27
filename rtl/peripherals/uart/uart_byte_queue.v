@@ -17,9 +17,6 @@ module uart_byte_queue
     // Keep the oldest byte in a register for the single-cycle MMIO reply.
     // The tail has one spare slot, so even a full simultaneous read and
     // write never depend on a memory's read-during-write behavior.
-    localparam integer INDEX_BITS = DEPTH > 1 ? $clog2(DEPTH) : 1;
-    reg [7 : 0] bytes[0 : DEPTH - 1];
-    reg [INDEX_BITS - 1 : 0] head;
     generate
         if (DEPTH < 1 || (DEPTH & (DEPTH - 1)) != 0)
         begin : invalid_depth
@@ -33,6 +30,9 @@ module uart_byte_queue
         end
         else
         begin : buffered
+            localparam integer INDEX_BITS = $clog2(DEPTH);
+            reg [7 : 0] bytes[0 : DEPTH - 1];
+            reg [INDEX_BITS - 1 : 0] head;
             wire [INDEX_BITS - 1 : 0] tail = head + level[INDEX_BITS - 1 : 0] -
                                              1'b1;
             wire direct = level == 0 || (pop && level == 1);
@@ -50,6 +50,9 @@ module uart_byte_queue
                 if (push && !direct)
                     bytes[tail] <= data;
             end
+`ifdef UART_FORMAL
+`include "uart_buffered_properties.svh"
+`endif
         end
     endgenerate
 endmodule

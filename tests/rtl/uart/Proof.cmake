@@ -10,5 +10,6 @@ block()
         RX_DEPTH=${CACHED_CONSOLE_RX_DEPTH}
         "${rx}"
         "${rx} -set ${tx}"
+        SCOPED_PROPERTIES uart_buffered_properties.svh uart_batched_properties.svh
     )
 endblock()

@@ -154,9 +154,6 @@ module uart
 
     // Only the interrupt is batched. A poll or an active drain can read
     // every byte immediately. Two quiet 8N1 frames release a short batch.
-    localparam integer QUIET = 20 * CLKS_PER_BIT;
-    localparam integer QUIET_BITS = $clog2(QUIET + 1);
-    reg [QUIET_BITS - 1 : 0] rx_wait;
     generate
         if (RX_TRIGGER < 1 || RX_TRIGGER > RX_DEPTH)
         begin : invalid_trigger
@@ -168,6 +165,9 @@ module uart
         end
         else
         begin : batched
+            localparam integer QUIET = 20 * CLKS_PER_BIT;
+            localparam integer QUIET_BITS = $clog2(QUIET + 1);
+            reg [QUIET_BITS - 1 : 0] rx_wait;
             always @(posedge clk)
                 if (reset)
                     rx_wait <= 0;
@@ -178,6 +178,9 @@ module uart
             assign rx_irq = rx_available &&
                             (level >= RX_TRIGGER[LEVEL_BITS - 1 : 0] ||
                              rx_wait == 0);
+`ifdef UART_FORMAL
+`include "uart_batched_properties.svh"
+`endif
         end
     endgenerate
 
