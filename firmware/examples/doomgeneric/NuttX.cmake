@@ -230,6 +230,26 @@ function(add_nuttx_doom target PROFILE)
     if(NOT BUILD_TESTING)
         return()
     endif()
+    link_game_test(demo1 doom_run I_GetTime I_GetTimeMS)
+    add_custom_target(${target}-demo1 DEPENDS ${target} "${output}/${target}-demo1.bin")
+    foreach(length IN ITEMS short full)
+        set(name check-${target}-demo1)
+        if(length STREQUAL "short")
+            string(APPEND name "-short")
+        endif()
+        add_custom_target(
+            ${name}-rtl
+            COMMAND
+                "${Python3_EXECUTABLE}" -I -B
+                "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_demo1.py" "${VERSION}"
+                "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${output}/${target}-demo1.bin"
+                "${sim_dir}/arty-console-sim/app/arty_game_sim" "${demo1_reference}/hashes.bin"
+                "${CMAKE_CURRENT_SOURCE_DIR}/demo1-pins.json" "${length}"
+            WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
+            DEPENDS ${target}-demo1 arty-console-sim arty-console-preload-rom arty-demo1-reference
+            VERBATIM
+        )
+    endforeach()
     link_game_test(setup doom_prepare_memory memcpy doom_run)
     add_custom_target(
         check-${target}-setup

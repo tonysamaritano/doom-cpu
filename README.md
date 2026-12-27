@@ -56,6 +56,8 @@ Run each with `cmake --build --preset default --target <name>`. None needs a boa
 | `check-arty-a7[-<image>]` | Bring-up checks for a selected image | LLVM and board tools for that image |
 | `check-rd32-interpreter`, `check-firmware`, `check-rtl-firmware` | Focused interpreter or firmware runs | LLVM for firmware |
 | `check-nuttx` | Verify the [NuttX port](firmware/nuttx/README.md), staged sources and configuration | Opt-in download on first use |
+| `check-nuttx-doom-walk-rtl` | Play and restart E1M1 through [simulated controls](firmware/nuttx/README.md#game-task) | NuttX and game inputs |
+| `check-nuttx-doom-demo1-rtl` | Measure [headless DEMO1 throughput](firmware/nuttx/README.md#measure-demo1-in-simulation) on NuttX | NuttX and game inputs |
 | `check-arty-ci` | Board logic, memory checks, reset, boot and LCD bars | LLVM and pinned DDR sources |
 | `check-arty-demo1-firmware`, `check-doom-index-rd32imd-tp1` | All DEMO1 frames on the interpreter or 40 indexed frames on RTL | Both submodules and the game inputs |
 

@@ -14,7 +14,7 @@ class Interval(NamedTuple):
     cadence: int
 
 
-def summarize(intervals, hz, boundary):
+def summarize(intervals, hz, boundary, *, cpu_boundary="UART markers"):
     clocks = sum(item.clocks for item in intervals)
     retired = sum(item.retired for item in intervals)
     times = sorted(item.cadence for item in intervals)
@@ -30,7 +30,7 @@ def summarize(intervals, hz, boundary):
 
     print(f"Frames {intervals[0].frame}-{intervals[-1].frame} ({n} intervals)")
     print(
-        f"  {clocks} CPU clocks, {retired} retired, {clocks / retired:.6f} CPI between UART markers"
+        f"  {clocks} CPU clocks, {retired} retired, {clocks / retired:.6f} CPI between {cpu_boundary}"
     )
     print(f"  {total} CPU clocks between {boundary}, {hz * n / total:.2f} FPS")
     print(

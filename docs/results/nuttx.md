@@ -93,6 +93,23 @@ Separate interpreter probes filled the stack before task start and scanned it at
 
 A 1 KiB local array increased the walk, menu and restart readings by 1,040 bytes. The interrupt stack used 272 of 8,192 bytes throughout. These observations establish no upper bound. The menu probe entered Options, Load and Save, then cancelled name entry. It exercised no persistent storage.
 
+### Headless DEMO1 throughput
+
+The [unpaced test link](../../firmware/nuttx/README.md#measure-demo1-in-simulation) uses the game objects from `771e3b4`. It changes the launch arguments and Doom clock. The 4,764,532-byte binary has SHA-256 `039df10b082753cd03f8b797706b0c48c80fb3a95f62410dd1476911e3694920`. The [bare TP1 guest and native stream](../../firmware/examples/doomgeneric/demo1-pins.json) kept their pins.
+
+The first 256 pictures matched native in each cached RTL simulation. TP1 command, pixel and write counts matched at every fence. Timing spans the 255 intervals between returns from `tp_fence` in `DG_DrawFrame`. The bare guest still sends a UART marker each frame. Its UART observation follows the fence by 3,855 clocks and counts different retired instructions.
+
+| Opening comparison | Stack | Copy and fill | Clocks | Retired | Mean ms | Worst ms | Late frames |
+|---|---|---|---:|---:|---:|---:|---|
+| Bare TP1 | Scratch | Bare | 235,021,106 | 85,733,626 | 14.179 | 25.704 | None |
+| Bare, relocated stack | DDR | Bare | 246,958,333 | 85,720,666 | 14.899 | 27.075 | None |
+| Bare, replaced routines | DDR | NuttX small | 276,264,693 | 106,482,862 | 16.668 | 31.413 | 133, 250 |
+| Initial NuttX | DDR | NuttX small | 276,060,283 | 106,483,281 | 16.655 | 31.230 | 133 |
+| Initial NuttX, code shifted 64 bytes | DDR | NuttX small | 276,074,285 | 106,483,563 | 16.656 | 31.221 | 133 |
+| NuttX at `771e3b4` | Scratch | NuttX fast | 237,844,483 | 87,168,205 | 14.350 | 25.706 | None |
+
+The middle four rows are experimental links from before the library and stack changes. The first relocation changed the stack pointer and heap limit. Padding held the remaining bare code in place when replacing the copy routines. One shift tests sensitivity to placement. The final opening took 1.20% more clocks than bare TP1. This includes code layout, compiler flags, timer service and different marker traffic.
+
 ### Game task lifetime
 
 The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry with a small payload. Adding the scratch stack hook and fault injections grew the fixture from 133,136 bytes at `a400fed` to 134,736 bytes, changing its upload time and execution path. Its SHA-256 is `b09f90a421034ef41a5f63671a7f6ef643795f78f88cbca99906d0866640bd32`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.

@@ -100,6 +100,12 @@ After cleanup the owner checks a guard immediately above TLS and arguments. Dama
 
 Run `check-nuttx-nsh-game` for the [small shell fixture](../../tests/firmware/nuttx_nsh-game.c). Append `-return` or `-error` for failed return or explicit exit, and `-startup` or `-playing` to send a signal. Use `-retry` to launch after a usage error and failed spawn, or `-missing` to omit the stack assignment. Use `-guard` and `-guard-high` to corrupt opposite ends of the guard, and `-deep` for a store below scratch. The [checker](../../tests/firmware/check_nuttx_nsh.py) verifies terminal output and the cached RTL execution path.
 
+### Measure DEMO1 in simulation
+
+Run `cmake --build --preset default --target check-nuttx-doom-demo1-short-rtl` for the opening or `check-nuttx-doom-demo1-rtl` for the full replay. Each target preloads DDR, starts NSH and sends `doom` over the simulated UART. The [test link](../../tests/firmware/nuttx_doom-demo1.c) advances Doom time one command at a time. The scheduler clock, input sampling and TP1 run normally. The full test also checks the exit status, RAM log and return to NSH.
+
+The [checker](../../tests/firmware/check_nuttx_demo1.py) compares the indexed framebuffer with the pinned native stream when the TP1 fence returns in `DG_DrawFrame`. It excludes startup and the first draw from timing. Find the UART, event trace and per-frame counters under `build/targets/nuttx-doom/demo1/`. The [results](../../docs/results/nuttx.md#headless-demo1-throughput) measure unpaced rendering. Live play uses a separate game clock and can skip display transfers.
+
 ## Serial console
 
 Run `check-nuttx-serial` for the [interrupt-driven profile](boards/arty-a7-100t/configs/boot/serial.config). The ROM owns the UART until it acknowledges `G`. Once startup has initialized RAM, the [board](boards/arty-a7-100t/initialize.c) seeds the receive ring with bytes already in the FIFO. Only the [lower half](boards/common/serial.c) owns the ring at this point. Once the kernel is running, the board registers `/dev/console` and drains any further arrivals through the serial upper half before idle opens stdio. Syslog goes to `/dev/kmsg` in RAM.

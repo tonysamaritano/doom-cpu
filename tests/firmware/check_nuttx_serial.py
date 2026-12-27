@@ -33,7 +33,8 @@ def run_script(image, command, pcs, text, *, diagnostics=None, frame_pc=None, co
     if frame_pc is not None:
         require(rtl and frame_pc in pcs, "A frame marker needs a watched RTL address")
         options.extend(["--frame-pc", f"{frame_pc:x}"])
-    index = command.index("--stop-on-line")
+    stop = "--stop-after-frames" if "--stop-after-frames" in command else "--stop-on-line"
+    index = command.index(stop)
     command[index:index] = options
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=diagnostics)
     print(
@@ -47,7 +48,7 @@ def run_script(image, command, pcs, text, *, diagnostics=None, frame_pc=None, co
         return result.stdout, collect(csv.DictReader(source))
 
 
-def wire_events(rows, accepted, output, queued, *, reset=False):
+def wire_events(rows, accepted, output, queued, *, complete_tx=False):
     def counts(event, data):
         entries = [row for row in rows if row["event"] == event]
         values = bytes(int(row["value"]) for row in entries)
@@ -57,8 +58,9 @@ def wire_events(rows, accepted, output, queued, *, reset=False):
     counts("tx_push", output + queued)
     pushes, pops = counts("rx_push", accepted), counts("rx_pop", accepted)
     require(all(a < b for a, b in zip(pushes, pops)), "Read before byte arrived")
-    # A reset waits for the full stop bit. The final marker stops midway.
-    return rows, pushes, pops, counts("tx_end", output if reset else output[:-1])
+    # A line marker stops midway through the last stop bit. A reset or
+    # a later frame boundary lets the full byte leave the transmitter.
+    return rows, pushes, pops, counts("tx_end", output if complete_tx else output[:-1])
 
 
 def check_wire(image, command, pcs, text, accepted, expected, queued=b""):

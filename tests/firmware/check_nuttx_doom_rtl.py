@@ -55,8 +55,8 @@ IDLE_TICS = 28
 QUIT_MASKS = [0] * IDLE_TICS + [m for m in QUIT_LEVELS[:-2] for _ in range(HOLD_TICS)]
 
 
-def draw_return(objdump, image):
-    code = subprocess.check_output(
+def draw_code(objdump, image):
+    return subprocess.check_output(
         [
             objdump,
             "-d",
@@ -66,6 +66,10 @@ def draw_return(objdump, image):
         ],
         text=True,
     )
+
+
+def draw_return(objdump, image):
+    code = draw_code(objdump, image)
     hits = re.findall(r"^([0-9a-f]+):\s+jalr\s+r0, r1, (?:0x)?0$", code, re.M)
     require(len(hits) == 1, "Expected one return from DG_DrawFrame")
     return int(hits[0], 16)
@@ -77,6 +81,12 @@ def quit_reference(native, wad, hz):
 
     # Delay the inputs by a tic without changing the number of pictures.
     return render(QUIT_MASKS), render([0, *QUIT_MASKS[:-1]])
+
+
+def renderer_fence(call, observed):
+    # The renderer also fences outside DG_DrawFrame. Keep repeated
+    # fences inside a draw visible so the sequence check rejects them.
+    return call == "tp_fence" and (not observed or observed[-1] not in ("DG_DrawFrame", "tp_fence"))
 
 
 def completed_frames(rows, calls, pcs, masks, *, loads=None):
@@ -96,10 +106,9 @@ def completed_frames(rows, calls, pcs, masks, *, loads=None):
     watched = set(expected)
     actual = []
     for _, call in calls:
-        # The renderer also fences outside DG_DrawFrame. The engine runs
-        # TryRunTics during initialization before it starts reading buttons.
-        if call == "tp_fence" and (not actual or actual[-1] not in ("DG_DrawFrame", "tp_fence")):
+        if renderer_fence(call, actual):
             continue
+        # The engine runs TryRunTics before it starts reading buttons.
         if call == "TryRunTics" and not actual:
             continue
         if call in watched:
@@ -224,13 +233,15 @@ def check_lifetime(case, rows, pcs, log, hz):
     return calls
 
 
-def check_serial(rows, regs, text, uart):
+def check_serial(rows, regs, text, uart, *, complete_tx=False):
     bursts = [bytes.fromhex(line.split()[1]) for line in text.splitlines()]
     # At the marker's last stop bit the shell can already be writing the
     # next prompt. Only a prefix of that exact prompt may be queued.
     queued = sum(r["event"] == "tx_push" for r in rows) - len(uart)
     require(0 <= queued <= len(PROMPT), "Unexpected TX queue depth")
-    _, pushes, pops, _ = wire_events(rows, b"".join(bursts), uart, PROMPT[:queued])
+    _, pushes, pops, _ = wire_events(
+        rows, b"".join(bursts), uart, PROMPT[:queued], complete_tx=complete_tx
+    )
     check_bursts(regs, pushes, pops, bursts)
 
 

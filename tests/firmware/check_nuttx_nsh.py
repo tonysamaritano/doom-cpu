@@ -383,7 +383,7 @@ def reset(image, version, symbols, command):
     tail = report[len(heading) : len(heading) + queued]
 
     def epoch(events, bursts, data, extra, expected, *, reset=False):
-        _, pushes, pops, _ = wire_events(events, b"".join(bursts), data, extra, reset=reset)
+        _, pushes, pops, _ = wire_events(events, b"".join(bursts), data, extra, complete_tx=reset)
         check_bursts(regs, pushes, pops, bursts)
         calls = [pcs[int(row["pc"])] for row in events if row["event"] == "retire"]
         require(calls == expected, f"Unexpected command lifetime across reset {calls}")
