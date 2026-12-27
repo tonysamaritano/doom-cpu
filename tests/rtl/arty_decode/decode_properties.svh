@@ -3,7 +3,13 @@
 wire f_boot;
 wire [11 : 0] f_word;
 wire f_lcd, f_can_fault, f_fetch, f_ddr, f_sram, f_uart, f_perf;
-wire f_console, f_irq;
+wire f_console, f_irq, f_flash;
+`ifdef CACHED_FLASH
+wire f_flash_valid;
+wire [21 : 0] f_flash_word;
+`else
+wire f_flash_valid = 0;
+`endif
 wire f_video, f_control, f_panel, f_video_write;
 wire [31 : 0] f_video_address, f_video_data;
 wire [3 : 0] f_video_mask;
@@ -11,7 +17,7 @@ wire [13 : 0] f_scratch_word;
 
 // Check the published byte ranges independently of the generated masks.
 // No alignment, mask, direction or request-valid assumptions.
-function [9 : 0] f_windows;
+function [10 : 0] f_windows;
     input [31 : 0] a;
     begin
         f_windows[0] = a < 32'h00004000;
@@ -24,13 +30,14 @@ function [9 : 0] f_windows;
         f_windows[7] = f_lcd && a >= 32'h400000a0 && a < 32'h400000b0;
         f_windows[8] = f_console && a >= 32'h400000c0 && a < 32'h400000e0;
         f_windows[9] = f_console && a >= 32'h400000f0 && a < 32'h400000f4;
+        f_windows[10] = f_flash && a >= 32'h30000000 && a < 32'h31000000;
     end
 endfunction
 
-wire [9 : 0] f_live = f_windows(data_address);
-wire [9 : 0] f_held = f_windows(address);
-wire [9 : 0] f_pc = f_windows(pc);
-wire [9 : 0] f_retire = f_windows(retire_pc);
+wire [10 : 0] f_live = f_windows(data_address);
+wire [10 : 0] f_held = f_windows(address);
+wire [10 : 0] f_pc = f_windows(pc);
+wire [10 : 0] f_retire = f_windows(retire_pc);
 wire [2 : 0] f_word_index = address[4 : 2];
 wire f_timer_ok =
          mask == 15 && (f_word_index == 5 ||
@@ -72,15 +79,26 @@ always @*
             assert (f_timer_data == data);
     end
 `endif
-wire f_invalid = !(|f_held) || (f_held[6] && write);
+wire f_invalid = !(|f_held) || ((f_held[6] || f_held[10]) && write);
 wire f_display = f_held[2] || f_held[5] || f_held[7];
 wire f_bad_fetch = fetching && !f_pc[0] && !f_pc[3];
 always @*
 begin
-    assert (WINDOW_COUNT == (f_console ? 10 : 8));
+    assert (WINDOW_COUNT == (f_flash ? 11 : f_console ? 10 : 8));
     assert (f_irq == irq);
     if (!f_console)
         assert (!f_irq && !timer_response && !inputs_response);
+    assert (flash == (f_held[10] && !write));
+    assert (f_flash_valid == (offered && f_held[10] && !write));
+    if (f_flash_valid)
+    begin
+        assert (accepted == flash_ready);
+`ifdef CACHED_FLASH
+        assert (f_flash_word == address[23 : 2]);
+`endif
+    end
+    if (flash_response)
+        assert (answered && other_response && ready);
     assert (inputs == f_held[9]);
     if (f_inputs_request)
         assert (accepted == !reset);
@@ -117,8 +135,8 @@ begin
     assert (f_ddr == (offered ? f_held[3] : early && f_live[3]));
     assert (literal == (offered && f_held[0]));
     if (offered && f_invalid)
-        assert (accepted &&
-                !(f_uart || f_ddr || f_video || f_perf || f_sram || literal));
+        assert (accepted && !(f_uart || f_ddr || f_video || f_perf ||
+                              f_flash_valid || f_sram || literal));
     if (immediate)
         assert (answered);
 
@@ -137,7 +155,7 @@ begin
     begin
         assert (!f_fetch && !i_accepted);
         if (!offered)
-            assert (!f_uart && !f_video && !f_perf);
+            assert (!f_uart && !f_video && !f_perf && !f_flash_valid);
         assert (fetch_ready == (!reset && !literal && filling == 0));
     end
 end
@@ -199,6 +217,9 @@ begin
             if ($past(inputs_response && !d_response && !local_response &&
                       !uart_response && !timer_response))
                 assert (load == $past(inputs_data));
+            if ($past(flash_response && !d_response && !local_response &&
+                      !uart_response && !timer_response && !inputs_response))
+                assert (load == $past(flash_data));
         end
         if ($past(fetch_ready && fetch))
             assert (fetching && pc == $past(fetch_address));

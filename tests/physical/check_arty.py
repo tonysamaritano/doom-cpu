@@ -21,9 +21,45 @@ import verify_ddr3
 
 
 class ArtyTests(unittest.TestCase):
+    def test_flash_clock(self):
+        pins = [
+            "CFG.STARTUP.USRCCLKO_CONNECTED",
+            "CFG.CFG_CENTER_STARTUP_USRCCLKO.CLK",
+            "CFG.CFG_CENTER_STARTUP_USRCCLKTS.IMUX",
+        ]
+        verify_ddr3.check_flash_clock(pins)
+        for pin in pins:
+            with self.assertRaises(ValueError):
+                verify_ddr3.check_flash_clock([f for f in pins if f != pin])
+        with self.assertRaises(ValueError):
+            verify_ddr3.check_flash_clock(pins[:2] + ["OTHER." + pins[2]])
+
+    def test_rescue_preserves_running_fpga(self):
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            bringup.parse_args(["nuttx", "--uart-only"])
+        args = bringup.parse_args(["nuttx-recovery", "--uart-only"])
+        with (
+            patch.object(bringup, "loader", return_value="") as loader,
+            patch.object(bringup, "select_board", return_value="test"),
+            patch.object(bringup.subprocess, "run") as build,
+            patch.object(bringup, "prepare_guest") as prepare,
+            patch.object(bringup, "serial_api", return_value=(Mock(), Mock())) as serial,
+            patch.object(bringup, "uart_port", return_value="fixture"),
+            patch.object(bringup, "run_image") as program,
+        ):
+            port = serial.return_value[0].return_value
+            port.__enter__ = Mock(return_value=port)
+            port.__exit__ = Mock(return_value=False)
+            bringup.run(args)
+            loader.assert_called_once_with("--scan-usb")
+            self.assertNotIn("arty-a7-100t-flash", build.call_args.args[0])
+            program.assert_not_called()
+            prepare.return_value.assert_called_once_with(port, {})
+
     def test_console_selection(self):
         for name, guest, image in (
             ("nuttx", "nuttx-nsh", "arty-a7-100t-console"),
+            ("nuttx-recovery", "nuttx-nsh", "arty-a7-100t-flash"),
             ("nuttx-lcd", "nuttx-doom-lcd", "arty-a7-100t-console-lcd"),
         ):
             args = bringup.parse_args([name])

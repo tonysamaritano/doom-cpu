@@ -14,6 +14,10 @@ module arty_game_soc
 `ifdef CACHED_CONSOLE
      input wire [INPUTS_BITS - 1 : 0] buttons,
 `endif
+`ifdef CACHED_FLASH
+     input wire flash_miso,
+     output wire flash_cs_n, flash_clk, flash_mosi,
+`endif
      output wire tx, halted, executing,
      output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
      output wire req_valid, req_write,
@@ -34,7 +38,9 @@ module arty_game_soc
     wire retire_valid;
     wire [31 : 0] retire_pc;
 `endif
-`ifdef CACHED_CONSOLE
+`ifdef CACHED_FLASH
+`include "flash_windows.vh"
+`elsif CACHED_CONSOLE
 `include "console_windows.vh"
 `else
 `include "cached_windows.vh"
@@ -174,8 +180,30 @@ module arty_game_soc
     assign inputs_fault = 0;
     assign inputs_data = 0;
 `endif
+    wire flash, flash_response, flash_ready;
+    wire [31 : 0] flash_data;
+`ifdef CACHED_FLASH
+    // Stores fault locally. Speculative instruction fetches never select NOR.
+    assign flash = held[FLASH_SLOT] && !write;
+    flash_reader reader(.clk(clk),
+                        .reset(reset),
+                        .req_valid(offered && flash),
+                        .req_word(address[23 : 2]),
+                        .req_ready(flash_ready),
+                        .rsp_valid(flash_response),
+                        .rsp_data(flash_data),
+                        .cs_n(flash_cs_n),
+                        .sclk(flash_clk),
+                        .mosi(flash_mosi),
+                        .miso(flash_miso));
+`else
+    assign flash = 0;
+    assign flash_ready = 1;
+    assign flash_response = 0;
+    assign flash_data = 0;
+`endif
     wire invalid = !(external_data || rom || scratch || display || serial ||
-                     counters || timer || inputs);
+                     counters || timer || inputs || flash);
     wire i_ready, i_response, d_response, i_miss, d_miss;
     wire [31 : 0] i_data, d_data;
     wire i_accepted = fetching && code && i_ready;
@@ -372,10 +400,12 @@ module arty_game_soc
                     : serial      ? uart_ready
                     : timer       ? timer_ready
                     : inputs      ? inputs_ready
+                    : flash       ? flash_ready
                     : display     ? gfx_ready
                                   : 1'b1;
     assign other_response = d_response || local_response || uart_response ||
-                            timer_response || inputs_response || immediate;
+                            timer_response || inputs_response ||
+                            flash_response || immediate;
     assign answered = other_response || gfx_response;
     always @(posedge clk)
     begin
@@ -404,6 +434,7 @@ module arty_game_soc
                         : uart_response   ? uart_data
                         : timer_response  ? timer_data
                         : inputs_response ? inputs_data
+                        : flash_response  ? flash_data
                         : gfx_response    ? gfx_data
                         : counters        ? perf_data
                                           : boot_word;

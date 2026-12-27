@@ -169,6 +169,14 @@ doom_cpu_add_xc7_synthesis(
     ROM arty-a7-pixels-rom
 )
 doom_cpu_add_fpga_rom(arty-game-rom arty-game-boot rd32imd-arty-boot)
+doom_cpu_add_fpga_rom(arty-flash-rom arty-flash-boot rd32imd-flash-boot)
+doom_cpu_add_simulation(
+    arty-flash-sim
+    DESIGN arty_game_soc
+    CONFIG console-flash-lcd
+    APP sim/arty_game
+    ROM arty-flash-rom
+)
 doom_cpu_add_simulation(arty-cache-sim DESIGN arty_cache CONFIG default)
 doom_cpu_add_simulation(arty-graphics-sim DESIGN arty_graphics CONFIG default)
 doom_cpu_add_simulation(arty-graphics-lcd-sim DESIGN arty_graphics CONFIG lcd)
@@ -209,21 +217,22 @@ doom_cpu_add_simulation(
     APP sim/arty_game
     ROM arty-game-rom
 )
-function(arty_cached_synthesis name config)
+function(arty_cached_synthesis name config rom)
     doom_cpu_add_xc7_synthesis(
         arty-${name}-synth
         DESIGN arty_a7_game
         CONFIG ${config}
-        ROM arty-game-rom
+        ROM ${rom}
         ABC9
         PARTITIONS arty_graphics xc7_ddr3
     )
     add_dependencies(arty-${name}-synth uberddr3)
 endfunction()
-arty_cached_synthesis(game default)
-arty_cached_synthesis(lcd lcd)
-arty_cached_synthesis(console console)
-arty_cached_synthesis(console-lcd console-lcd)
+arty_cached_synthesis(game default arty-game-rom)
+arty_cached_synthesis(lcd lcd arty-game-rom)
+arty_cached_synthesis(console console arty-game-rom)
+arty_cached_synthesis(console-lcd console-lcd arty-game-rom)
+arty_cached_synthesis(flash flash arty-flash-rom)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
 doom_cpu_add_simulation(arty-a7-tp1-sim DESIGN arty_a7 CONFIG rd32imd-arty-tp1 ROM arty-a7-tp1-rom)
 doom_cpu_add_xc7_synthesis(
@@ -294,6 +303,13 @@ block()
     arty_cached_bitstream(lcd 4 ${lcd_xdc} cmake/platforms/arty-a7/arty-a7-100t-replay.xdc)
     arty_cached_bitstream(console 4 ${console_xdc})
     arty_cached_bitstream(console-lcd 3 ${console_xdc} ${lcd_xdc})
+    arty_cached_bitstream(
+        flash
+        2
+        ${console_xdc}
+        ${lcd_xdc}
+        cmake/platforms/arty-a7/arty-a7-100t-flash.xdc
+    )
     doom_cpu_add_xc7_bitstream(
         arty-a7-100t-ddr3
         arty-a7-ddr3-synth

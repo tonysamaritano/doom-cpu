@@ -103,6 +103,40 @@ function(add_nuttx_doom target PROFILE)
     add_dependencies(${target} ${provider} rd32i-builtins llvm-mc doomgeneric-wad)
     set_property(TARGET ${target} PROPERTY DOOM_CPU_FIRMWARE_ROM "${output}/${target}.bin")
 
+    if("lcd" IN_LIST instances)
+        # Retain the UART image unchanged. Only the cold boot image starts a game.
+        set(flash_guest nuttx-doom-boot)
+        doom_cpu_compile_source(
+            autostart
+            "${PROJECT_SOURCE_DIR}/firmware/nuttx/apps/autostart.c"
+            "${output}"
+            O2
+            OPTIONS "@${FLAGS}" "-I${output}"
+            DEPENDS ${provider} "${FLAGS}" "${output}/soc.h"
+        )
+        doom_cpu_link_rom(
+            "${flash_guest}"
+            "${output}"
+            "${SCRIPT}"
+            INPUTS "${output}/autostart.o" ${inputs}
+            OPTIONS ${LINK_OPTIONS} --wrap=readline_fd_ex
+        )
+        set(slot "${PROJECT_BINARY_DIR}/targets/arty-flash-slot/slot.bin")
+        set(tools "${PROJECT_SOURCE_DIR}/tools/arty")
+        add_custom_command(
+            OUTPUT "${slot}"
+            COMMAND
+                "${CMAKE_COMMAND}" -E make_directory "${PROJECT_BINARY_DIR}/targets/arty-flash-slot"
+            COMMAND
+                "${Python3_EXECUTABLE}" -B "${tools}/flash.py" "${output}/${flash_guest}.bin"
+                "${slot}" "${ARTY_FLASH_MAGIC}" "${ARTY_GAME_IMAGE_SIZE}"
+            DEPENDS "${tools}/flash.py" "${tools}/pixels.py" "${output}/${flash_guest}.bin"
+            VERBATIM
+        )
+        add_custom_target(arty-flash-slot DEPENDS "${slot}")
+        add_dependencies(arty-flash-slot ${target})
+    endif()
+
     nuttx_game_tests("${target}")
 endfunction()
 

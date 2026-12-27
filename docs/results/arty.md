@@ -24,6 +24,22 @@ The [console builds](../../firmware/nuttx/README.md#arty-bring-up) on top of `35
 
 The first pair predates formatting the wrapper. Source locations changed in the netlist. Both headless builds produced the same configuration hash prefix `382b565161a4`. The LCD configuration starts with `fa8caf5c387d`.
 
+## Standalone NuttX boot
+
+The flash LCD netlist `a0b4dcd909cc` embeds boot ROM `af4df3d16c5a`. Only seed 2 met all three clock requirements. Values are routed estimates in MHz.
+
+| Seed | CPU | DDR controller | Graphics | Result |
+|---:|---:|---:|---:|---|
+| 1 | 59.78 | 89.47 | 36.11 | CPU miss |
+| 2 | 66.50 | 96.39 | 41.14 | Pass |
+| 3 | 62.73 | 82.22 | 34.21 | CPU and DDR miss |
+| 4 | 62.47 | 92.34 | 40.74 | CPU miss |
+| 5 | 62.27 | 92.95 | 39.69 | CPU miss |
+
+**Simulation.** [Flash boot](../../tests/firmware/check_nuttx_flash.py) with slot `8634f59c2227` and guest `261069e5318a` took 421,078,893 CPU clocks through the first LCD frame (6.48 s at 65 MHz). This includes 1,192,099 serial word reads and DDR verification. FPGA configuration and physical DDR calibration are outside the SoC simulation. [ROM tests](../../tests/firmware/check_flash_boot.py) exercised bad images, zero reads with SW3 and verified UART recovery.
+
+**Board recovery.** After two matching full flash reads, JTAG loaded the independent UART configuration `382b565161a4` and guest `af45062a0eea`. NuttShell answered `uname` and returned from the timed sleep (receipt `480c41a41c9a`).
+
 ## NuttX over UART
 
 On 2026-12-27 UTC, the [runner](../../tools/arty/nuttx.py) at `5c5567e` loaded each FPGA image into SRAM and verified the guest in DDR before starting it. The two bitstreams were packaged from the working tree on `35d4b8c` before the board changes were committed as `1d77607`. Flash was untouched.

@@ -130,6 +130,25 @@ function(nuttx_game_tests target)
     if("lcd" IN_LIST instances)
         # The functional interpreter models the headless console only.
         if(BUILD_TESTING)
+            nuttx_game_check(
+                check-nuttx-flash-boot
+                nuttx-long
+                3600
+                COMMAND
+                    "${Python3_EXECUTABLE}"
+                    -I
+                    -B
+                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_flash.py"
+                    "${sim_dir}"
+                    "${output}/${flash_guest}.bin"
+                    "${slot}"
+                DEPENDS
+                    arty-flash-slot
+                    arty-flash-rom
+                    arty-flash-sim
+                    arty-console-preload-rom
+                    arty-console-lcd-sim
+            )
             get_target_property(headless nuttx-doom DOOM_CPU_FIRMWARE_ROM)
             set(lcd_inputs
                 "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"

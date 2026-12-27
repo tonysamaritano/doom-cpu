@@ -6,7 +6,16 @@ import re
 import sys
 
 
-def check_io(fasm, clocks=None):
+def check_flash_clock(features):
+    tiles = [f.split(".")[0] for f in features if f.endswith(".STARTUP.USRCCLKO_CONNECTED")]
+    if len(tiles) != 1 or not all(
+        any(f.startswith(f"{tiles[0]}.CFG_CENTER_STARTUP_{pin}.") for f in features)
+        for pin in ("USRCCLKO", "USRCCLKTS")
+    ):
+        raise ValueError("Expected one routed STARTUPE2 flash clock and output enable")
+
+
+def check_io(fasm, clocks=None, flash=False):
     features = set(fasm.splitlines())
     if {f for f in features if ".VREF." in f} != {"HCLK_IOI3_X146Y78.VREF.V_675_MV"}:
         raise ValueError("Expected a 675 mV internal reference on bank 34")
@@ -20,6 +29,8 @@ def check_io(fasm, clocks=None):
     }:
         raise ValueError("Expected differential CK and both DQS pairs")
     check_plls(features, clocks)
+    if flash:
+        check_flash_clock(features)
     print("Verified Arty DDR3L bank 34, CK/DQS pairs, terminations and PLL outputs")
 
 
@@ -91,5 +102,7 @@ if __name__ == "__main__":
     from verify import parse_clocks
 
     check_io(
-        Path("design.fasm").read_text(), parse_clocks(sys.argv[1:]) if len(sys.argv) > 1 else None
+        Path("design.fasm").read_text(),
+        parse_clocks(sys.argv[1:]) if len(sys.argv) > 1 else None,
+        flash="flash_cs_n" in Path("combined.xdc").read_text(),
     )

@@ -12,8 +12,10 @@ set(layout arty)
 get_property(header GLOBAL PROPERTY "DOOM_CPU_MAP.${layout}.HEADER")
 if(NOT CMAKE_SCRIPT_MODE_FILE)
     file(CONFIGURE OUTPUT "${map_dir}/cached_windows.vh" CONTENT "@header@" @ONLY)
-    get_property(header GLOBAL PROPERTY DOOM_CPU_MAP.arty_console.HEADER)
-    file(CONFIGURE OUTPUT "${map_dir}/console_windows.vh" CONTENT "@header@" @ONLY)
+    foreach(variant IN ITEMS console flash)
+        get_property(header GLOBAL PROPERTY "DOOM_CPU_MAP.arty_${variant}.HEADER")
+        file(CONFIGURE OUTPUT "${map_dir}/${variant}_windows.vh" CONTENT "@header@" @ONLY)
+    endforeach()
 endif()
 doom_cpu_add_rtl_block(
     NAME arty_console_map
@@ -23,6 +25,14 @@ doom_cpu_add_rtl_block(
 set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.LAYOUT arty_console)
 set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.DEFINES CACHED_CONSOLE)
 set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.console.DEPENDS arty_console_map)
+doom_cpu_add_rtl_block(
+    NAME arty_flash_map
+    HEADERS "${map_dir}/flash_windows.vh"
+    DEPENDS irq_timer input_levels flash_reader
+)
+set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.flash.LAYOUT arty_flash)
+set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.flash.DEFINES CACHED_CONSOLE CACHED_FLASH)
+set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty.VARIANT.flash.DEPENDS arty_flash_map)
 doom_cpu_add_rtl_block(NAME arty_boot_rom SOURCES "../../rtl/memory/arty_boot_rom.v")
 doom_cpu_add_memory_macro(arty_boot_rom BLOCK arty_boot_rom)
 doom_cpu_add_rtl_block(
@@ -86,14 +96,19 @@ _doom_cpu_game_application(rd32imd-demo1 arty-game scratch)
 _doom_cpu_game_application(rd32imd-demo1-tp1 arty-game scratch tp1)
 _doom_cpu_game_application(rd32imd-demo1-lcd arty-lcd scratch tp1 lcd)
 
-# All console models start in the same UART loader.
 function(_doom_cpu_console_hardware config depth)
+    set(variant console)
+    set(loader rd32imd-arty-boot)
+    if(config STREQUAL "console-flash-lcd")
+        set(variant flash)
+        set(loader rd32imd-flash-boot)
+    endif()
     doom_cpu_add_soc_hardware(
         arty-${config}
         DESIGN arty_game_soc
         CONFIG ${config}
-        MAP_VARIANT console
-        ROM_PROFILE rd32imd-arty-boot
+        MAP_VARIANT ${variant}
+        ROM_PROFILE ${loader}
         CORE ${ARTY_GAME_CPU}
         PARAMETERS
             CLOCK_HZ=${CACHED_CPU_HZ}
@@ -108,6 +123,16 @@ function(_doom_cpu_console_hardware config depth)
 endfunction()
 _doom_cpu_console_hardware(console ${CACHED_CONSOLE_RX_DEPTH})
 _doom_cpu_console_hardware(console-lcd ${CACHED_CONSOLE_RX_DEPTH} ENABLE_LCD=1)
+_doom_cpu_console_hardware(console-flash-lcd ${CACHED_CONSOLE_RX_DEPTH} ENABLE_LCD=1)
+doom_cpu_add_soc_view(
+    rd32imd-flash-boot
+    HARDWARE arty-console-flash-lcd
+    BSP rd32i-base
+    ROM_REGION rom0
+    STACK_REGION arty_sram
+    MEMORIES rom0 arty_sram game
+    PERIPHERALS uart0 inputs flash
+)
 # Negative control only. Run the same LCD guest with half the receive capacity.
 math(EXPR shallow_depth "${CACHED_CONSOLE_RX_DEPTH} / 2")
 _doom_cpu_console_hardware(console-shallow-lcd ${shallow_depth} ENABLE_LCD=1)

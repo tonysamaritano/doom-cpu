@@ -13,6 +13,7 @@ The [host runner](../../tools/arty/bringup.py) pairs a bitstream with a DDR exec
 | Host mode | FPGA target | Executable target | Observable result |
 |---|---|---|---|
 | `nuttx` | `arty-a7-100t-console` | `nuttx-nsh` | NuttShell, CPU identity and timer wakeup |
+| `nuttx-recovery` | `arty-a7-100t-flash` | `nuttx-nsh` | [UART rescue](../../firmware/nuttx/README.md#standalone-boot-and-recovery) with SW3 on |
 | `nuttx-lcd` | `arty-a7-100t-console-lcd` | `nuttx-doom-lcd` | Shell checks, then E1M1 startup |
 | `demo1-lcd` | `arty-a7-100t-lcd` | `arty-demo1-game-lcd` | TP1 and physical display |
 | `lcd-bars` | `arty-a7-100t-lcd` | `arty-lcd-bars` | Color and orientation check |
@@ -40,6 +41,7 @@ The [decode proof](../../tests/rtl/arty_decode/decode_properties.svh) checks eve
 | `0x20000000` | `0x2fffffff` | 256 MiB | DDR3L. Separate instruction and data caches share one backing store. |
 | ↳ `0x20000000` | `0x207fffff` | 8 MiB | Loader destination, then executable, constants, embedded IWAD and initialization image. |
 | ↳ `0x22000000` | `0x227fffff` | 8 MiB | Guest writable data, BSS and heap. The E1M1 guest also places its stack here. |
+| `0x30000000` | `0x30ffffff` | 16 MiB | Flash console only. [Serial NOR](spi-dma.md), data reads only. |
 | `0x40000000` | `0x40000007` | 8 B | [UART](../../rtl/peripherals/uart/README.md). Low byte of DATA and STATUS. |
 | `0x40000040` | `0x4000007f` | 64 B | [TP1](texel-pipeline.md#tp1-wall-and-visplane-setup). Command submission and status. |
 | `0x40000080` | `0x4000009f` | 32 B | [Performance counters](arty-a7-e1m1.md). Reading word zero snapshots all eight read-only words. Counting continues. |
@@ -56,7 +58,7 @@ Only ROM and DDR supply instructions. Other fetches return an illegal zero word.
 ## From power-on to the first pixel
 
 1. **Configure.** The [board wrapper](../../rtl/boards/arty_a7_game.v) derives the clocks from 100 MHz. After PLL lock and the startup delay, the DDR controller calibrates. The graphics domain leaves reset before the CPU starts at zero. [LD4 through LD7](arty-a7-e1m1.md#run-on-hardware) show calibration, CPU release, DDR execution and halt.
-2. **Upload.** The [ROM loader](../../firmware/examples/arty-game-boot/main.c) receives blocks over the 500,000 baud UART, writes DDR, checks a digest by reading through the CPU data path and waits for the host to request execution. It jumps to `0x20000000`. Stores and instruction refills take the same queue. Keep the code immutable after entry because data writes do not invalidate the I-cache.
+2. **Load.** The [standalone path](../../firmware/nuttx/README.md#standalone-boot-and-recovery) verifies a flash slot or falls back to UART. Over UART the [ROM loader](../../firmware/examples/arty-game-boot/main.c) receives blocks over the 500,000 baud UART, writes DDR, checks a digest by reading through the CPU data path and waits for the host to request execution. It jumps to `0x20000000`. Stores and instruction refills take the same queue. Keep the code immutable after entry because data writes do not invalidate the I-cache.
 3. **Draw.** The [game adapter](../../firmware/examples/doomgeneric/arty_tp1.c) stages columns, flats and lighting data on chip. A typical wall job references a local column. TP1 samples the texture, applies a colormap and writes an **8-bit palette index**. The CPU also writes pixels, including status-bar updates. Both preserve pixels the next frame leaves unchanged.
 4. **Capture.** [Firmware](../../firmware/examples/doomgeneric/benchmark_platform.c) fences TP1, then reads PRESENT. The [graphics bridge](../../rtl/soc/arty_graphics.v) waits for the previous transmission and orders capture behind older graphics writes. The [snapshot engine](../../rtl/soc/arty_lcd.v) reads 16,000 words through the priority CPU port, about 0.64 ms at 25 MHz. In parallel it copies 256 palette entries. The live frame and staging palette become reusable when PRESENT returns.
 5. **Transmit.** The 65 MHz display logic reads the private snapshot. Classic mode samples the whole 320 × 200 source into a centered 240 × 180 window. Palette lookup converts indices to RGB565. SPI sends commands at 8.125 MHz and pixels at up to 32.5 MHz. There is one snapshot, so a faster producer waits at the next PRESENT.

@@ -1,8 +1,29 @@
 # RD32I console port
 
-This is a flat NuttX image with built-in applications. The same boot ROM loads it into DDR over UART in simulation and on the [Arty](#arty-bring-up). [Start with the shell](#nuttshell) or [play E1M1](#game-task). Flash boot, separate program loading and Ethernet remain open. Check the [compiler's branch range](../../docs/guides/extend.md#change-the-compiler) before enabling larger libraries.
+This is a flat NuttX image with built-in applications. The same boot ROM loads it into DDR over UART in simulation and on the [Arty](#arty-bring-up). [Start with the shell](#nuttshell) or [play E1M1](#game-task). The [standalone image](#standalone-boot-and-recovery) can also start the game from flash. Separate program loading and Ethernet remain open. Check the [compiler's branch range](../../docs/guides/extend.md#change-the-compiler) before enabling larger libraries.
 
 Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs the kernel and component tests on the interpreter and cached RTL.
+
+## Standalone boot and recovery
+
+Build and test offline with `cmake --build --preset default --target check-nuttx-flash-boot`. This runs [Verilator](../../tests/firmware/check_nuttx_flash.py) from reset through the first LCD frame, plus a preloaded shell test. Build `arty-a7-100t-flash` separately for the FPGA. Neither target writes hardware.
+
+The configuration at byte zero contains the CPU, block ROM and [read-only NOR interface](../../docs/architecture/spi-dma.md). The separate [boot slot](../../tools/arty/flash.py) at `0x00400000` contains one flat NuttX image including Doom and the IWAD. Its four little-endian words are `RD01`, padded byte length, its complement and the UART loader's word digest. The ROM checks the header, copies at most 8 MiB to DDR, then checks the entire copy before entry. This detects corruption and assumes trusted images.
+
+Set switches **before** pressing red RESET. SW3 takes precedence.
+
+| Switches | Result |
+|---|---|
+| All off | `FLASH OK`, then NSH runs `doom` once. Quitting the game returns to the shell. |
+| SW2 on | Boot the same image to NuttShell. Turn SW2 off before typing `doom`. |
+| SW3 on | Skip every ROM flash read and enter the 500,000 baud UART loader. |
+| Missing or bad slot | The same `RECOVERY` prompt. A jump is refused until a fresh UART load. |
+
+With operator approval, run `python3 tools/arty/bringup.py nuttx-recovery --uart-only` to load and test NuttShell in DDR. Keep SW3 on when opening UART B because JP2 can reset the board. Clear SW3 and press RESET for normal startup. This recovery works even if the kernel hangs.
+
+If the FPGA cannot configure, SW3 cannot help. Power down, remove [JP1](https://digilent.com/reference/_media/programmable-logic/arty-a7/arty-a7-e2-sch.pdf#page=6) for [JTAG mode](https://docs.amd.com/api/khub/documents/FOs3lXmlcWxBhTIFxVKyGA/content#page=17), reconnect USB and use the known-good `nuttx` command below. It bypasses the entire flash design. To test the flash-capable FPGA over JTAG with SW3 on, use `nuttx-recovery` without `--uart-only`. Both reload only volatile memory.
+
+Before changing persistent storage, preserve two matching complete dumps and a known-good JTAG image outside the build tree. Test the slot first with a volatile configuration and verify the untouched bytes. Replace the configuration separately only after recovery works. JP1 installed selects SPI boot at power-on. Change the jumper with power off.
 
 ## Arty bring-up
 

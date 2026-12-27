@@ -4,7 +4,11 @@ block()
     set(verilator "${INSTALL_DIR}/bin/verilator")
     ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(cells "${INSTALL_DIR}/share/yosys/xilinx")
-    foreach(config IN ITEMS default lcd console console-lcd)
+    foreach(
+        config
+        IN
+        ITEMS default lcd console console-lcd flash
+    )
         if(config STREQUAL "default")
             set(name arty_game)
         else()
@@ -161,7 +165,18 @@ block()
             PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 300
         )
     endforeach()
+    add_test(
+        NAME arty_flash.boot
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/../firmware/check_flash_boot.py"
+            "${sim_dir}/arty-flash-sim/app/arty_game_sim" "${timer_image}" "${ARTY_FLASH_MAGIC}"
+            "${ARTY_GAME_IMAGE_SIZE}"
+        WORKING_DIRECTORY "${sim_dir}/arty-flash-rom"
+    )
+    set_tests_properties(arty_flash.boot PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 60)
     set(console_inputs
+        arty-flash-rom
+        arty-flash-sim
         rd32-interpreter
         arty-console-sim
         arty-console-lcd-sim

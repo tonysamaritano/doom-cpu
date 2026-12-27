@@ -3,6 +3,12 @@ target_link_libraries(arty_game_sim PRIVATE ${model_target})
 if("CACHED_CONSOLE" IN_LIST design_DEFINES)
     target_compile_definitions(arty_game_sim PRIVATE CACHED_CONSOLE)
 endif()
+if("CACHED_FLASH" IN_LIST design_DEFINES)
+    target_compile_definitions(
+        arty_game_sim
+        PRIVATE CACHED_FLASH FLASH_OFFSET=${ARTY_FLASH_OFFSET} FLASH_BYTES=${ARTY_FLASH_BYTES}
+    )
+endif()
 target_include_directories(arty_game_sim PRIVATE ../common "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}")
 set(simulate_lcd 0)
 get_property(tp1_base GLOBAL PROPERTY DOOM_CPU_MMIO.tp1.FIRST)

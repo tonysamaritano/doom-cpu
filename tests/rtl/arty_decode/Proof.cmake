@@ -32,14 +32,15 @@ endmodule
     foreach(
         config
         IN
-        ITEMS game lcd console console-lcd console-shallow-lcd
+        ITEMS game lcd console console-lcd console-shallow-lcd console-flash-lcd
     )
         doom_cpu_resolve_design(arty_game_soc ${config} model)
         set(cells ${model_SOURCES})
         list(
             FILTER cells
             INCLUDE
-            REGEX "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf|arty_boot_rom)[.]v$"
+            REGEX
+                "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf|flash_reader|arty_boot_rom)[.]v$"
         )
         set(devices ${model_SOURCES})
         list(FILTER devices INCLUDE REGEX "/(irq_timer|input_levels)[.]v$")
@@ -63,6 +64,18 @@ connect -nounset -set f_inputs_write controls.req_write
 connect -nounset -set f_inputs_mask controls.req_mask
 connect -nounset -set f_inputs_meta controls.meta
 connect -nounset -set f_inputs_levels controls.levels"
+            )
+        endif()
+        set(flash 0)
+        set(reader "")
+        if(config STREQUAL "console-flash-lcd")
+            set(flash 1)
+            set(reader " c:reader")
+            string(
+                APPEND device_ports
+                "
+connect -nounset -set f_flash_valid reader.req_valid
+connect -nounset -set f_flash_word reader.req_word"
             )
         endif()
         list(APPEND inputs ${cells} ${model_HEADERS} ${devices})
@@ -93,9 +106,10 @@ select -assert-count 4 *sram*/r:SIZE=${words} *sram*/r:WIDTH=8 %i
 blackbox *sram*
 flatten
 select -assert-count 1 c:processor.core
-expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf c:boot_rom
+expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf c:boot_rom${reader}
 cd arty_game_soc
 connect -nounset -set f_lcd 1'b${lcd}
+connect -nounset -set f_flash 1'b${flash}
 connect -nounset -set f_console 1'b${console}
 ${device_ports}
 connect -nounset -set f_irq processor.core.irq_external

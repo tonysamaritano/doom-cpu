@@ -2,6 +2,9 @@
 #include "Varty_game_soc___024root.h"
 #include "console_events.h"
 #include "ddr_fill.h"
+#ifdef CACHED_FLASH
+#include "flash_pins.h"
+#endif
 #include "pico_lcd.h"
 #include "pin_script.h"
 #include "rom_image.h"
@@ -171,6 +174,9 @@ std::vector<unsigned> clock_schedule()
 class Board
 {
     Soc &soc;
+#ifdef CACHED_FLASH
+    FlashPins flash;
+#endif
     PicoLcd panel;
     struct Marker
     {
@@ -283,6 +289,11 @@ class Board
             soc.gfx_clk = (rising & graphics) != 0;
             soc.mem_clk = (rising & memory) != 0;
             soc.eval();
+#ifdef CACHED_FLASH
+            if (rising & cpu)
+                soc.flash_miso = flash.sample(soc.reset, soc.flash_cs_n,
+                                              soc.flash_clk, soc.flash_mosi);
+#endif
 #ifdef CACHED_CONSOLE
             // The registered reply immediately after this edge belongs to
             // the request accepted on it. COUNT was sampled before the edge.
@@ -521,6 +532,27 @@ class Board
         reset();
     }
 
+#ifdef CACHED_FLASH
+    void load_slot(const char *path)
+    {
+        flash.load(path);
+    }
+
+    void finish_flash(bool wait_panel)
+    {
+        if (wait_panel)
+        {
+            while (!panel.frame_count() || !soc.lcd_bl)
+                tick();
+            if (!soc.executing || !draws || !ddr.reads || !ddr.writes)
+                fail("Expected DDR and TP1 before LCD scanout");
+        }
+        std::fprintf(stderr,
+                     "Flash words %" PRIu64 ", LCD frames %u, executing %u\n",
+                     flash.reads, panel.frame_count(), unsigned(soc.executing));
+        progress();
+    }
+#endif
     void profile_at(uint32_t pc, Tp1Profile &profile)
     {
         profile_pc = pc;
@@ -547,6 +579,9 @@ class Board
             }
             else if (!image.empty())
             {
+#ifdef CACHED_FLASH
+                expect("RECOVERY\n", cycle_limit - cycles);
+#endif
                 expect_boot();
                 upload(image, false);
                 send('G');
@@ -1141,6 +1176,17 @@ try
         std::puts(MODEL_CONFIG);
         return 0;
     }
+#ifdef CACHED_FLASH
+    if (argc < 4 || std::string_view(argv[1]) != "--flash")
+        throw std::runtime_error(
+            "Expected --flash SLOT [--panel] --console ...");
+    const char *slot = argv[2];
+    bool wait_panel = std::string_view(argv[3]) == "--panel";
+    argv += 2 + wait_panel;
+    argc -= 2 + wait_panel;
+    if (argc < 6 || std::string_view(argv[1]) != "--console")
+        throw std::runtime_error("Expected a console stop condition");
+#endif
     std::optional<uint32_t> profile_pc;
     const char *profile_file = nullptr;
     if (argc >= 8 && std::string_view(argv[argc - 3]) == "--profile-pc" &&
@@ -1383,6 +1429,9 @@ try
     }
 #endif
     Board board(soc, limit, pins ? &*pins : nullptr);
+#ifdef CACHED_FLASH
+    board.load_slot(slot);
+#endif
     Tp1Profile samples;
     if (profile_pc)
         board.profile_at(*profile_pc, samples);
@@ -1404,6 +1453,9 @@ try
         board.console(image, argv[argc - 3], prompt, burst,
                       event_arg ? &events : nullptr, dialog, preload,
                       frame_limit);
+#ifdef CACHED_FLASH
+        board.finish_flash(wait_panel);
+#endif
         if (event_arg)
             events.close();
     }

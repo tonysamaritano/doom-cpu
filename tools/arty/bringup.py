@@ -12,7 +12,7 @@ import results
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
-CONSOLES = {"nuttx": "nuttx-nsh", "nuttx-lcd": "nuttx-doom-lcd"}
+CONSOLES = {"nuttx": "nuttx-nsh", "nuttx-recovery": "nuttx-nsh", "nuttx-lcd": "nuttx-doom-lcd"}
 DDR_GUESTS = {
     **CONSOLES,
     "e1m1-smoke": "arty-game-smoke",
@@ -35,6 +35,7 @@ IMAGES = {
     **dict.fromkeys(DDR_GUESTS, "arty-a7-100t-game"),
     **dict.fromkeys(LCD_GUESTS, "arty-a7-100t-lcd"),
     "nuttx": "arty-a7-100t-console",
+    "nuttx-recovery": "arty-a7-100t-flash",
     "nuttx-lcd": "arty-a7-100t-console-lcd",
 }
 
@@ -193,12 +194,23 @@ def run(args):
             "default",
             "--target",
             check,
-            *(IMAGES[i] for i in images),
+            *([] if args.uart_only else [IMAGES[i] for i in images]),
             *extra,
         ],
         cwd=ROOT,
         check=True,
     )
+    if args.uart_only:
+        # The existing configuration cannot be identified over UART. Never
+        # attribute this run to a bitstream on disk or mark it verified.
+        hardware = {}
+        transfer = prepare_guest(args, args.mode, expected, hardware)
+        Serial, comports = serial_api()
+        path = uart_port(comports(), serial, args.port)
+        if not path:
+            raise RuntimeError("Cannot identify the selected Arty's UART B")
+        with Serial(path, 500000, timeout=1, write_timeout=1, exclusive=True) as port:
+            return transfer(port, hardware)
     for image in images:
         run_image(args, image, serial, expected)
         if image == "lights" and args.mode == "all":
@@ -308,11 +320,17 @@ def parse_args(argv=None):
         nargs="?",
         help="all runs lights and CPU. tp1 runs the 25 MHz RD32IMD and TP1 benchmark. "
         "nuttx checks NuttShell. nuttx-lcd also launches the LCD game. "
+        "nuttx-recovery tests UART rescue on the flash reader image (hold SW3 on). "
         "ddr3, e1m1, demo1 and nuttx modes overwrite volatile DDR3L. e1m1 (TP1) and e1m1-cpu check the first "
         "320x200 index buffer against DoomGeneric on the host. demo1 (TP1) and demo1-cpu play the recording. "
         "lcd-bars and demo1-lcd use DDR3L and the Pico-LCD-1.3 on shield pins IO8 through IO13.",
     )
     parser.add_argument("--serial", help="exact USB serial of a confirmed Arty A7-100T")
+    parser.add_argument(
+        "--uart-only",
+        action="store_true",
+        help="send NuttShell to the running recovery loader without reconfiguring the FPGA",
+    )
     parser.add_argument("--port", help="UART B device on the same USB serial")
     parser.add_argument(
         "--trials", type=int, help="repetitions per CPU or TP1 pixel mode or DDR3 test (default 3)"
@@ -344,6 +362,8 @@ def parse_args(argv=None):
         help="record the operator’s LCD observation (default unknown)",
     )
     args = parser.parse_args(argv)
+    if args.uart_only and args.mode != "nuttx-recovery":
+        parser.error("--uart-only requires nuttx-recovery")
     if (args.timed or args.frames) and args.mode not in DEMO1_MODES:
         parser.error("--timed and --frames require demo1, demo1-cpu or demo1-lcd")
     if args.mode == "demo1-lcd":

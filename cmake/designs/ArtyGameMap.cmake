@@ -35,8 +35,21 @@ doom_cpu_cached_windows(
 )
 get_property(base_windows GLOBAL PROPERTY DOOM_CPU_MAP.arty.WINDOWS)
 doom_cpu_cached_windows(arty_console ${base_windows} irq_timer inputs)
+set(ARTY_FLASH_OFFSET 4194304)
+set(ARTY_FLASH_MAGIC 0x31304452)
+set(ARTY_FLASH_BYTES 16777216)
+doom_cpu_add_mmio_instance(flash flash_reader 0x30000000 ${ARTY_FLASH_BYTES})
+set_property(
+    GLOBAL
+    PROPERTY
+        DOOM_CPU_MMIO.flash.SYMBOLS
+            "FLASH_OFFSET=${ARTY_FLASH_OFFSET}"
+            "FLASH_MAGIC=${ARTY_FLASH_MAGIC}"
+            "FLASH_RECOVERY=128"
+)
+doom_cpu_cached_windows(arty_flash ${base_windows} irq_timer inputs flash)
 block()
-    get_property(header GLOBAL PROPERTY DOOM_CPU_MAP.arty_console.HEADER)
+    set(header "")
     # Keep the interrupt-driven driver interface local to the console view.
     get_property(uart_status GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.uart.STATUS)
     list(TRANSFORM uart_status PREPEND "IRQ_UART_")
@@ -72,5 +85,7 @@ block()
     list(LENGTH sources count)
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_MMIO.irq_timer.SYMBOLS "IRQ_LINE_COUNT=${count}")
     string(APPEND header "localparam integer IRQ_SOURCE_COUNT = ${count} - 1;\n")
-    set_property(GLOBAL PROPERTY DOOM_CPU_MAP.arty_console.HEADER "${header}")
+    foreach(map IN ITEMS arty_console arty_flash)
+        set_property(GLOBAL APPEND_STRING PROPERTY DOOM_CPU_MAP.${map}.HEADER "${header}")
+    endforeach()
 endblock()
