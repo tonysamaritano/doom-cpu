@@ -44,7 +44,13 @@ The flash LCD netlist `a0b4dcd909cc` embeds boot ROM `af4df3d16c5a`. Only seed 2
 
 A fresh 16 MiB dump matched both backups before programming. The programmer verified the 4,768,396-byte slot at `0x00400000`. An independent readback matched the slot and all 12,008,820 bytes outside it, including the original power-on configuration.
 
-**Game slot with a volatile FPGA.** JTAG loaded configuration `6183dc13ec3c` into SRAM. With no UART input, `FLASH OK` arrived 5.702 s after JTAG returned. NuttShell ran `doom`, loaded the IWAD and reached status bar initialization another 0.333 s later. All 1,324 UART bytes matched simulation (receipt `95e5565b2c2b`). UART startup and the first simulated frame have different endpoints. The receipt leaves panel visibility unknown. This run did not test FPGA configuration from flash.
+**Game slot with a volatile FPGA.** JTAG loaded configuration `6183dc13ec3c` into SRAM. With no UART input, `FLASH OK` arrived 5.702 s after JTAG returned. NuttShell ran `doom`, loaded the IWAD and reached status bar initialization another 0.333 s later. All 1,324 UART bytes matched simulation (receipt `95e5565b2c2b`). UART startup and the first simulated frame have different endpoints. The operator subsequently confirmed E1M1 on the panel. The original receipt retains its unknown visibility field.
+
+**Recovery with a valid slot.** The operator enabled SW3 and pressed RESET. Opening UART B returned `RECOVERY`. The loader answered `?` with `BOOT` and refused `G` before a new upload. The verified NuttShell image answered `uname` and woke from a timed sleep in 112.2 ms (UART-only receipt `69b461f4d669`).
+
+**Standalone FPGA configuration.** A fresh dump matched the installed game and original FPGA configuration. After programming the 3,825,788-byte configuration at offset zero, a full readback verified the new image and all 12,951,428 unchanged bytes. With SW3 on, a JTAG reconfiguration request supplied no bitstream. The FPGA booted from flash, returned `RECOVERY` after 11.90 s, answered `BOOT` and refused a jump before upload. This measures from the host reset command returning to the UART marker, excluding game startup.
+
+**Cold power-on.** With all switches off, the operator disconnected and reconnected USB power and confirmed that E1M1 appeared on the LCD without pressing a button. The host supplied no FPGA image, firmware or game data. UART B stayed closed to avoid a reset. This test verified automatic startup without measuring power-to-picture time.
 
 ## NuttX over UART
 

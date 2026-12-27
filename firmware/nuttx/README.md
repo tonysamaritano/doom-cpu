@@ -8,7 +8,14 @@ Run `cmake --build --preset default --target check-nuttx` after configuring the 
 
 Build and test offline with `cmake --build --preset default --target check-nuttx-flash-boot`. This runs [Verilator](../../tests/firmware/check_nuttx_flash.py) from reset through the first LCD frame, plus a preloaded shell test. Build `arty-a7-100t-flash` separately for the FPGA. Neither target writes hardware.
 
-The configuration at byte zero contains the CPU, block ROM and [read-only NOR interface](../../docs/architecture/spi-dma.md). The separate [boot slot](../../tools/arty/flash.py) at `0x00400000` contains one flat NuttX image including Doom and the IWAD. Its four little-endian words are `RD01`, padded byte length, its complement and the UART loader's word digest. The ROM checks the header, copies at most 8 MiB to DDR, then checks the entire copy before entry. This detects corruption and assumes trusted images.
+The [tested layout](../../docs/results/arty.md#standalone-nuttx-boot) has two independent regions. Paths are relative to `build/targets/`.
+
+| Flash offset | Contents |
+|---|---|
+| `0x00000000` | Reserve the first 4 MiB for the [configuration bytes](../../tools/arty/bitstream.py) from `arty-a7-100t-flash/arty-a7-100t-flash.bit`. Strip the file header for raw writes. This image includes the boot ROM and [read-only NOR interface](../../docs/architecture/spi-dma.md). |
+| `0x00400000` | `arty-flash-slot/slot.bin` contains a [header](../../tools/arty/flash.py) and a flat NuttX image including Doom and the IWAD. |
+
+The four little-endian header words are `RD01`, padded byte length, its complement and the UART loader's word digest. The ROM checks the header, copies at most 8 MiB to DDR, then checks the entire copy before entry. This detects corruption and assumes trusted images.
 
 Set switches **before** pressing red RESET. SW3 takes precedence.
 
