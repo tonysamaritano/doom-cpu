@@ -1,8 +1,8 @@
 #include <nuttx/config.h>
-#include <sched.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <syslog.h>
 #include <unistd.h>
 
 #include "serial.h"
@@ -24,21 +24,20 @@ int doom_main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    // Claim before allocating the zone. A failed start still uses the
-    // engine's single initialization, even after the owner has exited.
-    sched_lock();
-    bool first = !started;
-    if (first)
-    {
-        started = true;
-        owner = getpid();
-    }
-    sched_unlock();
-    if (!first)
+    // Only the task with the reserved stack can start the engine.
+    // A failed initialization still consumes the single run.
+    if (started)
     {
         puts("Reboot to run Doom again");
         return EXIT_FAILURE;
     }
+    if (!doom_stack_start())
+    {
+        puts("Doom needs its scratch stack");
+        return EXIT_FAILURE;
+    }
+    started = true;
+    owner = getpid();
     doom_prepare_memory();
     ready = true;
     return doom_run();
@@ -62,6 +61,12 @@ void __wrap__exit(int status)
             rd32_buttons_stop();
         else if (!doom_release() && status == EXIT_SUCCESS)
             status = EXIT_FAILURE;
+        if (!doom_stack_intact())
+        {
+            syslog(LOG_ERR, "Doom stack overflow\n");
+            if (status == EXIT_SUCCESS)
+                status = EXIT_FAILURE;
+        }
     }
 #endif
     rd32_serial_release();

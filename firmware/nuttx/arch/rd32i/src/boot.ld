@@ -43,6 +43,9 @@ SECTIONS
     __irq_top = __idle_guard;
     __irq_base = __irq_top - __irq_size;
     __irq_guard = __irq_base - 16;
+    /* A caller-owned stack grows toward the unmapped space below scratch.
+       The caller initializes it after the scheduler has started. */
+    .app_stack ORIGIN(STACK) (NOLOAD) : { *(.app_stack) } > STACK
 
     .comment 0 : { *(.comment) }
     .symtab 0 : { *(.symtab) }
@@ -64,4 +67,5 @@ ASSERT(__idle_size > 0 && __irq_size > 0, "both stacks must be present")
 /* A trap during teardown needs its frame plus space for live calls and panic. */
 ASSERT(__irq_size >= __frame_size + 1536, "interrupt stack too small for trap handling")
 ASSERT(__idle_top - __irq_guard <= LENGTH(STACK), "stacks and guards exceed scratch")
+ASSERT(SIZEOF(.app_stack) <= __irq_guard - ORIGIN(STACK), "application stack overlaps IRQ guard")
 ASSERT((__idle_top | __idle_base | __irq_base) % 16 == 0, "stacks must be 16-byte aligned")

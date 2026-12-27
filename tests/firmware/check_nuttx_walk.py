@@ -59,7 +59,7 @@ TAPS_US = (
 
 def schedule(hz, rtl):
     # Keep each pulse group within one tic on all three links.
-    start = 530280
+    start = 525000 if rtl else 530280
     edges = [((start + us) * hz // 1_000_000, mask) for us, mask in TAPS_US]
     edges.extend(level_edges(hz, rtl, LEVELS))
     return edges
@@ -190,18 +190,21 @@ def run(image, mode, command, objdump, game, native, wad, case=None):
             index = args.index("--stop-on-line")
             args[index:index] = ["--watch", nuttx_restart.clock_watch(objdump, image)]
     print(f"Running {mode} {case or 'walk'}. Trace in {log}", flush=True)
+    dialog = game.with_suffix(".dialog").read_text()
+    original = game.with_suffix(".uart").read_bytes()
+    if case == "cached":
+        dialog, original = nuttx_restart.phase_launch(dialog, original, mode)
     with log.open("wb") as diagnostics:
         uart, rows = run_script(
             out,
             args,
             pcs,
-            game.with_suffix(".dialog").read_text(),
+            dialog,
             diagnostics=diagnostics,
             frame_pc=marker,
         )
     out.with_suffix(".uart").write_bytes(uart)
     trace = log.read_text()
-    original = game.with_suffix(".uart").read_bytes()
     if rtl:
         calls = [(int(r["count"]), pcs[int(r["pc"])]) for r in rows if r["event"] == "retire"]
         flush = next(t for t, call in calls if call == "rd32_buttons_flush")

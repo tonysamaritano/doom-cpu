@@ -66,17 +66,51 @@ In a separate unpaced, headless DEMO1 simulation, all 256 opening pictures match
 | Small strings `8b4f6048` | 276,102,991 | 106,482,708 | 16.658 | 31.282 | 133 |
 | Fast strings `5ecaf18c` | 249,200,847 | 87,165,898 | 15.035 | 26.987 | None |
 
+### Game stack in scratch
+
+After `a400fed`, the [game launch hook](../../firmware/nuttx/apps/game_stack.c) and exit check added 1,164 bytes to each game image. The stack occupies the lowest 16 KiB of scratch and contributes no bytes to the UART upload. The shell-only image kept its original hash.
+
+| Cached RTL image | Bytes | First UART read | SHA-256 |
+|---|---:|---:|---|
+| Headless | 4,768,092 | 40,220 | `963d468f1e9c20255e1df3d6144b094e9af36350db7c20336d6b7f68d32bc274` |
+| LCD | 4,768,208 | 40,220 | `ade4e1be934c18a6cdc38edab437ebfa3f854818fe1a975178136b76909ef703` |
+
+The game runs below used preloaded DDR in simulation. Headless setup read 74 bytes in 600,725 clocks with a maximum service gap of 21,152 clocks. Both Quit runs matched all 47 native pictures. In one, NSH refused a second launch after picture 25. The remaining 22 pictures and the owner's stack guard were intact.
+
+The walk matched 113 interpreter states and 110 pictures on each cached link. Moving the cached tap sequence 5.28 ms earlier kept each pulse group within one tic. Both New Game scripts matched 126 interpreter states and 119 pictures per cached link. The strict test aligned the two launches with leading spaces in the shell command, then used identical pin timing. All four Use reads fell inside the first load. The nearest edge was 0.528 ms from a boundary and the smallest confirmation margin was 1.165 ms.
+
+Both LCD links matched 104 draws and 94 transmitted pictures on the pickup walk. The longest input gap was 708,206 clocks. All eight cancellation phases passed after moving the last request 20 ms later into the second pixel transfer. These checks cover simulated pins. The full game upload and physical panel were not retested for this change.
+
+The unpaced DEMO1 placement trial compared two private links with identical code and heap bounds. Only two bytes in the stack location pointer differed. Both matched the first 256 native pictures and each other's TP1 work at every fence. Moving the 16 KiB stack from DDR to scratch cut the 255 intervals from 249,896,080 to 237,868,393 simulated clocks (4.81%). The links retired 87,167,380 and 87,172,543 instructions respectively. Neither missed a 35 Hz deadline at a nominal 65 MHz. These are opening intervals only.
+
+Separate interpreter probes filled the stack before task start and scanned it at teardown. TLS and arguments took 48 bytes. The scan skipped and separately checked the next 144 guard bytes. Two fill patterns agreed on the following high-water marks.
+
+| Workload | Bytes used out of 16,336 |
+|---|---:|
+| Walk, New Game, menus, startup and play cancellation | 2,084 |
+| Largest of five injected errors | 2,116 |
+| DEMO1 through tic 5,026 | 2,312 |
+
+A 1 KiB local array increased the walk, menu and restart readings by 1,040 bytes. The interrupt stack used 272 of 8,192 bytes throughout. These observations establish no upper bound. The menu probe entered Options, Load and Save, then cancelled name entry. It exercised no persistent storage.
+
 ### Game task lifetime
 
-The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry and substitutes a small payload for the engine. Reporting the release result added 44 bytes, changing the exit path and upload time. The 130,764-byte image has SHA-256 `4ec3b4229db0f9a75627610bce4d853408a0e7a02604baa66507c8218308db42`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.
+The [test task](../../tests/firmware/nuttx_nsh-game.c) uses the registered `doom` entry with a small payload. Adding the scratch stack hook and fault injections grew the fixture from 133,136 bytes at `a400fed` to 134,736 bytes, changing its upload time and execution path. Its SHA-256 is `b09f90a421034ef41a5f63671a7f6ef643795f78f88cbca99906d0866640bd32`. Each simulation starts at a fresh boot. Cached RTL includes the normal ROM upload.
 
 | Target | Interpreter steps | Cached RTL clocks |
 |---|---:|---:|
-| `check-nuttx-nsh-game` | 17,559,887 | 189,603,777 |
-| `check-nuttx-nsh-game-error` | 17,559,874 | 189,601,531 |
-| `check-nuttx-nsh-game-return` | 17,573,481 | 189,616,445 |
-| `check-nuttx-nsh-game-startup` | 2,549,744 | 174,532,929 |
-| `check-nuttx-nsh-game-playing` | 11,000,684 | 182,984,558 |
+| `check-nuttx-nsh-game` | 17,556,119 | 194,821,900 |
+| `check-nuttx-nsh-game-error` | 17,556,097 | 194,820,766 |
+| `check-nuttx-nsh-game-return` | 17,569,783 | 194,833,413 |
+| `check-nuttx-nsh-game-startup` | 2,545,583 | 179,752,745 |
+| `check-nuttx-nsh-game-playing` | 10,996,490 | 188,204,195 |
+| `check-nuttx-nsh-game-retry` | 17,141,773 | 194,803,944 |
+| `check-nuttx-nsh-game-missing` | 537,388 | 177,734,167 |
+| `check-nuttx-nsh-game-guard` | 17,176,437 | 194,199,555 |
+| `check-nuttx-nsh-game-guard-high` | 17,176,508 | 194,199,841 |
+| `check-nuttx-nsh-game-deep` | 309,007 | 177,321,798 |
+
+The shell rejected `doom x` with status 1. A forced allocation failure on the next launch left the stack free for a successful retry. Without the stack address the task refused to run. Corrupting either end of the guard produced status 1 and a RAM log entry. A store one word below scratch stopped both simulations at the same trap report, cause 7, address `0x0ffffffc`, PC `0x20000090`.
 
 The owner released the session once on successful return, failed return, explicit exit and both signal paths. The shell refused a concurrent launch and every subsequent launch with status 1. Both `ls /` and `dmesg` still worked. Only the failed-return case rejected an interpreter build that ignored the game's return value. The active-session test rejected three separate builds that omitted release, let the refused caller release the session or released twice. These checks cover task ownership. They do not exercise the LCD.
 

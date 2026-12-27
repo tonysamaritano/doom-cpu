@@ -2,20 +2,14 @@
 
 import csv
 from pathlib import Path
-import re
 import subprocess
 import sys
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_nuttx_boot import check_image, require
+from check_nuttx_boot import check_image, registers, require
 import nuttx_serial_deadline as sweep
 import nuttx_serial_load as load
-
-
-def registers(image):
-    header = image.with_name("soc.h").read_text()
-    return {k: int(v) for k, v in re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M)}
 
 
 def script_text(exchanges):

@@ -14,18 +14,21 @@ from check_nuttx_doom import (
     HOLD_TICS,
     NO_ENGINE,
     QUIT_LEVELS,
+    READY,
     artifacts,
     check_quit_phase,
     menu_script,
     sessions,
 )
-from check_nuttx_nsh import PROMPT
-from check_nuttx_serial import check_bursts, registers, run_script, wire_events
+from check_nuttx_nsh import EOL, PROMPT
+from check_nuttx_serial import check_bursts, registers, run_script, script_text, wire_events
 
 
 WATCH = (
+    "doom_stack_start",
     "doom_run",
     "doom_release",
+    "doom_stack_intact",
     "console_drain_tp1",
     "rd32_serial_release",
     "_exit",
@@ -139,7 +142,8 @@ def check_lifetime(case, rows, pcs, log, hz):
     stop = once("rd32_buttons_stop")
     drain = once("console_drain_tp1")
     handoff = next((t for t in times("rd32_serial_release") if t > release), 0)
-    require(stop < drain < handoff, f"{case}: wrong drain order")
+    require(once("doom_stack_start") < release, f"{case}: missing stack setup")
+    require(stop < drain < once("doom_stack_intact") < handoff, f"{case}: wrong drain order")
     require(
         not any(release < t < handoff for t in times("sched_yield") + times("usleep")),
         f"{case}: scheduled during release",
@@ -230,13 +234,40 @@ def check_serial(rows, regs, text, uart):
     check_bursts(regs, pushes, pops, bursts)
 
 
-def replay(simulator, image, case, pcs, regs, reference):
+def duplicate_launch(image):
+    # Reuse the checked background startup. Ask for a second game during
+    # play, then leave the owner time to finish the normal Quit sequence.
+    startup = artifacts(image, "playing").with_suffix(".uart").read_bytes()
+    expected = startup.split(READY)[0] + READY
+    turns = [(PROMPT, b"doom &\r")]
+    for line, reply in (
+        (b"usleep 700000", None),
+        (b"doom", b"Reboot to run Doom again"),
+        (b"echo $?", b"1"),
+        (b"sleep 3", None),
+        (b"dmesg", None),
+        (b"echo ShellBack", b"ShellBack"),
+    ):
+        first = len(turns) == 1
+        turns.append((READY if first else PROMPT, line + b"\r"))
+        expected += (b"" if first else PROMPT) + line + EOL
+        if reply:
+            expected += reply + EOL
+    return script_text(turns), expected
+
+
+def replay(simulator, image, case, pcs, regs, reference, *, duplicate=False):
     source = artifacts(image, case)
     output = source.parent / "rtl" / source.name
     output.parent.mkdir(exist_ok=True)
+    if duplicate:
+        output = output.with_stem("duplicate")
+        text, expected = duplicate_launch(image)
+    else:
+        text = source.with_suffix(".dialog").read_text()
+        expected = source.with_suffix(".uart").read_bytes()
     log = output.with_suffix(".log")
-    expected = source.with_suffix(".uart").read_bytes()
-    # The interpreter has checked the terminal marker, including its CR.
+    # Keep the shell's CR in the terminal marker.
     marker = expected.rsplit(b"\n", 2)[-2].decode("ascii")
     pins = source.with_suffix(".pins")
     if case == "quit":
@@ -254,7 +285,6 @@ def replay(simulator, image, case, pcs, regs, reference):
         "--cycles",
         "300000000",
     ]
-    text = source.with_suffix(".dialog").read_text()
     marker_name = {"queued": "_exit", "quit": "draw_return"}.get(case)
     marker_pc = next(pc for pc, name in pcs.items() if name == marker_name) if marker_name else None
     print(f"Replaying {case} on cached RTL, trace in {log}", flush=True)
@@ -267,6 +297,14 @@ def replay(simulator, image, case, pcs, regs, reference):
     trace = log.read_text()
     require(trace.count("DDR preloaded, upload skipped") == 1, "Expected direct DDR launch")
     calls = check_lifetime(case, rows, pcs, trace, regs["IRQ_TIMER_HZ"])
+    if duplicate:
+        first, second = [t for t, name in calls if name == "doom_main"]
+        refused, finished = [t for t, name in calls if name == "_exit"]
+        draws = [t for t, name in calls if name == "draw_return"]
+        require(
+            first < draws[0] < second < refused < draws[-1] < finished,
+            "Expected pictures before and after the duplicate launch",
+        )
     if case == "quit":
         epoch = next(t for t, name in calls if name == "rd32_buttons_flush")
         check_quit_phase(trace, epoch, regs["IRQ_TIMER_HZ"], IDLE_TICS)
@@ -287,10 +325,16 @@ if __name__ == "__main__":
                 if case == "queued":
                     pcs[symbols["__wrap_R_DrawMasked"]] = "__wrap_R_DrawMasked"
                 if case == "quit":
-                    for name in ("TryRunTics", "console_pop"):
+                    for name in ("TryRunTics", "console_pop", "doom_main"):
                         pcs[symbols[name]] = name
                     pcs[draw_return(objdump, image)] = "draw_return"
                     reference = quit_reference(native, wad, regs["IRQ_TIMER_HZ"])
                 jobs.append(pool.submit(replay, simulator, image, case, pcs, regs, reference))
+                if case == "quit":
+                    jobs.append(
+                        pool.submit(
+                            replay, simulator, image, case, pcs, regs, reference, duplicate=True
+                        )
+                    )
         for job in jobs:
             job.result()

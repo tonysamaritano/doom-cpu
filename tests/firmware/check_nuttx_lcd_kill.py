@@ -24,7 +24,7 @@ DELAYS_MS = {
     "clear": 260,
     "first": 290,
     "idle": 300,
-    "later": 310,
+    "later": 330,
 }
 
 

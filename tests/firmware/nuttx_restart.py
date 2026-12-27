@@ -6,11 +6,25 @@ from itertools import groupby
 
 from check_nuttx_boot import require
 from check_nuttx_doom import HOLD_TICS, QUIT_LEVELS, check_cutoff
+from check_nuttx_nsh import EOL, PROMPT
 
 FIRE, USE, FORWARD, BACK, LEFT, RIGHT, MENU, MAP = 1, 2, 4, 16, 32, 64, 128, 256
 SELECT = FIRE | RIGHT
 NEW_GAME = (MENU, 0, FIRE, 0, FIRE, 0, SELECT)
 WALK = FORWARD | LEFT | FIRE
+
+
+def phase_launch(dialog, uart, mode):
+    # Four samples span 30 ms of a 32 ms load. Shift the launch against
+    # the 100 Hz timer with ordinary NSH whitespace and check its echo.
+    padding = b" " * {"game": 8, "instrumented": 4}[mode]
+    command = b"doom"
+    launch = padding + command
+    match = PROMPT.hex() + " " + (command + b"\r").hex()
+    reply = PROMPT.hex() + " " + (launch + b"\r").hex()
+    echo = PROMPT + command + EOL
+    require(match in dialog and echo in uart, "Missing Doom launch")
+    return dialog.replace(match, reply, 1), uart.replace(echo, PROMPT + launch + EOL, 1)
 
 
 def schedule(hz, case, mode):
@@ -38,17 +52,14 @@ def schedule(hz, case, mode):
             # one timer sample later, away from the new cutoffs.
             time += hz // 100
         if case == "cached" and i == selection:
-            # The two links have different timer phases. Move only skill
-            # selection to fit all four Use reads inside the first load.
-            time = 90_136_000 if mode == "game" else 87_692_000
+            # Select skill on tic 42 in both phase-adjusted runs.
+            time = 86_200_000
         edges.append((time, mask))
     if rtl:
         if pending:
             press, release = 83_714_000, 85_014_000
-        elif mode == "game":
-            press, release = 91_749_000, 92_736_000
         else:
-            press, release = 89_887_000, 90_942_000
+            press, release = 87_842_000, 88_858_000
         edges.extend([(press, SELECT | USE), (release, SELECT), (186_414_000, FIRE)])
     else:
         edges.append((191_290_000 if case == "during" else 191_690_000, FIRE))
@@ -202,7 +213,7 @@ def check_use(case, reads, edges, confirmed, start, finish, hz):
         up - press[0],
         samples[2][0] - up,
     )
-    require(closest > 0, "Use edge coincides with a sample or load boundary")
+    require(closest * 2000 >= hz, "Use edge margin below 0.5 ms")
     print(
         f"Use confirmation margin {margin * 1000 / hz:.3f} ms, closest edge {closest * 1000 / hz:.3f} ms"
     )

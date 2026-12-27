@@ -61,6 +61,8 @@ def cancellation(simulator, image, out, symbols, version, regs, mode, phase):
     names = {
         symbols[n]: n
         for n in (
+            "doom_stack_start",
+            "doom_stack_intact",
             setup,
             "doom_prepare_memory",
             start,
@@ -79,7 +81,7 @@ def cancellation(simulator, image, out, symbols, version, regs, mode, phase):
     check_serial(rows, regs, text, uart)
     calls = [(int(r["count"]), names[int(r["pc"])]) for r in rows if r["event"] == "retire"]
     observed = [n for _, n in calls if n not in ("nxsched_process_timer", "rd32_serial_release")]
-    sequence = [setup]
+    sequence = ["doom_stack_start", setup]
     if mode in (2, 3):
         sequence.append("doom_prepare_memory")
     if mode in (3, 4):
@@ -91,6 +93,7 @@ def cancellation(simulator, image, out, symbols, version, regs, mode, phase):
         sequence.append("rd32_buttons_stop")
         if mode == 3:
             sequence.append("console_drain_tp1")
+        sequence.append("doom_stack_intact")
     require(observed == sequence, f"{phase!r}: unexpected calls {observed}")
     if not skip:
         stop = next(t for t, n in calls if n == "rd32_buttons_stop")

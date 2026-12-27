@@ -11,6 +11,11 @@ def require(condition, reason):
         sys.exit(reason)
 
 
+def registers(image):
+    header = image.with_name("soc.h").read_text()
+    return {k: int(v) for k, v in re.findall(r"^#define (\w+) \((\d+)\)$", header, re.M)}
+
+
 def check_image(objdump, image, base, size):
     info = subprocess.check_output(
         [objdump, "-f", "-h", "-t", image.with_suffix(".elf")], text=True
@@ -29,7 +34,20 @@ def check_image(objdump, image, base, size):
             r"^\s*\d+ (\.\w+)\s+(\w+) (\w+) (\w+) (?:TEXT|DATA|BSS)", info, re.M
         )
     }
-    require(set(sections) == {".text", ".rodata", ".data", ".bss"}, "Unexpected sections")
+    expected = {".text", ".rodata", ".data", ".bss"}
+    if "doom_main" in symbols:
+        expected.add(".app_stack")
+        require("__wrap_task_spawn" in symbols, "Missing game stack hook")
+    require(set(sections) == expected, "Unexpected sections")
+    if ".app_stack" in sections:
+        count, base_addr, _ = sections[".app_stack"]
+        require(
+            base_addr == registers(image)["SCRATCH_BASE"]
+            and count == 16 * 1024
+            and base_addr + count <= symbols["__irq_guard"],
+            "Wrong application stack layout",
+        )
+        require(re.search(r"\.app_stack\s+\w+\s+\w+\s+\w+ BSS", info), "Stack in load image")
     end = base
     for name in (".text", ".rodata", ".data"):
         count, vma, lma = sections[name]

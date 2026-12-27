@@ -7,7 +7,14 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_boot import check_context, check_image, require
-from check_nuttx_serial import check_bursts, dialog, registers, run_script, wire_events
+from check_nuttx_serial import (
+    check_bursts,
+    dialog,
+    registers,
+    run_script,
+    script_text,
+    wire_events,
+)
 
 ERASE = b"\x1b[K"
 PROMPT = b"nsh> " + ERASE
@@ -182,7 +189,14 @@ def game(image, version, symbols, command, case):
 
     pcs = {}
     if "--console" in command:
-        names = ["doom_main", "doom_run", "doom_release", "__wrap__exit"]
+        names = [
+            "doom_main",
+            "doom_stack_start",
+            "doom_run",
+            "doom_release",
+            "doom_stack_intact",
+            "__wrap__exit",
+        ]
         missing = set(names) - symbols.keys()
         require(not missing, f"Missing game lifetime symbols {sorted(missing)}")
         pcs = {symbols[name]: name for name in names}
@@ -192,9 +206,70 @@ def game(image, version, symbols, command, case):
         rows, _, _ = trace
         calls = [pcs[int(r["pc"])] for r in rows if r["event"] == "retire"]
         rejected = ["doom_main", "__wrap__exit"]
-        wanted = ["doom_main", "doom_run"] + (rejected if playing else [])
-        wanted += ["__wrap__exit", "doom_release", *rejected]
+        wanted = ["doom_main", "doom_stack_start", "doom_run"] + (rejected if playing else [])
+        wanted += ["__wrap__exit", "doom_release", "doom_stack_intact", *rejected]
         require(calls == wanted, f"Unexpected game lifetime events {calls}")
+
+
+def game_stack(image, version, symbols, command, case):
+    """Exercise the registered game stack with a fault selected by uptime."""
+    mode = case.removeprefix("nsh-game-")
+    path = image.with_stem("nuttx-" + case)
+    select = b"uptime " + mode.encode()
+    empty = b"started=0 playing=0 owner=0 releases=0 foreign=0"
+    if mode == "deep":
+        # A store below scratch is fatal. Stop at the low console report.
+        address = registers(image)["SCRATCH_BASE"] - 4
+        pc = symbols["below_stack"]
+        line = f"Trap cause=00000007 value={address:08x} PC={pc:08x}"
+        command[command.index("--stop-on-line") + 1] = line
+        turns = [(PROMPT, select + b"\r"), (PROMPT, b"doom\r")]
+        output, rows = run_script(path, command, [symbols["doom_run"]], script_text(turns))
+        expected = greeting(version.encode()) + PROMPT + select + EOL + empty + EOL
+        require(
+            output == expected + PROMPT + b"doom" + EOL + line.encode() + b"\n",
+            "Wrong fault",
+        )
+        if rows is not None:
+            path_taken = [
+                (r["event"], int(r["pc"]))
+                for r in rows
+                if r["event"] == "retire" or (r["event"] == "trap" and r["value"] == "7")
+            ]
+            require(
+                path_taken == [("retire", symbols["doom_run"]), ("trap", pc)],
+                "Expected one store fault in the game below scratch",
+            )
+        return
+
+    commands = [select, b"doom", b"echo $?"]
+    replies = [empty + EOL]
+    calls = ["__wrap_cmd_uptime"]
+    if mode == "retry":
+        # A usage error must leave the reserved stack free for the first
+        # real launch, which we then fail inside NuttX task creation.
+        commands[:0] = [b"doom x", b"echo $?"]
+        replies[:0] = [b"Usage: doom" + EOL, b"1" + EOL]
+        calls[:0] = ["doom_main", "__wrap__exit", "cmd_echo"]
+        commands.extend([b"doom", b"echo $?"])
+        replies.extend([b"nsh: doom: command not found" + EOL, b"1" + EOL])
+        calls.append("cmd_echo")
+    calls.extend(["doom_main", "doom_stack_start"])
+    if mode == "missing":
+        replies.append(b"Doom needs its scratch stack" + EOL)
+        calls.append("__wrap__exit")
+    else:
+        replies.append(b"Starting" + EOL + b"Playing" + EOL)
+        calls.extend(["doom_run", "__wrap__exit", "doom_release", "doom_stack_intact"])
+    commands.append(b"dmesg")
+    replies.append(b"0" + EOL if mode == "retry" else b"1" + EOL)
+    replies.append(b"Doom stack overflow" + EOL if mode in ("guard", "guard-high") else b"")
+    calls.extend(["cmd_echo", "cmd_dmesg"])
+
+    def check(*actual):
+        require(list(actual) == replies, f"Wrong {mode} replies {actual!r}")
+
+    fixture(path, version, symbols, command, commands, calls, check)
 
 
 def writers(image, version, symbols, command):
@@ -425,6 +500,14 @@ if __name__ == "__main__":
     if case == "handoff":
         # Keep the trace separate from any game sessions on this guest.
         check(image.with_name("handoff.bin"), version, symbols, command)
+    elif case in (
+        "nsh-game-retry",
+        "nsh-game-guard",
+        "nsh-game-guard-high",
+        "nsh-game-missing",
+        "nsh-game-deep",
+    ):
+        game_stack(image, version, symbols, command, case)
     elif case in (
         "nsh-game",
         "nsh-game-error",

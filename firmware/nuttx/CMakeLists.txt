@@ -381,7 +381,8 @@ set(nsh_marker NSH-session-complete)
 set(nsh_hooks --wrap=readline_fd --wrap=_exit)
 # Start reading before the last slot fills on a continuous 8N1 stream.
 math(EXPR wire_budget "(${CACHED_CONSOLE_RX_DEPTH} - 1) * 10 * ${CACHED_UART_CLKS_PER_BIT}")
-set(game_link "${boot_flags};--gc-sections;${nsh_hooks};--defsym=__handoff_clocks=${wire_budget}")
+set(game_hooks ${nsh_hooks} --wrap=task_spawn)
+set(game_link "${boot_flags};--gc-sections;${game_hooks};--defsym=__handoff_clocks=${wire_budget}")
 set_target_properties(
     nuttx-libraries-game
     PROPERTIES
@@ -412,7 +413,12 @@ function(nuttx_nsh_fixture name)
 endfunction()
 nuttx_nsh_fixture(nsh-stack --wrap=up_initial_state --wrap=up_release_stack --wrap=cmd_uptime)
 nuttx_nsh_fixture(nsh-assert --wrap=cmd_sleep)
-nuttx_kernel_object(nsh-game "-game" "${CMAKE_CURRENT_SOURCE_DIR}/apps")
+nuttx_kernel_object(
+    nsh-game
+    "-game"
+    "${CMAKE_CURRENT_SOURCE_DIR}/apps"
+    "${PROJECT_BINARY_DIR}/targets/nuttx-nsh-game"
+)
 nuttx_kernel_image(
     nsh-game
     nsh-game
@@ -420,10 +426,16 @@ nuttx_kernel_image(
     230000000
     "${nsh_marker}"
     KERNEL
-    ${nsh_hooks}
+    ${game_hooks}
     --wrap=cmd_uptime
+    --wrap=up_use_stack
+    --wrap=posix_spawnattr_setstackaddr
 )
-foreach(mode IN ITEMS error return startup playing)
+foreach(
+    mode
+    IN
+    ITEMS error return startup playing retry missing guard guard-high deep
+)
     nuttx_sim_test(nsh-game-${mode} "${nsh_marker}" 31000000 230000000 IMAGE nsh-game)
 endforeach()
 nuttx_kernel_object(serial-load "-serial")
