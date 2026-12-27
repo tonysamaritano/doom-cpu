@@ -101,7 +101,7 @@ In the shell image, the [driver](boards/common/ethernet.c) polls the [MAC](../..
 
 ## Ethernet game
 
-Use the [direct cable](#direct-ethernet-shell) and a full-duplex 100 Mb/s link. The FPGA drives IO8–IO13. Connect the [bare Pico LCD](../../docs/architecture/arty-a7-lcd.md#connect-and-check-the-panel) with power off or leave those pins free. SDL2 is optional for RTL checks. Install its development package before configuring CMake to build the client.
+Use the [direct cable](#direct-ethernet-shell) and a full-duplex 100 Mb/s link. For a 3.5-inch shield, follow [parallel TFT](#parallel-tft-shield) below. The default Pico image drives IO8–IO13. Connect the [bare Pico LCD](../../docs/architecture/arty-a7-lcd.md#connect-and-check-the-panel) with power off or leave those pins free. SDL2 is optional for RTL checks. Install its development package before configuring CMake to build the client.
 
 ```sh
 cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
@@ -125,6 +125,23 @@ To record a visual check, pass `--ask-panel` to the launcher and start the clien
 For offline playback use `check-nuttx-doom-stream-demo1-short-rtl`, then `build/targets/doom-stream/doom-stream --replay build/targets/nuttx-doom-stream/demo1/short.mii`. Add `--headless` before `--replay` to decode without a display. The reported offline replay rate measures only the host decoder and display.
 
 For standalone boot, `arty-stream-slot` packages the autostart guest for the **game slot**. The matching bitstream uses the game loader. SW2 selects the shell and SW3 selects UART recovery. An LCD guest and an Ethernet guest have different peripherals. Keep each image with its matching guest and obtain separate approval before replacing either flash region.
+
+### Parallel TFT shield
+
+`arty-a7-100t-stream-tft` replaces the Pico output and reuses the `arty-stream-slot` game. It targets the [Hosyond 480 × 320 UNO shield](https://manuals.plus/asin/B0B5ML6R5L) with an ILI9486-compatible 8-bit bus. [Similar shields](https://www.lcdwiki.com/3.5inch_Arduino_Display-UNO) ship with different controllers. See [simulation and timing](../../docs/results/arty-stream.md#parallel-tft).
+
+```sh
+cmake --build --preset default --target check-nuttx-flash-stream-tft check-nuttx-doom-stream-live-tft-rtl
+cmake --build --preset default --target arty-a7-100t-stream-tft
+```
+
+1. **Power off and disconnect the Pico wiring.** Verify the controller, header labels, jack clearance and supply connections before fitting the shield. The [Arty reference manual](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=23) rules out 5 V signals. Check that the shield cannot feed a regulator output back into the Arty’s 3.3 V rail. Leave the SD socket empty. Touch and SD are unused.
+2. Match the [pin map](../../cmake/platforms/arty-a7/arty-a7-100t-tft.xdc). DB0–7 use IO8, IO9, IO2–7. A0–4 carry RD, WR, RS, CS and RESET. RD and SD select (IO10) stay high.
+3. With power still off, [open MODE jumper JP1](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=17) to prevent automatic configuration from the old Pico image. Fit the verified shield and leave all switches off. Connect the direct Ethernet cable and power.
+4. With operator approval and the streaming game already installed, run `python3 tools/arty/bringup.py nuttx-stream-tft --boot-installed --ask-panel`. This checks JTAG configuration only. The ROM loads the existing game from flash. With no compatible slot, use SW3 and the [UART procedure](#ethernet-game) with mode `nuttx-stream-tft`, omitting `--boot-installed`.
+5. Look for white, yellow, cyan, green, magenta, red, blue and black with a white-centered black square at upper left. Connect the [viewer](../../src/doom-stream/README.md#browser-viewer) and compare the map on both screens before answering the panel prompt.
+
+Keep JP1 open for volatile testing. To restore the Pico setup, power off, remove the shield, reconnect the Pico and return JP1 to its original position.
 
 ## CTest
 

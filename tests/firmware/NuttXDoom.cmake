@@ -96,41 +96,49 @@ function(nuttx_game_tests target)
     if("ethernet" IN_LIST instances)
         if(BUILD_TESTING)
             demo_replay(arty-console-stream-sim)
-            nuttx_game_check(
-                check-${target}-live-rtl
-                nuttx-rtl
-                600
-                COMMAND
-                    "${Python3_EXECUTABLE}"
-                    -I
-                    -B
-                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_stream.py"
-                    "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
-                    "${output}/${flash_guest}.bin"
-                    "${sim_dir}/arty-console-stream-sim/app/arty_game_sim"
-                    "${sim_dir}/arty-console-preload-rom"
-                DEPENDS ${slot_target} arty-console-stream-sim arty-console-preload-rom
-            )
-            nuttx_game_check(
-                check-nuttx-flash-stream
-                nuttx-long
-                3600
-                COMMAND
-                    "${Python3_EXECUTABLE}"
-                    -I
-                    -B
-                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_stream_boot.py"
-                    "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
-                    "${sim_dir}"
-                    "${output}/${flash_guest}.bin"
-                    "${slot}"
-                DEPENDS
-                    ${slot_target}
-                    arty-flash-rom
-                    arty-flash-stream-sim
-                    arty-console-preload-rom
-                    arty-console-stream-sim
-            )
+            foreach(mirror IN ITEMS pico tft)
+                set(suffix "")
+                if(mirror STREQUAL "tft")
+                    set(suffix "-tft")
+                endif()
+                nuttx_game_check(
+                    check-${target}-live${suffix}-rtl
+                    nuttx-rtl
+                    600
+                    COMMAND
+                        "${Python3_EXECUTABLE}"
+                        -I
+                        -B
+                        "${PROJECT_SOURCE_DIR}/tests/firmware/check_stream.py"
+                        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                        "${output}/${flash_guest}.bin"
+                        "${sim_dir}/arty-console-stream${suffix}-sim/app/arty_game_sim"
+                        "${sim_dir}/arty-console-preload-rom"
+                        ${mirror}
+                    DEPENDS ${slot_target} arty-console-stream${suffix}-sim arty-console-preload-rom
+                )
+                nuttx_game_check(
+                    check-nuttx-flash-stream${suffix}
+                    nuttx-long
+                    3600
+                    COMMAND
+                        "${Python3_EXECUTABLE}"
+                        -I
+                        -B
+                        "${PROJECT_SOURCE_DIR}/tests/firmware/check_stream_boot.py"
+                        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                        "${sim_dir}"
+                        "${output}/${flash_guest}.bin"
+                        "${slot}"
+                        ${mirror}
+                    DEPENDS
+                        ${slot_target}
+                        arty-flash-rom
+                        arty-flash-stream${suffix}-sim
+                        arty-console-preload-rom
+                        arty-console-stream${suffix}-sim
+                )
+            endforeach()
         endif()
         return()
     endif()

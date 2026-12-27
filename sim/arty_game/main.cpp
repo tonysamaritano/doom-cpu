@@ -11,6 +11,9 @@
 #include "pico_lcd.h"
 #include "pin_script.h"
 #include "rom_image.h"
+#ifdef CACHED_TFT
+#include "tft_pins.h"
+#endif
 #include "tp1_profile.h"
 #include "uart_dialog.h"
 #include "uart_stop_line.h"
@@ -189,6 +192,9 @@ class Board
     MiiPins mii;
 #endif
     PicoLcd panel;
+#ifdef CACHED_TFT
+    TftPins tft;
+#endif
     struct Marker
     {
         uint64_t clocks, instructions;
@@ -324,6 +330,13 @@ class Board
 #endif
             if (sample_panel && (rising & cpu))
             {
+#ifdef CACHED_TFT
+                if (auto digest =
+                        tft.sample(soc.lcd_reset_n, soc.lcd_cs_n, soc.tft_wr_n,
+                                   soc.lcd_dc, soc.tft_data);
+                    digest && events)
+                    events->tft(*digest);
+#else
                 if (const char *error =
                         panel.sample(soc.lcd_cs_n, soc.lcd_clk, soc.lcd_dc,
                                      soc.lcd_din, soc.lcd_reset_n, soc.lcd_bl))
@@ -337,6 +350,7 @@ class Board
                     spi_clocks.push_back(cycles + 1);
                     save_markers();
                 }
+#endif
             }
         } while (!(rising & cpu));
         if (soc.halted && !soc.reset && !allow_halt)
@@ -558,16 +572,21 @@ class Board
 
     void finish_flash(bool wait_panel)
     {
+#ifdef CACHED_TFT
+        const auto &mirror = tft;
+#else
+        const auto &mirror = panel;
+#endif
         if (wait_panel)
         {
-            while (!panel.frame_count() || !soc.lcd_bl)
+            while (!mirror.frame_count() || !soc.lcd_bl)
                 tick();
             if (!soc.executing || !draws || !ddr.reads || !ddr.writes)
                 fail("Expected DDR and TP1 before LCD scanout");
         }
-        std::fprintf(stderr,
-                     "Flash words %" PRIu64 ", LCD frames %u, executing %u\n",
-                     flash.reads, panel.frame_count(), unsigned(soc.executing));
+        std::fprintf(
+            stderr, "Flash words %" PRIu64 ", LCD frames %u, executing %u\n",
+            flash.reads, mirror.frame_count(), unsigned(soc.executing));
         progress();
     }
 #endif
@@ -594,7 +613,7 @@ class Board
                     events->packet(incoming, bytes);
             });
 #ifdef CACHED_STREAM
-        // Ethernet finishes before the last SPI pixel. Keep observing
+        // Ethernet finishes before the last panel pixel. Keep observing
         // pins through CS release, without submitting another request.
         for (unsigned i = 0; !soc.lcd_cs_n && i < 2000000; ++i)
             tick();

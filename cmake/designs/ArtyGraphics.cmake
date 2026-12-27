@@ -11,6 +11,16 @@ doom_cpu_add_rtl_block(
     SOURCES "../../rtl/soc/frame_capture.v"
     DEPENDS arty_snapshot arty_palette
 )
+doom_cpu_add_rtl_block(NAME tft_8080 SOURCES "../../rtl/peripherals/display/tft_8080.v")
+doom_cpu_add_rtl_block(NAME tft_scanout SOURCES "../../rtl/soc/tft_scanout.v" DEPENDS tft_8080)
+doom_cpu_add_design(
+    NAME tft_scanout
+    ROOT tft_scanout
+    TOP tft_scanout
+    HDL verilog-2005
+    SIM_TESTS "../../tests/rtl/tft_scanout"
+)
+doom_cpu_add_design_config(DESIGN tft_scanout NAME default PARAMETERS CLOCK_HZ=65000)
 doom_cpu_add_rtl_block(NAME lcd_scanout SOURCES "../../rtl/soc/lcd_scanout.v" DEPENDS pico_lcd)
 doom_cpu_add_rtl_block(
     NAME arty_lcd

@@ -99,6 +99,9 @@ class LoaderTests(unittest.TestCase):
         self.assertEqual(report["panel_visibility"], "unknown")
         self.assertEqual(self.port.sent[-3:], [b"uname -srm\r", b"usleep 100000\r", b"echo $?\r"])
         self.assertEqual(self.port.timeout, 1)
+        for mode in ("nuttx-stream", "nuttx-stream-tft"):
+            self.assertEqual(boot(b"telnetd [4:100]\r\n" + shell + startup, mode)["mode"], mode)
+            self.assertEqual(self.port.sent[-1], b"doom\r")
         self.assertEqual(boot(shell + startup, "nuttx-lcd")["mode"], "nuttx-lcd")
         self.assertEqual(self.port.sent[-1], b"doom\r")
         self.assertEqual((self.out / "startup.uart").read_bytes(), startup)

@@ -198,6 +198,24 @@ doom_cpu_add_soc_view(
     MEMORIES rom0 arty_sram game
     PERIPHERALS uart0 inputs net_flash
 )
+# Keep the bus and firmware view identical when selecting the parallel mirror.
+function(_arty_tft_mirror base)
+    set(key "DOOM_CPU_DESIGN.arty_game_soc.CONFIG.${base}")
+    foreach(field IN ITEMS DEFINES PARAMETERS DEPENDS ROM_PROFILE)
+        get_property(${field} GLOBAL PROPERTY "${key}.${field}")
+    endforeach()
+    doom_cpu_add_design_config(
+        DESIGN arty_game_soc
+        NAME ${base}-tft
+        DEFINES ${DEFINES} CACHED_TFT
+        PARAMETERS ${PARAMETERS}
+        DEPENDS ${DEPENDS} tft_scanout
+        ROM_PROFILE ${ROM_PROFILE}
+    )
+endfunction()
+_arty_tft_mirror(console-stream)
+_arty_tft_mirror(console-flash-stream)
+
 # Negative control only. Run the same LCD guest with half the receive capacity.
 math(EXPR shallow_depth "${CACHED_CONSOLE_RX_DEPTH} / 2")
 _doom_cpu_console_hardware(console-shallow-lcd ${shallow_depth} ENABLE_LCD=1)

@@ -1,4 +1,4 @@
-"""Exercise the production standalone game through simulated MII and SPI pins."""
+"""Exercise the production standalone game through simulated MII and panel pins."""
 
 from contextlib import contextmanager
 from pathlib import Path
@@ -11,14 +11,45 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import Peer, checksum, wire, CLIENT, SERVER, require
 import stream_wire
-from check_console_panel import panel_digest
+from check_console_panel import COLORS, panel_digest
+
+
+def startup_pixel(x, y):
+    if not 27 <= x < 453:
+        return 0
+    x -= 27
+    if x < 16 and y < 16:
+        return 0xFFFF if 4 <= x < 12 and 4 <= y < 12 else 0
+    return COLORS[sum(x >= edge for edge in (53, 107, 160, 213, 266, 319, 373))]
+
+
+def startup(mirror):
+    if mirror == "tft":
+        return panel_digest(startup_pixel(x, y) for y in range(320) for x in range(480))
+    return panel_digest([0] * (240 * 240))
+
+
+def picture(mirror, pixels, colors):
+    # Reconstruct the scan window from the actual Ethernet payload.
+    if mirror == "tft":
+        return panel_digest(
+            colors[pixels[y * 200 // 320 * 320 + x * 320 // 426]]
+            for y in range(320)
+            for x in range(426)
+        )
+    return panel_digest(
+        colors[pixels[(y - 30) * 200 // 180 * 320 + x * 320 // 240]] if 30 <= y < 210 else 0
+        for y in range(240)
+        for x in range(240)
+    )
 
 
 class Viewer(Peer):
-    def __init__(self, proc):
+    def __init__(self, proc, mirror):
         super().__init__(proc, 5026)
         self.frames = []
-        self.panels = [panel_digest([0] * (240 * 240))]
+        self.mirror = mirror
+        self.panels = [startup(mirror)]
         self.session = 0x12345678
         self.fin = False
         self.echo = False
@@ -39,17 +70,7 @@ class Viewer(Peer):
             if part == 50:
                 self.frames.append(bytes(self.pixels))
                 colors = struct.unpack("!256H", body)
-                # The LCD centers a nearest-neighbor 240x180 raster.
-                # Derive it from the actual wire indices and palette.
-                self.panels.append(
-                    panel_digest(
-                        colors[self.pixels[(y - 30) * 200 // 180 * 320 + x * 320 // 240]]
-                        if 30 <= y < 210
-                        else 0
-                        for y in range(240)
-                        for x in range(240)
-                    )
-                )
+                self.panels.append(picture(self.mirror, self.pixels, colors))
                 print("Video", frame, len(self.pixels), flush=True)
                 self.pixels.clear()
                 self.part = 0
@@ -141,7 +162,7 @@ class Viewer(Peer):
 
 
 @contextmanager
-def simulate(game, simulator, rom, trace, pcs):
+def simulate(game, simulator, rom, trace, pcs, mirror):
     entry, *_ = pcs
     cmd = [
         simulator,
@@ -166,7 +187,7 @@ def simulate(game, simulator, rom, trace, pcs):
                 require(line, "MII did not start")
                 if line == b"MII ready\n":
                     break
-            viewer = Viewer(proc)
+            viewer = Viewer(proc, mirror)
             yield viewer
             proc.stdin.write(b"quit\n")
             proc.stdin.flush()
@@ -179,21 +200,26 @@ def simulate(game, simulator, rom, trace, pcs):
         panel = [
             (r["event"], int(r["value"]))
             for r in csv.DictReader(handle)
-            if r["event"] in ("lcd_half_period", "lcd_end")
+            if r["event"] in ("lcd_half_period", "lcd_end", "tft_end")
         ]
-    expected = [
-        sample
-        for digest in viewer.panels
-        for sample in (("lcd_half_period", 1), ("lcd_end", digest))
-    ]
-    require(panel == expected, f"SPI and Ethernet disagree: got {panel}, expected {expected}")
-    print(f"Verified LCD startup and {len(viewer.frames)} mirrored frames at 32.5 MHz")
+    if mirror == "tft":
+        expected = [("tft_end", digest) for digest in viewer.panels]
+        bus = "8080"
+    else:
+        expected = [
+            sample
+            for digest in viewer.panels
+            for sample in (("lcd_half_period", 1), ("lcd_end", digest))
+        ]
+        bus = "32.5 MHz SPI"
+    require(panel == expected, f"{bus} and Ethernet disagree: got {panel}, expected {expected}")
+    print(f"Verified LCD startup and {len(viewer.frames)} mirrored frames on {bus}")
 
 
-def run(game, simulator, rom, pcs, tap):
+def run(game, simulator, rom, pcs, tap, mirror):
     entry, command = pcs
-    trace = game.with_suffix(".tap.csv" if tap else ".idle.csv")
-    with simulate(game, simulator, rom, trace, pcs) as viewer:
+    trace = game.with_suffix(f".{mirror}.tap.csv" if tap else f".{mirror}.idle.csv")
+    with simulate(game, simulator, rom, trace, pcs, mirror) as viewer:
         viewer.run(tap)
         if tap:
             viewer.reconnect()
@@ -225,7 +251,7 @@ def input_cost(trace, pcs, period):
     with trace.open() as handle:
         for row in csv.DictReader(handle):
             tick, event, pc = int(row["count"]), row["event"], int(row["pc"])
-            # The last SPI transaction can run into another input tic.
+            # The last panel transaction can run into another input tic.
             # End the sampling window at the original MII boundary.
             if event == "mii_out" and row["value"] == "580":
                 pictures += 1
@@ -270,9 +296,9 @@ def input_cost(trace, pcs, period):
     )
 
 
-def measure(game, simulator, rom, pcs, period):
-    trace = game.with_suffix(f".period-{period}.csv")
-    with simulate(game, simulator, rom, trace, pcs) as viewer:
+def measure(game, simulator, rom, pcs, period, mirror):
+    trace = game.with_suffix(f".{mirror}.period-{period}.csv")
+    with simulate(game, simulator, rom, trace, pcs, mirror) as viewer:
         viewer.ping()
         viewer.connect()
         last = None
@@ -290,7 +316,8 @@ def measure(game, simulator, rom, pcs, period):
     return viewer.frames
 
 
-def main(objdump, game, simulator, rom):
+def main(objdump, game, simulator, rom, mirror="pico"):
+    require(mirror in ("pico", "tft"), "Unknown panel")
     game = Path(game)
     symbols = subprocess.check_output([objdump, "-t", game.with_suffix(".elf")], text=True)
 
@@ -299,8 +326,8 @@ def main(objdump, game, simulator, rom):
         return pc
 
     pcs = [address("remote_command"), address("TryRunTics")]
-    idle, _, _ = run(game, simulator, rom, pcs, False)
-    active, start, ends = run(game, simulator, rom, pcs, True)
+    idle, _, _ = run(game, simulator, rom, pcs, False, mirror)
+    active, start, ends = run(game, simulator, rom, pcs, True, mirror)
     changed = [i for i, (a, b) in enumerate(zip(idle, active)) if a != b]
     require(
         changed and changed[0] > 0 and ends[changed[0]] > start,
@@ -312,8 +339,8 @@ def main(objdump, game, simulator, rom):
     )
 
     pcs.extend(map(address, ("rx_interrupt", "netdev_upper_rxpoll_work", "sched_yield")))
-    steady = measure(game, simulator, rom, pcs, 1)
-    quiet = measure(game, simulator, rom, pcs, 3)
+    steady = measure(game, simulator, rom, pcs, 1, mirror)
+    quiet = measure(game, simulator, rom, pcs, 3, mirror)
     require(steady == quiet, "Neutral input rate changed the game")
 
 

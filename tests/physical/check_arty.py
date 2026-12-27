@@ -60,6 +60,7 @@ class ArtyTests(unittest.TestCase):
         for name, guest, image in (
             ("nuttx-telnet", "nuttx-telnet", "arty-a7-100t-console-net"),
             ("nuttx-stream", "nuttx-doom-stream", "arty-a7-100t-stream"),
+            ("nuttx-stream-tft", "nuttx-doom-stream", "arty-a7-100t-stream-tft"),
             ("nuttx", "nuttx-nsh", "arty-a7-100t-console"),
             ("nuttx-recovery", "nuttx-nsh", "arty-a7-100t-flash"),
             ("nuttx-lcd", "nuttx-doom-lcd", "arty-a7-100t-console-lcd"),
@@ -74,10 +75,44 @@ class ArtyTests(unittest.TestCase):
                 bringup.run(args)
                 self.assertEqual(build.call_args.args[0][-3:], ["check-arty-ci", image, guest])
                 run.assert_called_once_with(args, name, "test", None)
-        for name in ("nuttx-lcd", "nuttx-stream"):
+        for name in ("nuttx-lcd", "nuttx-stream", "nuttx-stream-tft"):
             self.assertTrue(bringup.parse_args([name, "--ask-panel"]).ask_panel)
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
             bringup.parse_args(["nuttx", "--ask-panel"])
+
+    def test_installed_stream_slot(self):
+        for mode in ("nuttx-stream", "nuttx-stream-tft"):
+            args = bringup.parse_args([mode, "--boot-installed", "--ask-panel"])
+            with (
+                tempfile.TemporaryDirectory() as tmp,
+                patch.object(bringup, "ROOT", Path(tmp)),
+                patch.object(bringup, "loader", return_value="init 1 done 1") as loader,
+                patch.object(bringup, "select_board", return_value="test"),
+                patch.object(bringup, "detect", return_value=["cable"]),
+                patch.object(bringup.subprocess, "run") as build,
+                patch.object(bringup.results, "snapshot", return_value=("image.bit", {})),
+                patch.object(bringup, "serial_api") as uart,
+                patch.object(bringup, "prepare_guest") as prepare,
+                patch("builtins.input", return_value="pass"),
+                redirect_stdout(StringIO()),
+            ):
+                bringup.run(args)
+                target = bringup.IMAGES[mode]
+                self.assertEqual(build.call_args.args[0][-2:], ["check-arty-ci", target])
+                loader.assert_called_with("cable", "--write-sram", "image.bit")
+                uart.assert_not_called()
+                prepare.assert_not_called()
+                receipt = Path(tmp) / "build/targets" / target / "hardware/receipt.json"
+                report = json.loads(receipt.read_text())
+                self.assertEqual(report["checks"], ["fpga_configuration"])
+                self.assertEqual(report["panel_visibility"], "pass")
+        for flags in (
+            ["nuttx"],
+            ["nuttx-stream-tft", "--uart-only"],
+            ["nuttx-stream", "--port", "x"],
+        ):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                bringup.parse_args([*flags, "--boot-installed"])
 
     def test_lcd_selection(self):
         for mode in ("lcd-bars", "demo1-lcd"):

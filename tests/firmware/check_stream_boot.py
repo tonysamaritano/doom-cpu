@@ -11,11 +11,13 @@ from check_nuttx_flash import shell_override
 from check_nuttx_telnet import require
 
 
-def main(objdump, root, guest, slot):
+def main(objdump, root, guest, slot, mirror="pico"):
+    require(mirror in ("pico", "tft"), "Unknown mirror")
+    variant = "stream-tft" if mirror == "tft" else "stream"
     root, guest, slot = map(Path, (root, guest, slot))
-    shell_override(root, guest, root / "arty-console-stream-sim/app/arty_game_sim")
+    shell_override(root, guest, root / f"arty-console-{variant}-sim/app/arty_game_sim")
     rom = root / "arty-flash-rom"
-    command = [root / "arty-flash-stream-sim/app/arty_game_sim", "--flash", slot, "--console"]
+    command = [root / f"arty-flash-{variant}-sim/app/arty_game_sim", "--flash", slot, "--console"]
     with tempfile.TemporaryDirectory(dir=rom) as scratch:
         pins = Path(scratch) / "pins"
         pins.write_text("initial 128\n")

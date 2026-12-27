@@ -25,7 +25,13 @@ module arty_game_soc
      output wire flash_cs_n, flash_clk, flash_mosi,
 `endif
      output wire tx, halted, executing,
-     output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
+`ifdef CACHED_TFT
+     output wire [7 : 0] tft_data,
+     output wire tft_wr_n,
+`else
+     output wire lcd_clk, lcd_din,
+`endif
+     output wire lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
      output wire req_valid, req_write,
      input wire req_ready,
      output wire [23 : 0] req_addr,
@@ -421,8 +427,13 @@ module arty_game_soc
               .dma_space(dma_space),
 `endif
 
+`ifdef CACHED_TFT
+              .tft_data(tft_data),
+              .tft_wr_n(tft_wr_n),
+`else
               .lcd_clk(lcd_clk),
               .lcd_din(lcd_din),
+`endif
               .lcd_cs_n(lcd_cs_n),
               .lcd_dc(lcd_dc),
               .lcd_reset_n(lcd_reset_n),

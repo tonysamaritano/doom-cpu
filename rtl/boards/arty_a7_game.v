@@ -16,7 +16,12 @@ module arty_a7_game
      input wire btn0,
 `endif
 `ifdef ARTY_LCD_PINS
+`ifdef CACHED_TFT
+     output wire [7 : 0] tft_data,
+     output wire tft_wr_n, tft_rd_n, sd_cs_n, lcd_cs_n, lcd_dc, lcd_reset_n,
+`else
      output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
+`endif
 `endif
 `ifdef CACHED_ETHERNET
      input wire eth_rx_clk, eth_rx_dv, eth_rxerr, eth_tx_clk,
@@ -38,6 +43,11 @@ module arty_a7_game
      inout wire [1 : 0] ddr3_dqs_p, ddr3_dqs_n);
 `ifdef ARTY_LCD_PINS
     localparam ENABLE_LCD = 1;
+`ifdef CACHED_TFT
+    wire unused_initialized;
+    assign tft_rd_n = 1;
+    assign sd_cs_n = 1;
+`endif
 `else
     localparam ENABLE_LCD = 0;
     wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl;
@@ -290,12 +300,21 @@ module arty_a7_game
                        .btn0(1'b0),
 `endif
                        .tx(tx),
+`ifdef CACHED_TFT
+                       .tft_data(tft_data),
+                       .tft_wr_n(tft_wr_n),
+`else
                        .lcd_clk(lcd_clk),
                        .lcd_din(lcd_din),
+`endif
                        .lcd_cs_n(lcd_cs_n),
                        .lcd_dc(lcd_dc),
                        .lcd_reset_n(lcd_reset_n),
+`ifdef CACHED_TFT
+                       .lcd_bl(unused_initialized),
+`else
                        .lcd_bl(lcd_bl),
+`endif
                        .halted(halted),
                        .executing(executing),
                        .req_valid(stb),

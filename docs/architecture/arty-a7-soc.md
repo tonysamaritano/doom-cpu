@@ -16,6 +16,7 @@ The [host runner](../../tools/arty/bringup.py) pairs a bitstream with a DDR exec
 | `nuttx-telnet` | `arty-a7-100t-console-net` | `nuttx-telnet` | [Direct Ethernet shell](../../firmware/nuttx/README.md#direct-ethernet-shell) and UART |
 | Power-on | `arty-a7-100t-flash-net` | `arty-flash-net-slot` | [Standalone Ethernet shell](../../firmware/nuttx/README.md#standalone-boot-and-recovery) with SW3 rescue |
 | `nuttx-recovery` | `arty-a7-100t-flash` | `nuttx-nsh` | [UART rescue](../../firmware/nuttx/README.md#standalone-boot-and-recovery) with SW3 on |
+| `nuttx-stream-tft` | `arty-a7-100t-stream-tft` | `nuttx-doom-stream` | [Ethernet game with parallel shield](../../firmware/nuttx/README.md#parallel-tft-shield) |
 | `nuttx-stream` | `arty-a7-100t-stream` | `nuttx-doom-stream` | [Ethernet game with LCD mirror](../../firmware/nuttx/README.md#ethernet-game), SW3 on for UART |
 | `nuttx-lcd` | `arty-a7-100t-console-lcd` | `nuttx-doom-lcd` | Shell checks, then E1M1 startup |
 | `demo1-lcd` | `arty-a7-100t-lcd` | `arty-demo1-game-lcd` | TP1 and physical display |
@@ -78,7 +79,12 @@ Use full little-endian words. TX takes 14–1,514 bytes and requires exactly the
 
 The [graphics bridge](../../rtl/soc/arty_graphics.v) uses the LCD register window at `0x400000a0`. The LCD-only guest reads PRESENT synchronously. After the TP1 fence the streaming guest checks idle and posts a zero write to PRESENT. The write completes on queue admission. The bridge blocks later graphics accesses until [capture](../../rtl/soc/frame_capture.v) finishes and suppresses the second CPU response. Rendering can then resume against the live buffer.
 
-One snapshot holds the 320 × 200 indices and their palette until both outputs finish. [Ethernet](../../rtl/peripherals/ethernet/indexed_scanout.v) gets priority on each memory request. The [LCD reader](../../rtl/soc/lcd_scanout.v) uses the intervening cycles to scale the same picture to 240 × 180 and send RGB565 over SPI. The outputs finish at different times. If either is busy, the guest skips the next presentation for both. The panel initializes to black. CONFIG halfword 28 bit 0 disables mirroring for the unpaced DEMO1 benchmark and resets to zero.
+One snapshot holds the 320 × 200 indices and their palette until both outputs finish. [Ethernet](../../rtl/peripherals/ethernet/indexed_scanout.v) gets priority on each memory request. If either reader is busy, the guest skips the next presentation for both. CONFIG halfword 28 bit 0 disables mirroring for the unpaced DEMO1 benchmark and resets to zero.
+
+The board selects one RGB565 mirror at build time. Both use spare memory cycles and keep the same register map, firmware and network protocol.
+
+- The [Pico reader](../../rtl/soc/lcd_scanout.v) clears to black and sends 240 × 180 over SPI.
+- The [parallel reader](../../rtl/soc/tft_scanout.v) primes the 480 × 320 shield with color bars. It scales by nearest neighbor to 426 × 320 and leaves 27 black columns on each side. Snapshot and palette reads can stall independently. One buffered color feeds the [8080 writer](../../rtl/peripherals/display/tft_8080.v) high byte first. The writer holds data for two CPU clocks before, during and after each active-low write pulse.
 
 On attachment [firmware](../../firmware/nuttx/boards/common/scanout.h) writes two network-order header templates to CONFIG. Bits 21–16 select a halfword and bits 15–0 supply it. CONFIG writes while busy fault. Hardware reads the local snapshot, sums the UDP payload while writing it to a reserved TX slot, fills the header and commits the length last. No DDR round trip or per-packet CPU interrupt is involved. Two dedicated DMA slots and two software slots alternate at packet boundaries under contention. RX raises a level interrupt that stays masked until the worker drains the queue.
 

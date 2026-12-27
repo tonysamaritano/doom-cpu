@@ -12,9 +12,10 @@ import results
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
+STREAMS = ("nuttx-stream", "nuttx-stream-tft")
 CONSOLES = {
     "nuttx-telnet": "nuttx-telnet",
-    "nuttx-stream": "nuttx-doom-stream",
+    **dict.fromkeys(STREAMS, "nuttx-doom-stream"),
     "nuttx": "nuttx-nsh",
     "nuttx-recovery": "nuttx-nsh",
     "nuttx-lcd": "nuttx-doom-lcd",
@@ -43,6 +44,7 @@ IMAGES = {
     "nuttx": "arty-a7-100t-console",
     "nuttx-telnet": "arty-a7-100t-console-net",
     "nuttx-stream": "arty-a7-100t-stream",
+    "nuttx-stream-tft": "arty-a7-100t-stream-tft",
     "nuttx-recovery": "arty-a7-100t-flash",
     "nuttx-lcd": "arty-a7-100t-console-lcd",
 }
@@ -183,7 +185,8 @@ def run(args):
     expected = None
     if args.mode in CONSOLES:
         check = "check-arty-ci"
-        extra.append(guest)
+        if not args.boot_installed:
+            extra.append(guest)
     elif guest:
         check = "check-arty-lcd" if args.mode in LCD_GUESTS else "check-arty-game"
         extra.append(guest)
@@ -268,12 +271,15 @@ def serial_api():
 
 
 def run_image(args, image, serial, expected):
-    serial_port, comports = serial_api()
+    if not args.boot_installed:
+        serial_port, comports = serial_api()
     target = IMAGES[image]
     bit = ROOT / "build/targets" / target / f"{target}.bit"
     out = bit.parent / "hardware"
     bit, hardware = results.snapshot(bit)
-    transfer = prepare_guest(args, image, expected, hardware) if image in DDR_GUESTS else None
+    transfer = None
+    if image in DDR_GUESTS and not args.boot_installed:
+        transfer = prepare_guest(args, image, expected, hardware)
     cable = detect(serial)
     print(f"Loading {target} into FPGA SRAM", flush=True)
     with results.attempt(out, image, hardware) as stage:
@@ -281,6 +287,14 @@ def run_image(args, image, serial, expected):
         if not re.search(r"\binit 1 done 1\s*$", status, re.MULTILINE):
             raise RuntimeError(f"Missing FPGA INIT/DONE confirmation\n{status}")
         hardware["programming_verified"] = True
+        if args.boot_installed:
+            # Opening the UART can reset the board. Only JTAG configuration
+            # is verified here. The installed slot has no known guest hash.
+            stage("installed_slot")
+            print("FPGA configured. Check the panel, then connect the viewer.", flush=True)
+            with results.Run(out, hardware, ask_panel=args.ask_panel) as run:
+                run.publish(dict(mode=image, boot="installed", checks=["fpga_configuration"]))
+            return
         if image == "lights":
             print("Look for LD4 through LD7 chasing. Hold RESET to light all four.", flush=True)
         # macOS can re-enumerate the FTDI device when JTAG releases it.
@@ -328,14 +342,21 @@ def parse_args(argv=None):
         nargs="?",
         help="all runs lights and CPU. tp1 runs the 25 MHz RD32IMD and TP1 benchmark. "
         "nuttx checks NuttShell. nuttx-lcd also launches the LCD game. "
-        "nuttx-telnet and nuttx-stream start an unauthenticated shell on 10.0.0.1 (direct cable only). "
-        "nuttx-stream drives LCD pins IO8–IO13 and needs SW3 on for UART boot. "
+        "nuttx-telnet and stream modes start an unauthenticated shell on 10.0.0.1 (direct cable only). "
+        "nuttx-stream drives Pico IO8–IO13. nuttx-stream-tft drives IO2–IO10 and A0–A4. "
+        "Disconnect the other panel. Stream modes need SW3 on for UART boot. "
         "nuttx-recovery tests UART rescue on the flash reader image (hold SW3 on). "
         "ddr3, e1m1, demo1 and nuttx modes overwrite volatile DDR3L. e1m1 (TP1) and e1m1-cpu check the first "
         "320x200 index buffer against DoomGeneric on the host. demo1 (TP1) and demo1-cpu play the recording. "
         "lcd-bars and demo1-lcd use DDR3L and the Pico-LCD-1.3 on shield pins IO8 through IO13.",
     )
     parser.add_argument("--serial", help="exact USB serial of a confirmed Arty A7-100T")
+    parser.add_argument(
+        "--boot-installed",
+        action="store_true",
+        help="stream modes only. Load FPGA SRAM, leave UART closed and boot the installed "
+        "stream slot with switches off. Only FPGA configuration is verified.",
+    )
     parser.add_argument(
         "--uart-only",
         action="store_true",
@@ -372,6 +393,8 @@ def parse_args(argv=None):
         help="record the operator’s LCD observation (default unknown)",
     )
     args = parser.parse_args(argv)
+    if args.boot_installed and (args.mode not in STREAMS or args.port):
+        parser.error("--boot-installed requires a stream mode without --port")
     if args.uart_only and args.mode != "nuttx-recovery":
         parser.error("--uart-only requires nuttx-recovery")
     if (args.timed or args.frames) and args.mode not in DEMO1_MODES:
@@ -388,7 +411,7 @@ def parse_args(argv=None):
             parser.error("--play cannot be combined with --timed, --frames or --ask-panel")
         if args.lcd_speed != "fast":
             parser.error("--play requires --lcd-speed fast")
-    panel_modes = (*LCD_GUESTS, "nuttx-lcd", "nuttx-stream")
+    panel_modes = (*LCD_GUESTS, "nuttx-lcd", *STREAMS)
     if args.ask_panel and args.mode not in panel_modes:
         parser.error(f"--ask-panel requires one of {', '.join(panel_modes)}")
     if args.trials is not None and (args.mode not in ("pixels", "tp1", "ddr3") or args.trials < 1):

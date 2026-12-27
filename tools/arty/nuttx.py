@@ -3,6 +3,7 @@
 import re
 import time
 
+import bringup
 import game
 import results
 
@@ -47,21 +48,23 @@ def start_game(port):
 
 
 def prepare(guest, version, out, mode, ask_panel):
+    streaming = mode in bringup.STREAMS
+
     def transfer(port, hardware):
         with results.Run(out, hardware, ask_panel=ask_panel) as run:
             run.metadata.update(guest.identity)
             with game.launch(port, guest) as (load_seconds, _):
                 port.timeout = 5
-                if mode in ("nuttx-telnet", "nuttx-stream"):
+                if mode == "nuttx-telnet" or streaming:
                     daemon = port.read_until(EOL, size=64)
                     if not re.fullmatch(rb"telnetd \[\d+:\d+\]\r\n", daemon):
                         raise RuntimeError(f"Expected telnetd startup, got {daemon!r}")
                 elapsed = check_shell(port, version)
                 files = {}
-                if mode in ("nuttx-lcd", "nuttx-stream"):
+                if mode == "nuttx-lcd" or streaming:
                     port.timeout = 30
                     files["startup.uart"] = start_game(port)
-                    if mode == "nuttx-stream":
+                    if streaming:
                         print(
                             "Doom initialized. Run doom-stream doom://10.0.0.1 on the direct peer.",
                             flush=True,

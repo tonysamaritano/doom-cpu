@@ -10,7 +10,13 @@ module arty_graphics
      input wire [31 : 0] req_addr, req_data,
      input wire [3 : 0] req_mask,
      output wire req_ready, rsp_valid, rsp_available,
-     output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
+`ifdef CACHED_TFT
+     output wire [7 : 0] tft_data,
+     output wire tft_wr_n,
+`else
+     output wire lcd_clk, lcd_din,
+`endif
+     output wire lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
 `ifdef CACHED_STREAM
      output wire dma_put, dma_commit,
      output wire [8 : 0] dma_address,
@@ -150,7 +156,6 @@ module arty_graphics
             wire unused_button = btn0;
             // One frozen image feeds both readers. Ethernet needs either
             // port only on REQUEST, always followed by a free SAMPLE cycle.
-            // SPI consumes one pixel every 34 clocks at full speed.
             wire [13 : 0] net_address, panel_address;
             wire [7 : 0] net_index, panel_index;
             wire net_idle, net_read, net_color, panel_busy, panel_read;
@@ -165,7 +170,7 @@ module arty_graphics
                 else if (configure && req_data[21 : 16] == 28)
                     network_only <= req_data[0];
 
-            // Initialize with black during boot. No live snapshot is
+            // Prime the panel during boot. No live snapshot is
             // needed until the first attached viewer requests a picture.
             wire prime = !lcd_bl && !panel_busy;
             assign replay = 0;
@@ -209,26 +214,39 @@ module arty_graphics
                                   .address(dma_address),
                                   .payload(dma_data),
                                   .length(dma_length));
+`ifdef CACHED_TFT
+            tft_scanout #(.CLOCK_HZ(CLOCK_HZ))
+`else
             lcd_scanout #(.CLOCK_HZ(CLOCK_HZ))
+`endif
                 mirror(.clk(clk),
                        .reset(reset),
                        .launch(prime || (launch && !network_only)),
-                       .blank(!lcd_bl),
                        .grant(!(net_read || net_color)),
-                       .mode(2'd0),
-                       .speed(2'd2),
                        .busy(panel_busy),
                        .read(panel_read),
                        .word_address(panel_address),
                        .word(word),
                        .index(panel_index),
                        .pixel(pixel),
+`ifdef CACHED_TFT
+                       .data(tft_data),
+                       .wr_n(tft_wr_n),
+                       .cs_n(lcd_cs_n),
+                       .dc(lcd_dc),
+                       .reset_n(lcd_reset_n),
+                       .initialized(lcd_bl));
+`else
+                       .blank(!lcd_bl),
+                       .mode(2'd0),
+                       .speed(2'd2),
                        .lcd_clk(lcd_clk),
                        .lcd_din(lcd_din),
                        .lcd_cs_n(lcd_cs_n),
                        .lcd_dc(lcd_dc),
                        .lcd_reset_n(lcd_reset_n),
                        .lcd_bl(lcd_bl));
+`endif
 `else
             // BTN0 is asynchronous. Require 10 ms at the new level on
             // both edges, so a held button can only request one replay.
@@ -307,8 +325,12 @@ module arty_graphics
             assign copying = 0;
             assign captured = 0;
             assign source = 0;
-            assign {lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl} =
-                6'b001000;
+`ifdef CACHED_TFT
+            assign {tft_data, tft_wr_n} = 9'b1;
+`else
+            assign {lcd_clk, lcd_din} = 0;
+`endif
+            assign {lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl} = 4'b1000;
         end
     endgenerate
 

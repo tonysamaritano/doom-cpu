@@ -23,7 +23,7 @@ class ConsoleEvents
     unsigned stop_samples = 0;
     uint8_t tx_byte = 0;
 
-    // SPI pins settle after eval. Keep the same pre-edge timestamp and
+    // Panel pins settle after eval. Keep the same pre-edge timestamp and
     // counters for both the CPU inputs and the resulting pin transitions.
     struct Edge
     {
@@ -117,6 +117,11 @@ class ConsoleEvents
             tx_byte = byte;
             stop_samples = remaining + 1;
         }
+    }
+
+    void tft(uint32_t digest)
+    {
+        record("tft_end", 0, digest);
     }
 
     void panel(const PicoLcd &lcd)
