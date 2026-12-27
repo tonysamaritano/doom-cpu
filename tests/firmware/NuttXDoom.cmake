@@ -1,3 +1,43 @@
+# Manual targets can run prerequisites. CTest builds only inputs and orders
+# consumers of the interpreter transcript with a fixture.
+function(nuttx_game_check name suite seconds)
+    cmake_parse_arguments(
+        PARSE_ARGV 3
+        run
+        ""
+        "WORKING_DIRECTORY"
+        "COMMAND;DEPENDS;CHECKS;PROPERTIES"
+    )
+    if(NOT run_WORKING_DIRECTORY)
+        set(run_WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
+    add_custom_target(
+        ${name}
+        COMMAND ${run_COMMAND}
+        WORKING_DIRECTORY "${run_WORKING_DIRECTORY}"
+        DEPENDS ${run_DEPENDS} ${run_CHECKS}
+        VERBATIM
+    )
+    if(NOT TARGET nuttx-test-inputs)
+        return()
+    endif()
+    string(REGEX REPLACE "^check-" "" test "${name}")
+    add_custom_target(${test}-inputs DEPENDS ${run_DEPENDS})
+    if(suite STREQUAL "nuttx")
+        add_dependencies(nuttx-interpreter-inputs ${test}-inputs)
+    else()
+        add_dependencies(nuttx-test-inputs ${test}-inputs)
+    endif()
+    nuttx_register(
+        ${test}
+        ${suite}
+        ${seconds}
+        PROPERTIES RESOURCE_LOCK nuttx-game ${run_PROPERTIES}
+        WORKING_DIRECTORY "${run_WORKING_DIRECTORY}"
+        COMMAND ${run_COMMAND}
+    )
+endfunction()
+
 # Called in the game build scope so test links use the production objects.
 function(nuttx_game_tests target)
     # Link test hooks separately against the unmodified game objects.
@@ -31,22 +71,61 @@ function(nuttx_game_tests target)
         if("lcd" IN_LIST instances)
             set(runner arty-console-lcd-sim)
         endif()
+        set(limit
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_limit.py"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin"
+            "${SCRIPT}"
+            "${output}/${target}.bin"
+        )
+        set(boot
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_nsh.py"
+            handoff
+            ${handoff}
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            "${output}/${target}.bin"
+            "${sim_dir}/${runner}/app/arty_game_sim"
+            --console
+            "${output}/${target}.bin"
+            --preload
+            --stop-on-line
+            "${marker}"
+            --cycles
+            26000000
+        )
+        set(preload "${sim_dir}/arty-console-preload-rom")
+        set(deps ${target} ${runner} arty-console-preload-rom)
         add_custom_target(
             check-${target}-handoff
-            COMMAND
-                "${Python3_EXECUTABLE}" -I -B
-                "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_limit.py"
-                "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin" "${SCRIPT}" "${output}/${target}.bin"
-            COMMAND
-                "${Python3_EXECUTABLE}" -I -B
-                "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_nsh.py" handoff ${handoff}
-                "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${output}/${target}.bin"
-                "${sim_dir}/${runner}/app/arty_game_sim" --console "${output}/${target}.bin"
-                --preload --stop-on-line "${marker}" --cycles 26000000
-            WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
-            DEPENDS ${target} ${runner} arty-console-preload-rom
+            COMMAND ${limit}
+            COMMAND ${boot}
+            WORKING_DIRECTORY "${preload}"
+            DEPENDS ${deps}
             VERBATIM
         )
+        if(TARGET nuttx-test-inputs)
+            add_dependencies(nuttx-test-inputs ${deps})
+            nuttx_register(
+                ${target}-limit
+                nuttx-rtl
+                60
+                WORKING_DIRECTORY "${preload}"
+                COMMAND ${limit}
+            )
+            nuttx_register(
+                ${target}-handoff
+                nuttx-rtl
+                900
+                PROPERTIES RESOURCE_LOCK nuttx-game
+                WORKING_DIRECTORY "${preload}"
+                COMMAND ${boot}
+            )
+        endif()
     endif()
     if("lcd" IN_LIST instances)
         # The functional interpreter models the headless console only.
@@ -62,7 +141,7 @@ function(nuttx_game_tests target)
                 "$<TARGET_FILE:doom-level-test>"
                 "${doomgeneric_wad}"
             )
-            set(lcd_deps ${target} check-nuttx-doom arty-console-lcd-sim doom-level-test)
+            set(lcd_deps ${target} arty-console-lcd-sim doom-level-test)
             set(pickup
                 "${Python3_EXECUTABLE}"
                 -I
@@ -71,38 +150,52 @@ function(nuttx_game_tests target)
                 ${lcd_inputs}
                 ${lcd_sim}
             )
-            add_custom_target(
+            nuttx_game_check(
                 check-${target}-upload-rtl
+                nuttx-long
+                10800
+                PROPERTIES FIXTURES_REQUIRED nuttx-session
                 COMMAND ${pickup} --upload
                 WORKING_DIRECTORY "${sim_dir}/arty-game-rom"
                 DEPENDS ${lcd_deps} arty-game-rom
-                VERBATIM
+                CHECKS check-nuttx-doom
             )
             list(APPEND lcd_deps arty-console-preload-rom)
-            add_custom_target(
+            nuttx_game_check(
                 check-${target}-rtl
+                nuttx-long
+                3600
+                PROPERTIES FIXTURES_REQUIRED nuttx-session
                 COMMAND
-                    ${pickup} --preload "${output}/${target}-walk.bin"
+                    ${pickup}
+                    --preload
+                    "${output}/${target}-walk.bin"
                     "${sim_dir}/arty-console-sim/app/arty_game_sim"
                 WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
                 DEPENDS
                     ${lcd_deps}
-                    check-${target}-handoff
                     "${output}/${target}-walk.bin"
                     "${sim_dir}/nuttx-doom/nuttx-doom-walk.bin"
                     arty-console-sim
-                VERBATIM
+                CHECKS check-nuttx-doom check-${target}-handoff
             )
             link_game_test(cancel DG_DrawFrame)
-            add_custom_target(
+            nuttx_game_check(
                 check-${target}-kill-rtl
+                nuttx-rtl
+                1200
+                PROPERTIES FIXTURES_REQUIRED nuttx-session
                 COMMAND
-                    "${Python3_EXECUTABLE}" -I -B
-                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_lcd_kill.py" ${lcd_inputs}
-                    "${output}/${target}-cancel.bin" ${lcd_sim}
+                    "${Python3_EXECUTABLE}"
+                    -I
+                    -B
+                    "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_lcd_kill.py"
+                    ${lcd_inputs}
+                    "${output}/${target}-cancel.bin"
+                    ${lcd_sim}
                 WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
                 DEPENDS ${lcd_deps} "${output}/${target}-cancel.bin"
-                VERBATIM
+                CHECKS check-nuttx-doom
             )
         endif()
         return()
@@ -115,15 +208,29 @@ function(nuttx_game_tests target)
         R_DrawMasked
         console_drain_tp1
     )
-    add_custom_target(
+    nuttx_game_check(
         check-${target}
+        nuttx
+        180
+        PROPERTIES FIXTURES_SETUP nuttx-session
         COMMAND
-            "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_doom.py"
-            "${VERSION}" "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${output}/${target}.bin"
-            "${doomgeneric_wad}" "${output}/${target}-error.bin" "$<TARGET_FILE:rd32-interpreter>"
-            --profile "${PROFILE}" --max-steps 250000000 --stop-on-line ShellBack
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_doom.py"
+            "${VERSION}"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            "${output}/${target}.bin"
+            "${doomgeneric_wad}"
+            "${output}/${target}-error.bin"
+            "$<TARGET_FILE:rd32-interpreter>"
+            --profile
+            "${PROFILE}"
+            --max-steps
+            250000000
+            --stop-on-line
+            ShellBack
         DEPENDS ${target} "${output}/${target}-error.bin" rd32-interpreter
-        VERBATIM
     )
     # The direct-launch ROM is a test fixture.
     if(NOT BUILD_TESTING)
@@ -133,37 +240,49 @@ function(nuttx_game_tests target)
     add_custom_target(${target}-demo1 DEPENDS ${target} "${output}/${target}-demo1.bin")
     foreach(length IN ITEMS short full)
         set(name check-${target}-demo1)
+        set(suite nuttx-long 10800)
         if(length STREQUAL "short")
             string(APPEND name "-short")
+            set(suite nuttx-rtl 1200)
         endif()
-        add_custom_target(
+        nuttx_game_check(
             ${name}-rtl
+            ${suite}
             COMMAND
-                "${Python3_EXECUTABLE}" -I -B
-                "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_demo1.py" "${VERSION}"
-                "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${output}/${target}-demo1.bin"
-                "${sim_dir}/arty-console-sim/app/arty_game_sim" "${demo1_reference}/hashes.bin"
-                "${CMAKE_CURRENT_SOURCE_DIR}/demo1-pins.json" "${length}"
+                "${Python3_EXECUTABLE}"
+                -I
+                -B
+                "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_demo1.py"
+                "${VERSION}"
+                "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+                "${output}/${target}-demo1.bin"
+                "${sim_dir}/arty-console-sim/app/arty_game_sim"
+                "${demo1_reference}/hashes.bin"
+                "${CMAKE_CURRENT_SOURCE_DIR}/demo1-pins.json"
+                "${length}"
             WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
             DEPENDS ${target}-demo1 arty-console-sim arty-console-preload-rom arty-demo1-reference
-            VERBATIM
         )
     endforeach()
     link_game_test(setup doom_prepare_memory memcpy doom_run)
-    add_custom_target(
+    nuttx_game_check(
         check-${target}-setup
+        nuttx-rtl
+        900
+        PROPERTIES FIXTURES_REQUIRED nuttx-session
         COMMAND
-            "${Python3_EXECUTABLE}" -I -B
-            "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_setup.py" "${VERSION}"
-            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${output}/${target}.bin"
-            "${output}/${target}-setup.bin" "${sim_dir}/arty-console-sim/app/arty_game_sim"
-        WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
-        DEPENDS
-            check-${target}
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_setup.py"
+            "${VERSION}"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            "${output}/${target}.bin"
             "${output}/${target}-setup.bin"
-            arty-console-sim
-            arty-console-preload-rom
-        VERBATIM
+            "${sim_dir}/arty-console-sim/app/arty_game_sim"
+        WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
+        DEPENDS "${output}/${target}-setup.bin" arty-console-sim arty-console-preload-rom
+        CHECKS check-${target}
     )
     set(walk
         "${Python3_EXECUTABLE}"
@@ -176,34 +295,43 @@ function(nuttx_game_tests target)
         "$<TARGET_FILE:doom-level-test>"
         "${doomgeneric_wad}"
     )
-    add_custom_target(
+    nuttx_game_check(
         check-${target}-walk
+        nuttx
+        180
+        PROPERTIES FIXTURES_REQUIRED nuttx-session
         COMMAND ${walk} "$<TARGET_FILE:rd32-interpreter>" --profile "${PROFILE}"
-        DEPENDS check-${target} "${output}/${target}-walk.bin" doom-level-test
-        VERBATIM
+        DEPENDS "${output}/${target}-walk.bin" doom-level-test
+        CHECKS check-${target}
     )
-    add_custom_target(
+    nuttx_game_check(
         check-${target}-walk-rtl
+        nuttx-long
+        3600
+        PROPERTIES FIXTURES_REQUIRED nuttx-session
         COMMAND ${walk} "${sim_dir}/arty-console-sim/app/arty_game_sim"
         WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
-        DEPENDS check-${target}-walk arty-console-sim arty-console-preload-rom
-        VERBATIM
+        DEPENDS arty-console-sim arty-console-preload-rom
+        CHECKS check-${target}-walk
     )
-    add_custom_target(
+    nuttx_game_check(
         check-${target}-rtl
+        nuttx-long
+        3600
+        PROPERTIES FIXTURES_REQUIRED nuttx-session
         COMMAND
-            "${Python3_EXECUTABLE}" -I -B
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
             "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_doom_rtl.py"
-            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${output}/${target}.bin"
-            "${output}/${target}-error.bin" "${sim_dir}/arty-console-sim/app/arty_game_sim"
-            "$<TARGET_FILE:doom-level-test>" "${doomgeneric_wad}"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            "${output}/${target}.bin"
+            "${output}/${target}-error.bin"
+            "${sim_dir}/arty-console-sim/app/arty_game_sim"
+            "$<TARGET_FILE:doom-level-test>"
+            "${doomgeneric_wad}"
         WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
-        DEPENDS
-            check-${target}-handoff
-            check-${target}-setup
-            arty-console-sim
-            arty-console-preload-rom
-            doom-level-test
-        VERBATIM
+        DEPENDS arty-console-sim arty-console-preload-rom doom-level-test
+        CHECKS check-${target}-handoff check-${target}-setup
     )
 endfunction()

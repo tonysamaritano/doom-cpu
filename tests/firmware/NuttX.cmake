@@ -1,28 +1,48 @@
 # Included in the port directory to reuse its release variants and link flags.
+set(test_driver "${Python3_EXECUTABLE}" -I -B)
+set(checks "${PROJECT_SOURCE_DIR}/tests/firmware")
+set(check_inputs
+    ${test_driver}
+    "${checks}/check_nuttx_inputs.py"
+    "${CMAKE_COMMAND}"
+    "${inputs}"
+    "${DOOM_CPU_DOWNLOAD_DIR}"
+    "${PROJECT_BINARY_DIR}/targets/nuttx-inputs"
+)
+set(check_stage
+    ${test_driver}
+    "${checks}/check_nuttx_stage.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${boot_work}"
+    "${kconfig_bin}"
+    ${archives}
+)
+set(check_abi ${test_driver} "${checks}/check_nuttx_abi.py" "${boot_work}")
+set(check_game_config ${test_driver} "${checks}/check_nuttx_game_config.py" "${boot_work}-game")
 add_custom_target(
     check-nuttx
-    COMMAND
-        "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_inputs.py"
-        "${CMAKE_COMMAND}" "${inputs}" "${DOOM_CPU_DOWNLOAD_DIR}"
-        "${PROJECT_BINARY_DIR}/targets/nuttx-inputs"
-    COMMAND
-        "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_stage.py"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${boot_work}" "${kconfig_bin}" ${archives}
-    COMMAND
-        "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_abi.py"
-        "${boot_work}"
+    COMMAND ${check_inputs}
+    COMMAND ${check_stage}
+    COMMAND ${check_abi}
     DEPENDS nuttx-configure
     VERBATIM
 )
 add_custom_target(
     check-nuttx-game-config
-    COMMAND
-        "${Python3_EXECUTABLE}" -I -B
-        "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_game_config.py" "${boot_work}-game"
+    COMMAND ${check_game_config}
     DEPENDS nuttx-libraries-game
     VERBATIM
 )
 add_dependencies(check-nuttx check-nuttx-game-config)
+nuttx_register(nuttx-inputs nuttx 180 COMMAND ${check_inputs})
+nuttx_register(nuttx-stage nuttx 180 COMMAND ${check_stage})
+nuttx_register(nuttx-abi nuttx 60 COMMAND ${check_abi})
+nuttx_register(nuttx-game-config nuttx 60 COMMAND ${check_game_config})
+if(TARGET nuttx-test-inputs)
+    add_dependencies(nuttx-interpreter-inputs nuttx-configure nuttx-libraries-game rd32-interpreter)
+    add_dependencies(nuttx-test-inputs arty-console-sim arty-game-rom)
+endif()
+
 function(
     nuttx_sim_test
     name
@@ -52,23 +72,55 @@ function(
         set(check_args "${test_CASE}" "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" "${image}")
     endif()
     if(checker)
-        set(check_output
-            "${Python3_EXECUTABLE}"
-            -I
-            -B
-            "${PROJECT_SOURCE_DIR}/tests/firmware/check_nuttx_${checker}.py"
-            ${check_args}
-        )
+        set(check_output ${test_driver} "${checks}/check_nuttx_${checker}.py" ${check_args})
+    endif()
+    set(interpreter
+        ${check_output}
+        "$<TARGET_FILE:rd32-interpreter>"
+        --profile
+        "${profile}"
+        --max-steps
+        ${steps}
+        --stop-on-line
+        "${marker}"
+        "${image}"
+    )
+    set(rtl
+        ${check_output}
+        "${CMAKE_COMMAND}"
+        -E
+        chdir
+        "${sim_dir}/arty-game-rom"
+        "${sim_dir}/arty-console-sim/app/arty_game_sim"
+        --console
+        "${image}"
+        --stop-on-line
+        "${marker}"
+        --cycles
+        ${cycles}
+    )
+    # A pair can write the same UART dialog. Other cases may run in parallel.
+    nuttx_register(
+        nuttx-${name}
+        nuttx
+        60
+        PROPERTIES RESOURCE_LOCK nuttx-${name}
+        COMMAND ${interpreter}
+    )
+    nuttx_register(
+        nuttx-${name}-rtl
+        nuttx-rtl
+        900
+        PROPERTIES RESOURCE_LOCK nuttx-${name}
+        COMMAND ${rtl}
+    )
+    if(TARGET nuttx-interpreter-inputs)
+        add_dependencies(nuttx-interpreter-inputs nuttx-${test_IMAGE})
     endif()
     add_custom_target(
         check-nuttx-${name}
-        COMMAND
-            ${check_output} "$<TARGET_FILE:rd32-interpreter>" --profile "${profile}" --max-steps
-            ${steps} --stop-on-line "${marker}" "${image}"
-        COMMAND
-            ${check_output} "${CMAKE_COMMAND}" -E chdir "${sim_dir}/arty-game-rom"
-            "${sim_dir}/arty-console-sim/app/arty_game_sim" --console "${image}" --stop-on-line
-            "${marker}" --cycles ${cycles}
+        COMMAND ${interpreter}
+        COMMAND ${rtl}
         DEPENDS nuttx-${test_IMAGE} rd32-interpreter arty-console-sim arty-game-rom
         VERBATIM
     )

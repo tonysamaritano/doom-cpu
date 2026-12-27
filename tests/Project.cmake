@@ -246,6 +246,9 @@ add_custom_target(
     USES_TERMINAL
     VERBATIM
 )
+if(TARGET nuttx-test-inputs)
+    add_dependencies(check-project nuttx-test-inputs)
+endif()
 get_property(rtl_proofs GLOBAL PROPERTY DOOM_CPU_RTL_PROOFS)
 add_dependencies(
     check-project
@@ -438,7 +441,7 @@ add_test(
     NAME build.test-suites
     COMMAND
         "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_suites.py"
-        "${CMAKE_CTEST_COMMAND}" ${host_labels} ${rtl_labels} ${guest_labels}
+        "${CMAKE_CTEST_COMMAND}" ${host_labels} ${rtl_labels} ${guest_labels} ${nuttx_labels}
 )
 set_property(TEST build.test-suites PROPERTY LABELS "host;rtl-ci;guest-ci")
 

@@ -115,3 +115,14 @@ jobs:
       # Mapped cores need the RTL tools but have no guest dependencies.
       - if: ${{ !cancelled() && steps.rtl-tests.outcome == 'success' }}
         run: cmake --build --preset default --target check-mapped-cores
+      - name: Cache the pinned NuttX, Apps and Kconfiglib downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            build/downloads/apache-nuttx-*.tar.gz
+            build/downloads/kconfiglib-*.whl
+          key: nuttx-${{ hashFiles('firmware/nuttx/Release.cmake', 'firmware/nuttx/Inputs.cmake') }}
+      - name: Check the NuttX port and interpreter guests
+        run: |
+          cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON -DDOOM_CPU_NUTTX_TESTS=ON
+          cmake --build --preset default --target check-nuttx-ci

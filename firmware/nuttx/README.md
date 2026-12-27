@@ -2,6 +2,17 @@
 
 Run `cmake --build --preset default --target check-nuttx` after configuring the root project. It checks the release and guest ABI and runs the kernel and component tests on the interpreter and cached RTL.
 
+## CTest
+
+The [guest workflow](../../.github/workflows/rtl.yml) caches the verified archives and wheel. Reproduce its NuttX checks locally with
+
+```sh
+cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
+cmake --build --preset default --target check-nuttx-ci
+```
+
+This runs the interpreter and port checks (`-L '^nuttx$'`). To include cached RTL (`nuttx-rtl`) and long replays (`nuttx-long`), build `nuttx-test-inputs` and run `ctest --test-dir build -L nuttx --output-on-failure`. CTest prepares the shared game transcript before its readers and serializes writers of the same dialog. The option also adds these tests to `check-project`. Allow about 90 minutes for the long replays alone on the development Mac. Set it back to `OFF` to keep OS downloads out of the default suites.
+
 The [port build](CMakeLists.txt) stages NuttX and builds the release variants. Register [kernel fixtures](../../tests/firmware/NuttX.cmake) and [game checks](../../tests/firmware/NuttXDoom.cmake) with the other firmware tests. Choose the checker explicitly when a stop line alone cannot establish success.
 
 ## Boot the kernel in simulation

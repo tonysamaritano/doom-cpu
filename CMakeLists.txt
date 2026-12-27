@@ -138,6 +138,7 @@ if(BUILD_TESTING)
     include(tests/cmake/SocProfileCases.cmake)
 endif()
 include(firmware/Images.cmake)
+include(tests/firmware/NuttXLane.cmake)
 add_subdirectory(firmware/nuttx)
 
 include(cmake/flows/Xc7.cmake)
