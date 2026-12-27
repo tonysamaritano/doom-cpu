@@ -188,11 +188,13 @@ begin
         assert (!req_ready && !rsp_valid && !f_push);
     if (gfx_reset)
         assert (!valid && !ram_valid && !f_ram_valid && !io_ready);
+    // Both capture flags must already be clear if reset is released
+    // while the CPU clock is stopped.
     if (f_cpu_clear)
-        assert (!replay && !pending && !returning && !observed &&
-                reply_sync == 0 && !f_open && !f_return && !f_epoch &&
-                !f_sample && !f_meta && f_issued == 0 && f_pushes == 0 &&
-                !f_read_in);
+        assert (!replay && !pending && !posted && !presenting && !returning &&
+                !observed && reply_sync == 0 && !f_open && !f_return &&
+                !f_epoch && !f_sample && !f_meta && f_issued == 0 &&
+                f_pushes == 0 && !f_read_in);
     if (f_keep_replay)
         assert (replay);
     if (ENABLE_LCD != 0)
