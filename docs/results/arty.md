@@ -40,6 +40,12 @@ The flash LCD netlist `a0b4dcd909cc` embeds boot ROM `af4df3d16c5a`. Only seed 2
 
 **Board recovery.** After two matching full flash reads, JTAG loaded the independent UART configuration `382b565161a4` and guest `af45062a0eea`. NuttShell answered `uname` and returned from the timed sleep (receipt `480c41a41c9a`).
 
+**Board, `35ecd99`.** With an empty slot, the flash-capable configuration `6183dc13ec3c` accepted a verified NuttShell upload (receipt `aadc06172978`). Reopening UART B and repeating with `--uart-only` also worked (`dc4d83e68cbe`). The latter run has no independent bitstream identity.
+
+A fresh 16 MiB dump matched both backups before programming. The programmer verified the 4,768,396-byte slot at `0x00400000`. An independent readback matched the slot and all 12,008,820 bytes outside it, including the original power-on configuration.
+
+**Game slot with a volatile FPGA.** JTAG loaded configuration `6183dc13ec3c` into SRAM. With no UART input, `FLASH OK` arrived 5.702 s after JTAG returned. NuttShell ran `doom`, loaded the IWAD and reached status bar initialization another 0.333 s later. All 1,324 UART bytes matched simulation (receipt `95e5565b2c2b`). UART startup and the first simulated frame have different endpoints. The receipt leaves panel visibility unknown. This run did not test FPGA configuration from flash.
+
 ## NuttX over UART
 
 On 2026-12-27 UTC, the [runner](../../tools/arty/nuttx.py) at `5c5567e` loaded each FPGA image into SRAM and verified the guest in DDR before starting it. The two bitstreams were packaged from the working tree on `35d4b8c` before the board changes were committed as `1d77607`. Flash was untouched.
