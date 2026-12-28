@@ -244,6 +244,13 @@ int main(int argc, char **argv)
     b.receive(frame);
     check(b.access(0) == 0, "RX rejects errors and malformed frames");
 
+    // A dropped fifth frame must not overwrite any unread slot.
+    for (unsigned i = 60; i <= 64; ++i)
+        b.receive(nibbles(payload(i)));
+    for (unsigned i = 60; i <= 63; ++i)
+        b.read(i);
+    check(!dut.rx_irq && b.access(0) == 0, "RX published a fifth frame");
+
     for (unsigned i = 60; i <= 63; ++i)
         b.receive(nibbles(payload(i)));
     b.receive(nibbles(payload(70)), -1, true);

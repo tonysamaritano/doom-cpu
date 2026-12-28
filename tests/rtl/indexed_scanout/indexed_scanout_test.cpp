@@ -27,7 +27,19 @@ static void reset(Scanout &dut)
     check(dut.idle && !dut.frames, "empty after reset");
 }
 
-static void frame(Scanout &dut, unsigned number)
+static void configure(Scanout &dut, unsigned seed)
+{
+    // Both the stripe and palette templates contribute a checksum seed.
+    dut.configure = 1;
+    for (unsigned i = 0; i < 64; ++i)
+    {
+        dut.data = (i << 16) | (i % 32 == 20 ? seed : 0);
+        tick(dut);
+    }
+    dut.configure = 0;
+}
+
+static void frame(Scanout &dut, unsigned number, unsigned seed)
 {
     start(dut);
     for (unsigned part = 0; part <= 50; ++part)
@@ -68,11 +80,9 @@ static void frame(Scanout &dut, unsigned number)
                 ++words;
                 if (a == 10)
                 {
-                    // With a folded seed of 0xffff, zero samples and a
-                    // zero ID, the first checksum is negative zero. IPv4
-                    // reserves an all-zero field for unchecked datagrams.
-                    unsigned sum = part + number;
-                    unsigned expected = 65535 - sum;
+                    // All-zero and all-one samples are both neutral. Return
+                    // negative zero since a zero field disables UDP checking.
+                    unsigned expected = 65535 - (seed + part + number) % 65535;
                     unsigned actual =
                         ((dut.payload & 255) << 8) | ((dut.payload >> 8) & 255);
                     check(actual == expected,
@@ -192,13 +202,8 @@ int main(int argc, char **argv)
     start(dut);
     tick(dut);
     reset(dut);
-    dut.configure = 1;
-    for (unsigned i = 0; i < 64; ++i)
-    {
-        dut.data = (i << 16) | (i % 32 == 20 ? 65535 : 0);
-        tick(dut);
-    }
-    dut.configure = 0;
+    constexpr unsigned negative_zero = 0xffff;
+    configure(dut, negative_zero);
     dut.space = 1;
     start(dut);
     for (int i = 0; i < 99; ++i)
@@ -211,12 +216,16 @@ int main(int argc, char **argv)
     check(!dut.put && !dut.commit, "invalid state must not publish");
     tick(dut);
     check(dut.idle && !dut.frames, "recover to idle");
-    frame(dut, 0);
+    frame(dut, 0, negative_zero);
     // Maximal payload exercises the end-around carry without changing
     // the expected one's-complement sum.
     dut.word = UINT32_MAX;
     dut.pixel = UINT16_MAX;
-    frame(dut, 1);
+    frame(dut, 1, negative_zero);
+    // ID 2, part 0 folds to 0x7fff. Its checksum must be 0x8000.
+    constexpr unsigned seed = 0x7ffd;
+    configure(dut, seed);
+    frame(dut, 2, seed);
     link_loss(dut);
     context.coveragep()->write(argv[1]);
 }
