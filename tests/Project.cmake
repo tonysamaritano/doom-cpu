@@ -477,7 +477,12 @@ add_test(
         "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_suites.py"
         "${CMAKE_CTEST_COMMAND}" ${host_labels} ${rtl_labels} ${guest_labels} ${nuttx_labels}
 )
-set_property(TEST build.test-suites PROPERTY LABELS "host;rtl-ci;guest-ci")
+set(timed_labels ${guest_labels} ${nuttx_labels} nuttx-rtl nuttx-long)
+list(JOIN timed_labels "," timed_suites)
+set_tests_properties(
+    build.test-suites
+    PROPERTIES LABELS "host;rtl-ci;guest-ci" ENVIRONMENT "DOOM_CPU_TIMED_LABELS=${timed_suites}"
+)
 
 add_custom_target(
     check-guest-ci
@@ -504,6 +509,17 @@ foreach(test IN LISTS root_tests)
     get_property(labels TEST "${test}" PROPERTY LABELS)
     if(NOT labels)
         set_property(TEST "${test}" PROPERTY LABELS host)
+    endif()
+    # Short guest checks default to a minute. Longer budgets belong with
+    # the workload. The suite audit also sees separately built simulators.
+    get_property(bounded TEST "${test}" PROPERTY TIMEOUT SET)
+    if(NOT bounded)
+        foreach(label IN LISTS labels)
+            if(label IN_LIST timed_labels)
+                set_property(TEST "${test}" PROPERTY TIMEOUT 60)
+                break()
+            endif()
+        endforeach()
     endif()
 endforeach()
 add_custom_target(

@@ -326,7 +326,7 @@ if(BUILD_TESTING)
         doom.console.commands
         doom.console.levels
         doom.console.walk
-        PROPERTIES LABELS "doom;guest-ci"
+        PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60
     )
 
     set(tp1_image "${PROJECT_BINARY_DIR}/targets/doom-index-uncompressed-rd32imd-tp1")
@@ -351,7 +351,7 @@ if(BUILD_TESTING)
         PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/doom-tp1-zone-test"
     )
     add_test(NAME doom.tp1.zone-pressure COMMAND doom-tp1-zone-test)
-    set_tests_properties(doom.tp1.zone-pressure PROPERTIES LABELS "doom;guest-ci")
+    set_tests_properties(doom.tp1.zone-pressure PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
 endif()
 
 foreach(tp IN ITEMS tp tp1)

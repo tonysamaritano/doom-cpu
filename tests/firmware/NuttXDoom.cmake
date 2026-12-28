@@ -125,9 +125,11 @@ function(nuttx_game_tests target)
             foreach(mirror IN ITEMS pico tft)
                 set(suffix "")
                 set(hosted "")
+                set(live_timeout 1800)
                 if(mirror STREQUAL "tft")
                     set(suffix "-tft")
                     set(hosted CI)
+                    set(live_timeout 3180)
                 endif()
                 set(runner arty-console-stream${suffix}-sim)
                 set(peer
@@ -151,7 +153,7 @@ function(nuttx_game_tests target)
                 nuttx_game_check(
                     check-${target}-live${suffix}-rtl
                     nuttx-rtl
-                    1800
+                    ${live_timeout}
                     ${hosted}
                     COMMAND ${python} "${checks}/check_stream.py" ${peer}
                     DEPENDS ${inputs}

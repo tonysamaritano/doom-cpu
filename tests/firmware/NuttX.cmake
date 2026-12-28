@@ -48,7 +48,7 @@ set(telnet_check
 )
 set(telnet_inputs nuttx-telnet arty-console-net-sim arty-console-preload-rom)
 add_custom_target(check-nuttx-telnet COMMAND ${telnet_check} DEPENDS ${telnet_inputs} VERBATIM)
-nuttx_register(nuttx-telnet-rtl nuttx-rtl 900 COMMAND ${telnet_check} CI_INPUTS ${telnet_inputs})
+nuttx_register(nuttx-telnet-rtl nuttx-rtl 1560 COMMAND ${telnet_check} CI_INPUTS ${telnet_inputs})
 get_target_property(net_slot arty-flash-net-slot ARTY_FLASH_SLOT)
 set(net_boot_check ${telnet_check} "${net_slot}")
 set(net_boot_inputs arty-flash-net-slot arty-flash-net-sim arty-flash-net-rom)
@@ -61,7 +61,7 @@ add_custom_target(
 nuttx_register(
     nuttx-flash-net-rtl
     nuttx-rtl
-    900
+    1260
     COMMAND ${net_boot_check}
     CI_INPUTS ${net_boot_inputs}
 )

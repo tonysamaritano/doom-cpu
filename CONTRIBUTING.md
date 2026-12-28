@@ -47,6 +47,8 @@ CI checks all 5,026 native digests on the CPU and TP1 **interpreter** guests. Th
 
 Add a focused regression for the behavior you changed. Unlabeled root tests join `check-host`. Assign a suite label and build dependencies beside any test needing extra inputs. The [suite audit](tests/Project.cmake) rejects labels that no CI job selects. Reserve `local-only` for documented exceptions such as Metal and the Icarus pin simulation.
 
+Guest, board and NuttX tests need a positive CTest wall-time limit. Short root guest checks default to one minute. For longer hosted tests, budget at least six times a normal Linux run, rounded up to a whole minute. At half speed, a runner still has three times the expected duration. Check progress before changing a limit. Keep simulated cycle budgets and assertions intact.
+
 | Area | Additional checks |
 | --- | --- |
 | CPU or peripheral RTL | Build the affected simulators, then run their CTest suites. For core changes, cover the base and enabled extension profiles. |

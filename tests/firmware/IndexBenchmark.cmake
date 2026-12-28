@@ -147,7 +147,7 @@ function(doom_cpu_add_index_benchmark profile suffix watchdog_scale)
             )
             set_tests_properties(
                 doom.index.memory-display-rd32imd-tp
-                PROPERTIES LABELS "doom;guest-ci" TIMEOUT ${timeout}
+                PROPERTIES LABELS "doom;guest-ci" TIMEOUT 300
             )
         endif()
         set(live_image "doom-index-live${suffix}")

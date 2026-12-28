@@ -36,7 +36,7 @@ block()
     set_tests_properties(
         arty_reset.sequence
         arty_reset.control
-        PROPERTIES WORKING_DIRECTORY "${rom_dir}" LABELS "rtl-firmware;arty-ci" TIMEOUT 180
+        PROPERTIES WORKING_DIRECTORY "${rom_dir}" LABELS "rtl-firmware;arty-ci" TIMEOUT 240
     )
     add_dependencies(rtl-firmware-test-inputs arty-reset-sim arty-reset-guest)
     set(sim_dir "${PROJECT_BINARY_DIR}/targets")
@@ -140,7 +140,7 @@ block()
             )
             set_tests_properties(
                 ${suite}.${case}
-                PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 60
+                PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 120
             )
         endforeach()
     endforeach()
@@ -255,7 +255,7 @@ block()
         COMMAND "${lcd_sim}" --lcd-bars "${bars}"
         WORKING_DIRECTORY "${rom_dir}"
     )
-    set_tests_properties(arty_lcd.bars PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 180)
+    set_tests_properties(arty_lcd.bars PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 240)
     add_test(
         NAME arty_console_lcd.panel
         COMMAND
@@ -266,7 +266,7 @@ block()
     )
     set_tests_properties(
         arty_console_lcd.panel
-        PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 300
+        PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 780
     )
     add_dependencies(rtl-firmware-test-inputs arty-lcd-bars arty-lcd-game-sim)
     # Board lint reads the prepared DDR controller and the Yosys Xilinx models.
@@ -430,7 +430,7 @@ block()
                         )
                         set_tests_properties(
                             doom.cached.${display}
-                            PROPERTIES LABELS "doom;cached-ci" TIMEOUT 1800
+                            PROPERTIES LABELS "doom;cached-ci" TIMEOUT 2280
                         )
                         add_dependencies(
                             doom-test-inputs
@@ -482,7 +482,7 @@ block()
             doom.cached.mismatch
             doom.cached.replay
             doom.cached.wait
-            PROPERTIES LABELS "doom;cached-ci" TIMEOUT 600
+            PROPERTIES LABELS "doom;cached-ci" TIMEOUT 1320
         )
         add_custom_target(
             check-arty-lcd-replay
