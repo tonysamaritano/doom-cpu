@@ -1,5 +1,5 @@
-#include "Varty_game_soc.h"
-#include "Varty_game_soc___024root.h"
+#include "Vcached_soc.h"
+#include "Vcached_soc___024root.h"
 #include "console_events.h"
 #include "ddr_fill.h"
 #ifdef CACHED_FLASH
@@ -43,7 +43,7 @@ constexpr bool sample_panel = simulate_lcd;
 constexpr unsigned width = 320, height = 200;
 using Frame = std::array<uint8_t, width * height>;
 using Image = std::vector<uint32_t>;
-using Soc = Varty_game_soc;
+using Soc = Vcached_soc;
 
 // A read-only view of the four SRAM byte lanes in the Verilated model.
 // The framebuffer starts at word zero. Match the native little-endian
@@ -52,13 +52,13 @@ uint32_t frame_digest(const Soc &soc)
 {
     const auto &ram = *soc.rootp;
     const auto &lo =
-        ram.arty_game_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__0__KET____DOT__mem;
+        ram.cached_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__0__KET____DOT__mem;
     const auto &b1 =
-        ram.arty_game_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__1__KET____DOT__mem;
+        ram.cached_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__1__KET____DOT__mem;
     const auto &b2 =
-        ram.arty_game_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__2__KET____DOT__mem;
+        ram.cached_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__2__KET____DOT__mem;
     const auto &hi =
-        ram.arty_game_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__3__KET____DOT__mem;
+        ram.cached_soc__DOT__video__DOT__ram__DOT__byte_lane__BRA__3__KET____DOT__mem;
     uint32_t hash = 2166136261u;
     for (unsigned i = 0; i < width * height / 4; ++i)
     {
@@ -300,7 +300,7 @@ class Board
             {
                 count =
                     soc.rootp
-                        ->arty_game_soc__DOT__with_console__DOT__interrupts__DOT__count;
+                        ->cached_soc__DOT__with_console__DOT__interrupts__DOT__count;
                 soc.buttons = pins->advance(cycles + 1);
             }
 #endif
@@ -321,13 +321,13 @@ class Board
             // the request accepted on it. COUNT was sampled before the edge.
             if (drive &&
                 soc.rootp
-                    ->arty_game_soc__DOT__with_inputs__DOT__controls__DOT__rsp_valid &&
+                    ->cached_soc__DOT__with_inputs__DOT__controls__DOT__rsp_valid &&
                 !soc.rootp
-                     ->arty_game_soc__DOT__with_inputs__DOT__controls__DOT__fault)
+                     ->cached_soc__DOT__with_inputs__DOT__controls__DOT__fault)
                 pins->record_read(
                     cycles, count,
                     soc.rootp
-                        ->arty_game_soc__DOT__with_inputs__DOT__controls__DOT__rsp_data);
+                        ->cached_soc__DOT__with_inputs__DOT__controls__DOT__rsp_data);
 #endif
             if (sample_panel && (rising & cpu))
             {
@@ -863,7 +863,7 @@ class Board
 #if SIMULATE_LCD
         const auto &colors =
             soc.rootp
-                ->arty_game_soc__DOT__video__DOT__with_lcd__DOT__display__DOT__frame__DOT__palette__DOT__colors;
+                ->cached_soc__DOT__video__DOT__with_lcd__DOT__display__DOT__frame__DOT__palette__DOT__colors;
         for (unsigned i = 0; i < 256; ++i)
         {
             unsigned wanted =

@@ -5,7 +5,7 @@ block()
     get_property(graphics GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_graphics.SOURCES)
     get_property(tp1 GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.texel_pipeline_v1.SOURCES)
     get_property(arbiter GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.sram_arbiter.SOURCES)
-    list(FILTER graphics INCLUDE REGEX "/arty_graphics[.]v$")
+    list(FILTER graphics INCLUDE REGEX "/cached_graphics[.]v$")
     list(FILTER tp1 INCLUDE REGEX "/texel_pipeline_v1_access[.]v$")
     set(registers "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}/texel_pipeline_v1_regs.vh")
     file(RELATIVE_PATH headers "${PROJECT_SOURCE_DIR}" "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}")
@@ -14,7 +14,7 @@ block()
     file(READ "${graphics}" rtl)
     string(REGEX REPLACE "\nendmodule[ \t\r\n]*$" "" body "${rtl}")
     if(body STREQUAL rtl OR body MATCHES "endmodule")
-        message(FATAL_ERROR "Expected a single arty_graphics module ending in endmodule")
+        message(FATAL_ERROR "Expected a single cached_graphics module ending in endmodule")
     endif()
     file(
         CONFIGURE
@@ -72,11 +72,11 @@ connect -nomap -nounset -set f_lcd_data with_lcd.display.data"
         string(
             APPEND checks
             "${load}
-chparam -set ENABLE_LCD ${lcd} -set ENABLE_STREAM ${stream} -set CLOCK_HZ ${CACHED_CPU_HZ} arty_graphics
-hierarchy -top arty_graphics
+chparam -set ENABLE_LCD ${lcd} -set ENABLE_STREAM ${stream} -set CLOCK_HZ ${CACHED_CPU_HZ} cached_graphics
+hierarchy -top cached_graphics
 proc
 flatten
-cd arty_graphics
+cd cached_graphics
 connect -nomap -nounset -set f_wr_valid commands.wr_valid
 connect -nomap -nounset -set f_wr_data commands.wr_data
 connect -nomap -nounset -set f_rd_ready commands.rd_ready

@@ -77,7 +77,7 @@ Use full little-endian words. TX takes 14–1,514 bytes and requires exactly the
 
 ### Indexed Ethernet video
 
-The [graphics bridge](../../rtl/soc/arty_graphics.v) uses the LCD register window at `0x400000a0`. The LCD-only guest reads PRESENT synchronously. After the TP1 fence the streaming guest checks STATUS bit 0 (idle). It writes PRESENT with 1 for the panel alone or 0 for mirrored video. STATUS bit 2 advertises panel-only support. On older images the guest waits for a viewer before posting any frame. The bridge latches the destination on queue admission, when the write completes. The bridge blocks later graphics accesses until [capture](../../rtl/soc/frame_capture.v) finishes and suppresses the second CPU response. Rendering can then resume against the live buffer.
+The [graphics bridge](../../rtl/soc/cached_graphics.v) uses the LCD register window at `0x400000a0`. The LCD-only guest reads PRESENT synchronously. After the TP1 fence the streaming guest checks STATUS bit 0 (idle). It writes PRESENT with 1 for the panel alone or 0 for mirrored video. STATUS bit 2 advertises panel-only support. On older images the guest waits for a viewer before posting any frame. The bridge latches the destination on queue admission, when the write completes. The bridge blocks later graphics accesses until [capture](../../rtl/soc/frame_capture.v) finishes and suppresses the second CPU response. Rendering can then resume against the live buffer.
 
 One snapshot holds the 320 × 200 indices and their palette until the selected readers finish. A panel-only frame never starts the packet engine or advances its sequence number. [Ethernet](../../rtl/peripherals/ethernet/indexed_scanout.v) gets priority on each memory request. If either reader is busy, the guest skips the next presentation for both. CONFIG halfword 28 bit 0 turns mirrored requests into Ethernet-only transfers for unpaced DEMO1. It resets to zero and leaves panel-only requests alone.
 
@@ -101,7 +101,7 @@ The [scanout proof](../../tests/rtl/indexed_scanout/indexed_scanout_properties.s
 1. **Configure.** The [board wrapper](../../rtl/boards/arty_a7_game.v) derives the clocks from 100 MHz. After PLL lock and the startup delay, the DDR controller calibrates. The graphics domain leaves reset before the CPU starts at zero. [LD4 through LD7](arty-a7-e1m1.md#run-on-hardware) show calibration, CPU release, DDR execution and halt.
 2. **Load.** The [standalone path](../../firmware/nuttx/README.md#standalone-boot-and-recovery) verifies a flash slot or falls back to UART. Over UART the [ROM loader](../../firmware/examples/arty-game-boot/main.c) receives blocks over the 500,000 baud UART, writes DDR, checks a digest by reading through the CPU data path and waits for the host to request execution. It jumps to `0x20000000`. Stores and instruction refills take the same queue. Keep the code immutable after entry because data writes do not invalidate the I-cache.
 3. **Draw.** The [game adapter](../../firmware/examples/doomgeneric/arty_tp1.c) stages columns, flats and lighting data on chip. A typical wall job references a local column. TP1 samples the texture, applies a colormap and writes an **8-bit palette index**. The CPU also writes pixels, including status-bar updates. Both preserve pixels the next frame leaves unchanged.
-4. **Capture.** [Firmware](../../firmware/examples/doomgeneric/benchmark_platform.c) fences TP1, then reads PRESENT. The [graphics bridge](../../rtl/soc/arty_graphics.v) waits for the previous transmission and orders capture behind older graphics writes. The [snapshot engine](../../rtl/soc/arty_lcd.v) reads 16,000 words through the priority CPU port, about 0.64 ms at 25 MHz. In parallel it copies 256 palette entries. The live frame and staging palette become reusable when PRESENT returns.
+4. **Capture.** [Firmware](../../firmware/examples/doomgeneric/benchmark_platform.c) fences TP1, then reads PRESENT. The [graphics bridge](../../rtl/soc/cached_graphics.v) waits for the previous transmission and orders capture behind older graphics writes. The [snapshot engine](../../rtl/soc/lcd_controller.v) reads 16,000 words through the priority CPU port, about 0.64 ms at 25 MHz. In parallel it copies 256 palette entries. The live frame and staging palette become reusable when PRESENT returns.
 5. **Transmit.** The 65 MHz display logic reads the private snapshot. Classic mode samples the whole 320 × 200 source into a centered 240 × 180 window. Palette lookup converts indices to RGB565. SPI sends commands at 8.125 MHz and pixels at up to 32.5 MHz. There is one snapshot, so a faster producer waits at the next PRESENT.
 
 ## What counts as complete?
@@ -110,8 +110,8 @@ The [CPU](rd32imd-core.md) has two data slots. The SoC adapter can accept a repl
 
 | Event observed by software | Established at that point | Still outstanding or unobserved |
 |---|---|---|
-| DDR store reply | Store entered the 16 × 64-bit [DDR FIFO](../../rtl/memory/arty_cache.v). | Controller acknowledgment can follow later. A cache hit can already see the write. |
-| Graphics store or TP1 GO reply | The validated write entered the 16 × 71-bit [graphics FIFO](../../rtl/soc/arty_graphics.v). | SRAM update, job acceptance and pixel writes can follow later. |
+| DDR store reply | Store entered the 16 × 64-bit [DDR FIFO](../../rtl/memory/line_cache.v). | Controller acknowledgment can follow later. A cache hit can already see the write. |
+| Graphics store or TP1 GO reply | The validated write entered the 16 × 71-bit [graphics FIFO](../../rtl/soc/cached_graphics.v). | SRAM update, job acceptance and pixel writes can follow later. |
 | `tp_fence()` returns successfully | An ordered STATUS read found TP1 idle with no sticky error. | The frame has yet to be captured for display. |
 | PRESENT read returns | Snapshot and palette are stable for scanout. | Transmission can overlap the next frame. PRESENT alone does not wait for TP1 jobs. |
 | LCD-only transfer count advances | The transmitter finished the window and released chip select. | The write-only panel cannot acknowledge visible output. |
@@ -125,14 +125,14 @@ Build `arty-boot-logic-estimate` and `arty-lcd-boot-logic-estimate` for the two 
 
 | Storage | Instances | Bits in total | Port contract |
 |---|---:|---:|---|
-| [Boot ROM](../../rtl/memory/arty_boot_rom.v) | 1 | 131,072 | One enabled 32-bit read. A literal wins over instruction fetch. |
+| [Boot ROM](../../rtl/memory/cached_boot_rom.v) | 1 | 131,072 | One enabled 32-bit read. A literal wins over instruction fetch. |
 | [Scratch and graphics SRAM](../../rtl/memory/sram.v) | 2 | 2,621,440 | 16,384 and 65,536 words, four byte enables per word. |
 | [Branch targets](../../rtl/cores/risc_doom/risc_doom_btb.v) | 1 | 3,520 | 64 × 55, one synchronous read and one write. Separate valid bits clear on reset. |
-| [Cache tags](../../rtl/memory/arty_cache_tags.v) | 2 | 20,480 | 1,024 × 13 and 512 × 14, including valid. Clear and install take priority over lookup. |
-| [Cache data](../../rtl/memory/arty_cache_lane.v) | 32 | 786,432 | Sixteen byte lanes per bank. The CPU reads or updates a byte. The controller clock writes fills. |
+| [Cache tags](../../rtl/memory/line_cache_tags.v) | 2 | 20,480 | 1,024 × 13 and 512 × 14, including valid. Clear and install take priority over lookup. |
+| [Cache data](../../rtl/memory/line_cache_lane.v) | 32 | 786,432 | Sixteen byte lanes per bank. The CPU reads or updates a byte. The controller clock writes fills. |
 | TP1 colormaps | 14 | 28,672 | Two pixel banks and twelve setup banks, each 64 × 32. |
-| [LCD snapshot](../../rtl/memory/arty_snapshot.v) | 1 | 524,288 | Graphics writes and the CPU clock reads in separate ownership intervals. |
-| [LCD palettes](../../rtl/memory/arty_palette.v) | 1 | 8,192 | Two 256 × 16 arrays. A copy transfers one entry per clock. A lookup returns the previous active color. |
+| [LCD snapshot](../../rtl/memory/dual_clock_ram.v) | 1 | 524,288 | Graphics writes and the CPU clock reads in separate ownership intervals. |
+| [LCD palettes](../../rtl/memory/frame_palette.v) | 1 | 8,192 | Two 256 × 16 arrays. A copy transfers one entry per clock. A lookup returns the previous active color. |
 
 The [estimate regression](../../tests/cmake/check_cached_estimate.py) checks elaborated array shapes, instance paths and final cell types. Headless has 52 macros with 3,591,616 bits. LCD has 54 with 4,124,096 bits. Small queues and the CPU register file are part of the synthesized logic count. The largest array mapped to logic is the 200 × 9 `texel_setup.starts` table. Before synthesis converts arrays into registers, the check rejects arrays above 1,800 bits outside declared macros. [Negative tests](../../tests/cmake/check_cached_mutations.py) exercise this limit and the macro checks using a copy of the LCD estimate.
 

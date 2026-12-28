@@ -51,9 +51,9 @@ module arty_reset_test
     wire [31 : 0] unused_pc;
     wire unused_lcd_clk, unused_lcd_din, unused_lcd_cs_n, unused_lcd_dc,
          unused_lcd_reset_n, unused_lcd_bl;
-    arty_game_soc #(.RESET_PC(RESET_PC),
-                    .CLOCK_HZ(CLOCK_HZ),
-                    .ENABLE_LCD(1))
+    cached_soc #(.RESET_PC(RESET_PC),
+                 .CLOCK_HZ(CLOCK_HZ),
+                 .ENABLE_LCD(1))
         s(.clk(cpu_clk),
           .reset(!running),
           .gfx_clk(gfx_clk),

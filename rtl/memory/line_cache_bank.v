@@ -2,7 +2,7 @@
 // to clk. The backing controller fills a line in four 128-bit writes on
 // mem_clk. During those writes the CPU port of this bank is idle. Finish
 // must cross back to clk before publishing a tag or retrying a read.
-module arty_cache_bank
+module line_cache_bank
     #(parameter integer INDEX_BITS = 10, READ_ONLY = 0)
     (input wire clk, reset,
      input wire valid, write,
@@ -52,7 +52,7 @@ module arty_cache_bank
     wire clearing = state == CLEAR;
     wire [TAG_BITS : 0] entry;
     wire hit = entry == {1'b1, tag};
-    arty_cache_tags #(.INDEX_BITS(INDEX_BITS))
+    line_cache_tags #(.INDEX_BITS(INDEX_BITS))
         tags(.clk(clk),
              .read(lookup),
              .write(clearing || install),
@@ -74,7 +74,7 @@ module arty_cache_bank
         begin : bytes
             wire selected =
                      address[3 : 2] == lane[3 : 2] && store_mask[lane % 4];
-            arty_cache_lane #(.INDEX_BITS(INDEX_BITS))
+            line_cache_lane #(.INDEX_BITS(INDEX_BITS))
                 ram(.clk(clk),
                     .read(lookup),
                     .write(update && selected),

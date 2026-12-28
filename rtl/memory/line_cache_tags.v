@@ -1,6 +1,6 @@
 // Single-port synchronous RAM. Each line stores one valid bit and the tag
 // above its index and six-bit byte offset in the 28-bit DDR address.
-module arty_cache_tags
+module line_cache_tags
     #(parameter integer INDEX_BITS = 10)
     (input wire clk,
      input wire read, write,

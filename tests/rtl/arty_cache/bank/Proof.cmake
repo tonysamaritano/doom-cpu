@@ -4,7 +4,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../../../cmake/flows/Proof.cmake")
 block()
     set(dir "${PROJECT_BINARY_DIR}/targets/arty-cache-bank-proof")
     get_property(bank GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.arty_cache.SOURCES")
-    list(FILTER bank INCLUDE REGEX "/arty_cache_bank[.]v$")
+    list(FILTER bank INCLUDE REGEX "/line_cache_bank[.]v$")
     get_property(tags GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_cache_tags.SOURCES)
     get_property(lane GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_cache_lane.SOURCES)
     set(properties "${CMAKE_CURRENT_LIST_DIR}/bank_properties.svh")
@@ -14,7 +14,7 @@ block()
     file(READ "${bank}" rtl)
     string(REGEX REPLACE "\nendmodule[ \t\r\n]*$" "" body "${rtl}")
     if(body STREQUAL rtl OR body MATCHES "endmodule")
-        message(FATAL_ERROR "Expected one arty_cache_bank module ending in endmodule")
+        message(FATAL_ERROR "Expected one line_cache_bank module ending in endmodule")
     endif()
     file(
         CONFIGURE
@@ -41,10 +41,10 @@ endmodule
         string(
             APPEND prove
             "design -load unelaborated
-chparam -set INDEX_BITS ${index_bits} -set READ_ONLY ${read_only} arty_cache_bank
-hierarchy -check -top arty_cache_bank
-select -assert-count 1 t:*arty_cache_tags*
-select -assert-count 16 t:*arty_cache_lane*
+chparam -set INDEX_BITS ${index_bits} -set READ_ONLY ${read_only} line_cache_bank
+hierarchy -check -top line_cache_bank
+select -assert-count 1 t:*line_cache_tags*
+select -assert-count 16 t:*line_cache_lane*
 proc
 flatten
 select -assert-count 2 w:hit w:beat

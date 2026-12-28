@@ -4,12 +4,12 @@ block()
     set(dir "${PROJECT_BINARY_DIR}/targets/arty-decode-proof")
     set(properties "${CMAKE_CURRENT_LIST_DIR}/decode_properties.svh")
     get_property(soc GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_game_soc.SOURCES)
-    list(FILTER soc INCLUDE REGEX "/arty_game_soc[.]v$")
+    list(FILTER soc INCLUDE REGEX "/cached_soc[.]v$")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${soc}")
     file(READ "${soc}" rtl)
     string(REGEX REPLACE "\nendmodule[ \t\r\n]*$" "" body "${rtl}")
     if(body STREQUAL rtl OR body MATCHES "endmodule")
-        message(FATAL_ERROR "Expected a single arty_game_soc module ending in endmodule")
+        message(FATAL_ERROR "Expected a single cached_soc module ending in endmodule")
     endif()
     file(
         CONFIGURE
@@ -50,7 +50,7 @@ endmodule
             FILTER cells
             INCLUDE
             REGEX
-                "/(risc_doom_core|arty_cache|uart|arty_graphics|arty_perf|flash_reader|mii_mac|arty_boot_rom)[.]v$"
+                "/(risc_doom_core|line_cache|uart|cached_graphics|perf_counters|flash_reader|mii_mac|cached_boot_rom)[.]v$"
         )
         set(devices ${model_SOURCES})
         list(FILTER devices INCLUDE REGEX "/(irq_timer|input_levels)[.]v$")
@@ -125,8 +125,8 @@ connect -nounset -set f_net_data with_net.mac.req_data"
             "design -reset
 read_verilog -sv -lib ${flags} \"${endpoints}\"
 read_verilog -formal -sv ${flags} \"${modules}\"
-chparam -set ${params} arty_game_soc
-hierarchy -check -top arty_game_soc
+chparam -set ${params} cached_soc
+hierarchy -check -top cached_soc
 proc
 memory_collect *sram*
 select -assert-count 4 *sram*/r:SIZE=${words} *sram*/r:WIDTH=8 %i
@@ -134,7 +134,7 @@ blackbox *sram*
 flatten
 select -assert-count 1 c:processor.core
 expose -evert c:processor.core c:cache c:video c:scratchpad c:console c:perf c:boot_rom${extra}
-cd arty_game_soc
+cd cached_soc
 connect -nounset -set f_lcd 1'b${lcd}
 connect -nounset -set f_flash 1'b${flash}
 connect -nounset -set f_net 1'b${net}

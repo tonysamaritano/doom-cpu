@@ -65,6 +65,6 @@ Counts cover LUT1–6, FD flip-flops, DSP48E1 and block RAM cells. Relative to t
 
 ## How to check the counters
 
-* `check-rtl-ci` includes the [counter proof](../../tests/rtl/arty_perf/arty_perf_properties.svh). It checks a transition from arbitrary 32-bit values, including wraparound, start, reset and simultaneous reads and increments. Nine local fault injections each produced a counterexample.
+* `check-rtl-ci` includes the [counter proof](../../tests/rtl/arty_perf/perf_counters_properties.svh). It checks a transition from arbitrary 32-bit values, including wraparound, start, reset and simultaneous reads and increments. Nine local fault injections each produced a counterexample.
 * `check-arty-ci` exercises snapshots in the [address map test](../../tests/firmware/arty_map.S). ROM-only execution leaves the counters at zero. After DDR retirement, a repeated nonzero word stays stable and a new word zero read advances the snapshot. Stores still fault.
 * `check-arty-e1m1-game` reads the eight words twice through the guest. `benchmark-arty-demo1-tp1` checks every returned interval against independently timed UART markers. `check-host` covers the [binary protocol](../../tests/physical/check_demo1.py), 32-bit wrap, percentile ranks, invalid replies and the exact 35 Hz boundary.

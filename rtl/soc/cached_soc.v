@@ -1,6 +1,6 @@
-// Board-independent clock domains for the bootable Arty system. A single
+// Clock domains for the bootable cached system. A single
 // ordered data slot prevents MMIO from passing a pending cache refill.
-module arty_game_soc
+module cached_soc
     #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, ENABLE_STREAM = 0,
                         ENABLE_TFT = 0, UART0_BAUD = 500000,
       parameter integer INPUTS_BITS = 1,
@@ -283,7 +283,7 @@ module arty_game_soc
     wire i_accepted = fetching && code && i_ready;
     wire d_early = early && early_ddr && d_ready;
     wire d_accepted = (offered && external_data && d_ready) || d_early;
-    arty_cache #(.I_INDEX_BITS(I_INDEX_BITS),
+    line_cache #(.I_INDEX_BITS(I_INDEX_BITS),
                  .D_INDEX_BITS(D_INDEX_BITS))
         cache(.clk(clk),
               .reset(reset),
@@ -320,10 +320,10 @@ module arty_game_soc
     wire literal = offered && rom;
     wire boot_ready = !literal && filling == 0;
     wire take_boot = fetching && !code && boot_ready;
-    arty_boot_rom boot_rom(.clk(clk),
-                           .read(literal || take_boot),
-                           .address(literal ? address[13 : 2] : pc[13 : 2]),
-                           .data(boot_word));
+    cached_boot_rom boot_rom(.clk(clk),
+                             .read(literal || take_boot),
+                             .address(literal ? address[13 : 2] : pc[13 : 2]),
+                             .data(boot_word));
     assign fetch_ready = !reset && (!fetching || (code ? i_ready : boot_ready));
     always @(posedge clk)
     begin
@@ -405,13 +405,13 @@ module arty_game_soc
                 .req_ready(uart_ready),
                 .rsp_valid(uart_response),
                 .rsp_data(uart_data));
-    arty_graphics #(.ENABLE_TP1(ENABLE_TP1),
-                    .ENABLE_LCD(ENABLE_LCD),
-                    .ENABLE_STREAM(ENABLE_STREAM),
-                    .ENABLE_TFT(ENABLE_TFT),
-                    .CLOCK_HZ(CLOCK_HZ),
-                    .GRAPHICS_BASE(GRAPHICS_BASE),
-                    .GRAPHICS_MASK(GRAPHICS_MASK))
+    cached_graphics #(.ENABLE_TP1(ENABLE_TP1),
+                      .ENABLE_LCD(ENABLE_LCD),
+                      .ENABLE_STREAM(ENABLE_STREAM),
+                      .ENABLE_TFT(ENABLE_TFT),
+                      .CLOCK_HZ(CLOCK_HZ),
+                      .GRAPHICS_BASE(GRAPHICS_BASE),
+                      .GRAPHICS_MASK(GRAPHICS_MASK))
         video(.clk(clk),
               .reset(reset),
               .btn0(btn0),
@@ -466,19 +466,19 @@ module arty_game_soc
                 d_wait <= d_accepted;
         end
     end
-    arty_perf perf(.clk(clk),
-                   .reset(reset),
-                   .retire(retire_valid),
-                   .in_ddr(in_ddr),
-                   .read(offered && counters),
-                   .word(address[4 : 2]),
-                   .data(perf_data),
-                   .i_accepted(i_accepted),
-                   .i_miss(i_miss),
-                   .i_wait(filling != 0 && !i_response),
-                   .d_accepted(d_accepted),
-                   .d_miss(d_miss),
-                   .d_wait(d_wait && !d_response));
+    perf_counters perf(.clk(clk),
+                       .reset(reset),
+                       .retire(retire_valid),
+                       .in_ddr(in_ddr),
+                       .read(offered && counters),
+                       .word(address[4 : 2]),
+                       .data(perf_data),
+                       .i_accepted(i_accepted),
+                       .i_miss(i_miss),
+                       .i_wait(filling != 0 && !i_response),
+                       .d_accepted(d_accepted),
+                       .d_miss(d_miss),
+                       .d_wait(d_wait && !d_response));
 
     reg immediate;
     wire accepted = external_data ? d_ready

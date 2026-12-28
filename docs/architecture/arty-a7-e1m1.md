@@ -60,7 +60,7 @@ The two DDR regions are linker allocations inside a single 256 MiB hardware wind
 
 ### Instruction fetch
 
-The [`rd32imd-arty-ddr-btb64` profile](../../cmake/designs/RiscDoomCore.cmake) keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. Its [branch target buffer](rd32imd-core.md#optional-branch-target-buffer) can steer fetch before the branch reaches decode. The [SoC](../../rtl/soc/arty_game_soc.v) counts accepted instruction-cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to the boot port. See the [fetch window sweep](../results/arty-games.md#increasing-the-fetch-window) for the effect of varying that credit count. A data access to boot ROM wins over a simultaneous fetch. Instruction fetches outside ROM and DDR return zero, an illegal instruction.
+The [`rd32imd-arty-ddr-btb64` profile](../../cmake/designs/RiscDoomCore.cmake) keeps the load-use interlock and allows five outstanding fetches. This covers four clocks to deliver a hit and one to reuse the registered credit. Its [branch target buffer](rd32imd-core.md#optional-branch-target-buffer) can steer fetch before the branch reaches decode. The [SoC](../../rtl/soc/cached_soc.v) counts accepted instruction-cache requests until their replies return, including old requests after a redirect. It drains those replies before switching back to the boot port. See the [fetch window sweep](../results/arty-games.md#increasing-the-fetch-window) for the effect of varying that credit count. A data access to boot ROM wins over a simultaneous fetch. Instruction fetches outside ROM and DDR return zero, an illegal instruction.
 
 ### CPU data accesses
 
@@ -72,18 +72,18 @@ The [data-port test ROM](../../tests/firmware/arty_data.S) runs on the boot mode
 
 ### DDR ordering
 
-The [cache banks](../../rtl/memory/arty_cache_bank.v) are direct-mapped with 64-byte lines. The instruction bank holds 1,024 lines (64 KiB) and the data bank holds 512 (32 KiB). During instruction lookup the bank can accept one younger request. On a miss it saves that address, retries the original access after refill and replays the younger one. The data bank serializes lookups.
+The [cache banks](../../rtl/memory/line_cache_bank.v) are direct-mapped with 64-byte lines. The instruction bank holds 1,024 lines (64 KiB) and the data bank holds 512 (32 KiB). During instruction lookup the bank can accept one younger request. On a miss it saves that address, retries the original access after refill and replays the younger one. The data bank serializes lookups.
 
-1. **Post a store.** Enqueuing the command in the [16-entry FIFO](../../rtl/memory/arty_cache.v) triggers the CPU store reply. Both banks use that FIFO for refills. A hit updates selected bytes before another data lookup. A miss leaves the resident line alone. This is write-through with no allocation on a store miss.
+1. **Post a store.** Enqueuing the command in the [16-entry FIFO](../../rtl/memory/line_cache.v) triggers the CPU store reply. Both banks use that FIFO for refills. A hit updates selected bytes before another data lookup. A miss leaves the resident line alone. This is write-through with no allocation on a store miss.
 2. **Order a miss.** Both banks share one outstanding line refill. A store can post during an instruction refill. The data bank wins a new tie and a stalled older offer keeps its place. The first cold instruction refill after the loader jumps must follow older image stores. A data hit can return updated bytes while their store is still queued.
-3. **Issue DDR requests.** The [DDR adapter](../../rtl/memory/arty_cache_ddr.v) expands a line read into four consecutive 128-bit requests. A store uses one masked request. A separate 16-entry ring records whether each outstanding reply is a read or a write. Only read replies write the selected cache bank.
+3. **Issue DDR requests.** The [DDR adapter](../../rtl/memory/line_cache_bridge.v) expands a line read into four consecutive 128-bit requests. A store uses one masked request. A separate 16-entry ring records whether each outstanding reply is a read or a write. Only read replies write the selected cache bank.
 4. **Publish the line.** The last beat writes the dual-clock RAM on the same memory edge that toggles completion. The CPU domain synchronizes that toggle before installing the tag and retrying the lookup.
 
 The [cache regression](../../tests/rtl/arty_cache/cache_test.cpp) blocks requests and replies independently, fills both queues, checks cold fetches behind posted stores and injects reset during a partial refill. Its DDR model assumes ordered replies. The [controller pin regression](arty-a7-ddr3.md#reproduce-the-build-without-a-board) tests the other side of that contract.
 
 ### Graphics ordering
 
-TP1 and graphics SRAM run together at 25 MHz. The [graphics bridge](../../rtl/soc/arty_graphics.v) sends CPU accesses to both through a single 16-entry FIFO. An output register holds a request while TP1 is stalled. A successful store response means the FIFO accepted the write. Earlier staging writes reach SRAM before the following GO can start.
+TP1 and graphics SRAM run together at 25 MHz. The [graphics bridge](../../rtl/soc/cached_graphics.v) sends CPU accesses to both through a single 16-entry FIFO. An output register holds a request while TP1 is stalled. A successful store response means the FIFO accepted the write. Earlier staging writes reach SRAM before the following GO can start.
 
 Reads enter the same queue and block younger CPU accesses until their reply returns. A framebuffer read sees earlier CPU writes. A STATUS read can still report busy while TP1 draws. Poll until busy clears before reusing staging memory or reading completed pixels. The STATUS queue count describes TP1's internal work and excludes the bridge FIFO.
 
@@ -109,7 +109,7 @@ The ROM reads the entire image through the CPU data path and sends `V` and the c
 
 The guest sends `SMOK` or `E1M1` followed by a newline. Send `m` to read eight little-endian 32-bit counters, `r` for the raw row-major indices and `?` to repeat the marker. The [host tool](../../tools/arty/game.py) checks lengths, digest, execution counters, all indices and the trailing marker.
 
-The [counters](../../rtl/soc/arty_perf.v) start on the first DDR retirement. Words 0–7 count clocks, instructions retired, instruction-cache requests, instruction line refills, instruction wait cycles, data-cache requests, data line refills and data wait cycles. Requests include hits. Wait cycles include normal access latency and can overlap with each other and with execution.
+The [counters](../../rtl/soc/perf_counters.v) start on the first DDR retirement. Words 0–7 count clocks, instructions retired, instruction-cache requests, instruction line refills, instruction wait cycles, data-cache requests, data line refills and data wait cycles. Requests include hits. Wait cycles include normal access latency and can overlap with each other and with execution.
 
 Read word 0 once to sample the group. It returns the clock count just before the read edge. Words 1–7 return the other values from that instant until the next word 0 read. Reset clears both banks. Events on the read edge contribute to the next sample. Subtract successive unsigned 32-bit values modulo 2³², sampling more frequently than the fastest counter wraps. At 65 MHz the clock counter wraps every 66.076 seconds.
 

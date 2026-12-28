@@ -1,5 +1,5 @@
 #include "../peripheral_test.h"
-#include "Varty_cache.h"
+#include "Vline_cache.h"
 #include <array>
 #include <deque>
 #include <random>
@@ -46,7 +46,7 @@ struct Reply
 class CacheTest
 {
     VerilatedContext context;
-    Varty_cache dut{&context};
+    Vline_cache dut{&context};
     std::mt19937 rng{22917};
     // Independent clocks. Sample both buses before either edge, including
     // when the two rising edges fall at precisely the same instant.

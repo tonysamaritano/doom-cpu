@@ -1,7 +1,7 @@
 // One byte of each 128-bit beat, four beats per cache line. The CPU port
 // reads or updates on clk. The independent fill port writes on mem_clk.
 // The bank waits for the final fill write before reusing its CPU port.
-module arty_cache_lane
+module line_cache_lane
     #(parameter integer INDEX_BITS = 10)
     (input wire clk,
      input wire read, write,

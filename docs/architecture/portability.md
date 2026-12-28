@@ -1,6 +1,6 @@
 # Port the cached SoC
 
-Start at [arty_game_soc](../../rtl/soc/arty_game_soc.v). Its historical name is used in timing reports. It takes clocks, resets and a memory service. It contains the CPU, caches, scratch SRAM, graphics, UART and optional LCD. Keep the PHY, PLLs, pads and constraint files in your platform.
+Start at [cached_soc](../../rtl/soc/cached_soc.v). It takes clocks, resets and a memory service. It contains the CPU, caches, scratch SRAM, graphics, UART and optional LCD. Keep the PHY, PLLs, pads and constraint files in your platform.
 
 ## Board contract
 
@@ -9,7 +9,7 @@ Start at [arty_game_soc](../../rtl/soc/arty_game_soc.v). Its historical name is 
 | Clocks | Drive `clk` (CPU), `gfx_clk` and `mem_clk` continuously. The [reference profile](../../cmake/designs/CachedTiming.cmake) uses 65 MHz, 25 MHz and a 12 ns controller period. Set `CLOCK_HZ` to the CPU frequency. The SoC rounds clocks per UART bit from `UART0_BAUD` (default 500,000) and requires at least four. Recheck SPI dividers and panel margins. |
 | Cold reset | Cancel outstanding work across all three domains. Hold reset through PLL lock and memory training. Release memory and graphics before the CPU. Requalify on calibration loss. The [reference sequencer](../../rtl/boards/arty_reset.v) assumes specific clock ratios. Recheck its sample counts and synchronizers at other rates. |
 | External memory | On a rising `mem_clk` edge, accept when `req_valid && req_ready`. The 24-bit address counts **16-byte beats**. Bit 0 of the active-high mask selects the low byte. Accept stalls by lowering ready. |
-| Completion | Give exactly one in-order `rsp_valid` per read or write, starting no earlier than the next clock. There is no response backpressure or error channel. The [bridge](../../rtl/memory/arty_cache_ddr.v) allows 16 unanswered beats. A subsequent read must observe earlier masked stores. Cancel pre-reset replies. |
+| Completion | Give exactly one in-order `rsp_valid` per read or write, starting no earlier than the next clock. There is no response backpressure or error channel. The [bridge](../../rtl/memory/line_cache_bridge.v) allows 16 unanswered beats. A subsequent read must observe earlier masked stores. Cancel pre-reset replies. |
 | Pins | Bind RX, TX, BTN0, execution status and optional LCD outputs. Keep electrical settings, board pin assignments and interface timing outside the SoC. On LCD, BTN0 restarts standalone playback without retraining memory. Host verification ignores it. Headless has no replay button. |
 
 ## Bring up a port

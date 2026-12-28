@@ -99,16 +99,16 @@ _cached_map(net arty_net)
 _cached_map(flash_net arty_flash_net)
 _cached_map(stream arty_stream STREAM)
 _cached_map(flash_stream arty_flash_stream STREAM)
-doom_cpu_add_rtl_block(NAME arty_boot_rom SOURCES "../../rtl/memory/arty_boot_rom.v")
-doom_cpu_add_memory_macro(arty_boot_rom BLOCK arty_boot_rom)
+doom_cpu_add_rtl_block(NAME arty_boot_rom SOURCES "../../rtl/memory/cached_boot_rom.v")
+doom_cpu_add_memory_macro(cached_boot_rom BLOCK arty_boot_rom)
 doom_cpu_add_rtl_block(
     NAME arty_game_soc
-    SOURCES "../../rtl/soc/arty_game_soc.v"
+    SOURCES "../../rtl/soc/cached_soc.v"
     DEPENDS ${arty_core_blocks} risc_doom_system arty_boot_rom arty_cache arty_graphics sram uart
 )
-doom_cpu_add_rtl_block(NAME arty_perf SOURCES "../../rtl/soc/arty_perf.v")
-doom_cpu_add_rtl_block(NAME arty_cached_system DEPENDS arty_game_soc arty_perf)
-doom_cpu_add_design(NAME arty_game_soc ROOT arty_cached_system TOP arty_game_soc HDL verilog-2005)
+doom_cpu_add_rtl_block(NAME perf_counters SOURCES "../../rtl/soc/perf_counters.v")
+doom_cpu_add_rtl_block(NAME arty_cached_system DEPENDS arty_game_soc perf_counters)
+doom_cpu_add_design(NAME arty_game_soc ROOT arty_cached_system TOP cached_soc HDL verilog-2005)
 set_property(GLOBAL PROPERTY DOOM_CPU_DESIGN.arty_game_soc.LAYOUT "${layout}")
 include("${CMAKE_CURRENT_LIST_DIR}/CachedTiming.cmake")
 function(_doom_cpu_game_model config reset_pc)

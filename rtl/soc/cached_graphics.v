@@ -1,7 +1,7 @@
 // Synchronous memory and TP1 share a graphics clock. One ordered FIFO
 // carries both register operations and uncached graphics accesses. No CPU
 // grant, write snoop or SRAM response crosses the clock boundary directly.
-module arty_graphics
+module cached_graphics
     #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, ENABLE_STREAM = 0,
                         ENABLE_TFT = 0, CLOCK_HZ = 0,
       parameter [31 : 0] GRAPHICS_BASE = 32'h10040000,
@@ -321,7 +321,7 @@ module arty_graphics
                 end
             end
 
-            arty_lcd #(.CLOCK_HZ(CLOCK_HZ))
+            lcd_controller #(.CLOCK_HZ(CLOCK_HZ))
                 display(.clk(clk),
                         .reset(reset),
                         .gfx_clk(gfx_clk),

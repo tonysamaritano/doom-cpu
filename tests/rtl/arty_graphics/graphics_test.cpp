@@ -1,6 +1,6 @@
 #include "../peripheral_test.h"
-#include "Varty_graphics.h"
-#include "Varty_graphics___024root.h"
+#include "Vcached_graphics.h"
+#include "Vcached_graphics___024root.h"
 #include "texel_pipeline_v1_regs.h"
 #include <array>
 
@@ -27,7 +27,7 @@ enum class Reply
 class Graphics
 {
     VerilatedContext context;
-    Varty_graphics dut{&context};
+    Vcached_graphics dut{&context};
     unsigned cpu_period, gfx_period, cpu_edge = 0, gfx_edge = 1;
     unsigned draws = 0, result = 0;
     Reply pending = Reply::None;
@@ -45,27 +45,28 @@ class Graphics
     void observe_planes()
     {
         const auto &r = *dut.rootp;
-        const auto address = r.arty_graphics__DOT__address;
-        if (r.arty_graphics__DOT__offer && address == plane &&
-            !r.arty_graphics__DOT__take)
+        const auto address = r.cached_graphics__DOT__address;
+        if (r.cached_graphics__DOT__offer && address == plane &&
+            !r.cached_graphics__DOT__take)
         {
-            check(r.arty_graphics__DOT__with_tp1__DOT__tp1__DOT__queue_level ==
-                      TEXEL_PIPELINE_V1_SETUP_QUEUE_DEPTH,
-                  "plane GO stalled without a full setup queue");
+            check(
+                r.cached_graphics__DOT__with_tp1__DOT__tp1__DOT__queue_level ==
+                    TEXEL_PIPELINE_V1_SETUP_QUEUE_DEPTH,
+                "plane GO stalled without a full setup queue");
             blocked = true;
         }
         // The first edge word is the first store to each reused record.
         // Observe acceptance in the graphics domain, after the async FIFO.
-        if (r.arty_graphics__DOT__take && r.arty_graphics__DOT__write &&
+        if (r.cached_graphics__DOT__take && r.cached_graphics__DOT__write &&
             address >= records && address < flats &&
             (address - records) % stride == 64 && submitted >= ring)
         {
             ++reused;
             early |= completed <= submitted - ring;
         }
-        submitted += r.arty_graphics__DOT__with_tp1__DOT__tp1__DOT__enqueue;
+        submitted += r.cached_graphics__DOT__with_tp1__DOT__tp1__DOT__enqueue;
         completed +=
-            r.arty_graphics__DOT__with_tp1__DOT__tp1__DOT__setup__DOT__done;
+            r.cached_graphics__DOT__with_tp1__DOT__tp1__DOT__setup__DOT__done;
     }
 
     void rise(bool cpu, bool gfx)

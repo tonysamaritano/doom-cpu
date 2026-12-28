@@ -47,9 +47,9 @@ block()
         design_TOP
         IN
         ITEMS
-            arty_game_soc
-            arty_graphics
-            arty_lcd
+            cached_soc
+            cached_graphics
+            lcd_controller
             lcd_scanout
             pico_lcd
             tft_scanout

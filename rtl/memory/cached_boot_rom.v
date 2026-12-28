@@ -1,5 +1,5 @@
 // One registered word per enabled edge. The build supplies the image.
-module arty_boot_rom
+module cached_boot_rom
     (input wire clk, read,
      input wire [11 : 0] address,
      output reg [31 : 0] data);

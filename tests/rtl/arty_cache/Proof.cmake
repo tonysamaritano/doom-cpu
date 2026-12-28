@@ -6,7 +6,7 @@ block()
     doom_cpu_resolve_design(arty_cache default model)
     set(sources ${model_SOURCES})
     set(cache ${sources})
-    list(FILTER cache INCLUDE REGEX "/arty_cache[.]v$")
+    list(FILTER cache INCLUDE REGEX "/line_cache[.]v$")
     list(REMOVE_ITEM sources "${cache}")
     set(properties "${CMAKE_CURRENT_LIST_DIR}/arbiter_properties.svh")
 
@@ -14,7 +14,7 @@ block()
     file(READ "${cache}" rtl)
     string(REGEX REPLACE "\nendmodule[ \t\r\n]*$" "" body "${rtl}")
     if(body STREQUAL rtl OR body MATCHES "endmodule")
-        message(FATAL_ERROR "Expected a single arty_cache module ending in endmodule")
+        message(FATAL_ERROR "Expected a single line_cache module ending in endmodule")
     endif()
     file(
         CONFIGURE
@@ -40,15 +40,15 @@ endmodule
         string(
             APPEND prove
             "design -load source
-chparam -set I_INDEX_BITS ${bits} -set D_INDEX_BITS ${d_bits} arty_cache
-hierarchy -check -top arty_cache
-select -assert-count 2 t:*arty_cache_tags*
-select -assert-count 32 t:*arty_cache_lane*
+chparam -set I_INDEX_BITS ${bits} -set D_INDEX_BITS ${d_bits} line_cache
+hierarchy -check -top line_cache
+select -assert-count 2 t:*line_cache_tags*
+select -assert-count 32 t:*line_cache_lane*
 proc
 flatten
 select -assert-count 7 w:*.hit w:*.beat w:commands.wr_ready w:commands.rd_data w:ddr.complete
 cutpoint w:*.hit w:*.beat w:commands.wr_ready w:commands.rd_data w:ddr.complete
-cd arty_cache
+cd line_cache
 connect -set f_tx commands.wr_data
 connect -set f_enqueue commands.wr_valid
 connect -set f_i_grant instructions.grant

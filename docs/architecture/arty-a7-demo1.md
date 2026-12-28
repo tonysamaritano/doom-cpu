@@ -70,7 +70,7 @@ The CPU draws [fuzz columns](../../firmware/examples/doomgeneric/arty_fuzz.h) in
 
 ### Graphics SRAM layout
 
-The headless TP1 and LCD guests share this layout. The [staging code](../../firmware/examples/doomgeneric/arty_tp1.c) reserves the first 64 KiB and places `struct graphics` immediately after it. Offsets below are relative to `0x10040000`. They describe the current 32-bit firmware layout. Only the framebuffer location and dimensions are fixed by the [snapshot reader](../../rtl/soc/arty_lcd.v).
+The headless TP1 and LCD guests share this layout. The [staging code](../../firmware/examples/doomgeneric/arty_tp1.c) reserves the first 64 KiB and places `struct graphics` immediately after it. Offsets below are relative to `0x10040000`. They describe the current 32-bit firmware layout. Only the framebuffer location and dimensions are fixed by the [snapshot reader](../../rtl/soc/lcd_controller.v).
 
 | Start | Bytes | Contents and lifetime |
 |---|---:|---|

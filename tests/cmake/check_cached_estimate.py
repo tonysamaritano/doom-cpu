@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 
-TOP = "arty_game_soc"
+TOP = "cached_soc"
 BTB = "risc_doom_btb_bank"
 
 # texel_setup.starts is the largest array intentionally mapped to logic.
@@ -17,19 +17,19 @@ MAX_LOGIC_ARRAY_BITS = 200 * 9
 # Check instruction/data and scratch/graphics separately, even if a swap
 # would preserve the total number of bits.
 COMMON = (
-    ("boot_rom", "arty_boot_rom", 1, 1, 4096, 32),
+    ("boot_rom", "cached_boot_rom", 1, 1, 4096, 32),
     ("scratchpad", "sram", 1, 4, 16384, 8),
     ("video.ram", "sram", 1, 4, 65536, 8),
-    ("cache.instructions.", "arty_cache_tags", 1, 1, 1024, 13),
-    ("cache.instructions.", "arty_cache_lane", 16, 1, 4096, 8),
-    ("cache.operands.", "arty_cache_tags", 1, 1, 512, 14),
-    ("cache.operands.", "arty_cache_lane", 16, 1, 2048, 8),
+    ("cache.instructions.", "line_cache_tags", 1, 1, 1024, 13),
+    ("cache.instructions.", "line_cache_lane", 16, 1, 4096, 8),
+    ("cache.operands.", "line_cache_tags", 1, 1, 512, 14),
+    ("cache.operands.", "line_cache_lane", 16, 1, 2048, 8),
     ("video.with_tp1.tp1.pixels.", "texel_colormap_bank", 2, 1, 64, 32),
     ("video.with_tp1.tp1.setup.", "texel_colormap_bank", 12, 1, 64, 32),
 )
 LCD = (
-    ("video.with_lcd.display.", "arty_snapshot", 1, 1, 16384, 32),
-    ("video.with_lcd.display.", "arty_palette", 1, 2, 256, 16),
+    ("video.with_lcd.display.", "dual_clock_ram", 1, 1, 16384, 32),
+    ("video.with_lcd.display.", "frame_palette", 1, 2, 256, 16),
 )
 
 

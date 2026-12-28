@@ -1,7 +1,7 @@
 // Expand a queued line read into four consecutive DDR beats. The cache
 // permits one refill at a time, but stores can precede or follow its beats
 // while replies are in flight. Each accepted beat has one ordered reply.
-module arty_cache_ddr
+module line_cache_bridge
     (input wire clk, reset,
      input wire valid,
      output wire ready,

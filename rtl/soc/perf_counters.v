@@ -1,6 +1,6 @@
 // Count from the first DDR retirement, including the start and read edges.
 // Reading word zero samples all eight counts before that edge's increments.
-module arty_perf
+module perf_counters
     (input wire clk, reset, retire, in_ddr, read,
      input wire [2 : 0] word,
      input wire i_accepted, i_miss, i_wait, d_accepted, d_miss, d_wait,

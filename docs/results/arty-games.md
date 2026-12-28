@@ -216,7 +216,7 @@ Host probes extended the timed run from 40 to 5,026 frames. They checked the ind
 | Headless | `3efa1d4a696b` | 7,311,446,688 | 2,749,797,522 | 2.659 |
 | LCD | `2c0ab7596dba` | 8,483,133,758 | 2,750,905,245 | 3.084 |
 
-The [guest](../../firmware/examples/doomgeneric/benchmark_platform.c) waits for SPI completion at the first and last markers. Interior markers follow the snapshot. The final UART gap therefore includes the last transfer and reaches 53.224 ms. The [LCD completion counter](../../rtl/soc/arty_lcd.v) measured 30.616 ms between the last two transfers. The LCD completion intervals totaled 8,483,133,759 clocks, one more than the LCD UART intervals. The panel has no refresh feedback.
+The [guest](../../firmware/examples/doomgeneric/benchmark_platform.c) waits for SPI completion at the first and last markers. Interior markers follow the snapshot. The final UART gap therefore includes the last transfer and reaches 53.224 ms. The [LCD completion counter](../../rtl/soc/lcd_controller.v) measured 30.616 ms between the last two transfers. The LCD completion intervals totaled 8,483,133,759 clocks, one more than the LCD UART intervals. The panel has no refresh feedback.
 
 ### Unmodified TP1 simulation baseline
 

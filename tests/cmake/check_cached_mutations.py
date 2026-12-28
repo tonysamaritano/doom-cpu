@@ -42,7 +42,7 @@ class CachedEstimateTest(unittest.TestCase):
         cells = stats["design"]["num_cells_by_type"]
         flops = {"$_DFFE_PP_": cells.get("$_DFFE_PP_", 0) + 8192}
         with patch.dict(top, memories=arrays), patch.dict(cells, flops):
-            self.reject(r"Undeclared array arty_game_soc\.undeclared has 8192 bits")
+            self.reject(r"Undeclared array cached_soc\.undeclared has 8192 bits")
 
     def test_nested_array_limit(self):
         starts = module("texel_setup")["memories"]["starts"]
@@ -50,19 +50,19 @@ class CachedEstimateTest(unittest.TestCase):
             self.reject(r"Undeclared array texel_setup\.starts has 1801 bits")
 
     def test_cache_swap(self):
-        banks = module("arty_cache")["cells"]
+        banks = module("line_cache")["cells"]
         with patch.dict(banks, instructions=banks["operands"], operands=banks["instructions"]):
             self.reject(r"cache\.(instructions|operands)\..* expected")
 
     def test_other_mutations(self):
-        palette = modules["arty_palette"]
+        palette = modules["frame_palette"]
         cells = stats["design"]["num_cells_by_type"]
         for target, change, message in (
             (palette["memories"]["staging"], {"width": 8, "size": 512}, "expected 2 x 256 x 16"),
             (cells, {"texel_colormap_bank": 13}, "expected 14 black boxes"),
             (cells, {"RAMB36E1": 1}, "generic Yosys logic.*RAMB36E1"),
             (cells, {"unknown_ram": 3}, "generic Yosys logic.*unknown_ram"),
-            (modules["arty_boot_rom"]["attributes"], {"blackbox": 1}, "Unresolved module"),
+            (modules["cached_boot_rom"]["attributes"], {"blackbox": 1}, "Unresolved module"),
             (modules[TOP]["parameter_default_values"], {"RESET_PC": "1"}, "lcd-boot hardware"),
             (palette["attributes"], {"src": "path/xilinx/cells_sim.v:12"}, "Platform-specific"),
         ):

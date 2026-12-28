@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Varty_game_soc.h"
-#include "Varty_game_soc___024root.h"
+#include "Vcached_soc.h"
+#include "Vcached_soc___024root.h"
 #include "texel_pipeline_v1_regs.h"
 #include <cstdint>
 #include <ostream>
@@ -13,10 +13,10 @@ struct Tp1Activity
     bool setup, pixel;
 };
 
-inline Tp1Activity tp1_activity(const Varty_game_soc &soc)
+inline Tp1Activity tp1_activity(const Vcached_soc &soc)
 {
 #define TP1(net)                                                               \
-    soc.rootp->arty_game_soc__DOT__video__DOT__with_tp1__DOT__tp1__DOT__##net
+    soc.rootp->cached_soc__DOT__video__DOT__with_tp1__DOT__tp1__DOT__##net
     return {bool(TP1(setup_busy)),
             TP1(pixels__DOT__active) || TP1(pixels__DOT__queue_level) != 0};
 #undef TP1
@@ -48,10 +48,10 @@ class Tp1Profile
     // Measure CPU exposure separately from a blocked GO on the graphics
     // side. A single idle STATUS probe is not a wait. A polling sequence
     // spans its first accepted read through the first subsequent idle reply.
-    void sample_cpu(const Varty_game_soc &soc, uint64_t cycle)
+    void sample_cpu(const Vcached_soc &soc, uint64_t cycle)
     {
         const auto &root = *soc.rootp;
-#define SOC(net) root.arty_game_soc__DOT__##net
+#define SOC(net) root.cached_soc__DOT__##net
 #define VIDEO(net) SOC(video__DOT__##net)
 #if SIMULATE_LCD
         // PRESENT holds a blocking read through the snapshot, even after
@@ -96,10 +96,10 @@ class Tp1Profile
 #undef SOC
     }
 
-    void sample(const Varty_game_soc &soc)
+    void sample(const Vcached_soc &soc)
     {
         const auto &root = *soc.rootp;
-#define VIDEO(net) root.arty_game_soc__DOT__video__DOT__##net
+#define VIDEO(net) root.cached_soc__DOT__video__DOT__##net
 #define TP1(net) VIDEO(with_tp1__DOT__tp1__DOT__##net)
 #define PIXEL(net) TP1(pixels__DOT__##net)
         auto &m = current;

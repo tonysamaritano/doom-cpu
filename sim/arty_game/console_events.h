@@ -163,7 +163,7 @@ class ConsoleEvents
                 uint32_t (*snapshot)(const Model &))
     {
         const auto &root = *soc.rootp;
-#define SOC(net) root.arty_game_soc__DOT__##net
+#define SOC(net) root.cached_soc__DOT__##net
 #define CORE(net) SOC(processor__DOT__core__DOT__##net)
 #define TIMER(net) SOC(with_console__DOT__interrupts__DOT__##net)
         edge = {TIMER(count), TIMER(deadline), retired, reads, writes, draws};

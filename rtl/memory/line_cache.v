@@ -6,7 +6,7 @@
 // Both resets are synchronous in their own domains. Assert them together
 // with the DDR controller and keep them asserted until both clocks run.
 // The memory side can start before the CPU. A reset cancels all requests.
-module arty_cache
+module line_cache
     #(parameter integer I_INDEX_BITS = 10, D_INDEX_BITS = 9)
     (input wire clk, reset, mem_clk, mem_reset,
      input wire i_valid,
@@ -108,30 +108,30 @@ module arty_cache
     wire [127 : 0] fill_data;
     wire [23 : 0] fill_addr;
     wire i_fill, d_fill;
-    arty_cache_ddr ddr(.clk(mem_clk),
-                       .reset(mem_reset),
-                       .valid(valid),
-                       .ready(ready),
-                       .store(write),
-                       .operand(operand),
-                       .addr(addr),
-                       .data(data),
-                       .mask(mask),
-                       .req_valid(req_valid),
-                       .req_ready(req_ready),
-                       .req_write(req_write),
-                       .req_addr(req_addr),
-                       .req_data(req_data),
-                       .req_mask(req_mask),
-                       .rsp_valid(rsp_valid),
-                       .rsp_data(rsp_data),
-                       .i_fill(i_fill),
-                       .d_fill(d_fill),
-                       .fill_addr(fill_addr),
-                       .fill_data(fill_data),
-                       .complete(complete));
+    line_cache_bridge ddr(.clk(mem_clk),
+                          .reset(mem_reset),
+                          .valid(valid),
+                          .ready(ready),
+                          .store(write),
+                          .operand(operand),
+                          .addr(addr),
+                          .data(data),
+                          .mask(mask),
+                          .req_valid(req_valid),
+                          .req_ready(req_ready),
+                          .req_write(req_write),
+                          .req_addr(req_addr),
+                          .req_data(req_data),
+                          .req_mask(req_mask),
+                          .rsp_valid(rsp_valid),
+                          .rsp_data(rsp_data),
+                          .i_fill(i_fill),
+                          .d_fill(d_fill),
+                          .fill_addr(fill_addr),
+                          .fill_data(fill_data),
+                          .complete(complete));
 
-    arty_cache_bank #(.INDEX_BITS(I_INDEX_BITS),
+    line_cache_bank #(.INDEX_BITS(I_INDEX_BITS),
                       .READ_ONLY(1))
         instructions(.clk(clk),
                      .reset(reset),
@@ -153,7 +153,7 @@ module arty_cache
                      .fill(i_fill),
                      .fill_addr(fill_addr),
                      .fill_data(fill_data));
-    arty_cache_bank #(.INDEX_BITS(D_INDEX_BITS))
+    line_cache_bank #(.INDEX_BITS(D_INDEX_BITS))
         operands(.clk(clk),
                  .reset(reset),
                  .valid(d_valid),

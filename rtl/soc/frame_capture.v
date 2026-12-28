@@ -80,20 +80,20 @@ module frame_capture
         end
     end
 
-    arty_snapshot snapshot(.write_clk(gfx_clk),
-                           .write(put),
-                           .write_address(destination),
-                           .write_data(source_data),
-                           .read_clk(clk),
-                           .read(read),
-                           .read_address(word_address),
-                           .read_data(word));
-    arty_palette palette(.clk(clk),
-                         .write(palette_write),
-                         .write_address(data[23 : 16]),
-                         .write_data(data[15 : 0]),
-                         .copy(loading),
-                         .entry(entry),
-                         .index(index),
-                         .pixel(pixel));
+    dual_clock_ram snapshot(.write_clk(gfx_clk),
+                            .write(put),
+                            .write_address(destination),
+                            .write_data(source_data),
+                            .read_clk(clk),
+                            .read(read),
+                            .read_address(word_address),
+                            .read_data(word));
+    frame_palette palette(.clk(clk),
+                          .write(palette_write),
+                          .write_address(data[23 : 16]),
+                          .write_data(data[15 : 0]),
+                          .copy(loading),
+                          .entry(entry),
+                          .index(index),
+                          .pixel(pixel));
 endmodule

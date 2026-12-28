@@ -3,10 +3,10 @@ include("${CMAKE_CURRENT_LIST_DIR}/CachedTiming.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/AsyncFifo.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomSoc.cmake")
 
-doom_cpu_add_rtl_block(NAME arty_snapshot SOURCES "../../rtl/memory/arty_snapshot.v")
-doom_cpu_add_memory_macro(arty_snapshot BLOCK arty_snapshot)
-doom_cpu_add_rtl_block(NAME arty_palette SOURCES "../../rtl/memory/arty_palette.v")
-doom_cpu_add_memory_macro(arty_palette BLOCK arty_palette)
+doom_cpu_add_rtl_block(NAME arty_snapshot SOURCES "../../rtl/memory/dual_clock_ram.v")
+doom_cpu_add_memory_macro(dual_clock_ram BLOCK arty_snapshot)
+doom_cpu_add_rtl_block(NAME arty_palette SOURCES "../../rtl/memory/frame_palette.v")
+doom_cpu_add_memory_macro(frame_palette BLOCK arty_palette)
 doom_cpu_add_rtl_block(
     NAME frame_capture
     SOURCES "../../rtl/soc/frame_capture.v"
@@ -25,18 +25,18 @@ doom_cpu_add_design_config(DESIGN tft_scanout NAME default PARAMETERS CLOCK_HZ=6
 doom_cpu_add_rtl_block(NAME lcd_scanout SOURCES "../../rtl/soc/lcd_scanout.v" DEPENDS pico_lcd)
 doom_cpu_add_rtl_block(
     NAME arty_lcd
-    SOURCES "../../rtl/soc/arty_lcd.v"
+    SOURCES "../../rtl/soc/lcd_controller.v"
     DEPENDS frame_capture lcd_scanout
 )
 doom_cpu_add_rtl_block(
     NAME arty_graphics
-    SOURCES "../../rtl/soc/arty_graphics.v"
+    SOURCES "../../rtl/soc/cached_graphics.v"
     DEPENDS async_fifo sram texel_pipeline_v1
 )
 doom_cpu_add_design(
     NAME arty_graphics
     ROOT arty_graphics
-    TOP arty_graphics
+    TOP cached_graphics
     HDL verilog-2005
     SIM_TESTS "../../tests/rtl/arty_graphics"
 )

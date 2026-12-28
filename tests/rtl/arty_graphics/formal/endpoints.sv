@@ -124,7 +124,7 @@ endmodule
 
 // A snapshot can take arbitrarily many cycles. Its final cycle returns
 // the previous SRAM response and needs no additional request.
-module arty_lcd
+module lcd_controller
     #(parameter integer CLOCK_HZ = 65000000)
     (input wire clk, reset, gfx_clk, gfx_reset,
      input wire configure, palette_write, present, launch,

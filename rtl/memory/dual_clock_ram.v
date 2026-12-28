@@ -1,6 +1,6 @@
 // The graphics clock captures the image. The CPU clock reads it only
 // after ownership transfers, so the two ports never access it together.
-module arty_snapshot
+module dual_clock_ram
     (input wire write_clk, write,
      input wire [13 : 0] write_address,
      input wire [31 : 0] write_data,

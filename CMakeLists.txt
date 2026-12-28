@@ -251,7 +251,7 @@ function(arty_cached_synthesis name config rom)
         CONFIG ${config}
         ROM ${rom}
         ABC9
-        PARTITIONS arty_graphics xc7_ddr3
+        PARTITIONS cached_graphics xc7_ddr3
     )
     add_dependencies(arty-${name}-synth uberddr3)
 endfunction()

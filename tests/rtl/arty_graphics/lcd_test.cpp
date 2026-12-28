@@ -1,5 +1,5 @@
 #include "../peripheral_test.h"
-#include "Varty_graphics.h"
+#include "Vcached_graphics.h"
 #include "pico_lcd.h"
 
 namespace
@@ -44,7 +44,7 @@ struct Pattern
 class Display
 {
     VerilatedContext context;
-    Varty_graphics dut{&context};
+    Vcached_graphics dut{&context};
     PicoLcd panel{TEST_CLOCK_HZ};
     unsigned cycles = 0, next_gfx = 1;
 

@@ -256,21 +256,21 @@ module arty_a7_game
     wire unused_retire, unused_draw, unused_load_wait;
     wire [31 : 0] unused_pc;
 `endif
-    arty_game_soc #(.ENABLE_TP1(ENABLE_TP1),
-                    .ENABLE_LCD(ENABLE_LCD),
-                    .ENABLE_STREAM(ENABLE_STREAM),
-                    .ENABLE_TFT(ENABLE_TFT),
-                    .CLOCK_HZ(CPU_MHZ * 1000000),
-                    .UART0_BAUD(BAUD),
+    cached_soc #(.ENABLE_TP1(ENABLE_TP1),
+                 .ENABLE_LCD(ENABLE_LCD),
+                 .ENABLE_STREAM(ENABLE_STREAM),
+                 .ENABLE_TFT(ENABLE_TFT),
+                 .CLOCK_HZ(CPU_MHZ * 1000000),
+                 .UART0_BAUD(BAUD),
 `ifdef CACHED_CONSOLE
-                    .INPUTS_BITS(INPUTS_BITS),
-                    .UART0_RX_DEPTH(UART0_RX_DEPTH),
-                    .UART0_RX_TRIGGER(UART0_RX_TRIGGER),
-                    .UART0_TX_DEPTH(UART0_TX_DEPTH),
-                    .UART0_TX_TRIGGER(UART0_TX_TRIGGER),
+                 .INPUTS_BITS(INPUTS_BITS),
+                 .UART0_RX_DEPTH(UART0_RX_DEPTH),
+                 .UART0_RX_TRIGGER(UART0_RX_TRIGGER),
+                 .UART0_TX_DEPTH(UART0_TX_DEPTH),
+                 .UART0_TX_TRIGGER(UART0_TX_TRIGGER),
 `endif
-                    .I_INDEX_BITS(I_INDEX_BITS),
-                    .D_INDEX_BITS(D_INDEX_BITS))
+                 .I_INDEX_BITS(I_INDEX_BITS),
+                 .D_INDEX_BITS(D_INDEX_BITS))
         system_on_chip(.clk(cpu_clk),
                        .reset(soc_reset),
 `ifdef CACHED_ETHERNET
