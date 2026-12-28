@@ -145,6 +145,25 @@ Keep JP1 open for volatile testing. For [standalone boot](#standalone-boot-and-r
 
 Before switching displays, disconnect power and open JP1. Remove the old display and restore the matching FPGA configuration before enabling automatic boot again.
 
+### TBT launcher prototype
+
+Build the optional TFT guest and test it with DDR preloaded in the RTL simulator.
+
+```sh
+cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
+cmake --build --preset default --target check-nuttx-tbt-rtl
+```
+
+The `nuttx-tbt` target builds just `build/targets/nuttx-tbt/nuttx-tbt.bin`. The normal flash slots stay unchanged. The [pin test](../../tests/firmware/check_tbt.py) compares TFT output against host LVGL, then checks both the E1M1 opening and an interactive serial shell.
+
+For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-shield) with JP1 open and only SW3 on. Leave Ethernet disconnected or use the direct cable. Run `python3 tools/arty/bringup.py nuttx-tbt --ask-panel` and lower SW3 when the menu appears. The loader checks the UART greeting. Confirm the picture separately.
+
+Tap **BTN3** or **BTN2** to browse and release **BTN0** to select. **DOOM** starts E1M1, **INFO** shows system details (**BTN1** returns) and **SHELL** leaves UART instructions on the panel and opens NuttShell. Reload the guest to return to the launcher. SW2 still bypasses the menu for a shell. SW3 still selects ROM recovery.
+
+The [launcher](launcher/launcher.c) uses the board's debounced button queue before NuttShell starts. [LVGL](launcher/menu.c) draws L8 values directly into the 320 × 200 graphics buffer. The palette maps text coverage from ink to paper and reserves two solid accents. Each redraw goes to the panel only. The launcher releases LVGL before the game takes over the buffer and streaming. Touch and SD remain unused.
+
+The build uses the checked-in glyphs. To change them, run `python3 firmware/nuttx/launcher/fonts.py` with Pillow and variable WOFF2 font support.
+
 ## CTest
 
 The [guest workflow](../../.github/workflows/rtl.yml) caches the verified archives and wheel. Reproduce its NuttX checks locally with

@@ -47,6 +47,19 @@ def start_game(port):
     return output
 
 
+def check_startup(port, version, mode):
+    if mode == "nuttx-tbt":
+        # NSH starts only after the operator leaves the menu.
+        game.expect(port, b"TBT 0" + EOL, "TBT launcher")
+        print("Launcher ready. Turn SW3 off and check the TFT.", flush=True)
+        return dict(checks=["launcher_ready"])
+    if mode == "nuttx-telnet" or mode in bringup.STREAMS:
+        daemon = port.read_until(EOL, size=64)
+        if not re.fullmatch(rb"telnetd \[\d+:\d+\]\r\n", daemon):
+            raise RuntimeError(f"Expected telnetd startup, got {daemon!r}")
+    return dict(sleep_round_trip_s=check_shell(port, version))
+
+
 def prepare(guest, version, out, mode, ask_panel):
     streaming = mode in bringup.STREAMS
 
@@ -55,11 +68,7 @@ def prepare(guest, version, out, mode, ask_panel):
             run.metadata.update(guest.identity)
             with game.launch(port, guest) as (load_seconds, _):
                 port.timeout = 5
-                if mode == "nuttx-telnet" or streaming:
-                    daemon = port.read_until(EOL, size=64)
-                    if not re.fullmatch(rb"telnetd \[\d+:\d+\]\r\n", daemon):
-                        raise RuntimeError(f"Expected telnetd startup, got {daemon!r}")
-                elapsed = check_shell(port, version)
+                checks = check_startup(port, version, mode)
                 files = {}
                 if mode == "nuttx-lcd" or streaming:
                     port.timeout = 30
@@ -81,7 +90,7 @@ def prepare(guest, version, out, mode, ask_panel):
                     baud=port.baudrate,
                     padded_word_digest=f"{guest.digest:08x}",
                     load_and_verify_s=load_seconds,
-                    sleep_round_trip_s=elapsed,
+                    **checks,
                 ),
                 files,
             )

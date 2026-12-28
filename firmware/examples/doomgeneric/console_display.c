@@ -14,12 +14,6 @@
 #include <nuttx/config.h>
 #include <string.h>
 
-// STATUS advertises support for panel-only posted PRESENT writes.
-enum
-{
-    HAS_PANEL_ONLY = 1 << 2,
-    PRESENT_PANEL_ONLY = 1
-};
 static uint8_t destination[6];
 static uint32_t session;
 static enum
@@ -68,8 +62,8 @@ void DG_DrawFrame(void)
         output = MIRROR;
     }
     // Older FPGA images always transmit, even without valid headers.
-    if (output == MIRROR || (status & HAS_PANEL_ONLY))
-        lcd[LCD_PRESENT] = output == MIRROR ? 0 : PRESENT_PANEL_ONLY;
+    if (output == MIRROR || (status & LCD_HAS_PANEL_ONLY))
+        lcd[LCD_PRESENT] = output == MIRROR ? 0 : LCD_PRESENT_PANEL_ONLY;
 #elif defined(ARTY_LCD)
     /* A busy PRESENT stalls the CPU, including interrupt service. Skip
      * that draw and take the newest picture once the panel is idle. */

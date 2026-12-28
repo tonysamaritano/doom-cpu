@@ -15,6 +15,7 @@ LOCAL_LOADER = ROOT / "build/toolchain/openFPGALoader/bin/openFPGALoader"
 STREAMS = ("nuttx-stream", "nuttx-stream-tft")
 CONSOLES = {
     "nuttx-telnet": "nuttx-telnet",
+    "nuttx-tbt": "nuttx-tbt",
     **dict.fromkeys(STREAMS, "nuttx-doom-stream"),
     "nuttx": "nuttx-nsh",
     "nuttx-recovery": "nuttx-nsh",
@@ -45,6 +46,7 @@ IMAGES = {
     "nuttx-telnet": "arty-a7-100t-console-net",
     "nuttx-stream": "arty-a7-100t-stream",
     "nuttx-stream-tft": "arty-a7-100t-stream-tft",
+    "nuttx-tbt": "arty-a7-100t-stream-tft",
     "nuttx-recovery": "arty-a7-100t-flash",
     "nuttx-lcd": "arty-a7-100t-console-lcd",
 }
@@ -343,7 +345,8 @@ def parse_args(argv=None):
         help="all runs lights and CPU. tp1 runs the 25 MHz RD32IMD and TP1 benchmark. "
         "nuttx checks NuttShell. nuttx-lcd also launches the LCD game. "
         "nuttx-telnet and stream modes start an unauthenticated shell on 10.0.0.1 (direct cable only). "
-        "nuttx-stream drives Pico IO8–IO13. nuttx-stream-tft drives IO2–IO10 and A0–A4. "
+        "nuttx-stream drives Pico IO8–IO13. nuttx-stream-tft and nuttx-tbt drive IO2–IO10 and A0–A4. "
+        "nuttx-tbt needs SW3 on and stops at the launcher before network shell startup. "
         "Disconnect the other panel. Stream modes need SW3 on for UART boot. "
         "nuttx-recovery tests UART rescue on the flash reader image (hold SW3 on). "
         "ddr3, e1m1, demo1 and nuttx modes overwrite volatile DDR3L. e1m1 (TP1) and e1m1-cpu check the first "
@@ -411,7 +414,7 @@ def parse_args(argv=None):
             parser.error("--play cannot be combined with --timed, --frames or --ask-panel")
         if args.lcd_speed != "fast":
             parser.error("--play requires --lcd-speed fast")
-    panel_modes = (*LCD_GUESTS, "nuttx-lcd", *STREAMS)
+    panel_modes = (*LCD_GUESTS, "nuttx-lcd", "nuttx-tbt", *STREAMS)
     if args.ask_panel and args.mode not in panel_modes:
         parser.error(f"--ask-panel requires one of {', '.join(panel_modes)}")
     if args.trials is not None and (args.mode not in ("pixels", "tp1", "ddr3") or args.trials < 1):

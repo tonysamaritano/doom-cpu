@@ -109,6 +109,7 @@ class ArtyTests(unittest.TestCase):
             ("nuttx-telnet", "nuttx-telnet", "arty-a7-100t-console-net"),
             ("nuttx-stream", "nuttx-doom-stream", "arty-a7-100t-stream"),
             ("nuttx-stream-tft", "nuttx-doom-stream", "arty-a7-100t-stream-tft"),
+            ("nuttx-tbt", "nuttx-tbt", "arty-a7-100t-stream-tft"),
             ("nuttx", "nuttx-nsh", "arty-a7-100t-console"),
             ("nuttx-recovery", "nuttx-nsh", "arty-a7-100t-flash"),
             ("nuttx-lcd", "nuttx-doom-lcd", "arty-a7-100t-console-lcd"),
@@ -123,7 +124,7 @@ class ArtyTests(unittest.TestCase):
                 bringup.run(args)
                 self.assertEqual(build.call_args.args[0][-3:], ["check-arty-ci", image, guest])
                 run.assert_called_once_with(args, name, "test", None)
-        for name in ("nuttx-lcd", "nuttx-stream", "nuttx-stream-tft"):
+        for name in ("nuttx-lcd", "nuttx-stream", "nuttx-stream-tft", "nuttx-tbt"):
             self.assertTrue(bringup.parse_args([name, "--ask-panel"]).ask_panel)
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
             bringup.parse_args(["nuttx", "--ask-panel"])
@@ -156,6 +157,7 @@ class ArtyTests(unittest.TestCase):
                 self.assertEqual(report["panel_visibility"], "pass")
         for flags in (
             ["nuttx"],
+            ["nuttx-tbt"],
             ["nuttx-stream-tft", "--uart-only"],
             ["nuttx-stream", "--port", "x"],
         ):

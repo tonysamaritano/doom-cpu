@@ -89,6 +89,12 @@ class LoaderTests(unittest.TestCase):
                 transfer(self.port, {})
             return json.loads((self.out / "receipt.json").read_text())
 
+        menu = boot(b"TBT 0\r\n", "nuttx-tbt")
+        self.assertEqual(menu["checks"], ["launcher_ready"])
+        self.assertEqual(menu["panel_visibility"], "unknown")
+        self.assertEqual(self.port.sent[-1], b"G")
+        with self.assertRaisesRegex(RuntimeError, "TBT"):
+            boot(shell, "nuttx-tbt")
         self.assertEqual(
             boot(b"telnetd [4:100]\r\n" + shell, "nuttx-telnet")["mode"], "nuttx-telnet"
         )

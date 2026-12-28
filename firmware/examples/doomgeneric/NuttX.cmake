@@ -1,4 +1,19 @@
 include("${PROJECT_SOURCE_DIR}/tests/firmware/NuttXDoom.cmake")
+option(DOOM_CPU_TBT_LAUNCHER "Build the optional NuttX launcher with pinned LVGL" OFF)
+
+# Each front end must leave the deferred game state alone until launch.
+function(nuttx_game_image target output provider)
+    add_custom_target(
+        ${target}
+        COMMAND
+            "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/firmware/nuttx/check_deferred.py"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" ${ARGN}
+        DEPENDS "${output}/${target}.bin"
+        VERBATIM
+    )
+    add_dependencies(${target} ${provider} rd32i-builtins llvm-mc doomgeneric-wad)
+    set_property(TARGET ${target} PROPERTY DOOM_CPU_FIRMWARE_ROM "${output}/${target}.bin")
+endfunction()
 
 # The game image shares NSH's kernel, startup and libraries. Only this
 # application target pulls in the renderer and the shareware data.
@@ -103,22 +118,17 @@ function(add_nuttx_doom target PROFILE variant)
     set(inputs ${objects} ${ARCHIVES} "${rd32i_builtins_archive}")
     list(APPEND LINK_OPTIONS "--defsym=doom_framebuffer=${graphics}")
     doom_cpu_link_rom("${target}" "${output}" "${SCRIPT}" INPUTS ${inputs} OPTIONS ${LINK_OPTIONS})
-    add_custom_target(
-        ${target}
-        COMMAND
-            "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/firmware/nuttx/check_deferred.py"
-            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" ${inputs}
-        DEPENDS "${output}/${target}.bin"
-        VERBATIM
-    )
-    add_dependencies(${target} ${provider} rd32i-builtins llvm-mc doomgeneric-wad)
-    set_property(TARGET ${target} PROPERTY DOOM_CPU_FIRMWARE_ROM "${output}/${target}.bin")
+    nuttx_game_image("${target}" "${output}" "${provider}" ${inputs})
 
     if("lcd" IN_LIST instances)
         # Retain the UART image unchanged. Only the cold boot image starts a game.
         if("ethernet" IN_LIST instances)
             set(flash_guest nuttx-doom-stream-boot)
             set(slot_target arty-stream-slot)
+            if(DOOM_CPU_TBT_LAUNCHER)
+                include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/TbtLauncher.cmake")
+                add_tbt_launcher()
+            endif()
         else()
             set(flash_guest nuttx-doom-boot)
             set(slot_target arty-flash-slot)

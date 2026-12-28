@@ -13,6 +13,9 @@ enum
     LCD_FRAMES = 3,
     LCD_IDLE = 1,
     LCD_REPLAY = 2,
+    // Stream builds advertise support for panel-only posted PRESENT writes.
+    LCD_HAS_PANEL_ONLY = 1 << 2,
+    LCD_PRESENT_PANEL_ONLY = 1,
     LCD_WINDOW_MASK = 3,
     LCD_FAST = 2 << 2,
 };
