@@ -148,6 +148,16 @@ The shell rejected `doom x` with status 1. A forced allocation failure on the ne
 
 The owner released the session once on successful return, failed return, explicit exit and both signal paths. The shell refused a concurrent launch and every subsequent launch with status 1. Both `ls /` and `dmesg` still worked. Only the failed-return case rejected an interpreter build that ignored the game's return value. The active-session test rejected three separate builds that omitted release, let the refused caller release the session or released twice. These checks cover task ownership. They do not exercise the LCD.
 
+### TBT Home and relaunch
+
+On 2026-12-28 the [TBT guest](../../firmware/nuttx/README.md#tbt-console) `039c4db3bab8` ran on the TFT simulator at `cc92b4f` with DDR preloaded. Four E1M1 sessions ran 50 tics each. After each session the system heap had 1,174,136 bytes free in one block. The [pin test](../../tests/firmware/check_tbt_home.py) also quit from Home, issued `doom quit` and killed a paused game in separate boots. Each relaunched with the reference opening and the same free memory.
+
+The first restored panel frame matched the last game frame before Home (TFT digest 2,450,351,451). It completed before the next tic. The first five intervals were 1,856,856 to 1,857,249 CPU clocks at 65 MHz. In the [viewer test](../../tests/firmware/check_tbt_rejoin.py) a second viewer left abruptly while waiting at Home. The original viewer rejoined after resume and again after relaunch. Removing both pending-viewer checks in a test build caused a timeout. See [viewer recovery](arty-stream.md#tbt-viewer-recovery-2026-12-28-utc) for the stock result.
+
+Over 35 paced E1M1 updates, entry to `console_advance` through entry to `DG_DrawFrame` took 38,534,707 clocks in total, against 38,665,015 for stock `2b60df334a79` (0.34% less in this sample). The last 35 TFT digests matched. The pause path reserves 768 bytes for the palette and allocates 64,000 bytes for a snapshot only at Home. With two visits to Home and a relaunch, instrumented guest `7c4d382f2366` used 2,832 of 16,336 usable game stack bytes and 2,848 of 8,128 launcher bytes. These are observed high-water marks.
+
+The [native game test](../../tests/firmware/tbt_host/play.c) used a virtual clock for 1, 3 and 70 second pauses. A further 1,000 pauses kept the world still, checked state and picture digests and released the single test allocation each time. Separately, RTL stress guest `24640c0fc406` reaped 1,000 short-lived children without running the engine.
+
 ### Headless E1M1
 
 The [game image](../../firmware/nuttx/README.md#game-task) includes the IWAD. Checking TP1 at exit and reporting release failures added 140 bytes (4,764,020 bytes, SHA-256 `a486db3955962bd45edec58022b11a42d8034f8bb0b51b8d16a69d74d42b42d4`). The last five cases link the same objects with [error triggers](../../tests/firmware/nuttx_doom-error.c). The new fault cases and exit path added 788 bytes to that link (4,765,100 bytes, `bf2acf3fc3fdcaa04c89d75c3e35589b5d10d681d643d382a2bec7ee5325de54`). Relinking and draining changed cached timings. Interpreter step counts for the original five sessions stayed the same.

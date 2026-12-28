@@ -108,7 +108,7 @@ int doom_run(void)
     playing = true;
     for (;;)
     {
-        if (game_quitting())
+        if (!game_continue(&game, drain_game))
             return EXIT_SUCCESS;
         I_StartFrame();
         console_advance(&game, console_wait(&game.input.clock));

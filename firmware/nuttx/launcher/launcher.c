@@ -3,6 +3,7 @@
 #include "foreground.h"
 #include "menu.h"
 #include "supervisor.h"
+#include <sched.h>
 #include <stdio.h>
 #include <unistd.h>
 
@@ -26,7 +27,7 @@ static unsigned tap(unsigned *held)
     unsigned candidate = 0;
     for (;;)
     {
-        if (session_requested())
+        if (session_requested() || session_quitting())
             return 0;
         struct button_sample sample;
         enum button_result result = foreground_take(DASHBOARD, &sample);
@@ -54,9 +55,13 @@ static bool present(enum page page)
 {
     if (!foreground_idle(DASHBOARD))
         return false;
+    // Keep a shell kill out of LVGL's temporary allocations and globals.
+    // The single-threaded software draw has no waits or I/O.
+    sched_lock();
     menu_open(foreground_pixels(DASHBOARD));
     menu_draw(page);
     menu_close();
+    sched_unlock();
     foreground_present(DASHBOARD, false);
     if (!foreground_idle(DASHBOARD))
         return false;
@@ -82,6 +87,27 @@ bool launcher_home(void)
 void launcher_error(void)
 {
     display(RESET_NEEDED);
+}
+
+bool launcher_pause(void)
+{
+    enum page page = RESUME;
+    if (!display(page))
+        return false;
+    puts("TBT PAUSED");
+    for (;;)
+    {
+        unsigned key = tap(&held);
+        if (!key)
+            return false;
+        if (key == BACK || key == SELECT)
+            return key == BACK || page == RESUME;
+        if (key != NEXT && key != PREVIOUS)
+            continue;
+        page = page == RESUME ? QUIT_GAME : RESUME;
+        if (!present(page))
+            return false;
+    }
 }
 
 void launcher_wait(bool bypass)

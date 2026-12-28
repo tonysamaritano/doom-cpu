@@ -13,7 +13,8 @@ enum foreground
 // write the linked framebuffer directly, so a transfer out of GAME must
 // stop the game loop and drain outstanding jobs before lending the pixels.
 bool foreground_game(bool (*drain)(void));
-bool foreground_release(void);
+// Pass an optional FRAME_SIZE buffer to keep the last indexed picture.
+bool foreground_release(uint8_t *frame);
 bool foreground_menu(void);
 bool foreground_idle(enum foreground owner);
 uint8_t *foreground_pixels(enum foreground owner);

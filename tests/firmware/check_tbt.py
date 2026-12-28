@@ -15,11 +15,11 @@ from check_stream import OPENING, picture, startup, symbols_for
 
 def reference(preview):
     frames = subprocess.check_output([preview])
-    require(len(frames) == 512 + 5 * 64000, "Missing launcher page")
+    require(len(frames) == 512 + 7 * 64000, "Missing launcher page")
     palette = struct.unpack_from("<256H", frames)
     require((palette[0], *palette[-3:]) == (0x2124, 0xF77C, 0xE266, 0x9DFA), "TBT colors")
     pages = [picture("tft", frames[i : i + 64000], palette) for i in range(512, len(frames), 64000)]
-    require(len(set(pages)) == 5, "Repeated launcher page")
+    require(len(set(pages)) == 7, "Repeated launcher page")
     return pages
 
 

@@ -2,6 +2,12 @@
 
 The clocks are 65 MHz CPU, 83⅓ MHz DDR and 25 MHz graphics. Rates above 35 FPS describe unpaced TP1 throughput. The interactive guest runs at 35 tics/s. Hashes below are SHA-256 prefixes.
 
+## TBT viewer recovery, 2026-12-28 UTC
+
+The volatile TBT build at `9801d86` (guest `a87f317152db`, configuration `45053ceaa27b`) kept streaming when an auxiliary viewer exited abruptly. The browser showed frame 4,004 before reload and 4,106 after rejoining, both at 35 FPS with zero skips. The physical panel was unobserved.
+
+The stock stream boot image `2b60df334a79` stopped advancing in the simulated two-viewer test. After the main viewer closed, there was one further tic and two TFT completions, with no more through 100 million CPU clocks. The single-viewer control continued for 35 tics and 36 TFT completions. The [TBT viewer check](../../tests/firmware/check_tbt_viewer.py) on guest `5de0bc74f1da` at `639b0d4` also saw 35 tics and 36 completions with the auxiliary viewer present. See [Home and relaunch](nuttx.md#tbt-home-and-relaunch) for the integrated test.
+
 ## TFT cable recovery on the board, 2026-12-28 UTC
 
 The [seed 6 TFT build](#registered-interrupt-and-fetch-buffer) ran in FPGA SRAM with configuration `45053ceaa27b` and guest `75bb84f4c37f`. The UART loader at `fbf9331` uploaded and verified 4,906,432 bytes in 115.59 s. Receipt `973b3f5d7964` records the panel check. Flash stayed unchanged. This test covered the TFT only and did not exercise power-on boot.

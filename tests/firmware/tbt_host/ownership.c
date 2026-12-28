@@ -10,7 +10,7 @@
 #include <stdlib.h>
 
 uint32_t registers[4], pins;
-uint8_t pixels[64000];
+uint8_t doom_framebuffer[64000];
 uint64_t now;
 static struct button_stream queue;
 static jmp_buf rejected;

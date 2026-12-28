@@ -1,8 +1,10 @@
 #include "foreground.h"
+#include "indexed_frame.h"
 #include "irq_timer.h"
 #include "lcd.h"
 #include "supervisor.h"
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 static enum foreground active;
@@ -55,21 +57,25 @@ bool foreground_game(bool (*drain)(void))
     return true;
 }
 
-bool foreground_release(void)
+bool foreground_release(uint8_t *frame)
 {
+    if (frame)
+        require_owner(GAME);
     // Also used after a kill. The deferred code is still valid until
     // release succeeds, and a suspended game has already drained.
     if (active != GAME)
         return true;
     if (!drain_game() || !wait_idle())
         return false;
+    if (frame)
+        memcpy(frame, foreground_pixels(GAME), FRAME_SIZE);
     active = 0;
     return true;
 }
 
 bool foreground_menu(void)
 {
-    if (!foreground_release() || !(lcd[LCD_STATUS] & LCD_HAS_PANEL_ONLY) ||
+    if (!foreground_release(NULL) || !(lcd[LCD_STATUS] & LCD_HAS_PANEL_ONLY) ||
         !wait_idle())
         return false;
     acquire(DASHBOARD);

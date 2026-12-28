@@ -2,6 +2,8 @@
 #pragma once
 
 #include "buttons.h"
+#include "console_home.h"
+#include <stddef.h>
 
 #ifdef ARTY_LCD
 #include "../arty-game-boot/lcd.h"
@@ -18,24 +20,29 @@ static inline bool game_claim(bool (*drain)(void))
 static inline bool game_release(bool (*drain)(void))
 {
     (void)drain;
-    return foreground_release();
+    return foreground_release(NULL);
 }
 static inline void game_palette(const uint8_t *colors)
 {
+    home_palette(colors);
     foreground_palette(GAME, colors);
 }
 static inline void game_present(bool mirror)
 {
     foreground_present(GAME, mirror);
 }
-static inline bool game_quitting(void)
+static inline bool game_continue(struct console_game *game, bool (*drain)(void))
 {
-    return session_quitting();
+    return home_continue(game, drain);
 }
 // The launcher still needs the timer hook after the child exits.
 static inline bool game_stop_sampling(void)
 {
     return false;
+}
+static inline void game_edge(struct button_sample sample, bool resync)
+{
+    home_edge(sample, resync);
 }
 static inline enum button_result game_take(struct button_sample *sample)
 {
@@ -66,14 +73,21 @@ static inline void game_present(bool mirror)
     lcd[LCD_PRESENT] = mirror ? 0 : LCD_PRESENT_PANEL_ONLY;
 }
 #endif
-static inline bool game_quitting(void)
+static inline bool game_continue(struct console_game *game, bool (*drain)(void))
 {
-    return false;
+    (void)game;
+    (void)drain;
+    return true;
 }
 static inline bool game_stop_sampling(void)
 {
     rd32_buttons_stop();
     return true;
+}
+static inline void game_edge(struct button_sample sample, bool resync)
+{
+    (void)sample;
+    (void)resync;
 }
 static inline enum button_result game_take(struct button_sample *sample)
 {

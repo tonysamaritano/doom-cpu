@@ -275,7 +275,6 @@ if(BUILD_TESTING)
         doom-console-native
         OBJECT
         EXCLUDE_FROM_ALL
-        console_game.c
         console_input.c
         "${input_source}"
         ${command_sources}
@@ -294,6 +293,7 @@ if(BUILD_TESTING)
         add_executable(
             ${target}
             EXCLUDE_FROM_ALL
+            console_game.c
             "${PROJECT_SOURCE_DIR}/tests/software/doom_${test}s.c"
         )
         target_link_libraries(${target} PRIVATE doom-console-native)

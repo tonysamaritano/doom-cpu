@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 extern uint32_t registers[4], pins;
-extern uint8_t pixels[];
+extern uint8_t doom_framebuffer[];
 #define LCD_BASE registers
-#define GRAPHICS_BASE pixels
+#define GRAPHICS_BASE doom_framebuffer
 #define INPUTS_BASE (&pins)

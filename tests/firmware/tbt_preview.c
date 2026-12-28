@@ -4,7 +4,7 @@
 
 int main(void)
 {
-    static _Alignas(4) uint8_t frame[MENU_SIZE];
+    static _Alignas(4) uint8_t frame[FRAME_SIZE];
     menu_open(frame);
     for (unsigned i = 0; i < 256; i++)
     {
@@ -12,7 +12,7 @@ int main(void)
         putchar(color & 255);
         putchar(color >> 8);
     }
-    for (enum page i = PLAY; i <= TERMINAL; ++i)
+    for (enum page i = PLAY; i <= QUIT_GAME; ++i)
     {
         menu_draw(i);
         if (fwrite(frame, 1, sizeof(frame), stdout) != sizeof(frame))

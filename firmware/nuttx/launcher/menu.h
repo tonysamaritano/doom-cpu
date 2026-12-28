@@ -1,12 +1,7 @@
 #pragma once
+#include "indexed_frame.h"
 #include <stdint.h>
 
-enum
-{
-    MENU_WIDTH = 320,
-    MENU_HEIGHT = 200,
-    MENU_SIZE = MENU_WIDTH * MENU_HEIGHT
-};
 enum page
 {
     PLAY,
@@ -14,6 +9,8 @@ enum page
     SHELL,
     DETAILS,
     TERMINAL,
+    RESUME,
+    QUIT_GAME,
     RESET_NEEDED,
     CHOICE_COUNT = DETAILS
 };

@@ -49,7 +49,7 @@ static void text(lv_layer_t *layer, int x, int y, const char *s,
     style.font = font;
     style.color = index_color(color);
     style.text = s;
-    lv_area_t area = {x, y, MENU_WIDTH - 1, y + font->line_height - 1};
+    lv_area_t area = {x, y, FRAME_WIDTH - 1, y + font->line_height - 1};
     lv_draw_label(layer, &style, &area);
 }
 
@@ -116,8 +116,26 @@ static void draw(lv_event_t *event)
     enum page page = *(enum page *)lv_event_get_user_data(event);
     rect(layer, 14, 10, 12, 12, TOMATO);
     text(layer, 34, 7, "TONY BUILDS THINGS", &tbt_mono, INK);
-    rect(layer, 0, 31, MENU_WIDTH, 2, INK);
-    rect(layer, 0, 161, MENU_WIDTH, 2, INK);
+    rect(layer, 0, 31, FRAME_WIDTH, 2, INK);
+    rect(layer, 0, 161, FRAME_WIDTH, 2, INK);
+    if (page == RESUME || page == QUIT_GAME)
+    {
+        bool resume = page == RESUME;
+        text(layer, 246, 7, "PAUSED", &tbt_mono, INK);
+        device(layer, PLAY);
+        text(layer, 10, 54, "DOOM", &tbt_title, INK);
+        rect(layer, 14, 130, 22, 4, TOMATO);
+        text(layer, 44, 123, resume ? "RESUME GAME" : "QUIT TO HOME", &tbt_mono,
+             INK);
+        key(layer, 14, "3");
+        key(layer, 41, "2");
+        text(layer, 72, 170, "SWITCH", &tbt_mono, INK);
+        key(layer, 139, "1");
+        text(layer, 170, 170, "BACK", &tbt_mono, INK);
+        key(layer, 228, "0");
+        text(layer, 259, 170, resume ? "RESUME" : "QUIT", &tbt_mono, INK);
+        return;
+    }
     if (page == RESET_NEEDED)
     {
         text(layer, 14, 61, "CONSOLE STOPPED", &tbt_mono, INK);
@@ -149,6 +167,8 @@ static void draw(lv_event_t *event)
     text(layer, 10, 54, items[page].title, &tbt_title, INK);
     rect(layer, 14, 130, 22, 4, TOMATO);
     text(layer, 44, 123, items[page].description, &tbt_mono, INK);
+    if (page == PLAY)
+        text(layer, 14, 141, "HOME / HOLD 2 + 3", &tbt_mono, INK);
     key(layer, 14, "3");
     key(layer, 41, "2");
     text(layer, 72, 170, "BROWSE", &tbt_mono, INK);
@@ -170,9 +190,9 @@ static void complete(lv_display_t *display, const lv_area_t *area,
 void menu_open(uint8_t *frame)
 {
     lv_init();
-    lv_display_t *display = lv_display_create(MENU_WIDTH, MENU_HEIGHT);
+    lv_display_t *display = lv_display_create(FRAME_WIDTH, FRAME_HEIGHT);
     lv_display_set_color_format(display, LV_COLOR_FORMAT_L8);
-    lv_display_set_buffers(display, frame, NULL, MENU_SIZE,
+    lv_display_set_buffers(display, frame, NULL, FRAME_SIZE,
                            LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(display, complete);
     lv_obj_t *screen = lv_display_get_screen_active(display);

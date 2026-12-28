@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "console_game.h"
+#include "console_home.h"
 #ifdef ARTY_STREAM
 #include "console_remote.h"
 #include "d_event.h"
@@ -100,6 +101,8 @@ void console_advance(struct console_game *game, uint64_t now)
     while (console_command(&game->input, &held))
     {
         held &= (1u << BUTTON_COUNT) - 1;
+        held = home_controls(held, game->input.cutoffs[game->input.next - 1],
+                             menuactive);
 #ifdef ARTY_STREAM
         int yaw;
         uint32_t keys = held | remote_command((uint32_t)now, &yaw);

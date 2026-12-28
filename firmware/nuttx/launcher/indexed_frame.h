@@ -1,0 +1,9 @@
+#pragma once
+
+enum
+{
+    FRAME_WIDTH = 320,
+    FRAME_HEIGHT = 200,
+    FRAME_SIZE = FRAME_WIDTH * FRAME_HEIGHT,
+    PALETTE_SIZE = 256 * 3
+};

@@ -15,6 +15,7 @@ function(add_tbt_launcher)
     )
     # Only engine code allocates from the game heap. The OS, network stack
     # and LVGL retain their normal libc allocator.
+    list(APPEND platform console_home.c)
     compile_nuttx_game(
         "${out}"
         -DTBT_LAUNCHER=1

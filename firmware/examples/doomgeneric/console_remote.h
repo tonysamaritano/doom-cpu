@@ -6,3 +6,5 @@
 
 bool remote_start(void);
 uint32_t remote_command(uint32_t now, int *yaw);
+void remote_pause(void);
+void remote_resume(void);

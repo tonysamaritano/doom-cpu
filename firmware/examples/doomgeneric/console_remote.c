@@ -155,3 +155,16 @@ uint32_t remote_command(uint32_t now, int *yaw)
     }
     return peer_sample(&input, yaw);
 }
+
+void remote_pause(void)
+{
+    if (client >= 0)
+        disconnect();
+}
+
+void remote_resume(void)
+{
+    // A viewer may have tried to rejoin while the child was parked.
+    if (listener >= 0)
+        console_reject_pending(listener);
+}

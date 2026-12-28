@@ -151,18 +151,33 @@ Build the optional TFT guest and test it with DDR preloaded in the RTL simulator
 
 ```sh
 cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
-cmake --build --preset default --target check-nuttx-tbt-rtl check-nuttx-tbt-sessions-rtl check-nuttx-tbt-stress-rtl check-nuttx-tbt-viewer-rtl
+cmake --build --preset default --target tbt-home-test tbt-ownership-test
+ctest --test-dir build -R '^doom[.]tbt[.]' --output-on-failure
+cmake --build --preset default --target check-nuttx-tbt-rtl check-nuttx-tbt-sessions-rtl \
+  check-nuttx-tbt-stress-rtl check-nuttx-tbt-home-rtl check-nuttx-tbt-viewer-rtl \
+  check-nuttx-tbt-rejoin-rtl
 ```
 
 The `nuttx-tbt` target builds just `build/targets/nuttx-tbt/nuttx-tbt.bin`. The normal flash slots stay unchanged. The [pin test](../../tests/firmware/check_tbt.py) compares TFT output against host LVGL, then checks both the E1M1 opening and an interactive serial shell.
 
 For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-shield) with JP1 open and only SW3 on. Leave Ethernet disconnected or use the direct cable. Run `python3 tools/arty/bringup.py nuttx-tbt --ask-panel` and lower SW3 when the menu appears. The loader checks the UART greeting. Confirm the picture separately.
 
-Tap **BTN3** or **BTN2** to browse. Release **BTN0** to select **DOOM**, **INFO** or **SHELL**. **BTN1** leaves a detail page. The serial and Telnet shells stay live, even while the game runs. Use `doom` to start E1M1 and `doom quit` to return to the launcher. SW2 bypasses the initial menu. SW3 still selects ROM recovery.
+Tap **BTN3** or **BTN2** to browse. Release **BTN0** to select **DOOM**, **INFO** or **SHELL**. **BTN1** leaves a detail page. SW2 bypasses the initial menu. SW3 still selects ROM recovery.
+
+**Home during play** — Hold **BTN2 + BTN3** together on the board for 600 ms. Release both when the pause page appears. This also works inside Doom's menu or while Doom itself is paused.
+
+| To | On the pause page |
+|---|---|
+| Resume | Tap **BTN0** on Resume, or **BTN1** from either page. |
+| Quit to the launcher | Tap **BTN2** or **BTN3** to switch to Quit, then tap **BTN0** to confirm. |
+
+The serial and Telnet shells stay live. While paused, `doom` reports that the console is busy and `doom quit` ends the game. Use `doom` at the launcher to start a fresh E1M1. The viewer disconnects at Home and can rejoin after resume or relaunch. Release held controls before using them again. Turn a slide switch off and back on to repeat its action.
+
+The [pause path](../examples/doomgeneric/console_home.c) runs in the game task between frames. It saves the indexed picture in the private game heap, keeps a copy of the current palette and restores both before restarting the tic clock. If the snapshot does not fit, play continues. See the [simulation results](../../docs/results/nuttx.md#tbt-home-and-relaunch).
 
 The [supervisor](launcher/supervisor.c) owns the stream listener and lends one child the scratch stack. After the child disappears it drains TP1, checks the guard and resets the [game heap](launcher/game_heap.c), keeping its backing memory reserved for relaunch. A failed check blocks relaunch until reset. Leave the supervisor running. Use `doom quit` for normal shutdown. NuttX installs signal handlers on first dispatch, so a kill sent before the child runs can be ignored. Killing the supervisor requires reset.
 
-The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. Release a held control before using it again. The first input packet from a viewer establishes its starting keys and mouse position. [LVGL](launcher/menu.c) draws L8 values directly into the 320 × 200 graphics buffer. Menu updates go to the panel only. Touch and SD remain unused.
+The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. The first input packet from a viewer establishes its starting keys and mouse position. [LVGL](launcher/menu.c) draws L8 values directly into the 320 × 200 graphics buffer. Menu updates go to the panel only. Touch and SD remain unused.
 
 The build uses the checked-in glyphs. To change them, run `python3 firmware/nuttx/launcher/fonts.py` with Pillow and variable WOFF2 font support.
 

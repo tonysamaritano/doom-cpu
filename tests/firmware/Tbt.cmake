@@ -55,10 +55,19 @@ doom_cpu_link_rom(
 )
 add_custom_target(${stress} DEPENDS ${name} "${out}/${stress}.bin")
 
-foreach(check IN ITEMS sessions stress viewer)
+foreach(
+    check
+    IN
+    ITEMS sessions stress viewer home rejoin
+)
     set(image "${out}/${name}.bin")
     set(extra "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump")
     set(input ${name})
+    set(preview "")
+    if(check STREQUAL "home")
+        list(APPEND input tbt-preview)
+        set(preview "$<TARGET_FILE:tbt-preview>")
+    endif()
     if(check STREQUAL "stress")
         set(input ${stress})
         set(image "${out}/${stress}.bin")
@@ -76,6 +85,7 @@ foreach(check IN ITEMS sessions stress viewer)
             ${extra}
             "${PROJECT_BINARY_DIR}/targets"
             "${image}"
+            ${preview}
         DEPENDS ${input} arty-console-stream-tft-sim arty-console-preload-rom
     )
 endforeach()
@@ -99,3 +109,28 @@ target_include_directories(
 )
 set_target_properties(tbt-ownership-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
 add_test(NAME doom.tbt.ownership COMMAND tbt-ownership-test)
+
+# Share native Doom with the level tests. Only the input adapter is TBT-specific.
+add_executable(
+    tbt-home-test
+    EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/tbt_host/play.c"
+    "${ui}/foreground.c"
+    console_home.c
+    console_buttons.c
+    console_game.c
+)
+target_link_libraries(tbt-home-test PRIVATE doom-console-native button-stream-native)
+target_compile_definitions(tbt-home-test PRIVATE TBT_LAUNCHER malloc=sample_alloc free=sample_free)
+target_include_directories(
+    tbt-home-test
+    PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/tbt_host"
+        "${ui}"
+        "${PROJECT_SOURCE_DIR}/tests/software"
+        "${PROJECT_SOURCE_DIR}/firmware/examples/arty-game-boot"
+)
+set_target_properties(tbt-home-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
+add_dependencies(tbt-home-test doomgeneric-wad)
+add_test(NAME doom.tbt.home COMMAND tbt-home-test "${doomgeneric_wad}")
+set_tests_properties(doom.tbt.home doom.tbt.ownership PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
