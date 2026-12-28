@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
+include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/Download.cmake")
 set(expected 1d7d43be501e67d927e415e0b8f3e29c3bf33075e859721816f652a526cac771)
 cmake_path(GET OUTPUT PARENT_PATH directory)
 file(MAKE_DIRECTORY "${directory}")
@@ -16,12 +17,14 @@ if(EXISTS "${OUTPUT}")
 endif()
 if(INPUT)
     file(COPY_FILE "${INPUT}" "${OUTPUT}.tmp")
+    doom_cpu_verify_staged("${OUTPUT}.tmp" SHA256 "${expected}" "IWAD")
 else()
-    file(
-        DOWNLOAD "https://raw.githubusercontent.com/Akbar30Bill/DOOM_wads/master/doom1.wad"
+    doom_cpu_download(
+        "https://raw.githubusercontent.com/Akbar30Bill/DOOM_wads/master/doom1.wad"
         "${OUTPUT}.tmp"
-        EXPECTED_HASH "SHA256=${expected}"
-        TLS_VERIFY ON
+        SHA256
+        "${expected}"
+        "IWAD"
     )
 endif()
 file(RENAME "${OUTPUT}.tmp" "${OUTPUT}")

@@ -112,6 +112,12 @@ jobs:
         run: |
           cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON
           cmake --build --preset default --target check-guest-ci
+      - name: Cache the pinned Nangate45 inputs
+        if: ${{ !cancelled() && steps.rtl-tests.outcome == 'success' }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: build/downloads/nangate45
+          key: nangate45-${{ hashFiles('cmake/platforms/nangate45/*assets.cmake') }}
       # Mapped cores need the RTL tools but have no guest dependencies.
       - if: ${{ !cancelled() && steps.rtl-tests.outcome == 'success' }}
         run: cmake --build --preset default --target check-mapped-cores

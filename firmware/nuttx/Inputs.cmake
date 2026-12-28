@@ -3,6 +3,8 @@ if(NOT CACHE_DIR OR NOT BIN_DIR OR NOT PYTHON)
     message(FATAL_ERROR "NuttX inputs require CACHE_DIR, BIN_DIR and PYTHON")
 endif()
 
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Download.cmake")
+
 function(verified_input url algorithm expected)
     get_filename_component(name "${url}" NAME)
     set(path "${CACHE_DIR}/${name}")
@@ -10,12 +12,7 @@ function(verified_input url algorithm expected)
         if(OFFLINE)
             message(FATAL_ERROR "Missing offline input ${name}")
         endif()
-        file(
-            DOWNLOAD "${url}"
-            "${path}.part"
-            TLS_VERIFY ON
-            EXPECTED_HASH "${algorithm}=${expected}"
-        )
+        doom_cpu_download("${url}" "${path}.part" "${algorithm}" "${expected}" "NuttX input")
         file(RENAME "${path}.part" "${path}" NO_REPLACE)
     endif()
     file(${algorithm} "${path}" actual)

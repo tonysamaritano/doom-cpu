@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Thread
+from time import monotonic
 import unittest
 from zipfile import ZipFile
 
@@ -139,7 +140,11 @@ class RecoveryTests(unittest.TestCase):
             thread = Thread(target=server.serve_forever)
             thread.start()
             try:
-                self.build_target("nangate45_platform", succeeds=False)
+                start = monotonic()
+                failure = self.build_target("nangate45_platform", succeeds=False)
+                self.assertIn("HTTP 503", failure)
+                self.assertIn("Could not download", failure)
+                self.assertGreaterEqual(monotonic() - start, 3)
                 self.assertEqual(requests, ["/tech.lef"] * 3)
                 self.assertFalse(cached.exists())
                 self.assertFalse((self.cache / "tech.lef.part").exists())
