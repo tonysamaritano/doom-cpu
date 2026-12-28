@@ -3,12 +3,13 @@
 module cached_soc
     #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, ENABLE_STREAM = 0,
                         ENABLE_TFT = 0, UART0_BAUD = 500000,
-      parameter integer INPUTS_BITS = 1,
+      parameter integer INPUTS_BITS = 1, RESET_COPIES = 1,
       parameter integer UART0_RX_DEPTH = 1, UART0_RX_TRIGGER = 1,
                         UART0_TX_DEPTH = 1, UART0_TX_TRIGGER = 0, CLOCK_HZ = 0,
                         I_INDEX_BITS = 10, D_INDEX_BITS = 9,
       parameter [31 : 0] RESET_PC = 0)
-    (input wire clk, reset, gfx_clk, gfx_reset, mem_clk, mem_reset, rx, btn0,
+    (input wire clk, gfx_clk, gfx_reset, mem_clk, mem_reset, rx, btn0,
+     input wire [RESET_COPIES - 1 : 0] reset,
      input wire [INPUTS_BITS - 1 : 0] buttons,
      input wire eth_rx_clk, eth_rx_dv, eth_rxerr, eth_tx_clk,
      input wire [3 : 0] eth_rxd,
@@ -45,6 +46,20 @@ module cached_soc
     wire [31 : 0] retire_pc;
 `endif
 `include "cached_windows.vh"
+    // A board may replicate the CPU reset to shorten physical wires.
+    // Every bit must carry the same registered value on every edge.
+    wire local_reset, core_reset, cache_reset, video_reset, mac_reset;
+    if (RESET_COPIES == 1)
+        assign {mac_reset, video_reset, cache_reset, core_reset,
+                local_reset} = {5{reset[0]}};
+    else if (RESET_COPIES == 5)
+        assign {mac_reset, video_reset, cache_reset, core_reset, local_reset} =
+            reset;
+    else
+    begin : invalid_reset
+        unsupported_reset_copies invalid();
+    end
+
     wire irq;
     wire [WINDOW_COUNT - 1 : 0] live, held, instruction_map;
     reg [31 : 0] pc, address;
@@ -85,7 +100,7 @@ module cached_soc
                        .ENABLED(WINDOW_ENABLES),
                        .NO_FAULT(WINDOW_POLICY))
         processor(.clk(clk),
-                  .reset(reset),
+                  .reset(core_reset),
                   .irq(irq),
                   .pc(pc),
                   .held_address(address),
@@ -154,7 +169,7 @@ module cached_soc
             assign timer = held[IRQ_TIMER_SLOT];
             irq_timer #(.SOURCE_COUNT(IRQ_SOURCE_COUNT))
                 interrupts(.clk(clk),
-                           .reset(reset),
+                           .reset(local_reset),
                            .sources(sources),
                            .irq(irq),
                            .req_valid(offered && timer),
@@ -180,7 +195,7 @@ module cached_soc
         begin : with_inputs
             assign inputs = held[INPUTS_SLOT];
             input_levels controls(.clk(clk),
-                                  .reset(reset),
+                                  .reset(local_reset),
                                   .pins({{(32 - INPUTS_BITS){1'b0}}, buttons}),
                                   .req_valid(offered && inputs),
                                   .req_write(write),
@@ -209,7 +224,7 @@ module cached_soc
             // select NOR.
             assign flash = held[FLASH_SLOT] && !write;
             flash_reader reader(.clk(clk),
-                                .reset(reset),
+                                .reset(local_reset),
                                 .req_valid(offered && flash),
                                 .req_word(address[23 : 2]),
                                 .req_ready(flash_ready),
@@ -245,7 +260,7 @@ module cached_soc
                     .dma_data(dma_data),
                     .dma_length(dma_length),
                     .dma_space(dma_space),
-                    .reset(reset),
+                    .reset(mac_reset),
                     .req_valid(offered && ethernet),
                     .req_write(write),
                     .req_word(address[3 : 2]),
@@ -270,9 +285,9 @@ module cached_soc
             assign eth_fault = 0;
             assign eth_ready = 1;
             assign eth_data = 0;
-            wire unused_mii = |{eth_rx_clk, eth_tx_clk, eth_rx_dv,  eth_rxerr,
-                                eth_rxd,    dma_put,    dma_commit, dma_address,
-                                dma_data,   dma_length};
+            wire unused_mii = |{mac_reset,   eth_rx_clk, eth_tx_clk, eth_rx_dv,
+                                eth_rxerr,   eth_rxd,    dma_put,    dma_commit,
+                                dma_address, dma_data,   dma_length};
             assign {eth_tx_en, eth_txd, mac_rx_irq, dma_space} = 0;
         end
     endgenerate
@@ -286,7 +301,7 @@ module cached_soc
     line_cache #(.I_INDEX_BITS(I_INDEX_BITS),
                  .D_INDEX_BITS(D_INDEX_BITS))
         cache(.clk(clk),
-              .reset(reset),
+              .reset(cache_reset),
               .mem_clk(mem_clk),
               .mem_reset(mem_reset),
               .i_valid(fetching && code),
@@ -324,10 +339,11 @@ module cached_soc
                              .read(literal || take_boot),
                              .address(literal ? address[13 : 2] : pc[13 : 2]),
                              .data(boot_word));
-    assign fetch_ready = !reset && (!fetching || (code ? i_ready : boot_ready));
+    assign fetch_ready =
+               !local_reset && (!fetching || (code ? i_ready : boot_ready));
     always @(posedge clk)
     begin
-        if (reset)
+        if (local_reset)
         begin
             fetching <= 0;
             filling <= 0;
@@ -358,13 +374,13 @@ module cached_soc
     wire unused_scratch_response;
     always @(posedge clk)
         early_response <=
-            !reset && ((early && early_scratch) || (offered && scratch));
+            !local_reset && ((early && early_scratch) || (offered && scratch));
     assign local_response = early_response;
     localparam integer SCRATCH_WORDS = ((~SRAM0_MASK) >> 2) + 1;
     localparam integer SCRATCH_MSB = $clog2(SCRATCH_WORDS) + 1;
     sram #(.WORDS(SCRATCH_WORDS))
         scratchpad(.clk(clk),
-                   .reset(reset),
+                   .reset(local_reset),
                    .req_valid(!offered || scratch),
                    .req_write(offered && write),
                    .word_address(offered ? address[SCRATCH_MSB : 2]
@@ -389,7 +405,7 @@ module cached_soc
            .TX_DEPTH(UART0_TX_DEPTH),
            .TX_TRIGGER(UART0_TX_TRIGGER))
         console(.clk(clk),
-                .reset(reset),
+                .reset(local_reset),
                 .rx(rx),
                 .tx(tx),
                 .rx_available(unused_rx_available),
@@ -413,7 +429,7 @@ module cached_soc
                       .GRAPHICS_BASE(GRAPHICS_BASE),
                       .GRAPHICS_MASK(GRAPHICS_MASK))
         video(.clk(clk),
-              .reset(reset),
+              .reset(video_reset),
               .btn0(btn0),
               .gfx_clk(gfx_clk),
               .gfx_reset(gfx_reset),
@@ -453,7 +469,7 @@ module cached_soc
     assign executing = started;
     always @(posedge clk)
     begin
-        if (reset)
+        if (local_reset)
         begin
             d_wait <= 0;
             started <= 0;
@@ -467,7 +483,7 @@ module cached_soc
         end
     end
     perf_counters perf(.clk(clk),
-                       .reset(reset),
+                       .reset(local_reset),
                        .retire(retire_valid),
                        .in_ddr(in_ddr),
                        .read(offered && counters),
@@ -495,7 +511,7 @@ module cached_soc
     assign answered = other_response || gfx_response;
     always @(posedge clk)
     begin
-        if (reset)
+        if (local_reset)
         begin
             busy <= 0;
             offered <= 0;

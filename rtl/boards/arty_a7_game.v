@@ -189,28 +189,27 @@ module arty_a7_game
                           .running(running),
                           .gfx_ok(gfx_ok));
 `ifdef CACHED_FLASH
-    // UG470. The first three USRCCLKO cycles switch CCLK over to the
-    // fabric. Keep the SoC in reset and flash deselected for four cycles.
-    reg [4 : 0] startup_count;
-    wire flash_clk, selected_n;
-    wire flash_live = startup_count[4];
-    always @(posedge cpu_clk)
-        if (!running)
-            startup_count <= 0;
-        else if (!flash_live)
-            startup_count <= startup_count + 1'b1;
-    // The combined MAC and scanout add substantial reset fanout. Use
-    // the registered startup bit directly in this configuration. On loss
-    // of calibration CS still rises immediately, and the counter clears
-    // on the next CPU edge, well inside the shared cold reset interval.
 `ifdef CACHED_STREAM
-    initial
-        startup_count = 0;
-    wire soc_reset = !flash_live;
+    localparam integer RESET_COPIES = 5;
 `else
-    wire soc_reset = !running || !flash_live;
+    localparam integer RESET_COPIES = 1;
 `endif
-    assign flash_cs_n = !running || !flash_live || selected_n;
+    wire [RESET_COPIES - 1 : 0] startup_reset;
+    wire flash_clk, selected_n, cclk;
+    arty_flash_startup #(.COPIES(RESET_COPIES))
+        handover(.clk(cpu_clk),
+                 .running(running),
+                 .selected_n(selected_n),
+                 .flash_clk(flash_clk),
+                 .flash_cs_n(flash_cs_n),
+                 .cclk(cclk),
+                 .reset(startup_reset));
+`ifdef CACHED_STREAM
+    // Preserve the registered CPU reset on loss of calibration.
+    wire [RESET_COPIES - 1 : 0] soc_reset = startup_reset;
+`else
+    wire soc_reset = !running || startup_reset;
+`endif
     assign flash_wp_n = 1;
     assign flash_hold_n = 1;
     wire unused_cfg, unused_mclk, unused_eos, unused_preq;
@@ -223,12 +222,12 @@ module arty_a7_game
                             .GTS(1'b0),
                             .KEYCLEARB(1'b1),
                             .PACK(1'b0),
-                            .USRCCLKO(flash_live ? flash_clk
-                                                 : startup_count[1]),
+                            .USRCCLKO(cclk),
                             .USRCCLKTS(1'b0),
                             .USRDONEO(1'b1),
                             .USRDONETS(1'b1));
 `else
+    localparam integer RESET_COPIES = 1;
     wire soc_reset = !running;
 `endif
 `ifdef CACHED_ETHERNET
@@ -256,7 +255,8 @@ module arty_a7_game
     wire unused_retire, unused_draw, unused_load_wait;
     wire [31 : 0] unused_pc;
 `endif
-    cached_soc #(.ENABLE_TP1(ENABLE_TP1),
+    cached_soc #(.RESET_COPIES(RESET_COPIES),
+                 .ENABLE_TP1(ENABLE_TP1),
                  .ENABLE_LCD(ENABLE_LCD),
                  .ENABLE_STREAM(ENABLE_STREAM),
                  .ENABLE_TFT(ENABLE_TFT),

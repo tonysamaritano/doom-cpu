@@ -15,7 +15,7 @@ math(EXPR ARTY_GAME_GFX_DIVIDE "1000 / ${CACHED_GFX_MHZ}")
 doom_cpu_add_rtl_block(
     NAME arty_a7_game
     SOURCES "../../rtl/boards/arty_a7_game.v"
-    DEPENDS cached_system arty_reset xc7_ddr3
+    DEPENDS cached_system arty_reset arty_flash_startup xc7_ddr3
 )
 doom_cpu_add_design(NAME arty_a7_game ROOT arty_a7_game TOP arty_a7_game HDL verilog-2005)
 
