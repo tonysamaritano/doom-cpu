@@ -3,8 +3,10 @@
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -21,6 +23,48 @@ import verify_ddr3
 
 
 class ArtyTests(unittest.TestCase):
+    def test_route_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "trial-board"
+            target.mkdir()
+            command = [
+                sys.executable,
+                "-B",
+                ROOT / "cmake/flows/xc7/route.py",
+                "1",
+                sys.executable,
+                "-c",
+            ]
+
+            def run(program, *args):
+                return subprocess.run(
+                    [*command, program, *args],
+                    cwd=target,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+
+            self.assertEqual(
+                run("import sys; print(sys.argv[1])", "two words").stdout, "two words\n"
+            )
+            self.assertEqual(run("raise SystemExit(17)").returncode, 17)
+            stalled = run(
+                "import os, time\n"
+                "from pathlib import Path\n"
+                "Path('pid').write_text(str(os.getpid()))\n"
+                "Path('route.log').write_text('started\\nplacing cells\\n')\n"
+                "while True: time.sleep(60)",
+                "--seed",
+                "7",
+                "--log",
+                "route.log",
+            )
+            self.assertNotEqual(stalled.returncode, 0)
+            self.assertRegex(stalled.stderr, r"trial-board.*seed 7.*timed out.*placing cells")
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int((target / "pid").read_text()), 0)
+
     def test_flash_clock(self):
         pins = [
             "CFG.STARTUP.USRCCLKO_CONNECTED",
