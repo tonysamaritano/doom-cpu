@@ -106,6 +106,19 @@ With Ethernet disconnected, the first reset left DONE low and the initial power 
 
 ## FPGA timing
 
+### Registered fall-through and five reset copies
+
+At `9059dbc` the first three placements passed twice on Pico and once on TFT. The two slowest CPU paths ran from address decode to the palette RAM on Pico and from the shared local reset into request acceptance on TFT. We stopped this trial after seed 3 to address both paths. Values are routed MHz. A star marks a miss. These trials produced timing reports only.
+
+| Netlist | Panel | Seed | CPU | DDR | Graphics | MII RX | MII TX |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `189fb0ffea42` | Pico | 1 | 69.26 | 94.77 | 42.86 | 170.01 | 91.75 |
+| | | 2 | 69.09 | 103.87 | 42.23 | 166.56 | 86.15 |
+| | | 3 | 57.33* | 95.46 | 40.39 | 172.56 | 91.23 |
+| `97f6b13e5723` | TFT | 1 | 63.79* | 97.19 | 35.32 | 144.01 | 81.66 |
+| | | 2 | 65.63 | 97.00 | 38.83 | 154.51 | 100.82 |
+| | | 3 | 53.01* | 91.99 | 41.04 | 157.51 | 102.20 |
+
 ### Independent display write enables
 
 The bridge at source SHA-256 `db26793f0f3f` decodes CONFIG, PALETTE and PRESENT in parallel. A Yosys comparison against `c692b56` found identical outputs, child ports and register inputs for all eight combinations of panel type and TP1 enable. The earlier display path was no longer the longest path in these six routes. All three Pico attempts missed 65 MHz, so this revision was dropped from the timing study. Neither image was packaged.

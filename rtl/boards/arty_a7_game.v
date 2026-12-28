@@ -190,7 +190,7 @@ module arty_a7_game
                           .gfx_ok(gfx_ok));
 `ifdef CACHED_FLASH
 `ifdef CACHED_STREAM
-    localparam integer RESET_COPIES = 5;
+    localparam integer RESET_COPIES = 6;
 `else
     localparam integer RESET_COPIES = 1;
 `endif

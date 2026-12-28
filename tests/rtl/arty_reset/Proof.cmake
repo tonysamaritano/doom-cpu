@@ -4,4 +4,5 @@ doom_cpu_add_transition_proof(
     "Proving flash clock handover, reset copies and immediate deselection"
     INDUCT
     COPIES=5
+    COPIES=6
 )

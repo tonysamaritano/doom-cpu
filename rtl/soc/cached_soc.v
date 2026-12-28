@@ -48,13 +48,14 @@ module cached_soc
 `include "cached_windows.vh"
     // A board may replicate the CPU reset to shorten physical wires.
     // Every bit must carry the same registered value on every edge.
-    wire local_reset, core_reset, cache_reset, video_reset, mac_reset;
+    wire local_reset, core_reset, cache_reset, video_reset, io_reset,
+         perf_reset;
     if (RESET_COPIES == 1)
-        assign {mac_reset, video_reset, cache_reset, core_reset,
-                local_reset} = {5{reset[0]}};
-    else if (RESET_COPIES == 5)
-        assign {mac_reset, video_reset, cache_reset, core_reset, local_reset} =
-            reset;
+        assign {perf_reset,  io_reset,   video_reset,
+                cache_reset, core_reset, local_reset} = {6{reset[0]}};
+    else if (RESET_COPIES == 6)
+        assign {perf_reset,  io_reset,   video_reset,
+                cache_reset, core_reset, local_reset} = reset;
     else
     begin : invalid_reset
         unsupported_reset_copies invalid();
@@ -169,7 +170,7 @@ module cached_soc
             assign timer = held[IRQ_TIMER_SLOT];
             irq_timer #(.SOURCE_COUNT(IRQ_SOURCE_COUNT))
                 interrupts(.clk(clk),
-                           .reset(local_reset),
+                           .reset(io_reset),
                            .sources(sources),
                            .irq(irq),
                            .req_valid(offered && timer),
@@ -260,7 +261,7 @@ module cached_soc
                     .dma_data(dma_data),
                     .dma_length(dma_length),
                     .dma_space(dma_space),
-                    .reset(mac_reset),
+                    .reset(io_reset),
                     .req_valid(offered && ethernet),
                     .req_write(write),
                     .req_word(address[3 : 2]),
@@ -285,7 +286,7 @@ module cached_soc
             assign eth_fault = 0;
             assign eth_ready = 1;
             assign eth_data = 0;
-            wire unused_mii = |{mac_reset,   eth_rx_clk, eth_tx_clk, eth_rx_dv,
+            wire unused_mii = |{io_reset,    eth_rx_clk, eth_tx_clk, eth_rx_dv,
                                 eth_rxerr,   eth_rxd,    dma_put,    dma_commit,
                                 dma_address, dma_data,   dma_length};
             assign {eth_tx_en, eth_txd, mac_rx_irq, dma_space} = 0;
@@ -483,7 +484,7 @@ module cached_soc
         end
     end
     perf_counters perf(.clk(clk),
-                       .reset(local_reset),
+                       .reset(perf_reset),
                        .retire(retire_valid),
                        .in_ddr(in_ddr),
                        .read(offered && counters),
