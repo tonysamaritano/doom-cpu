@@ -51,8 +51,7 @@ def handoff():
         raise RuntimeError("Stalled phone queued old frames")
 
 
-def main(client):
-    handoff()
+def replay(client):
     pixels = bytes(range(256)) * 250
     palette = struct.pack("!256H", *(i * 256 + 255 - i for i in range(256)))
     stripes = [pixels[i : i + 1280] for i in range(0, 64000, 1280)] + [palette]
@@ -78,4 +77,7 @@ def main(client):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if len(sys.argv) == 1:
+        handoff()
+    else:
+        replay(sys.argv[1])

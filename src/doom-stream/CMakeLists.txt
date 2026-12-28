@@ -16,15 +16,18 @@ if(BUILD_TESTING)
     target_compile_features(doom-stream-test PRIVATE cxx_std_17)
     add_test(NAME doom_stream.protocol COMMAND doom-stream-test)
     set_property(TEST doom_stream.protocol PROPERTY LABELS host)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(viewer_test
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${PROJECT_SOURCE_DIR}/tests/software/stream_viewer.py"
+    )
+    add_test(NAME doom_stream.relay COMMAND ${viewer_test})
+    set_property(TEST doom_stream.relay PROPERTY LABELS host)
     if(TARGET doom-stream)
-        find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_dependencies(doom-stream-test doom-stream)
-        add_test(
-            NAME doom_stream.viewer
-            COMMAND
-                "${Python3_EXECUTABLE}" -I -B
-                "${PROJECT_SOURCE_DIR}/tests/software/stream_viewer.py" "$<TARGET_FILE:doom-stream>"
-        )
+        add_test(NAME doom_stream.viewer COMMAND ${viewer_test} "$<TARGET_FILE:doom-stream>")
         set_property(TEST doom_stream.viewer PROPERTY LABELS host)
     endif()
 endif()

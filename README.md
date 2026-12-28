@@ -61,7 +61,7 @@ Run each with `cmake --build --preset default --target <name>`. None needs a boa
 | `check-nuttx` | Verify the [NuttX port](firmware/nuttx/README.md), staged sources and configuration | Opt-in download on first use |
 | `check-nuttx-telnet` | Exercise the [Ethernet shell](firmware/nuttx/README.md#direct-ethernet-shell) and hardware counters over simulated MII | No board or host network setup |
 | `check-nuttx-flash-net` | Boot the [network slot](firmware/nuttx/README.md#standalone-boot-and-recovery) over simulated SPI, verify fallback and reconnect over Ethernet | No board or host network setup |
-| `check-nuttx-ci` | Run the [NuttX interpreter suite](firmware/nuttx/README.md#ctest) including Doom | Configure with `-DDOOM_CPU_NUTTX_TESTS=ON` |
+| `check-nuttx-ci` | Run [NuttX checks](firmware/nuttx/README.md#ctest) including Ethernet, offline TFT boot and live streaming in simulation | Configure with `-DDOOM_CPU_NUTTX_TESTS=ON` |
 | `doom-stream`, `check-nuttx-doom-stream-live-rtl` | Build the [Ethernet client](firmware/nuttx/README.md#ethernet-game) or check two-way play and mirrored video at the MII and LCD pins | SDL2 for the client, NuttX and Verilator for the test |
 | `arty-a7-100t-stream-tft`, `check-nuttx-doom-stream-live-tft-rtl` | Build the [parallel shield mirror](firmware/nuttx/README.md#parallel-tft-shield) or compare its pixels with Ethernet in simulation | OpenXC7 for the board image, NuttX and Verilator for the test |
 | `check-nuttx-doom-walk-rtl` | Play and restart E1M1 through [simulated controls](firmware/nuttx/README.md#game-task) | NuttX and game inputs |

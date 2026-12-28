@@ -4,7 +4,7 @@ function(nuttx_game_check name suite seconds)
     cmake_parse_arguments(
         PARSE_ARGV 3
         run
-        ""
+        "CI"
         "WORKING_DIRECTORY"
         "COMMAND;DEPENDS;CHECKS;PROPERTIES"
     )
@@ -23,8 +23,11 @@ function(nuttx_game_check name suite seconds)
     endif()
     string(REGEX REPLACE "^check-" "" test "${name}")
     add_custom_target(${test}-inputs DEPENDS ${run_DEPENDS})
+    set(ci_inputs "")
     if(suite STREQUAL "nuttx")
         add_dependencies(nuttx-interpreter-inputs ${test}-inputs)
+    elseif(run_CI)
+        set(ci_inputs CI_INPUTS ${test}-inputs)
     else()
         add_dependencies(nuttx-test-inputs ${test}-inputs)
     endif()
@@ -32,6 +35,7 @@ function(nuttx_game_check name suite seconds)
         ${test}
         ${suite}
         ${seconds}
+        ${ci_inputs}
         PROPERTIES RESOURCE_LOCK nuttx-game ${run_PROPERTIES}
         WORKING_DIRECTORY "${run_WORKING_DIRECTORY}"
         COMMAND ${run_COMMAND}
@@ -98,13 +102,16 @@ function(nuttx_game_tests target)
             demo_replay(arty-console-stream-sim)
             foreach(mirror IN ITEMS pico tft)
                 set(suffix "")
+                set(hosted "")
                 if(mirror STREQUAL "tft")
                     set(suffix "-tft")
+                    set(hosted CI)
                 endif()
                 nuttx_game_check(
                     check-${target}-live${suffix}-rtl
                     nuttx-rtl
                     600
+                    ${hosted}
                     COMMAND
                         "${Python3_EXECUTABLE}"
                         -I
@@ -121,6 +128,7 @@ function(nuttx_game_tests target)
                     check-nuttx-flash-stream${suffix}
                     nuttx-long
                     3600
+                    ${hosted}
                     COMMAND
                         "${Python3_EXECUTABLE}"
                         -I

@@ -151,10 +151,12 @@ The [guest workflow](../../.github/workflows/rtl.yml) caches the verified archiv
 
 ```sh
 cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
-cmake --build --preset default --target check-nuttx-ci check-nuttx-telnet check-nuttx-flash-net
+cmake --build --preset default --target check-nuttx-ci
 ```
 
-This runs the interpreter and port checks (`-L '^nuttx$'`) and the pin-level Ethernet tests for both boot paths. To include all cached RTL (`nuttx-rtl`) and long replays (`nuttx-long`), build `nuttx-test-inputs` and run `ctest --test-dir build -L nuttx --output-on-failure`. CTest prepares the shared game transcript before its readers and serializes writers of the same dialog. The option also adds these tests to `check-project`. Allow about 90 minutes for the long replays alone on the development Mac. Set it back to `OFF` to keep OS downloads out of the default suites.
+CI runs the interpreter and port checks (`nuttx`) and selected pin tests (`nuttx-pins-ci`). The latter boot the Ethernet shell over UART and flash, start the TFT game without a viewer and exercise control, mirrored frames and reconnection. The TFT cases share one simulator build for each boot path.
+
+The other kernel fixtures repeat the interpreter workloads in cached RTL. Those runs, the second panel build for Pico and the long replays carry `local-only` to keep the hosted job within its time budget. To include them, build `nuttx-test-inputs` and run `ctest --test-dir build -L nuttx --output-on-failure`. CTest prepares the shared game transcript before its readers and serializes writers of the same dialog. The option also adds these tests to `check-project`. Set it back to `OFF` to keep OS downloads out of the default suites.
 
 The [port build](CMakeLists.txt) stages NuttX and builds the release variants. Register [kernel fixtures](../../tests/firmware/NuttX.cmake) and [game checks](../../tests/firmware/NuttXDoom.cmake) with the other firmware tests. Choose the checker explicitly when a stop line alone cannot establish success.
 
