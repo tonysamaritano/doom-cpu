@@ -341,7 +341,7 @@ block()
         arty_cached_bitstream(stream 2 ${console_xdc} ${net_xdc} ${flash_xdc} ${lcd_xdc})
         arty_cached_bitstream(
             stream-tft
-            4
+            2
             ${console_xdc}
             ${net_xdc}
             ${flash_xdc}

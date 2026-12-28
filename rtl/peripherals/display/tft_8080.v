@@ -1,5 +1,5 @@
-// Write-only 8080 interface, 480x320 in landscape. Use the common DCS
-// commands only. Leave power, gamma and VCOM at the panel's reset values.
+// Write-only 8080 interface, 480x320 in landscape. Leave power and VCOM
+// at the panel's reset values.
 module tft_8080
     #(parameter integer CLOCK_HZ = 65000000)
     (input wire clk, reset, start,
@@ -11,10 +11,22 @@ module tft_8080
      output reg [7 : 0] data,
      output reg wr_n, cs_n, dc, reset_n);
 
+    // HSD 3.5-inch gamma 2.2 (MCUFRIEND_kbv, GAMMA9486 profile 3).
+    // Each polarity starts with a command followed by 15 data bytes.
+    localparam [255 : 0]
+        GAMMA = {128'he0_0f_1f_1c_0c_0f_08_48_98_37_0a_13_04_11_0d_00,
+                 128'he1_0f_32_2e_0b_0d_05_47_75_37_06_10_03_24_20_00};
+
+    function [8 : 0] gamma_command;
+        input [5 : 0] offset;
+        gamma_command = {offset[3 : 0] != 0, GAMMA[255 - offset * 8 -: 8]};
+    endfunction
+
     // Fill the whole display once. Later updates leave both gutters black.
-    localparam [3 : 0] SLEEP_OUT = 0, WINDOW = 5, WRITE = 15;
+    localparam [5 : 0] SLEEP_OUT = 0, GAMMA_START = 5,
+                       WINDOW = GAMMA_START + 32, WRITE = WINDOW + 10;
     function [8 : 0] command;
-        input [3 : 0] step;
+        input [5 : 0] step;
         input live;
         case (step)
             SLEEP_OUT:
@@ -29,20 +41,22 @@ module tft_8080
                 command = 9'h128; // MV, BGR
             WINDOW:
                 command = 9'h02a;
-            6, 11, 12:
+            WINDOW + 1, WINDOW + 6, WINDOW + 7:
                 command = 9'h100;
-            7:
+            WINDOW + 2:
                 command = live ? 9'h11b : 9'h100;
-            8, 13:
+            WINDOW + 3, WINDOW + 8:
                 command = 9'h101;
-            9:
+            WINDOW + 4:
                 command = live ? 9'h1c4 : 9'h1df;
-            10:
+            WINDOW + 5:
                 command = 9'h02b;
-            14:
+            WINDOW + 9:
                 command = 9'h13f;
-            default:
+            WRITE:
                 command = 9'h02c;
+            default:
+                command = gamma_command(step - GAMMA_START);
         endcase
     endfunction
 
@@ -57,7 +71,7 @@ module tft_8080
     localparam [6 : 0] CONTROL = 33, PIXEL = 2;
     reg [6 : 0] phase;
     reg control;
-    reg [3 : 0] step;
+    reg [5 : 0] step;
     reg [WIDTH - 1 : 0] delay_count;
     reg [7 : 0] lower;
     reg final_pixel;

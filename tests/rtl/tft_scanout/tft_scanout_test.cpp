@@ -65,7 +65,16 @@ static void frame(Panel &dut, unsigned contention)
     const unsigned pixels = (boot ? 480 : 426) * 320;
     std::vector<unsigned> commands;
     if (boot)
+    {
         commands = {0x11, 0x3a, 0x155, 0x36, 0x128};
+        // HSD 3.5-inch gamma curves, sent only after a panel reset.
+        commands.insert(commands.end(),
+                        {0xe0,  0x10f, 0x11f, 0x11c, 0x10c, 0x10f, 0x108,
+                         0x148, 0x198, 0x137, 0x10a, 0x113, 0x104, 0x111,
+                         0x10d, 0x100, 0xe1,  0x10f, 0x132, 0x12e, 0x10b,
+                         0x10d, 0x105, 0x147, 0x175, 0x137, 0x106, 0x110,
+                         0x103, 0x124, 0x120, 0x100});
+    }
     commands.insert(commands.end(), {0x2a, 0x100, boot ? 0x100u : 0x11bu, 0x101,
                                      boot ? 0x1dfu : 0x1c4u, 0x2b, 0x100, 0x100,
                                      0x101, 0x13f, 0x2c});
@@ -176,6 +185,12 @@ int main(int argc, char **argv)
     tick(dut);
     start(dut);
     tick(dut);
+    reset(dut);
+    // Reset during the first gamma curve. The next launch must replay both.
+    start(dut);
+    for (int n = 0; n < 30000 && (dut.wr_n || !dut.dc || dut.data != 0x98); ++n)
+        tick(dut);
+    check(!dut.wr_n && dut.dc && dut.data == 0x98, "interrupt gamma data");
     reset(dut);
     frame(dut, 0);
     frame(dut, 0);

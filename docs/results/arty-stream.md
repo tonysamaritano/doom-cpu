@@ -70,7 +70,13 @@ The first configuration (`5ba9032fe7c1` at `39b3af5`) streamed successfully but 
 
 **Flash installation.** Two backups and a third 16 MiB read matched the prior Pico installation. The programmer verified the 3,825,788-byte TFT configuration at offset zero. Full-chip readback confirmed that all subsequent bytes were unchanged, including game guest `2b0a971d74bc` and the separate network shell.
 
-After a power cycle with JP1 fitted, the shield displayed Doom and the viewer reconnected without a host upload. The stream advanced from frame 958 to 1,092 at 35.0 FPS with zero reported skips. The operator saw cyan small ammo counts on the shield where the viewer showed yellow. The large red HUD digits and blue floor agreed. This color difference remains unresolved.
+After a power cycle with JP1 fitted, the shield displayed Doom and the viewer reconnected without a host upload. The stream advanced from frame 958 to 1,092 at 35.0 FPS with zero reported skips. The operator saw cyan small ammo counts on the shield where the viewer showed yellow. The large red HUD digits and blue floor agreed.
+
+**Gamma comparison.** Diagnostic `536781aba3b9` drew the same 15 grays and 15 colors at 500 ns and 30 ns per pixel bus phase. Both showed a reversal in the gray ramp and cyan in place of the pale yellow ammo color (`0xffee`). Adding only the [two gamma tables](../architecture/arty-a7-soc.md#indexed-ethernet-video) restored pale yellow and warm face tones at both speeds. This was a visual comparison. The pin test checks all 32 control bytes, interrupts a curve with reset and verifies both curves replay. At 65 MHz the added startup cost is 3,168 clocks (48.74 µs). Game windows still take 1,637,023 clocks.
+
+The operator confirmed the corrected ammo, face and wall colors in the running game with configuration `5ac16c6e4b3b` in SRAM. Three complete reads matched the previous installation before programming. The programmer verified the configuration and full-chip readback matched it byte for byte. All 12,951,428 bytes after the configuration were unchanged.
+
+With Ethernet disconnected, the first reset left DONE low and the initial power check showed a white panel. A second JTAG reset without a host bitstream booted the installed image. UART reported `FLASH OK`, NuttShell, WAD loading and Doom status bar initialization. The operator confirmed the startup bars then and again after removing all power and reconnecting USB alone. DONE and EOS were high with no CRC error after the cold boot. The first failure remains unexplained. The streaming game waits for a viewer before replacing the bars.
 
 ## FPGA timing
 
@@ -110,11 +116,16 @@ The [stream target](../../CMakeLists.txt) uses 120 RAMB36 and 20 RAMB18 blocks, 
 |  |  | 3 | 58.76* | 86.82 | 38.96 | 182.45 | 98.55 |
 |  |  | 4 | **65.88** | 95.17 | 41.93 | 153.59 | 101.37 |
 |  |  | 5 | 62.18* | 82.03* | 43.01 | 168.72 | 101.85 |
+| `ccc7feae5117` | TFT with HSD gamma | 1 | 61.87* | 89.51 | 39.91 | 145.31 | 98.94 |
+|  |  | 2 | **69.18** | 98.89 | 45.25 | 164.10 | 97.97 |
+|  |  | 4 | 62.31* | 97.55 | 43.37 | 150.06 | 102.27 |
 
 Seed 3 produced bitstreams `d13d8d0f2503` for Ethernet alone and `ba9dd51ee500` with the mirror. Both passed routed clock crossings and decoded to 9,012 source frames plus 436 zero-filled frames. Mirroring added no block RAM.
 
 After adding panel selection, the original Pico seed missed timing on a fresh synthesis. Pico seed 2 (`1f1ee6006f66`) and parallel seed 4 (`149d8d5e0797`) passed clock crossings and the same frame checks. Both use boot ROM `af4df3d16c5a` and the same block RAM count. Repeating the parallel route produced identical FPGA configuration instructions.
 
 With slower TFT control writes, seed 4 alone met every clock target. Its bitstream (`7308ddc02a11`) passed the same crossing and frame checks with unchanged boot ROM and block RAM count.
+
+With the HSD gamma tables, seed 2 (`22becfabfe15`) passed all clock, crossing, DDR pin and frame checks. Repeating the route produced identical FPGA configuration bytes. The boot ROM and block RAM count stayed the same.
 
 Netlists from `4e6b7a026551` onward implement the corrected checksum. Earlier runs emitted `0000` on frame 641 part 16 and frame 829 part 0. Both now carry `ffff` and pass independent UDP validation. [The RTL regression](../../tests/rtl/indexed_scanout/indexed_scanout_test.cpp) forces that case directly.
