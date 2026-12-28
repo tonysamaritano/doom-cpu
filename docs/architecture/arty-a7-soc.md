@@ -1,6 +1,6 @@
 # Arty A7-100T SoC
 
-The Arty runs the shareware **DEMO1 recording on E1M5**. One CPU executes the game and schedules drawing. TP1 renders into shared, on-chip graphics SRAM. The display takes a private copy, so the CPU and TP1 can draw the next frame during transmission. The host uploads the game and observes the run. It never renders a frame for the board.
+The Arty runs interactive E1M1 under NuttX or replays the shareware **DEMO1 recording on E1M5** for benchmarking. One CPU executes the game and schedules drawing. TP1 renders into shared, on-chip graphics SRAM. The display takes a private copy, so the CPU and TP1 can draw the next frame during transmission. Flash boot needs no host. The optional viewer displays frames rendered on the board.
 
 ![CPU, DDR controller and TP1 clock domains with two independent command queues and a dual-clock display snapshot](arty-a7-soc.svg)
 
@@ -8,17 +8,19 @@ The Arty runs the shareware **DEMO1 recording on E1M5**. One CPU executes the ga
 
 ## Which system is running?
 
-The [host runner](../../tools/arty/bringup.py) pairs a bitstream with a DDR executable. A bitstream includes the boot ROM. Game executables include the IWAD. The historical `e1m1` name survives in the board wrapper and simulator because they also run the single-frame test.
+Each bitstream contains its boot ROM. For [standalone boot](../../firmware/nuttx/README.md#standalone-boot-and-recovery), pair it with the matching flash slot. For UART tests, the [host runner](../../tools/arty/bringup.py) loads the guest into DDR. Both streaming images require SW3 on for UART boot. Game guests include the IWAD.
 
-| Host mode | FPGA target | Executable target | Observable result |
+| Boot or host mode | FPGA target | Guest or slot target | Observable result |
 |---|---|---|---|
-| `nuttx` | `arty-a7-100t-console` | `nuttx-nsh` | NuttShell, CPU identity and timer wakeup |
-| `nuttx-telnet` | `arty-a7-100t-console-net` | `nuttx-telnet` | [Direct Ethernet shell](../../firmware/nuttx/README.md#direct-ethernet-shell) and UART |
+| Power-on | `arty-a7-100t-stream-tft` or `arty-a7-100t-stream` | `arty-stream-slot` | Boot to the shield or Pico, then attach a viewer at any time |
+| Power-on | `arty-a7-100t-flash` | `arty-flash-slot` | Standalone Pico game without the Ethernet hardware |
 | Power-on | `arty-a7-100t-flash-net` | `arty-flash-net-slot` | [Standalone Ethernet shell](../../firmware/nuttx/README.md#standalone-boot-and-recovery) with SW3 rescue |
+| `nuttx-stream-tft` | `arty-a7-100t-stream-tft` | `nuttx-doom-stream` | [Local play and Ethernet on the parallel shield](../../firmware/nuttx/README.md#parallel-tft-shield) |
+| `nuttx-stream` | `arty-a7-100t-stream` | `nuttx-doom-stream` | [Local play and Ethernet on the Pico LCD](../../firmware/nuttx/README.md#ethernet-game) |
+| `nuttx-lcd` | `arty-a7-100t-console-lcd` | `nuttx-doom-lcd` | Isolate Pico output from Ethernet and flash boot |
+| `nuttx` | `arty-a7-100t-console` | `nuttx-nsh` | Isolate NuttShell, UART and timer wakeup from network and display |
+| `nuttx-telnet` | `arty-a7-100t-console-net` | `nuttx-telnet` | [Direct Ethernet shell](../../firmware/nuttx/README.md#direct-ethernet-shell) and UART |
 | `nuttx-recovery` | `arty-a7-100t-flash` | `nuttx-nsh` | [UART rescue](../../firmware/nuttx/README.md#standalone-boot-and-recovery) with SW3 on |
-| `nuttx-stream-tft` | `arty-a7-100t-stream-tft` | `nuttx-doom-stream` | [Ethernet game with parallel shield](../../firmware/nuttx/README.md#parallel-tft-shield) |
-| `nuttx-stream` | `arty-a7-100t-stream` | `nuttx-doom-stream` | [Ethernet game with LCD mirror](../../firmware/nuttx/README.md#ethernet-game), SW3 on for UART |
-| `nuttx-lcd` | `arty-a7-100t-console-lcd` | `nuttx-doom-lcd` | Shell checks, then E1M1 startup |
 | `demo1-lcd` | `arty-a7-100t-lcd` | `arty-demo1-game-lcd` | TP1 and physical display |
 | `lcd-bars` | `arty-a7-100t-lcd` | `arty-lcd-bars` | Color and orientation check |
 | `demo1` | `arty-a7-100t-game` | `arty-demo1-game-tp1` | TP1 with UART readback |
@@ -26,6 +28,19 @@ The [host runner](../../tools/arty/bringup.py) pairs a bitstream with a DDR exec
 | `e1m1-smoke` | `arty-a7-100t-game` | `arty-game-smoke` | DDR execution and a synthetic frame |
 | `e1m1` | `arty-a7-100t-game` | `arty-e1m1-game-tp1` | First frame of E1M1 |
 | `e1m1-cpu` | `arty-a7-100t-game` | `arty-e1m1-game` | Software rendering of the same first frame |
+
+### Isolate a board failure
+
+Use a bare board for the [standalone tests](arty-a7.md). Each image runs without loading a game or starting NuttX.
+
+| Host mode | FPGA target | What it isolates |
+|---|---|---|
+| [`lights`](arty-a7.md#at-the-bench) | `arty-a7-100t-lights` | JTAG, reset and the board clock without a CPU |
+| [`cpu`](arty-a7.md#at-the-bench) | `arty-a7-100t` | Base CPU, SRAM and UART echo |
+| [`rd32imd`](arty-a7.md#rd32imd-clock-and-cpi) | `arty-a7-100t-rd32imd` | Extended arithmetic, indexed reads and SRAM bank aliasing |
+| [`pixels`](arty-a7.md#sram-pixel-benchmark) | `arty-a7-100t-pixels` | CPU byte, word and textured stores to the index buffer |
+| [`tp1`](arty-a7.md#tp1-wall-and-floor-jobs) | `arty-a7-100t-tp1` | Wall and floor throughput on a shared SRAM port |
+| [`ddr3`](arty-a7-ddr3.md) | `arty-a7-100t-ddr3` | Full-chip memory and refresh checks without caches |
 
 The [standalone TP1 benchmark](arty-a7.md#tp1-wall-and-floor-jobs) uses a single-clock SoC with a 25 MHz CPU and 128 KiB SRAM. The [generic SPI and DMA](spi-dma.md) belong to a separate configuration. The LCD build uses a dedicated [transmitter](../../rtl/peripherals/spi/pico_lcd.v) with the shared [SPI byte shifter](../../rtl/peripherals/spi/spi_byte.v).
 
