@@ -147,7 +147,7 @@ Before switching displays, disconnect power and open JP1. Remove the old display
 
 ### TBT console
 
-Build the optional TFT guest and test it with DDR preloaded in the RTL simulator.
+Build the optional DOOM OS launcher for the parallel TFT. The RTL checks exercise both preloaded DDR and standalone boot.
 
 ```sh
 cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
@@ -155,14 +155,16 @@ cmake --build --preset default --target tbt-home-test tbt-ownership-test
 ctest --test-dir build -R '^doom[.]tbt[.]' --output-on-failure
 cmake --build --preset default --target check-nuttx-tbt-rtl check-nuttx-tbt-sessions-rtl \
   check-nuttx-tbt-stress-rtl check-nuttx-tbt-home-rtl check-nuttx-tbt-viewer-rtl \
-  check-nuttx-tbt-rejoin-rtl
+  check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-cold-rtl
 ```
 
-The `nuttx-tbt` target builds just `build/targets/nuttx-tbt/nuttx-tbt.bin`. The normal flash slots stay unchanged. The [pin test](../../tests/firmware/check_tbt.py) compares TFT output against host LVGL, then checks both the E1M1 opening and an interactive serial shell.
+The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The [pin test](../../tests/firmware/check_tbt.py) compares the splash, navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
 
 For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-shield) with JP1 open and only SW3 on. Leave Ethernet disconnected or use the direct cable. Run `python3 tools/arty/bringup.py nuttx-tbt --ask-panel` and lower SW3 when the menu appears. The loader checks the UART greeting. Confirm the picture separately.
 
-Tap **BTN3** or **BTN2** to browse. Release **BTN0** to select **DOOM**, **INFO** or **SHELL**. **BTN1** leaves a detail page. SW2 bypasses the initial menu. SW3 still selects ROM recovery.
+Tap **BTN2** for the next destination or **BTN3** for the previous one. Release **BTN0** to select **PLAY**, **INFO** or **SHELL**. Play shows the Hangar card before E1M1. **BTN1** leaves a detail page. SW2 skips the splash and initial menu. SW3 still selects ROM recovery.
+
+The separate `arty-tbt-slot` target builds `build/targets/arty-tbt-slot/slot.bin` for the [game slot](#standalone-boot-and-recovery). You can build the slot and run the [cold boot test](../../tests/firmware/check_tbt_cold.py) without a board. Keep the two records together. The ROM verifies the first RD01 record containing the executable. The [launcher](launcher/cold.c) copies the second record into the IWAD region in DDR. The bar tracks the copy and lights its final cell only after readback passes. A missing or damaged second record leaves the shell available and disables Play. Set SW3 and reset to enter recovery. The stock slots and the separate shell slot keep their existing layouts.
 
 **Home during play** — Hold **BTN2 + BTN3** together on the board for 600 ms. Release both when the pause page appears. This also works inside Doom's menu or while Doom itself is paused.
 
@@ -177,9 +179,11 @@ The [pause path](../examples/doomgeneric/console_home.c) runs in the game task b
 
 The [supervisor](launcher/supervisor.c) owns the stream listener and lends one child the scratch stack. After the child disappears it drains TP1, checks the guard and resets the [game heap](launcher/game_heap.c), keeping its backing memory reserved for relaunch. A failed check blocks relaunch until reset. Leave the supervisor running. Use `doom quit` for normal shutdown. NuttX installs signal handlers on first dispatch, so a kill sent before the child runs can be ignored. Killing the supervisor requires reset.
 
-The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. The first input packet from a viewer establishes its starting keys and mouse position. [LVGL](launcher/menu.c) draws L8 values directly into the 320 × 200 graphics buffer. Menu updates go to the panel only. Touch and SD remain unused.
+The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. The first input packet from a viewer establishes its starting keys and mouse position. Menu updates go to the panel only. Touch and SD remain unused.
 
-The build uses the checked-in glyphs. To change them, run `python3 firmware/nuttx/launcher/fonts.py` with Pillow and variable WOFF2 font support.
+[Foundry](launcher/foundry.c) draws directly into the 320 × 200 indexed buffer. The TFT scales that to a 4:3 picture. Each browse step moves the sky, skyline and foreground independently behind the fixed controls. The renderer stops when the selection settles. The [sprite sheet](launcher/foundry.png) uses indices 0–222 for scenery, 223–254 for the UI and 255 for transparency. Export with PNG filter 0 for the [build-time packer](launcher/pack_art.py). Edit the [lettering](launcher/lettering.h) separately.
+
+For the original [LVGL launcher](launcher/menu.c), configure with `-DDOOM_CPU_TBT_CLASSIC=ON` and omit the cold test. To change its checked-in glyphs, run `python3 firmware/nuttx/launcher/fonts.py` with Pillow and variable WOFF2 font support.
 
 ## CTest
 

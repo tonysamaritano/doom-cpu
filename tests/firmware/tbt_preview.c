@@ -1,8 +1,9 @@
 #include "menu.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-int main(void)
+int main(int argc, char **argv)
 {
     static _Alignas(4) uint8_t frame[FRAME_SIZE];
     menu_open(frame);
@@ -12,12 +13,49 @@ int main(void)
         putchar(color & 255);
         putchar(color >> 8);
     }
+#ifdef TBT_FOUNDRY
+    if (argc == 2 && !strcmp(argv[1], "--cold"))
+    {
+        for (unsigned n = 0; n <= LOAD_CELLS; ++n)
+        {
+            menu_splash(n);
+            fwrite(frame, 1, sizeof(frame), stdout);
+        }
+        menu_bad_data();
+        fwrite(frame, 1, sizeof(frame), stdout);
+        menu_close();
+        return fflush(stdout) || ferror(stdout) ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+#else
+    (void)argv;
+#endif
+    if (argc != 1)
+        return EXIT_FAILURE;
     for (enum page i = PLAY; i <= QUIT_GAME; ++i)
     {
         menu_draw(i);
         if (fwrite(frame, 1, sizeof(frame), stdout) != sizeof(frame))
             return EXIT_FAILURE;
     }
+#ifdef TBT_FOUNDRY
+    menu_draw(RESET_NEEDED);
+    fwrite(frame, 1, sizeof(frame), stdout);
+    menu_launch();
+    fwrite(frame, 1, sizeof(frame), stdout);
+    for (unsigned n = 0; n <= LOAD_CELLS; n += 5)
+    {
+        menu_splash(n);
+        fwrite(frame, 1, sizeof(frame), stdout);
+    }
+    for (enum page from = PLAY; from < CHOICE_COUNT; ++from)
+        for (enum page to = PLAY; to < CHOICE_COUNT; ++to)
+            if (to != from)
+                for (unsigned step = 1; step < PAN_STEPS; ++step)
+                {
+                    menu_pan(from, to, step);
+                    fwrite(frame, 1, sizeof(frame), stdout);
+                }
+#endif
     menu_close();
-    return fflush(stdout) ? EXIT_FAILURE : EXIT_SUCCESS;
+    return fflush(stdout) || ferror(stdout) ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -1,4 +1,4 @@
-"""Drive physical button levels and compare the resulting TFT writes to host LVGL."""
+"""Drive physical button levels and compare the resulting TFT writes to the host renderer."""
 
 import csv
 from pathlib import Path
@@ -13,17 +13,28 @@ from check_nuttx_telnet import PROMPT, require
 from check_stream import OPENING, picture, startup, symbols_for
 
 
-def reference(preview):
-    frames = subprocess.check_output([preview])
-    require(len(frames) == 512 + 7 * 64000, "Missing launcher page")
+def reference(preview, cold=False):
+    frames = subprocess.check_output([preview, "--cold"] if cold else [preview])
+    count = (len(frames) - 512) // 64000
+    require(
+        count in ((22,) if cold else (7, 38)) and len(frames) == 512 + count * 64000,
+        "Missing launcher page",
+    )
     palette = struct.unpack_from("<256H", frames)
-    require((palette[0], *palette[-3:]) == (0x2124, 0xF77C, 0xE266, 0x9DFA), "TBT colors")
+    if count != 7:
+        require(
+            (palette[236], palette[242], palette[244]) == (0xEA02, 0xFE46, 0xFF99), "Foundry colors"
+        )
+        require(255 not in frames[512:], "Unpainted pixels")
+    else:
+        require((palette[0], *palette[-3:]) == (0x2124, 0xF77C, 0xE266, 0x9DFA), "TBT colors")
     pages = [picture("tft", frames[i : i + 64000], palette) for i in range(512, len(frames), 64000)]
-    require(len(set(pages)) == 7, "Repeated launcher page")
+    require(len(set(pages)) == count, "Repeated launcher page")
     return pages
 
 
 def exercise(root, guest, runner, address, pages, shell):
+    foundry = len(pages) > 7
     # A held Select at boot and a short glitch must not launch or repeat.
     pins = ["initial 1", f"after {b'TBT 0'.hex()}", "100000 0", "2400000 64", "2410000 0"]
     # Arty BTN0..3 map to bits 0, 2, 6 and 5.
@@ -61,7 +72,7 @@ def exercise(root, guest, runner, address, pages, shell):
             else ["--frame-pc", entry, "--stop-after-frames", "4"]
         )
         run = subprocess.run(
-            command + ["--cycles", "110000000" if shell else "150000000"],
+            command + ["--cycles", "220000000" if foundry else "150000000"],
             cwd=root / "arty-console-preload-rom",
             capture_output=True,
         )
@@ -73,9 +84,23 @@ def exercise(root, guest, runner, address, pages, shell):
             rows = list(csv.DictReader(file))
 
     calls = [int(row["pc"]) for row in rows if row["event"] == "retire"]
-    require(calls[:2] == [int(close, 16), int(init, 16)], "Shell started before display release")
+    before_shell = [int(close, 16)] * (2 if foundry else 1) + [int(init, 16)]
+    require(calls[: len(before_shell)] == before_shell, "Shell started before display release")
     frames = [int(row["value"]) for row in rows if row["event"] == "tft_end"]
-    expected = [startup("tft"), *(pages[n] for n, _ in route)]
+    expected = [startup("tft")]
+    if foundry:
+        # Eight static pages, Hangar, five splash frames, then four
+        # intermediate frames for each ordered pair of destinations.
+        expected.extend(pages[9:14])
+    last = None
+    for n, _ in route:
+        if foundry and last is not None and last < 3 and n < 3:
+            index = 14 + (2 * last + n - (n > last)) * 4
+            expected.extend(pages[index : index + 4])
+        expected.append(pages[n])
+        last = n
+    if foundry and not shell:
+        expected.append(pages[8])
     expected.append(pages[4] if shell else OPENING["tft"])
     require(frames[: len(expected)] == expected, f"Panel mismatch: {frames} vs {expected}")
     require(

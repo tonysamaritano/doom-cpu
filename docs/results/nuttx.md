@@ -158,6 +158,12 @@ Over 35 paced E1M1 updates, entry to `console_advance` through entry to `DG_Draw
 
 The [native game test](../../tests/firmware/tbt_host/play.c) used a virtual clock for 1, 3 and 70 second pauses. A further 1,000 pauses kept the world still, checked state and picture digests and released the single test allocation each time. Separately, RTL stress guest `24640c0fc406` reaped 1,000 short-lived children without running the engine.
 
+### DOOM OS launcher
+
+On 2026-12-28 the [Foundry launcher](../../firmware/nuttx/README.md#tbt-console) `29fbc404ce5f` ran four 50-tic games with preloaded DDR. The [session check](../../tests/firmware/check_tbt_sessions.py) matched the Home picture after each game and the Hangar card on the button relaunch. Free heap returned to one block of 1,174,488 bytes each time. The pause test restored TFT digest 2,450,351,451 before the next tic.
+
+The [cold test](../../tests/firmware/check_tbt_cold.py) ran slot `62f680cf5e93` with both Ethernet clocks stopped. At 65 MHz the first splash completed at CPU clock 82,778,615 (1.27 s) and Home at 492,752,208 (7.58 s). These times start in the simulator and exclude FPGA configuration. SW3 entered recovery without reading flash. A changed IWAD word failed readback with SW2 high. A missing data header produced the recovery screen.
+
 ### Headless E1M1
 
 The [game image](../../firmware/nuttx/README.md#game-task) includes the IWAD. Checking TP1 at exit and reporting release failures added 140 bytes (4,764,020 bytes, SHA-256 `a486db3955962bd45edec58022b11a42d8034f8bb0b51b8d16a69d74d42b42d4`). The last five cases link the same objects with [error triggers](../../tests/firmware/nuttx_doom-error.c). The new fault cases and exit path added 788 bytes to that link (4,765,100 bytes, `bf2acf3fc3fdcaa04c89d75c3e35589b5d10d681d643d382a2bec7ee5325de54`). Relinking and draining changed cached timings. Interpreter step counts for the original five sessions stayed the same.

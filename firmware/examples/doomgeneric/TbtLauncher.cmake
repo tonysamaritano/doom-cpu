@@ -1,20 +1,32 @@
 # The optional image shares the console's kernel, game objects and memory map.
 function(add_tbt_launcher)
     set(ui "${PROJECT_SOURCE_DIR}/firmware/nuttx/launcher")
-    include("${ui}/Lvgl.cmake")
     set(name nuttx-tbt)
     set(out "${PROJECT_BINARY_DIR}/targets/${name}")
     file(CONFIGURE OUTPUT "${out}/memory.ld" CONTENT "@regions@" @ONLY)
     set(facts TBT_OS="${VERSION}" TBT_MHZ="${CACHED_CPU_MHZ}" TBT_BAUD="${CACHED_BAUD}")
-    set(flags
-        "@${FLAGS}"
-        "-I${ui}"
-        -DLV_KCONFIG_IGNORE
-        -isystem
-        "${root}"
-    )
+    set(flags "@${FLAGS}" "-I${ui}")
+    if(DOOM_CPU_TBT_CLASSIC)
+        include("${ui}/Lvgl.cmake")
+        set(renderer menu)
+        list(APPEND flags -isystem "${root}")
+        list(APPEND facts LV_KCONFIG_IGNORE)
+    else()
+        set(renderer foundry)
+        set(root "${out}/art")
+        set(art "${root}/foundry.inc")
+        list(APPEND flags "-I${root}")
+        list(APPEND facts TBT_FOUNDRY=1)
+        add_custom_command(
+            OUTPUT "${art}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${root}"
+            COMMAND "${Python3_EXECUTABLE}" -I -B "${ui}/pack_art.py" "${ui}/foundry.png" "${art}"
+            DEPENDS "${ui}/pack_art.py" "${ui}/foundry.png"
+            VERBATIM
+        )
+    endif()
     # Only engine code allocates from the game heap. The OS, network stack
-    # and LVGL retain their normal libc allocator.
+    # and optional LVGL renderer retain their normal libc allocator.
     list(APPEND platform console_home.c)
     compile_nuttx_game(
         "${out}"
@@ -35,16 +47,27 @@ function(add_tbt_launcher)
             "${source}"
             "${out}"
             Os
-            OPTIONS ${flags} -Wno-unused-parameter
+            OPTIONS ${flags} -DLV_KCONFIG_IGNORE -Wno-unused-parameter
             DEPENDS ${provider} "${FLAGS}"
         )
         list(APPEND objects "${out}/${unit}.o")
     endforeach()
     list(TRANSFORM facts PREPEND "-D" OUTPUT_VARIABLE definitions)
+    set(ui_options
+        ${flags}
+        "-I${output}"
+        "-I${ui}/../boards/common"
+        "-I${ui}/../apps"
+        "-I${CMAKE_CURRENT_SOURCE_DIR}"
+        "-I${PROJECT_SOURCE_DIR}/src/doom-stream"
+        "-I${PROJECT_SOURCE_DIR}/firmware/examples/arty-game-boot"
+        -DTBT_LAUNCHER=1
+        ${definitions}
+    )
     foreach(
         unit
         IN
-        ITEMS menu launcher foreground supervisor game_heap console_session
+        ITEMS ${renderer} launcher foreground supervisor game_heap console_session
     )
         set(source "${ui}/${unit}.c")
         if(unit STREQUAL "console_session")
@@ -55,17 +78,8 @@ function(add_tbt_launcher)
             "${source}"
             "${out}"
             Os
-            OPTIONS
-                ${flags}
-                "-I${output}"
-                "-I${ui}/../boards/common"
-                "-I${ui}/../apps"
-                "-I${CMAKE_CURRENT_SOURCE_DIR}"
-                "-I${PROJECT_SOURCE_DIR}/src/doom-stream"
-                "-I${PROJECT_SOURCE_DIR}/firmware/examples/arty-game-boot"
-                -DTBT_LAUNCHER=1
-                ${definitions}
-            DEPENDS ${provider} "${FLAGS}" "${output}/soc.h"
+            OPTIONS ${ui_options}
+            DEPENDS ${provider} "${FLAGS}" "${output}/soc.h" ${art}
         )
         list(APPEND objects "${out}/${unit}.o")
     endforeach()
@@ -80,6 +94,10 @@ function(add_tbt_launcher)
         OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize
     )
     nuttx_game_image("${name}" "${out}" "${provider}" ${objects} ${inputs})
+
+    if(NOT DOOM_CPU_TBT_CLASSIC)
+        include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/TbtCold.cmake")
+    endif()
 
     if(BUILD_TESTING)
         include("${PROJECT_SOURCE_DIR}/tests/firmware/Tbt.cmake")

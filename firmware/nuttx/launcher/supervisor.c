@@ -157,9 +157,9 @@ static bool run_game(void)
 }
 
 static bool bypass;
-static void show_home(void)
+static void show_home(bool boot)
 {
-    bypass = !launcher_home();
+    bypass = !launcher_home(boot);
     if (bypass)
         puts("Display unavailable. Use the shell.");
 }
@@ -174,7 +174,7 @@ static int supervise(int argc, char **argv)
         state = ACTIVE;
         if (!run_game() || state == OFF)
             session_fault();
-        show_home();
+        show_home(false);
         state = MENU;
         puts("TBT HOME");
     }
@@ -186,8 +186,19 @@ void __wrap_nsh_initialize(void)
 {
     const volatile uint32_t *pins = (const volatile uint32_t *)INPUTS_BASE;
     bypass = (*pins & (1u << 3)) != 0;
+#ifdef TBT_COLD
+    if (!cold_load(bypass))
+    {
+        puts("Game data failed verification. Reset with SW3 for recovery.");
+        __real_nsh_initialize();
+        return;
+    }
     if (!bypass)
-        show_home();
+        show_home(false);
+#else
+    if (!bypass)
+        show_home(true);
+#endif
     __real_nsh_initialize();
     state = MENU;
     if (task_create("launcher", CONFIG_SYSTEM_NSH_PRIORITY,

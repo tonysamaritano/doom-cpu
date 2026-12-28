@@ -51,6 +51,51 @@ static unsigned tap(unsigned *held)
 
 static unsigned held;
 
+static bool submit(void)
+{
+    foreground_present(DASHBOARD, false);
+    return foreground_idle(DASHBOARD);
+}
+
+#ifdef TBT_FOUNDRY
+// Every animation has a fixed end. The idle menu waits on input and
+// does no work while the game owns the panel.
+static bool splash(void)
+{
+    menu_open(foreground_pixels(DASHBOARD));
+    bool ok = true;
+    for (unsigned n = 0; n <= LOAD_CELLS; n += 5)
+    {
+        menu_splash(n);
+        if (!submit())
+        {
+            ok = false;
+            break;
+        }
+        usleep(90000);
+    }
+    menu_close();
+    return ok;
+}
+
+static bool pan(enum page from, enum page to)
+{
+    menu_open(foreground_pixels(DASHBOARD));
+    bool ok = true;
+    for (unsigned step = 1; step < PAN_STEPS; ++step)
+    {
+        menu_pan(from, to, step);
+        if (!submit())
+        {
+            ok = false;
+            break;
+        }
+    }
+    menu_close();
+    return ok;
+}
+#endif
+
 static bool present(enum page page)
 {
     if (!foreground_idle(DASHBOARD))
@@ -62,37 +107,42 @@ static bool present(enum page page)
     menu_draw(page);
     menu_close();
     sched_unlock();
-    foreground_present(DASHBOARD, false);
-    if (!foreground_idle(DASHBOARD))
+    if (!submit())
         return false;
     printf("TBT %u\n", (unsigned)page);
     return true;
 }
 
-static bool display(enum page page)
+static bool display(enum page page, bool boot)
 {
     if (!foreground_menu())
         return false;
     for (unsigned i = 0; i < 256; ++i)
         foreground_color(DASHBOARD, i, menu_color(i));
     held = 0;
+#ifdef TBT_FOUNDRY
+    if (boot && !splash())
+        return false;
+#else
+    (void)boot;
+#endif
     return present(page);
 }
 
-bool launcher_home(void)
+bool launcher_home(bool boot)
 {
-    return display(PLAY);
+    return display(PLAY, boot);
 }
 
 void launcher_error(void)
 {
-    display(RESET_NEEDED);
+    display(RESET_NEEDED, false);
 }
 
 bool launcher_pause(void)
 {
     enum page page = RESUME;
-    if (!display(page))
+    if (!display(page, false))
         return false;
     puts("TBT PAUSED");
     for (;;)
@@ -123,8 +173,20 @@ void launcher_wait(bool bypass)
             continue;
         }
         unsigned key = tap(&held);
-        if (!key || (page == PLAY && key == SELECT))
+        if (!key)
             return;
+        if (page == PLAY && key == SELECT)
+        {
+#ifdef TBT_FOUNDRY
+            menu_open(foreground_pixels(DASHBOARD));
+            menu_launch();
+            menu_close();
+            if (submit())
+                usleep(360000);
+#endif
+            return;
+        }
+        bool ready = true;
         if (page == DETAILS || page == TERMINAL)
         {
             if (key != BACK)
@@ -134,10 +196,17 @@ void launcher_wait(bool bypass)
         else if (key == SELECT)
             page = page == INFO ? DETAILS : TERMINAL;
         else if (key == NEXT || key == PREVIOUS)
-            page = (page + (key == NEXT ? 1 : CHOICE_COUNT - 1)) % CHOICE_COUNT;
+        {
+            enum page next =
+                (page + (key == NEXT ? 1 : CHOICE_COUNT - 1)) % CHOICE_COUNT;
+#ifdef TBT_FOUNDRY
+            ready = pan(page, next);
+#endif
+            page = next;
+        }
         else
             continue;
-        if (!present(page))
+        if (!ready || !present(page))
         {
             puts("Display unavailable. Use the shell.");
             bypass = true;

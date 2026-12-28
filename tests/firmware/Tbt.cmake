@@ -3,11 +3,12 @@ add_executable(
     tbt-preview
     EXCLUDE_FROM_ALL
     ${lvgl_sources}
-    "${ui}/menu.c"
+    ${art}
+    "${ui}/${renderer}.c"
     "${CMAKE_CURRENT_LIST_DIR}/tbt_preview.c"
 )
 target_include_directories(tbt-preview PRIVATE "${ui}" "${root}")
-target_compile_definitions(tbt-preview PRIVATE LV_KCONFIG_IGNORE ${facts})
+target_compile_definitions(tbt-preview PRIVATE ${facts})
 nuttx_game_check(
     check-nuttx-tbt-rtl
     nuttx-rtl
@@ -64,7 +65,7 @@ foreach(
     set(extra "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump")
     set(input ${name})
     set(preview "")
-    if(check STREQUAL "home")
+    if(check STREQUAL "home" OR check STREQUAL "sessions")
         list(APPEND input tbt-preview)
         set(preview "$<TARGET_FILE:tbt-preview>")
     endif()
@@ -134,3 +135,21 @@ set_target_properties(tbt-home-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}"
 add_dependencies(tbt-home-test doomgeneric-wad)
 add_test(NAME doom.tbt.home COMMAND tbt-home-test "${doomgeneric_wad}")
 set_tests_properties(doom.tbt.home doom.tbt.ownership PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
+
+if(TARGET arty-tbt-slot)
+    nuttx_game_check(
+        check-nuttx-tbt-cold-rtl
+        nuttx-rtl
+        2400
+        COMMAND
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${CMAKE_CURRENT_LIST_DIR}/check_tbt_cold.py"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            "${PROJECT_BINARY_DIR}/targets"
+            "${cold}/slot.bin"
+            "$<TARGET_FILE:tbt-preview>"
+        DEPENDS arty-tbt-slot tbt-preview arty-flash-stream-tft-sim arty-flash-rom
+    )
+endif()

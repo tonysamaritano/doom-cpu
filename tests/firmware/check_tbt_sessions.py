@@ -10,6 +10,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import PROMPT, require
 from check_stream import OPENING, symbols_for
+from check_tbt import reference
 
 
 def play(root, guest, names):
@@ -65,7 +66,7 @@ def play(root, guest, names):
     return run.stdout, rows
 
 
-def sessions(dump, root, guest):
+def sessions(dump, root, guest, preview):
     symbol = symbols_for(dump, guest)
     calls = [
         "game_heap_open",
@@ -134,7 +135,15 @@ def sessions(dump, root, guest):
     require(frames[0][0] == OPENING["tft"], "Wrong opening")
     require(frames[0][:36] == frames[2][:36] == frames[3][:36], "Stale state on relaunch")
     require(frames[1][:36] != frames[0][:36], "Missing physical input")
-    require(len({f[-1] for f in frames}) == 1, "Wrong launcher frame")
+    pages = reference(preview)
+    # This capture ends at the next doom_run. Only the second launch uses
+    # BTN0, so its Hangar screen follows the first return to Home.
+    for index, captured in enumerate(frames):
+        tail = [pages[0]]
+        if index == 0 and len(pages) > 7:
+            tail.append(pages[8])
+        require(captured[-len(tail) :] == tail, f"Wrong launch sequence {captured[-2:]} vs {tail}")
+    print("Home verified after all four sessions", flush=True)
 
 
 if __name__ == "__main__":

@@ -51,8 +51,9 @@ static void check(bool ok)
     }
 }
 
-bool __wrap_launcher_home(void)
+bool __wrap_launcher_home(bool boot)
 {
+    check(boot == (round_id == 0));
     // A missing display on the first attempt must keep the shell usable.
     return round_id != 0;
 }
