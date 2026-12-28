@@ -4,7 +4,9 @@ The clocks are 65 MHz CPU, 83⅓ MHz DDR and 25 MHz graphics. Rates above 35 FPS
 
 ## TFT cable recovery on the board, 2026-12-28 UTC
 
-The [seed 6 TFT build](#registered-interrupt-and-fetch-buffer) ran in FPGA SRAM with configuration `45053ceaa27b` and guest `75bb84f4c37f`. The UART loader at `fbf9331` uploaded and verified 4,906,432 bytes in 115.59 s. The operator confirmed matching pictures and controls, continuous local play with BTN2 and BTN3 during both cable pulls, and automatic mirroring after each reconnect. Receipt `973b3f5d7964` records the panel check. Flash stayed unchanged. This run did not exercise power-on boot.
+The [seed 6 TFT build](#registered-interrupt-and-fetch-buffer) ran in FPGA SRAM with configuration `45053ceaa27b` and guest `75bb84f4c37f`. The UART loader at `fbf9331` uploaded and verified 4,906,432 bytes in 115.59 s. Receipt `973b3f5d7964` records the panel check. Flash stayed unchanged. This test covered the TFT only and did not exercise power-on boot.
+
+The operator confirmed matching pictures and controls before disconnect. When testing BTN2 and BTN3 with Ethernet unplugged, the operator reported that “the shield keeps moving and turns”. Local play continued through both outages. The viewer recovered twice without a reset. It showed zero skips at frame 2,606 before the first pull.
 
 | Cable pull | Mac link down | Last frame / skips | Recovered frame / skips | Viewer FPS |
 | --- | ---: | ---: | ---: | ---: |
@@ -121,7 +123,7 @@ With Ethernet disconnected, the first reset left DONE low and the initial power 
 
 At `dc2c2a7`, Pico passed the [routing criteria](#six-reset-copies-and-router-settings) with 3/8 overall and 2/5 on seeds 4–8. **TFT missed the repeatability target** with 2/8 and 1/5. We kept the same clocks, constraints and ripup settings for all 16 trials.
 
-Both builds use seed 6. It cleared the 66.3 MHz margin on both panels and reproduced both route reports byte for byte during packaging. The Pico configuration `2cffa892b80e` reached 68.41 MHz and the TFT configuration `45053ceaa27b` reached 66.55 MHz in routing. Both passed the DDR, graphics, MII, crossing and bitstream checks. The CPU still runs at 65 MHz. These are build results only.
+Both builds use seed 6. It cleared the 66.3 MHz margin on both panels and reproduced both route reports byte for byte during packaging. The Pico configuration `2cffa892b80e` reached 68.41 MHz and the TFT configuration `45053ceaa27b` reached 66.55 MHz in routing. Both passed the DDR, graphics, MII, crossing and bitstream checks. The CPU still runs at 65 MHz. The [TFT cable test](#tft-cable-recovery-on-the-board-2026-12-28-utc) used this configuration. The Pico seed 6 build has not run on the board.
 
 The frequency comparison uses `63c8301` as the baseline.
 

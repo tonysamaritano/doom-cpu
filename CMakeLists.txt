@@ -306,13 +306,17 @@ block()
         ${placement}
     )
     function(arty_cached_bitstream name seed)
+        cmake_parse_arguments(PARSE_ARGV 2 profile "RIPUP" "" "")
+        if(profile_RIPUP)
+            set(placement TIMING_WEIGHT 30 ${router_options} TIMING_RIPUP)
+        endif()
         doom_cpu_add_xc7_bitstream(
             arty-a7-100t-${name}
             arty-${name}-synth
             ${board}
             ${ddr_mhz}
             CLOCKS ${game_clocks}
-            EXTRA_XDC ${ddr_xdc} ${ARGN}
+            EXTRA_XDC ${ddr_xdc} ${profile_UNPARSED_ARGUMENTS}
             VERIFY_IO ${ddr_verify}
             SEED ${seed}
             ${placement}
@@ -321,7 +325,7 @@ block()
     set(lcd_xdc cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc)
     set(console_xdc cmake/platforms/arty-a7/arty-a7-100t-console.xdc)
     arty_cached_bitstream(game 4)
-    arty_cached_bitstream(lcd 4 ${lcd_xdc} cmake/platforms/arty-a7/arty-a7-100t-replay.xdc)
+    arty_cached_bitstream(lcd 3 RIPUP ${lcd_xdc} cmake/platforms/arty-a7/arty-a7-100t-replay.xdc)
     arty_cached_bitstream(console 4 ${console_xdc})
     set(net_xdc cmake/platforms/arty-a7/arty-a7-100t-net.xdc)
     set(flash_xdc cmake/platforms/arty-a7/arty-a7-100t-flash.xdc)
@@ -329,11 +333,11 @@ block()
         list(APPEND game_clocks mii_rx=25 mii_tx=25)
         arty_cached_bitstream(console-net 2 ${console_xdc} ${net_xdc})
         arty_cached_bitstream(flash-net 2 ${console_xdc} ${net_xdc} ${flash_xdc})
-        set(placement TIMING_WEIGHT 30 ${router_options} TIMING_RIPUP)
-        arty_cached_bitstream(stream 6 ${console_xdc} ${net_xdc} ${flash_xdc} ${lcd_xdc})
+        arty_cached_bitstream(stream 6 RIPUP ${console_xdc} ${net_xdc} ${flash_xdc} ${lcd_xdc})
         arty_cached_bitstream(
             stream-tft
             6
+            RIPUP
             ${console_xdc}
             ${net_xdc}
             ${flash_xdc}
@@ -341,7 +345,7 @@ block()
         )
     endblock()
     arty_cached_bitstream(console-lcd 3 ${console_xdc} ${lcd_xdc})
-    arty_cached_bitstream(flash 2 ${console_xdc} ${lcd_xdc} ${flash_xdc})
+    arty_cached_bitstream(flash 6 RIPUP ${console_xdc} ${lcd_xdc} ${flash_xdc})
     doom_cpu_add_xc7_bitstream(
         arty-a7-100t-ddr3
         arty-a7-ddr3-synth
