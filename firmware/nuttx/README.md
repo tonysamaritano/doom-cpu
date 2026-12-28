@@ -141,7 +141,9 @@ cmake --build --preset default --target arty-a7-100t-stream-tft
 4. With operator approval and the streaming game already installed, run `python3 tools/arty/bringup.py nuttx-stream-tft --boot-installed --ask-panel`. This checks JTAG configuration only. The ROM loads the existing game from flash. With no compatible slot, use SW3 and the [UART procedure](#ethernet-game) with mode `nuttx-stream-tft`, omitting `--boot-installed`.
 5. Look for white, yellow, cyan, green, magenta, red, blue and black with a white-centered black square at upper left. Connect the [viewer](../../src/doom-stream/README.md#browser-viewer) and compare the map on both screens before answering the panel prompt.
 
-Keep JP1 open for volatile testing. To restore the Pico setup, power off, remove the shield, reconnect the Pico and return JP1 to its original position.
+Keep JP1 open for volatile testing. For [standalone boot](#standalone-boot-and-recovery), install the verified TFT configuration at offset zero. If the streaming slot already matches, leave it and the separate shell slot intact. After full flash readback, disconnect power, fit JP1 and reconnect with all switches off. Expect color bars until the first viewer connects. The game needs no JTAG or UART upload.
+
+Before switching displays, disconnect power and open JP1. Remove the old display and restore the matching FPGA configuration before enabling automatic boot again.
 
 ## CTest
 

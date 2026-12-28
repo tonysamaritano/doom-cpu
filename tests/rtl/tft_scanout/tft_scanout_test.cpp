@@ -70,7 +70,7 @@ static void frame(Panel &dut, unsigned contention)
                                      boot ? 0x1dfu : 0x1c4u, 0x2b, 0x100, 0x100,
                                      0x101, 0x13f, 0x2c});
     unsigned cycles = 0, reads = 0, bytes = 0, released = 0, falling = 0,
-             rising = 0, stable = 0;
+             rising = 0, stable = 0, hold = 0;
     start(dut);
     while (dut.busy)
     {
@@ -85,7 +85,7 @@ static void frame(Panel &dut, unsigned contention)
         const bool read = dut.read;
         const unsigned address = dut.word_address;
         const unsigned index = dut.index;
-        const bool high = dut.wr_n;
+        const bool high = dut.wr_n, deselected = dut.cs_n;
         const unsigned pins = dut.dc * 256 + dut.data;
         tick(dut);
         // Both memories have a synchronous output. Poison a response
@@ -108,23 +108,30 @@ static void frame(Panel &dut, unsigned contention)
             released = cycles;
             check(!boot || released >= 20 * 65, "short hardware reset");
         }
-        if (pins != dut.dc * 256u + dut.data)
+        // Give commands, arguments and the turn to pixel data at least
+        // 500 ns per phase. Pixel payloads still use the six-clock bus.
+        const bool control =
+            bytes <= commands.size() || bytes == commands.size() + 2 * pixels;
+        const unsigned width = control ? 33 : 2;
+        if (pins != dut.dc * 256u + dut.data || deselected != dut.cs_n)
         {
-            check(high && dut.wr_n && (!rising || cycles - rising >= 2),
-                  "data and D/C hold");
+            check(high && dut.wr_n && (!rising || cycles - rising >= hold),
+                  "data, D/C and select hold");
             stable = cycles;
         }
         if (!dut.wr_n)
             check(!dut.cs_n && dut.reset_n, "write while deselected");
         if (high && !dut.wr_n)
         {
-            check(cycles - stable >= 2 && (!rising || cycles - rising >= 4),
+            check(cycles - stable >= width &&
+                      (!rising || cycles - rising >= hold + width),
                   "setup and WR high time");
             falling = cycles;
         }
         if (high || !dut.wr_n)
             continue;
-        check(!dut.cs_n && cycles - falling == 2, "write pulse");
+        check(!dut.cs_n && cycles - falling == width, "write pulse");
+        hold = width;
         if (boot && bytes < 2)
             check(cycles - (bytes ? rising : released) >= 150 * 65,
                   "reset or sleep-out recovery too short");
@@ -148,7 +155,7 @@ static void frame(Panel &dut, unsigned contention)
         }
         ++bytes;
     }
-    check(dut.initialized && dut.cs_n && dut.wr_n && cycles - rising >= 2,
+    check(dut.initialized && dut.cs_n && dut.wr_n && cycles - rising >= hold,
           "release CS after hold");
     check(bytes == commands.size() + 2 * pixels + boot &&
               reads == (boot ? 0 : pixels),
@@ -175,9 +182,21 @@ int main(int argc, char **argv)
     frame(dut, 1);
     frame(dut, 2);
     start(dut);
-    for (int n = 0; n < 75; ++n)
+    // Interrupt the address command, then a pixel during a fresh scan.
+    for (int n = 0; n < 150 && dut.wr_n; ++n)
         tick(dut);
-    check(!dut.wr_n, "interrupt a pixel transfer");
+    check(!dut.wr_n && !dut.dc && dut.data == 0x2a, "interrupt a command");
+    reset(dut);
+    frame(dut, 0);
+    start(dut);
+    unsigned pulses = 0;
+    for (int n = 0; n < 2000 && pulses < 13; ++n)
+    {
+        const bool high = dut.wr_n;
+        tick(dut);
+        pulses += high && !dut.wr_n;
+    }
+    check(pulses == 13 && !dut.wr_n && dut.dc, "interrupt a pixel transfer");
     reset(dut);
     frame(dut, 0);
     context.coveragep()->write(argv[1]);

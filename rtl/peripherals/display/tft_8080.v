@@ -47,11 +47,16 @@ module tft_8080
     endfunction
 
     localparam integer MS = (CLOCK_HZ + 999) / 1000;
-    localparam integer WIDTH = $clog2(150 * MS + 1);
     localparam integer RESET_TICKS = 20 * MS, PAUSE_TICKS = 150 * MS;
+    localparam integer WIDTH = $clog2(PAUSE_TICKS + 1);
     localparam [2 : 0] IDLE = 0, HOLD_RESET = 1, SETUP = 2, HIGH = 3, LOW = 4,
                        DISPLAY_ON = 5, FINISH = 6;
-    reg [2 : 0] state, phase;
+    reg [2 : 0] state;
+    // At 65 MHz allow 508 ns per phase for commands, arguments and
+    // changes of D/C. Keep the pixel stream at six clocks per byte.
+    localparam [6 : 0] CONTROL = 33, PIXEL = 2;
+    reg [6 : 0] phase;
+    reg control;
     reg [3 : 0] step;
     reg [WIDTH - 1 : 0] delay_count;
     reg [7 : 0] lower;
@@ -60,8 +65,7 @@ module tft_8080
     wire available = phase == 0 && delay_count == 0;
     assign ready = available && state == HIGH;
 
-    // Six clocks per byte at 65 MHz: two setup, two WR low, two hold.
-    // All pins are registered. Wait for the last hold before releasing CS.
+    // Setup, WR low and hold have equal duration. All pins are registered.
     always @(posedge clk)
     begin
         if (reset)
@@ -70,6 +74,7 @@ module tft_8080
             initialized <= 0;
             delay_count <= 0;
             phase <= 0;
+            control <= 0;
             wr_n <= 1;
             cs_n <= 1;
             reset_n <= 0;
@@ -79,9 +84,9 @@ module tft_8080
         else if (phase != 0)
         begin
             phase <= phase - 1'b1;
-            if (phase == 4)
+            if (phase == (control ? CONTROL << 1 : PIXEL << 1))
                 wr_n <= 0;
-            if (phase == 2)
+            if (phase == (control ? CONTROL : PIXEL))
                 wr_n <= 1;
         end
         else if (delay_count != 0)
@@ -112,7 +117,8 @@ module tft_8080
                 SETUP: begin
                     cs_n <= 0;
                     {dc, data} <= command(step, initialized);
-                    phase <= 5;
+                    control <= 1;
+                    phase <= CONTROL * 3 - 1;
                     if (step == SLEEP_OUT)
                         delay_count <= PAUSE_TICKS[WIDTH - 1 : 0];
                     if (step == WRITE)
@@ -127,19 +133,23 @@ module tft_8080
                         data <= pixel[15 : 8];
                         lower <= pixel[7 : 0];
                         final_pixel <= last;
-                        phase <= 5;
+                        // Only the first high byte switches D/C from RAMWR.
+                        control <= !dc;
+                        phase <= !dc ? CONTROL * 3 - 1 : PIXEL * 3 - 1;
                         state <= LOW;
                     end
                 LOW: begin
                     data <= lower;
-                    phase <= 5;
+                    control <= 0;
+                    phase <= PIXEL * 3 - 1;
                     state <= !final_pixel  ? HIGH
                              : initialized ? FINISH
                                            : DISPLAY_ON;
                 end
                 DISPLAY_ON: begin
                     {dc, data} <= 9'h029;
-                    phase <= 5;
+                    control <= 1;
+                    phase <= CONTROL * 3 - 1;
                     state <= FINISH;
                 end
                 default: begin

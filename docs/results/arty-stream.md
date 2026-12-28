@@ -58,15 +58,23 @@ The [input test](../../tests/firmware/check_stream.py) compared two rates of neu
 
 ## Parallel TFT
 
-**RTL simulation only.** On the streaming guest `2b0a971d74bc`, `check-nuttx-doom-stream-live-tft-rtl` compared RGB565 digests decoded at the 8080 pins with the images reconstructed from the MII packets. All four startup patterns and all 117 pictures matched. The first changed picture after a menu tap was frame 2 at 2,459,311 CPU clocks (37.84 ms from input to MII completion). Median time from the final packet to TFT chip-select release was 19.66 ms. Neither measure includes panel refresh.
+**RTL simulation.** With guest `2b0a971d74bc` and the revised writer, `check-nuttx-doom-stream-live-tft-rtl` compared RGB565 digests decoded at the 8080 pins with images reconstructed from the MII packets. All four startup patterns and all 117 pictures matched. The first changed picture after a menu tap was frame 2 at 2,459,311 CPU clocks (37.84 ms from input to MII completion). Median time from the final packet to TFT chip-select release rose from 19.66 to 19.68 ms. Neither measure includes panel refresh.
 
 `check-nuttx-flash-stream-tft` passed SW3 rescue, SW2 shell selection and a cold boot from the 1,226,633-word stream slot. The guest reached the session listener after 411,665,355 simulated CPU clocks (6.33 s). The TFT had completed its startup image.
 
-The [pin test](../../tests/rtl/tft_scanout/tft_scanout_test.cpp) measured 1,635,907 clocks per game window (25.17 ms at 65 MHz), including the address commands. Reserving alternate memory cycles for Ethernet gave the same count. The test also stalls both read stages for longer bursts and interrupts a write with reset. See the [shield procedure](../../firmware/nuttx/README.md#parallel-tft-shield).
+The [pin test](../../tests/rtl/tft_scanout/tft_scanout_test.cpp) measured 1,637,023 clocks per game window (25.18 ms at 65 MHz) with [slower control writes](../architecture/arty-a7-soc.md#indexed-ethernet-video). The eleven address and write bytes plus the first pixel byte cost 1,116 extra clocks over the original 1,635,907. Reserving alternate memory cycles for Ethernet gave the same count. The test also stalls both read stages and checks reset during command and pixel writes. See the [shield procedure](../../firmware/nuttx/README.md#parallel-tft-shield).
+
+**Arty hardware.** The operator confirmed that Doom was visible and looked correct on the Hosyond shield with configuration `ed5110afc756` (seed 4) in FPGA SRAM. The Ethernet viewer advanced from frame 907 to 1,082 at 35.0 FPS with zero reported skips. That counter measures the stream. Panel refresh was not measured.
+
+The first configuration (`5ba9032fe7c1` at `39b3af5`) streamed successfully but left the shield white. A standalone diagnostic (`536781aba3b9`) showed six clean bands at 500 ns per phase and four more with 30 ns pixel phases. The working game build keeps the original reset delays and pixel rate, extending only control writes and the first pixel byte.
+
+**Flash installation.** Two backups and a third 16 MiB read matched the prior Pico installation. The programmer verified the 3,825,788-byte TFT configuration at offset zero. Full-chip readback confirmed that all subsequent bytes were unchanged, including game guest `2b0a971d74bc` and the separate network shell.
+
+After a power cycle with JP1 fitted, the shield displayed Doom and the viewer reconnected without a host upload. The stream advanced from frame 958 to 1,092 at 35.0 FPS with zero reported skips. The operator saw cyan small ammo counts on the shield where the viewer showed yellow. The large red HUD digits and blue floor agreed. This color difference remains unresolved.
 
 ## FPGA timing
 
-The [stream target](../../CMakeLists.txt) uses 120 RAMB36 and 20 RAMB18 blocks, equivalent to 130 of 135 full blocks. All rows use the same constraints. Values are routed MHz. A star marks a CPU miss. Both MII clocks passed 25 MHz on every route.
+The [stream target](../../CMakeLists.txt) uses 120 RAMB36 and 20 RAMB18 blocks, equivalent to 130 of 135 full blocks. All rows use the same constraints. Values are routed MHz. A star marks a clock that missed its target. Both MII clocks passed 25 MHz on every route.
 
 | Netlist | Change | Seed | CPU | DDR | Graphics | MII RX | MII TX |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -97,9 +105,16 @@ The [stream target](../../CMakeLists.txt) uses 120 RAMB36 and 20 RAMB18 blocks, 
 |  |  | 2 | **67.32** | 95.68 | 42.56 | 173.61 | 97.83 |
 |  |  | 3 | 60.71* | 98.52 | 37.73 | 165.89 | 93.08 |
 |  |  | 4 | 64.24* | 94.80 | 40.93 | 172.12 | 104.79 |
+| `e5d97b086517` | TFT with slower control writes | 1 | 62.33* | 96.96 | 42.44 | 167.28 | 100.31 |
+|  |  | 2 | 61.14* | 85.95 | 42.70 | 156.32 | 96.68 |
+|  |  | 3 | 58.76* | 86.82 | 38.96 | 182.45 | 98.55 |
+|  |  | 4 | **65.88** | 95.17 | 41.93 | 153.59 | 101.37 |
+|  |  | 5 | 62.18* | 82.03* | 43.01 | 168.72 | 101.85 |
 
 Seed 3 produced bitstreams `d13d8d0f2503` for Ethernet alone and `ba9dd51ee500` with the mirror. Both passed routed clock crossings and decoded to 9,012 source frames plus 436 zero-filled frames. Mirroring added no block RAM.
 
 After adding panel selection, the original Pico seed missed timing on a fresh synthesis. Pico seed 2 (`1f1ee6006f66`) and parallel seed 4 (`149d8d5e0797`) passed clock crossings and the same frame checks. Both use boot ROM `af4df3d16c5a` and the same block RAM count. Repeating the parallel route produced identical FPGA configuration instructions.
+
+With slower TFT control writes, seed 4 alone met every clock target. Its bitstream (`7308ddc02a11`) passed the same crossing and frame checks with unchanged boot ROM and block RAM count.
 
 Netlists from `4e6b7a026551` onward implement the corrected checksum. Earlier runs emitted `0000` on frame 641 part 16 and frame 829 part 0. Both now carry `ffff` and pass independent UDP validation. [The RTL regression](../../tests/rtl/indexed_scanout/indexed_scanout_test.cpp) forces that case directly.
