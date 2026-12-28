@@ -47,7 +47,7 @@ doom_cpu_add_design(
     HDL verilog-2005
     SIM_TESTS "../../tests/rtl/indexed_scanout"
 )
-doom_cpu_add_design_config(DESIGN indexed_scanout NAME default)
+doom_cpu_add_design_config(DESIGN indexed_scanout NAME default PARAMETERS CLOCK_HZ=${CACHED_CPU_HZ})
 function(_arty_console_map variant)
     set(key "DOOM_CPU_MAP.arty.VARIANT.${variant}")
     set(defines CACHED_CONSOLE)

@@ -16,9 +16,15 @@ class MiiPins
     std::deque<std::string> packets;
     size_t index = 0;
     int low = -1;
-    unsigned gap = 0;
+    unsigned gap = 0, divider = 1, phase = 0;
+    bool stopped = false;
 
   public:
+    void set_divider(unsigned value)
+    {
+        divider = value;
+    }
+
     void capture(const char *path)
     {
         trace.exceptions(std::ios::failbit | std::ios::badbit);
@@ -31,8 +37,16 @@ class MiiPins
             trace.close();
     }
 
-    template <class Soc> void drive(Soc &soc)
+    // Use the 25 MHz edge schedule for a 100 or 10 Mb/s peer. A stopped
+    // transmitter may still receive controls. Preserve the partial byte.
+    template <class Soc> void drive(Soc &soc, bool edge)
     {
+        soc.eth_tx_clk = soc.eth_rx_clk = 0;
+        if (!edge || !divider || ++phase < divider)
+            return;
+        phase = 0;
+        soc.eth_rx_clk = 1;
+        soc.eth_tx_clk = !stopped;
         soc.eth_rxerr = 0;
         soc.eth_rx_dv = 0;
         soc.eth_rxd = 0;
@@ -49,6 +63,8 @@ class MiiPins
             if (++index == incoming.size())
                 gap = 24;
         }
+        if (stopped)
+            return;
         if (soc.eth_tx_en)
         {
             if (low == -1)
@@ -89,6 +105,12 @@ class MiiPins
                 throw std::runtime_error("MII peer disconnected");
             if (line == "quit")
                 return;
+            if (line == "tx-stop" || line == "tx-resume")
+            {
+                stopped = line == "tx-stop";
+                std::cout << "MII " << line << std::endl;
+                continue;
+            }
             if (line.size() % 2 || line.size() > 3052)
                 throw std::runtime_error("Bad MII packet length");
             if (!line.empty())

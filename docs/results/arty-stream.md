@@ -2,6 +2,12 @@
 
 The clocks are 65 MHz CPU, 83⅓ MHz DDR and 25 MHz graphics. Rates above 35 FPS describe unpaced TP1 throughput. The interactive guest runs at 35 tics/s. Hashes below are SHA-256 prefixes.
 
+## Transmit stalls in RTL simulation
+
+With guest `890aa5ac3c99`, the [stalled-link test](../../tests/firmware/check_stream_stall.py) stopped MII TX after ten packets. RX continued to deliver controls. Two distinct pictures completed at the TFT pins during the pause. Picture 5 resumed on Ethernet and matched the TFT without reconnecting.
+
+At 10 Mb/s the TFT and Ethernet each averaged 17.36 FPS over five intervals after attachment. The menu tap changed picture 2 after 112.10 ms on the wire. Run `check-nuttx-doom-stream-slow-rtl` to compare six pictures with and without the tap.
+
 ## Local play without a viewer
 
 The [cold boot test](../../tests/firmware/check_stream_boot.py) reproduced the fault in RTL simulation with guest `2b0a971d74bc`. Six calls to the input service left the TFT on its startup bars. Guest `890aa5ac3c99` adds 132 bytes to process the handshake during play and defer template writes until an idle frame. The slot now contains 1,226,670 words including its header.

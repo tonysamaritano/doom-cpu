@@ -13,8 +13,24 @@ from check_nuttx_telnet import require
 from check_stream import OPENING, startup
 
 
-def main(objdump, root, guest, slot, mirror="pico"):
+def local_pictures(rows, mirror):
+    end = "tft_end" if mirror == "tft" else "lcd_end"
+    pictures = [int(row["value"]) for row in rows if row["event"] == end]
+    presents = [int(row["value"]) for row in rows if row["event"] == "stream_present"]
+    require(
+        pictures[:2] == [startup(mirror), OPENING[mirror]]
+        and len(pictures) >= 6
+        and len(set(pictures[1:])) > 1
+        and len(pictures) - 1 <= len(presents) <= len(pictures)
+        and all(value == 1 for value in presents),
+        f"Missing local E1M1 playback before attach: {pictures}, {presents}",
+    )
+    return len(pictures)
+
+
+def main(objdump, root, guest, slot, mirror="pico", clocks="running"):
     require(mirror in ("pico", "tft"), "Unknown mirror")
+    require(clocks in ("running", "stopped"), "Unknown MII mode")
     variant = "stream-tft" if mirror == "tft" else "stream"
     root, guest, slot = map(Path, (root, guest, slot))
     shell_override(root, guest, root / f"arty-console-{variant}-sim/app/arty_game_sim")
@@ -51,6 +67,7 @@ def main(objdump, root, guest, slot, mirror="pico"):
                 *command,
                 "--wire",
                 wire,
+                *(["--mii-off"] if clocks == "stopped" else []),
                 "--console",
                 "--events",
                 trace,
@@ -70,22 +87,12 @@ def main(objdump, root, guest, slot, mirror="pico"):
         boot.check_returncode()
         with trace.open() as source:
             rows = list(csv.DictReader(source))
-        end = "tft_end" if mirror == "tft" else "lcd_end"
-        pictures = [int(row["value"]) for row in rows if row["event"] == end]
-        presents = [int(row["value"]) for row in rows if row["event"] == "stream_present"]
-        require(
-            pictures[:2] == [startup(mirror), OPENING[mirror]]
-            and len(pictures) >= 6
-            and len(set(pictures[1:])) > 1
-            and len(pictures) - 1 <= len(presents) <= len(pictures)
-            and all(value == 1 for value in presents),
-            f"Missing local E1M1 playback before attach: {pictures}, {presents}",
-        )
+        count = local_pictures(rows, mirror)
         require(
             all(len(bytes.fromhex(packet)) < 580 for packet in wire.read_text().splitlines()),
             "Video transmitted before a client attached",
         )
-        status = f"Flash words {slot.stat().st_size // 4}, LCD frames {len(pictures)}, executing 1"
+        status = f"Flash words {slot.stat().st_size // 4}, LCD frames {count}, executing 1"
         require(
             boot.stdout.startswith(b"FLASH OK\n")
             and b"telnetd [" in boot.stdout
@@ -94,7 +101,7 @@ def main(objdump, root, guest, slot, mirror="pico"):
             and status.encode() in boot.stderr.splitlines(),
             "Missing flash boot or local play",
         )
-        print(f"Offline {mirror}: {len(pictures) - 1} game pictures without a viewer")
+        print(f"Offline {mirror}, MII {clocks}: {count - 1} game pictures without a viewer")
 
 
 if __name__ == "__main__":

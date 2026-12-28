@@ -1,6 +1,7 @@
 #include "../peripheral_test.h"
 #include "Vindexed_scanout.h"
 #include "Vindexed_scanout___024root.h"
+#include "frame.hpp"
 #include "verilated_cov.h"
 #include <array>
 #include <cstdint>
@@ -88,6 +89,99 @@ static void frame(Scanout &dut, unsigned number)
     check(dut.frames == number + 1 && dut.idle, "palette committed last");
 }
 
+// Decode packets with the host receiver. Late packets from an abandoned
+// image must never fill holes in the next one, even within the same session.
+static void link_loss(Scanout &dut)
+{
+    dut.configure = 1;
+    for (unsigned base : {0u, 32u})
+        for (unsigned field : {21u, 22u})
+        {
+            dut.data = ((base + field) << 16) | (field == 21 ? 0x4944 : 0x5831);
+            tick(dut);
+        }
+    dut.configure = 0;
+    for (unsigned stop = 0; stop <= STREAM_PALETTE; ++stop)
+    {
+        reset(dut);
+        stream::Receiver receiver(0);
+        std::array<uint8_t, 1336> late{};
+        auto packet = [&](unsigned sequence, unsigned part)
+        {
+            std::array<uint8_t, 1336> bytes{};
+            dut.space = 1;
+            for (int cycles = 0; !dut.commit; ++cycles)
+            {
+                check(cycles < 1350, "grant must lead to commit");
+                if (dut.put)
+                {
+                    check(dut.address < bytes.size() / 4,
+                          "packet RAM overflow");
+                    for (int i = 0; i < 4; ++i)
+                        bytes[dut.address * 4 + i] = dut.payload >> (8 * i);
+                }
+                tick(dut);
+            }
+            auto *payload = bytes.data() + 42;
+            check(stream_read32(payload + 8) == sequence &&
+                      stream_read16(payload + 12) == part,
+                  "wrong sequence after a stall");
+            if (sequence == 0 && part + 1 == stop)
+            {
+                late = bytes;
+                tick(dut);
+                return;
+            }
+            const auto *frame = receiver.accept(payload, dut.length - 42);
+            if (sequence && !part && stop)
+                check(!receiver.accept(late.data() + 42, late.size() - 42),
+                      "late packet completed a dropped frame");
+            check((frame != nullptr) == (part == STREAM_PALETTE),
+                  "receiver published a partial frame");
+            if (frame)
+                check(frame->pixels.front() == 0x55 &&
+                          frame->pixels.back() == 0x55,
+                      "stale stripe survived link loss");
+            tick(dut);
+        };
+        auto hold = [&](unsigned clocks)
+        {
+            dut.space = 0;
+            for (unsigned i = 0; i < clocks; ++i)
+            {
+                check(!dut.idle && !dut.put && !dut.commit && !dut.read &&
+                          !dut.palette_read,
+                      "invalid transfer without a reservation");
+                tick(dut);
+            }
+        };
+        dut.word = 0xaaaaaaaa;
+        start(dut);
+        for (unsigned part = 0; part < stop; ++part)
+            packet(0, part);
+        hold(1u << 18);
+        check(dut.idle && !dut.frames,
+              "lost link must release the snapshot without a completed frame");
+        if (stop == 10)
+        {
+            start(dut);
+            hold(1u << 18);
+            check(dut.idle && !dut.frames,
+                  "second failed picture must release the snapshot");
+        }
+        dut.word = 0x55555555;
+        start(dut);
+        for (unsigned part = 0; part <= STREAM_PALETTE; ++part)
+        {
+            if (part == stop)
+                hold((1u << 18) - 1);
+            packet(stop == 10 ? 2 : 1, part);
+        }
+        check(dut.idle && dut.frames == 1,
+              "recovery must preserve the completion counter");
+    }
+}
+
 int main(int argc, char **argv)
 {
     check(argc == 2, "expected coverage path");
@@ -123,5 +217,6 @@ int main(int argc, char **argv)
     dut.word = UINT32_MAX;
     dut.pixel = UINT16_MAX;
     frame(dut, 1);
+    link_loss(dut);
     context.coveragep()->write(argv[1]);
 }

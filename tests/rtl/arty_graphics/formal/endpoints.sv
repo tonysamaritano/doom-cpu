@@ -182,6 +182,7 @@ module frame_capture
 endmodule
 
 module indexed_scanout
+    #(parameter integer CLOCK_HZ = 0)
     (input wire clk, reset, launch, configure,
      input wire [23 : 0] data,
      output wire idle,

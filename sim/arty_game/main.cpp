@@ -306,11 +306,7 @@ class Board
             soc.gfx_clk = (rising & graphics) != 0;
             soc.mem_clk = (rising & memory) != 0;
 #ifdef CACHED_ETHERNET
-            // The integration test uses 100 Mb/s MII. Independent edge
-            // phasing and clock stoppage are exercised in the MAC tests.
-            soc.eth_tx_clk = soc.eth_rx_clk = (rising & graphics) != 0;
-            if (soc.eth_rx_clk)
-                mii.drive(soc);
+            mii.drive(soc, rising & graphics);
 #endif
             soc.eval();
 #ifdef CACHED_FLASH
@@ -591,6 +587,10 @@ class Board
     }
 #endif
 #ifdef CACHED_ETHERNET
+    void mii_divider(unsigned divider)
+    {
+        mii.set_divider(divider);
+    }
     void capture_wire(const char *path)
     {
         mii.capture(path);
@@ -1263,13 +1263,14 @@ try
         argv += 2;
         argc -= 2;
     }
-    const bool peer = argc >= 3 && std::string_view(argv[1]) == "--mii";
-    if (peer)
+    const std::string_view link = argc >= 3 ? argv[1] : "";
+    const bool peer = link == "--mii" || link == "--mii-10";
+    if (peer || link == "--mii-off")
     {
         ++argv;
         --argc;
         if (std::string_view(argv[1]) != "--console")
-            throw std::runtime_error("Expected --mii --console ...");
+            throw std::runtime_error("Expected --console after MII mode");
     }
 #endif
 #ifdef CACHED_FLASH
@@ -1523,6 +1524,7 @@ try
     board.load_slot(slot);
 #endif
 #ifdef CACHED_ETHERNET
+    board.mii_divider(link == "--mii-off" ? 0 : link == "--mii-10" ? 10 : 1);
     if (wire)
         board.capture_wire(wire);
 #endif

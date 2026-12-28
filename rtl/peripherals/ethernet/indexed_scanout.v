@@ -4,6 +4,7 @@
 // Words 25..27 are the sequence and part. Payload is written first so
 // the checksum needs one pass and no extra copy before queue publication.
 module indexed_scanout
+    #(parameter integer CLOCK_HZ = 0)
     (input wire clk, reset, launch, configure,
      input wire [23 : 0] data,
      output wire idle,
@@ -29,6 +30,14 @@ module indexed_scanout
     reg [25 : 0] sum;
     reg [15 : 0] first;
     reg [31 : 0] sequence_id;
+    // Allow at least 4 ms for two full packets at 10 Mb/s, including a
+    // competing CPU slot. Round up to a power of two for a carry test.
+    localparam integer WAIT_BITS = $clog2((CLOCK_HZ + 249) / 250);
+    if (CLOCK_HZ < 1000)
+    begin : invalid_clock
+        indexed_scanout_requires_clock_hz invalid();
+    end
+    reg [WAIT_BITS - 1 : 0] waited;
     wire colors = part == 50;
     wire [4 : 0] field = state == HEADER ? halfword[4 : 0] : 20;
     wire [15 : 0] template_word = headers[{colors, field}];
@@ -61,10 +70,15 @@ module indexed_scanout
     begin
         if (configure && idle)
             headers[data[21 : 16]] <= data[15 : 0];
+        if (reset || state != RESERVE)
+            waited <= 0;
+        else
+            waited <= waited + 1'b1;
         if (reset)
         begin
             state <= IDLE;
             frames <= 0;
+            sequence_id <= 32'hffffffff;
         end
         else
         begin
@@ -72,7 +86,8 @@ module indexed_scanout
                 IDLE:
                     if (launch)
                     begin
-                        sequence_id <= frames;
+                        // Queued stripes can outlive a dropped picture.
+                        sequence_id <= sequence_id + 1'b1;
                         cursor <= 0;
                         part <= 0;
                         state <= RESERVE;
@@ -86,6 +101,8 @@ module indexed_scanout
                         sum <= {20'b0, part};
                         state <= SEED;
                     end
+                    else if (&waited)
+                        state <= IDLE;
                 SEED: begin
                     sum <= sum + {10'b0, template_word};
                     state <= HIGH;

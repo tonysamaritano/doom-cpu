@@ -59,12 +59,15 @@ class Viewer(Peer):
         self.part = 0
         self.pixels = bytearray()
 
-    def step(self, packet=b""):
+    def raw_packet(self, packet=b""):
         self.proc.stdin.write(wire(packet) + b"\n")
         self.proc.stdin.flush()
         line = self.proc.stdout.readline()
         require(line.startswith(b"MII "), f"Expected MII response, got {line[:80]!r}")
-        raw = bytes.fromhex(line[4:].decode())
+        return bytes.fromhex(line[4:].decode())
+
+    def step(self, packet=b""):
+        raw = self.raw_packet(packet)
         if not raw:
             return False
         if raw[20:22] == b"\x08\x00" and raw[31] == 17:
@@ -167,11 +170,11 @@ class Viewer(Peer):
 
 
 @contextmanager
-def simulate(game, simulator, rom, trace, pcs, mirror):
+def network(game, simulator, rom, trace, pcs, mirror, link="--mii"):
     entry, *_ = pcs
     cmd = [
         simulator,
-        "--mii",
+        link,
         "--console",
         game,
         "--preload",
@@ -200,6 +203,12 @@ def simulate(game, simulator, rom, trace, pcs, mirror):
         finally:
             if proc.poll() is None:
                 proc.kill()
+
+
+@contextmanager
+def simulate(game, simulator, rom, trace, pcs, mirror, link="--mii"):
+    with network(game, simulator, rom, trace, pcs, mirror, link) as viewer:
+        yield viewer
 
     # Match every complete raster to the preceding guest request. Only a
     # panel-only write can account for a picture absent from the wire.
@@ -246,12 +255,13 @@ def simulate(game, simulator, rom, trace, pcs, mirror):
     )
 
 
-def run(game, simulator, rom, pcs, tap, mirror):
+def run(game, simulator, rom, pcs, tap, mirror, link="--mii"):
     entry, command = pcs
-    trace = game.with_suffix(f".{mirror}.tap.csv" if tap else f".{mirror}.idle.csv")
-    with simulate(game, simulator, rom, trace, pcs, mirror) as viewer:
+    suffix = ".slow" if link == "--mii-10" else ""
+    trace = game.with_suffix(f".{mirror}{suffix}.{'tap' if tap else 'idle'}.csv")
+    with simulate(game, simulator, rom, trace, pcs, mirror, link) as viewer:
         viewer.run(tap)
-        if tap:
+        if tap and link == "--mii":
             viewer.reconnect()
     with trace.open() as handle:
         rows = list(csv.DictReader(handle))
@@ -353,18 +363,24 @@ def measure(game, simulator, rom, pcs, period, mirror):
     return viewer.frames
 
 
-def main(objdump, game, simulator, rom, mirror="pico"):
-    require(mirror in ("pico", "tft"), "Unknown panel")
-    game = Path(game)
+def symbols_for(objdump, game):
     symbols = subprocess.check_output([objdump, "-t", game.with_suffix(".elf")], text=True)
 
     def address(name):
         (pc,) = re.findall(rf"^([0-9a-f]+).*\b{name}$", symbols, re.M)
         return pc
 
+    return address
+
+
+def main(objdump, game, simulator, rom, mirror="pico", link="--mii"):
+    require(mirror in ("pico", "tft"), "Unknown panel")
+    require(link in ("--mii", "--mii-10"), "Unknown MII mode")
+    game = Path(game)
+    address = symbols_for(objdump, game)
     pcs = [address("remote_command"), address("TryRunTics")]
-    idle, _, _ = run(game, simulator, rom, pcs, False, mirror)
-    active, start, ends = run(game, simulator, rom, pcs, True, mirror)
+    idle, _, _ = run(game, simulator, rom, pcs, False, mirror, link)
+    active, start, ends = run(game, simulator, rom, pcs, True, mirror, link)
     changed = [i for i, (a, b) in enumerate(zip(idle, active)) if a != b]
     require(
         changed and changed[0] > 0 and ends[changed[0]] > start,
@@ -375,6 +391,9 @@ def main(objdump, game, simulator, rom, mirror="pico"):
         f"Simulated MII input to changed video frame {changed[0]}: {clocks} clocks, {clocks / 65000:.3f} ms"
     )
 
+    if link == "--mii-10":
+        print(f"Simulated 10 Mb/s, {65000000 * 5 / (ends[-1] - ends[0]):.2f} mirrored FPS")
+        return
     pcs.extend(map(address, ("rx_interrupt", "netdev_upper_rxpoll_work", "sched_yield")))
     steady = measure(game, simulator, rom, pcs, 1, mirror)
     quiet = measure(game, simulator, rom, pcs, 3, mirror)

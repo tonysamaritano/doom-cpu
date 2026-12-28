@@ -2,7 +2,7 @@ include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/flows/Proof.cmake")
 
 function(doom_cpu_add_transition_proof module comment)
-    cmake_parse_arguments(PARSE_ARGV 2 proof "" "" "SCOPED_PROPERTIES")
+    cmake_parse_arguments(PARSE_ARGV 2 proof "" "" "SCOPED_PROPERTIES;PARAMETERS")
     string(REPLACE "_" "-" name "${module}")
     set(dir "${PROJECT_BINARY_DIR}/targets/${name}-proof")
     get_property(sources GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.${module}.SOURCES)
@@ -48,9 +48,12 @@ select -assert-any t:\$assert
 sat -verify -prove-asserts -seq 3 -timeout 30
 "
     )
-    set(script
-        "read_verilog -formal -sv ${flags} \"${dir}/${module}.sv\"\ndesign -save rtl\n${check}"
-    )
+    set(script "read_verilog -formal -sv ${flags} \"${dir}/${module}.sv\"\n")
+    foreach(parameter IN LISTS proof_PARAMETERS)
+        string(REPLACE "=" " " setting "${parameter}")
+        string(APPEND script "chparam -set ${setting} ${module}\n")
+    endforeach()
+    string(APPEND script "design -save rtl\n${check}")
     foreach(variant IN LISTS proof_UNPARSED_ARGUMENTS)
         string(REPLACE "=" " " setting "${variant}")
         string(APPEND script "design -load rtl\nchparam -set ${setting} ${module}\n${check}")

@@ -90,6 +90,10 @@ After each panel reset the parallel writer loads the [HSD 3.5-inch gamma 2.2 val
 
 On the first idle draw after a complete handshake, [firmware](../../firmware/nuttx/boards/common/scanout.h) writes two network-order header templates to CONFIG. Bits 21–16 select a halfword and bits 15–0 supply it. CONFIG writes while busy fault. Hardware reads the local snapshot, sums the UDP payload while writing it to a reserved TX slot, fills the header and commits the length last. No DDR round trip or per-packet CPU interrupt is involved. Two dedicated DMA slots and two software slots alternate at packet boundaries under contention. RX raises a level interrupt that stays masked until the worker drains the queue.
 
+A packet waits at most 4 to 8 ms for a free slot, depending on the CPU clock. The limit rounds 4 ms up to a power of two in clocks. That covers a video packet and a competing CPU packet at 10 Mb/s. A grant on the last clock wins. A timeout drops the rest of the Ethernet picture, consumes its sequence number and leaves the completion count unchanged. The panel finishes independently. A later picture can resume mirroring without a reset.
+
+The [scanout proof](../../tests/rtl/indexed_scanout/indexed_scanout_properties.svh) bounds Ethernet ownership by 51 × (wait limit + 1,314) CPU clocks. At 65 MHz a single wait lasts at most 262,144 clocks (4.03 ms). The conservative whole-picture bound is 13,436,358 clocks (207 ms) if the queue repeatedly stalls. A slow link can still [reduce the panel rate](../results/arty-stream.md#transmit-stalls-in-rtl-simulation).
+
 [Wire format and controls](../../src/doom-stream/README.md) · [Board and simulation results](../results/arty-stream.md)
 
 ## From power-on to the first pixel
