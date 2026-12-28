@@ -731,9 +731,10 @@ module risc_doom_core
         begin : with_btb
             // A not-taken repair feeds the next prediction's PC + 4 adder.
             // Carry the fall-through into WB to avoid two serial adders.
+            // A queued head owns the next valid WB slot even while stalled.
             reg [31 : 0] fallthrough;
             always @(posedge clk)
-                fallthrough <= (q_pop ? q_pc[q_head] : m_pc) + 32'd4;
+                fallthrough <= (q_busy ? q_pc[q_head] : m_pc) + 32'd4;
             assign sequential_pc = fallthrough;
             wire direct = w_class == `RD_CLASS_BRANCH ||
                           (w_class == `RD_CLASS_JUMP && w_op == `RD_OP_JAL);
