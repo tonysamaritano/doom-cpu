@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -14,13 +15,15 @@ def longest_solve(log):
     start = None
     with log.open(errors="replace") as source:
         for line in source:
-            if not line.startswith("["):
+            stamp = re.match(r"^\[([0-9]+\.[0-9]+)\]", line)
+            if not stamp:
                 continue
+            now = float(stamp[1])
             if start is not None:
-                longest = max(longest, float(line[1 : line.index("]")]) - start)
+                longest = max(longest, now - start)
                 start = None
             if "Solving problem with" in line:
-                start = float(line[1 : line.index("]")])
+                start = now
     return longest
 
 

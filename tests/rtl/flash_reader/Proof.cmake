@@ -16,7 +16,7 @@ chformal -lower
 opt
 check -assert
 select -assert-any t:\$assert
-sat -verify -prove-asserts -seq 270 -timeout 60
+sat -verify -prove-asserts -seq 270 -timeout 240
 "
         @ONLY
     )

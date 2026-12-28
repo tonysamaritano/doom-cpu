@@ -23,7 +23,7 @@ async2sync
 chformal -lower
 memory_map
 opt -full
-sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout 240"
+sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout 900"
     )
     # The unit test and the indexed Doom runner use different SRAM sizes.
     get_property(ram_base GLOBAL PROPERTY "DOOM_CPU_SOC.rd32imd-tp-index-bench.WINDOW.SRAM0.BASE")

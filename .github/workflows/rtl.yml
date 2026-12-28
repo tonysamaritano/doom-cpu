@@ -68,7 +68,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with: *rtl-cache
       - id: rtl-tests
-        run: cmake --build --preset default --target check-rtl-ci
+        run: cmake --build --preset default --target check-rtl-ci -- -k 0
       # Keep failures visible. Each group needs its tools, not a passing sibling.
       - name: Restore the pinned Nangate45 inputs
         id: nangate

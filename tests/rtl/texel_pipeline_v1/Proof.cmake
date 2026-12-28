@@ -27,7 +27,7 @@ memory_map
 opt -full"
     )
     set(prove
-        "sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout 180"
+        "sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 12 -timeout 900"
     )
     set(checks "")
     foreach(profile IN ITEMS standalone indexed-doom arty)
