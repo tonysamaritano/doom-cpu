@@ -58,27 +58,20 @@ module frame_capture
     reg [7 : 0] entry;
     reg loading;
     assign palette_ready = !loading;
+    // The bridge owns the port until the last copy wraps entry to zero.
+    // Keep PRESENT decode off the palette RAM address path.
     always @(posedge clk)
-    begin
         if (reset)
-        begin
+            entry <= 0;
+        else if (loading)
+            entry <= entry + 1'b1;
+    always @(posedge clk)
+        if (reset)
             loading <= 0;
-        end
-        else
-        begin
-            if (present)
-            begin
-                loading <= 1;
-                entry <= 0;
-            end
-            else if (loading)
-            begin
-                entry <= entry + 1'b1;
-                if (&entry)
-                    loading <= 0;
-            end
-        end
-    end
+        else if (present)
+            loading <= 1;
+        else if (loading && &entry)
+            loading <= 0;
 
     dual_clock_ram snapshot(.write_clk(gfx_clk),
                             .write(put),

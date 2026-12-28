@@ -1,10 +1,17 @@
 block()
     set(dir "${PROJECT_BINARY_DIR}/targets/arty-graphics-proof")
     set(properties "${CMAKE_CURRENT_LIST_DIR}/graphics_properties.svh")
+    set(palette "${CMAKE_CURRENT_LIST_DIR}/palette_properties.svh")
     set(models "${CMAKE_CURRENT_LIST_DIR}/endpoints.sv")
     get_property(graphics GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.cached_graphics.SOURCES)
     get_property(tp1 GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.texel_pipeline_v1.SOURCES)
     get_property(arbiter GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.sram_arbiter.SOURCES)
+    set(capture "")
+    foreach(block IN ITEMS lcd_controller frame_capture frame_palette dual_clock_ram)
+        get_property(source GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.${block}.SOURCES)
+        list(APPEND capture "${source}")
+    endforeach()
+    list(JOIN capture "\" \"" capture_files)
     list(FILTER graphics INCLUDE REGEX "/cached_graphics[.]v$")
     list(FILTER tp1 INCLUDE REGEX "/texel_pipeline_v1_access[.]v$")
     set(registers "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}/texel_pipeline_v1_regs.vh")
@@ -21,7 +28,11 @@ block()
         OUTPUT "${dir}/arty_graphics.sv"
         CONTENT
             "@body@
+`ifdef PALETTE_PROOF
+`include \"palette_properties.svh\"
+`else
 `include \"graphics_properties.svh\"
+`endif
 endmodule
 "
         @ONLY
@@ -105,6 +116,41 @@ sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 8 -timeout 
 "
         )
     endforeach()
+    # Keep the arbitrary-ready endpoint checks above. Also prove the real
+    # palette writer stays paired with a pending PRESENT on both paths.
+    string(REPLACE "read_verilog " "read_verilog -DPALETTE_PROOF " palette_read "${read}")
+    string(
+        APPEND checks
+        "design -reset
+${palette_read}
+read_verilog -formal -sv -overwrite \"${capture_files}\"
+design -save palette
+"
+    )
+    foreach(stream IN ITEMS 0 1)
+        if(stream)
+            set(frame with_stream.frame)
+        else()
+            set(frame with_lcd.display.frame)
+        endif()
+        string(
+            APPEND checks
+            "design -load palette
+chparam -set ENABLE_LCD 1 -set ENABLE_STREAM ${stream} -set CLOCK_HZ ${CACHED_CPU_HZ} cached_graphics
+hierarchy -top cached_graphics
+proc
+flatten
+cd cached_graphics
+connect -nomap -nounset -set copying_palette ${frame}.palette.copy
+connect -nomap -nounset -set palette_address ${frame}.palette.entry
+opt_clean
+select palette_safe %ci*
+# Establish the invariant on reset, then preserve it from any matching state.
+sat -verify -seq 2 -set-at 1 reset 1 -prove-skip 1 -prove palette_safe 1 -timeout 30
+sat -verify -seq 2 -set-at 1 palette_safe 1 -prove-skip 1 -prove palette_safe 1 -timeout 30
+"
+        )
+    endforeach()
     file(
         CONFIGURE
         OUTPUT "${dir}/run.ys"
@@ -122,6 +168,8 @@ design -save bridge
             "${graphics}"
             "${dir}/arty_graphics.sv"
             "${properties}"
+            "${palette}"
+            ${capture}
             "${models}"
             "${tp1}"
             "${arbiter}"
