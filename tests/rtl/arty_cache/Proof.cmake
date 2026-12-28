@@ -3,7 +3,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/ddr/Proof.cmake")
 
 block()
     set(dir "${PROJECT_BINARY_DIR}/targets/arty-cache-proof")
-    doom_cpu_resolve_design(arty_cache default model)
+    doom_cpu_resolve_design(line_cache default model)
     set(sources ${model_SOURCES})
     set(cache ${sources})
     list(FILTER cache INCLUDE REGEX "/line_cache[.]v$")

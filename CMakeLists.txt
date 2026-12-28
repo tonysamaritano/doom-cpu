@@ -174,7 +174,7 @@ doom_cpu_add_fpga_rom(arty-game-rom arty-game-boot rd32imd-arty-boot)
 doom_cpu_add_fpga_rom(arty-flash-rom arty-flash-boot rd32imd-flash-boot)
 doom_cpu_add_simulation(
     arty-flash-sim
-    DESIGN arty_game_soc
+    DESIGN cached_soc
     CONFIG console-flash-lcd
     APP sim/arty_game
     ROM arty-flash-rom
@@ -182,7 +182,7 @@ doom_cpu_add_simulation(
 doom_cpu_add_fpga_rom(arty-flash-net-rom arty-flash-net-boot rd32imd-flash-net-boot)
 doom_cpu_add_simulation(
     arty-flash-net-sim
-    DESIGN arty_game_soc
+    DESIGN cached_soc
     CONFIG console-flash-net
     APP sim/arty_game
     ROM arty-flash-net-rom
@@ -190,25 +190,25 @@ doom_cpu_add_simulation(
 foreach(variant IN ITEMS stream stream-tft)
     doom_cpu_add_simulation(
         arty-flash-${variant}-sim
-        DESIGN arty_game_soc
+        DESIGN cached_soc
         CONFIG console-flash-${variant}
         APP sim/arty_game
         ROM arty-flash-rom
     )
 endforeach()
-doom_cpu_add_simulation(arty-cache-sim DESIGN arty_cache CONFIG default)
-doom_cpu_add_simulation(arty-graphics-sim DESIGN arty_graphics CONFIG default)
-doom_cpu_add_simulation(arty-graphics-lcd-sim DESIGN arty_graphics CONFIG lcd)
+doom_cpu_add_simulation(arty-cache-sim DESIGN line_cache CONFIG default)
+doom_cpu_add_simulation(arty-graphics-sim DESIGN cached_graphics CONFIG default)
+doom_cpu_add_simulation(arty-graphics-lcd-sim DESIGN cached_graphics CONFIG lcd)
 doom_cpu_add_simulation(
     arty-lcd-game-sim
-    DESIGN arty_game_soc
+    DESIGN cached_soc
     CONFIG lcd
     APP sim/arty_game
     ROM arty-game-rom
 )
 doom_cpu_add_simulation(
     arty-game-boot-sim
-    DESIGN arty_game_soc
+    DESIGN cached_soc
     CONFIG boot
     APP sim/arty_game
     ROM arty-game-rom
@@ -224,7 +224,7 @@ foreach(
 )
     doom_cpu_add_simulation(
         arty-${config}-sim
-        DESIGN arty_game_soc
+        DESIGN cached_soc
         CONFIG ${config}
         APP sim/arty_game
         ROM arty-game-rom
@@ -232,14 +232,14 @@ foreach(
 endforeach()
 doom_cpu_add_simulation(
     arty-game-sim
-    DESIGN arty_game_soc
+    DESIGN cached_soc
     CONFIG game
     APP sim/arty_game
     ROM arty-game-rom
 )
 doom_cpu_add_simulation(
     arty-game-small-sim
-    DESIGN arty_game_soc
+    DESIGN cached_soc
     CONFIG small
     APP sim/arty_game
     ROM arty-game-rom
@@ -496,13 +496,13 @@ function(cached_memory_checks config rom)
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_CACHED_ESTIMATES "${config}")
     doom_cpu_add_synthesis_estimate(
         arty-${config}-logic-estimate
-        DESIGN arty_game_soc
+        DESIGN cached_soc
         CONFIG ${config}
         PLATFORM logic-estimate
         ROM ${rom}
         HIERARCHY
     )
-    doom_cpu_add_ecp5_map(arty-${config}-ecp5-map DESIGN arty_game_soc CONFIG ${config} ROM ${rom})
+    doom_cpu_add_ecp5_map(arty-${config}-ecp5-map DESIGN cached_soc CONFIG ${config} ROM ${rom})
 endfunction()
 cached_memory_checks(boot arty-game-rom)
 cached_memory_checks(lcd-boot arty-game-rom)

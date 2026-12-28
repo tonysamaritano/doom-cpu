@@ -3,7 +3,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/flows/Proof.cmake")
 block()
     set(dir "${PROJECT_BINARY_DIR}/targets/arty-decode-proof")
     set(properties "${CMAKE_CURRENT_LIST_DIR}/decode_properties.svh")
-    get_property(soc GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_game_soc.SOURCES)
+    get_property(soc GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.cached_soc.SOURCES)
     list(FILTER soc INCLUDE REGEX "/cached_soc[.]v$")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${soc}")
     file(READ "${soc}" rtl)
@@ -44,7 +44,7 @@ endmodule
             console-stream
             console-flash-stream
     )
-        doom_cpu_resolve_design(arty_game_soc ${config} model)
+        doom_cpu_resolve_design(cached_soc ${config} model)
         set(cells ${model_SOURCES})
         list(
             FILTER cells

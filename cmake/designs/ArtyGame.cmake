@@ -15,13 +15,13 @@ math(EXPR ARTY_GAME_GFX_DIVIDE "1000 / ${CACHED_GFX_MHZ}")
 doom_cpu_add_rtl_block(
     NAME arty_a7_game
     SOURCES "../../rtl/boards/arty_a7_game.v"
-    DEPENDS arty_cached_system arty_reset xc7_ddr3
+    DEPENDS cached_system arty_reset xc7_ddr3
 )
 doom_cpu_add_design(NAME arty_a7_game ROOT arty_a7_game TOP arty_a7_game HDL verilog-2005)
 
 # Use the same device set and FIFO parameters as the bootable RTL model.
 function(_doom_cpu_arty_game_board config model)
-    set(key "DOOM_CPU_DESIGN.arty_game_soc.CONFIG.${model}")
+    set(key "DOOM_CPU_DESIGN.cached_soc.CONFIG.${model}")
     get_property(devices GLOBAL PROPERTY "${key}.DEPENDS")
     get_property(defines GLOBAL PROPERTY "${key}.DEFINES")
     get_property(parameters GLOBAL PROPERTY "${key}.PARAMETERS")

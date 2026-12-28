@@ -99,22 +99,29 @@ _cached_map(net arty_net)
 _cached_map(flash_net arty_flash_net)
 _cached_map(stream arty_stream STREAM)
 _cached_map(flash_stream arty_flash_stream STREAM)
-doom_cpu_add_rtl_block(NAME arty_boot_rom SOURCES "../../rtl/memory/cached_boot_rom.v")
-doom_cpu_add_memory_macro(cached_boot_rom BLOCK arty_boot_rom)
+doom_cpu_add_rtl_block(NAME cached_boot_rom SOURCES "../../rtl/memory/cached_boot_rom.v")
+doom_cpu_add_memory_macro(cached_boot_rom BLOCK cached_boot_rom)
 doom_cpu_add_rtl_block(
-    NAME arty_game_soc
+    NAME cached_soc
     SOURCES "../../rtl/soc/cached_soc.v"
-    DEPENDS ${arty_core_blocks} risc_doom_system arty_boot_rom arty_cache arty_graphics sram uart
+    DEPENDS
+        ${arty_core_blocks}
+        risc_doom_system
+        cached_boot_rom
+        line_cache
+        cached_graphics
+        sram
+        uart
 )
 doom_cpu_add_rtl_block(NAME perf_counters SOURCES "../../rtl/soc/perf_counters.v")
-doom_cpu_add_rtl_block(NAME arty_cached_system DEPENDS arty_game_soc perf_counters)
-doom_cpu_add_design(NAME arty_game_soc ROOT arty_cached_system TOP cached_soc HDL verilog-2005)
-set_property(GLOBAL PROPERTY DOOM_CPU_DESIGN.arty_game_soc.LAYOUT "${layout}")
+doom_cpu_add_rtl_block(NAME cached_system DEPENDS cached_soc perf_counters)
+doom_cpu_add_design(NAME cached_soc ROOT cached_system TOP cached_soc HDL verilog-2005)
+set_property(GLOBAL PROPERTY DOOM_CPU_DESIGN.cached_soc.LAYOUT "${layout}")
 include("${CMAKE_CURRENT_LIST_DIR}/CachedTiming.cmake")
 function(_doom_cpu_game_model config reset_pc)
     doom_cpu_add_soc_hardware(
         arty-${config}
-        DESIGN arty_game_soc
+        DESIGN cached_soc
         CONFIG ${config}
         MAP_VARIANT base
         ROM_PROFILE rd32imd-arty-boot
@@ -164,7 +171,7 @@ _doom_cpu_game_application(rd32imd-demo1-lcd arty-lcd scratch tp1 lcd)
 function(_doom_cpu_console_hardware config variant loader depth)
     doom_cpu_add_soc_hardware(
         arty-${config}
-        DESIGN arty_game_soc
+        DESIGN cached_soc
         CONFIG ${config}
         MAP_VARIANT ${variant}
         ROM_PROFILE ${loader}
@@ -236,12 +243,12 @@ doom_cpu_add_soc_view(
 )
 # Keep the bus and firmware view identical when selecting the parallel mirror.
 function(_arty_tft_mirror base)
-    set(key "DOOM_CPU_DESIGN.arty_game_soc.CONFIG.${base}")
+    set(key "DOOM_CPU_DESIGN.cached_soc.CONFIG.${base}")
     foreach(field IN ITEMS DEFINES PARAMETERS DEPENDS ROM_PROFILE)
         get_property(${field} GLOBAL PROPERTY "${key}.${field}")
     endforeach()
     doom_cpu_add_design_config(
-        DESIGN arty_game_soc
+        DESIGN cached_soc
         NAME ${base}-tft
         DEFINES ${DEFINES} CACHED_TFT
         PARAMETERS ${PARAMETERS} ENABLE_TFT=1

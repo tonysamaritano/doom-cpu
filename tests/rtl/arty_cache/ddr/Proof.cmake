@@ -3,7 +3,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../../../cmake/flows/Proof.cmake")
 
 block()
     set(dir "${PROJECT_BINARY_DIR}/targets/arty-cache-ddr-proof")
-    get_property(source GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_cache.SOURCES)
+    get_property(source GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.line_cache.SOURCES)
     list(FILTER source INCLUDE REGEX "/line_cache_bridge[.]v$")
     set(properties "${CMAKE_CURRENT_LIST_DIR}/arty_cache_ddr_properties.svh")
 

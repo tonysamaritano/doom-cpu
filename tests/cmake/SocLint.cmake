@@ -32,16 +32,16 @@ endforeach()
 
 # A panel variant changes the hardware view without adding a firmware profile.
 block()
-    get_property(configs GLOBAL PROPERTY DOOM_CPU_DESIGN.arty_game_soc.CONFIGS)
+    get_property(configs GLOBAL PROPERTY DOOM_CPU_DESIGN.cached_soc.CONFIGS)
     foreach(config IN LISTS configs)
         if(NOT TEST soc.lint.arty-${config})
-            doom_cpu_add_soc_lint(arty-${config} arty_game_soc ${config})
+            doom_cpu_add_soc_lint(arty-${config} cached_soc ${config})
         endif()
     endforeach()
 endblock()
 
 block()
-    doom_cpu_resolve_design(arty_game_soc console-stream-tft design)
+    doom_cpu_resolve_design(cached_soc console-stream-tft design)
     set(design_PARAMETERS "")
     foreach(
         design_TOP

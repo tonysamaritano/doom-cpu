@@ -349,7 +349,7 @@ block()
     get_property(configs GLOBAL PROPERTY DOOM_CPU_CACHED_ESTIMATES)
     set(sources "")
     foreach(config IN LISTS configs)
-        doom_cpu_resolve_design(arty_game_soc ${config} portable)
+        doom_cpu_resolve_design(cached_soc ${config} portable)
         list(APPEND sources ${portable_SOURCES})
         set(target "arty-${config}-logic-estimate")
         add_test(

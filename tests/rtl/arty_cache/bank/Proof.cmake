@@ -3,10 +3,10 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../../../cmake/flows/Proof.cmake")
 
 block()
     set(dir "${PROJECT_BINARY_DIR}/targets/arty-cache-bank-proof")
-    get_property(bank GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.arty_cache.SOURCES")
+    get_property(bank GLOBAL PROPERTY "DOOM_CPU_RTL_BLOCK.line_cache.SOURCES")
     list(FILTER bank INCLUDE REGEX "/line_cache_bank[.]v$")
-    get_property(tags GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_cache_tags.SOURCES)
-    get_property(lane GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_cache_lane.SOURCES)
+    get_property(tags GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.line_cache_tags.SOURCES)
+    get_property(lane GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.line_cache_lane.SOURCES)
     set(properties "${CMAKE_CURRENT_LIST_DIR}/bank_properties.svh")
 
     # Expose internal control signals in the proof copy only.

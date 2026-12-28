@@ -43,8 +43,8 @@ if(NOT CASE)
     get_property(console GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console.INSTANCES)
     get_property(console_lcd GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console-lcd.INSTANCES)
     get_property(header GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-console.C_HEADER)
-    doom_cpu_resolve_design(arty_game_soc console irq)
-    doom_cpu_resolve_design(arty_game_soc console-shallow-lcd shallow)
+    doom_cpu_resolve_design(cached_soc console irq)
+    doom_cpu_resolve_design(cached_soc console-shallow-lcd shallow)
     if(
         NOT inputs IN_LIST console
         OR NOT inputs IN_LIST console_lcd
@@ -88,7 +88,7 @@ if(NOT CASE)
     get_property(panel GLOBAL PROPERTY DOOM_CPU_SOC.arty-lcd.INSTANCES)
     get_property(software GLOBAL PROPERTY DOOM_CPU_SOC.rd32imd-demo1.INSTANCES)
     get_property(baud GLOBAL PROPERTY DOOM_CPU_SOC.arty-boot.UART0_BAUD)
-    doom_cpu_resolve_design(arty_game_soc boot boot)
+    doom_cpu_resolve_design(cached_soc boot boot)
     if(
         lcd IN_LIST headless
         OR irq_timer IN_LIST headless
@@ -144,13 +144,7 @@ elseif(CASE STREQUAL "partial")
 elseif(CASE STREQUAL "duplicate")
     doom_cpu_add_soc_view(rd32i-base HARDWARE rd32i-base MEMORIES rom0)
 elseif(CASE STREQUAL "alternate")
-    doom_cpu_add_soc_hardware(
-        bad
-        DESIGN arty_game_soc
-        CONFIG bad
-        CORE rd32imd-arty-ddr
-        WINDOWS rom0
-    )
+    doom_cpu_add_soc_hardware(bad DESIGN cached_soc CONFIG bad CORE rd32imd-arty-ddr WINDOWS rom0)
 elseif(CASE STREQUAL "repeated")
     _doom_cpu_game_model(bad 0 RESET_PC=16)
 elseif(CASE STREQUAL "alias")
@@ -164,7 +158,7 @@ elseif(CASE STREQUAL "inputs")
 elseif(CASE STREQUAL "variant")
     doom_cpu_add_soc_hardware(
         bad
-        DESIGN arty_game_soc
+        DESIGN cached_soc
         CONFIG bad
         CORE ${ARTY_GAME_CPU}
         MAP_VARIANT unknown
@@ -172,10 +166,7 @@ elseif(CASE STREQUAL "variant")
 elseif(CASE STREQUAL "link")
     doom_cpu_add_soc_view(bad HARDWARE rd32imd-demo1 MEMORIES scratch)
 elseif(CASE STREQUAL "binding")
-    set_property(
-        GLOBAL
-        PROPERTY DOOM_CPU_SOC_RTL_INSTANCE.arty_game_soc.perf.IMPLEMENTATION missing
-    )
+    set_property(GLOBAL PROPERTY DOOM_CPU_SOC_RTL_INSTANCE.cached_soc.perf.IMPLEMENTATION missing)
     _doom_cpu_game_model(bad 0)
 elseif(CASE STREQUAL "overlap")
     doom_cpu_add_mmio_instance(test texel_pipeline_v1 0x40000000 64 RTL_INSTANCE tp1)
