@@ -1,4 +1,19 @@
-# Fault trials on 2026-12-25
+# Fault trials
+
+## Console hardware on 2026-12-28
+
+Each simulation and proof sample changed one site at a time in the MAC, video sender, capture, panels or flash reader. These are detection counts for those edits only.
+
+| Sites | Revision | Seed | Block tests and proofs | Including system tests |
+| --- | --- | ---: | ---: | ---: |
+| First | `dc2c2a7` | 860128 | 33/36 | 34/36 |
+| Fresh | `9f3f8db` | 860129 | 34/36 | 35/36 |
+
+The first block tests missed transmit during reset, a damaged preamble and a Pico reset partway through a line. System tests caught the transmit fault. Repeating the three known edits at `9f3f8db` caught **3/3** at block level.
+
+The fresh draw excluded previous sites. Block tests missed an overwrite of unread receive data and a UDP checksum error at a folded sum of `0x7fff`. The short DEMO1 replay caught the checksum error. Repeating those known edits at `a001e12` caught **2/2** at block level. The tested RTL stayed unchanged.
+
+## Mixed and firmware samples on 2026-12-25
 
 The first mixed sample caught **48/60** functional faults, but firmware
 caught only **4/10**. After adding tests, a separate firmware sample caught
