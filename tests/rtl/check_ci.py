@@ -8,22 +8,22 @@ import subprocess
 import sys
 
 
-def longest_solve(log):
+def longest_solves(lines):
     # Yosys -t timestamps the start of a SAT call and the next log entry.
-    # Use this only for diagnostics. Yosys -verify decides proof success.
-    longest = 0
+    # Each SAT pass has its own timeout. Only -verify decides proof success.
+    longest = []
     start = None
-    with log.open(errors="replace") as source:
-        for line in source:
-            stamp = re.match(r"^\[([0-9]+\.[0-9]+)\]", line)
-            if not stamp:
-                continue
-            now = float(stamp[1])
-            if start is not None:
-                longest = max(longest, now - start)
-                start = None
-            if "Solving problem with" in line:
-                start = now
+    for line in lines:
+        if "Executing SAT pass" in line:
+            longest.append(0.0)
+            start = None
+        stamp = re.match(r"^\[([0-9]+\.[0-9]+)\]", line)
+        if not stamp or not longest:
+            continue
+        now = float(stamp[1])
+        if start is not None:
+            longest[-1] = max(longest[-1], now - start)
+        start = now if "Solving problem with" in line else None
     return longest
 
 
@@ -44,9 +44,10 @@ def main(ctest, selection, providers, proof_logs):
         sys.exit("Missing runnable RTL tests for " + ", ".join(sorted(missing)))
 
     for log in proof_logs:
-        duration = longest_solve(log)
-        if duration >= 1:
-            print(f"{log.parent.name} longest SAT call {duration:.2f}s")
+        with log.open(errors="replace") as source:
+            for number, duration in enumerate(longest_solves(source), 1):
+                if duration >= 1:
+                    print(f"{log.parent.name} SAT pass {number} longest call {duration:.2f}s")
 
     print(
         f"RTL CI discovered {len(tests)} tests from {len(expected)} simulators and root checks",

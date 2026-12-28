@@ -315,6 +315,11 @@ foreach(profile IN LISTS IRQ_BOUNDARY_PROFILES)
 endforeach()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(
+    NAME build.proof-times
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/rtl/check_proof_times.py"
+)
+set_property(TEST build.proof-times PROPERTY LABELS "host;rtl-ci")
 block()
     ExternalProject_Get_Property(verilator INSTALL_DIR)
     add_test(

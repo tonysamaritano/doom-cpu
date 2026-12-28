@@ -25,7 +25,7 @@ GitHub Actions runs the host and formatting checks on pull requests to `main` an
 
 The RTL suite builds pinned Verilator and Yosys without either submodule or Docker. It runs all eligible simulator tests, including the CPU ladder and coverage checks, plus SoC lint and every registered Yosys proof. TP1 proofs cover the standalone, indexed Doom and Arty graphics memories.
 
-For a slow proof, compare the longest SAT call in `check-rtl-ci` with the per-call limit in its Yosys script. Inspect `proof.log` in the proof target directory. A timeout leaves the property undecided. A failed proof needs investigation of the model or induction step. Both fail the build.
+For each SAT pass with a call lasting at least one second, `check-rtl-ci` reports the longest call. Count `sat` commands from one in execution order, including nested scripts, to find its limit. Inspect `proof.log` in the proof target directory. A timeout leaves the property undecided. A failed proof needs investigation of the model or induction step. Both fail the build.
 
 To reuse matching pinned Verilator and Yosys installs from another checkout, add `-DDOOM_CPU_CACHED_RTL_TOOLS=/absolute/path/to/build/toolchain` to the configure command.
 
