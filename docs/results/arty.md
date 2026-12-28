@@ -8,13 +8,30 @@ See the [indexed video results](arty-stream.md) for routed timing, board playbac
 
 ## Bring-up image timing
 
-At `e6752f7`, the lights and standalone DDR3 images had no CPU or interrupt timer. The lights netlist and constraints matched the existing route. The DDR3 netlist changed after the UART update in `05d0786`. Rerouting produced the same four reports. Seed 3 met the 83⅓ MHz DDR clock. The table lists routed MHz in trial order, with a star for each miss.
+At `e6752f7`, all four CPU bring-up images used direct fetch and passed on their registered seeds. The lights netlist and constraints matched the existing route. The standalone DDR3 test needed seed 3 to meet 83⅓ MHz. These are routed estimates in MHz, with a star for each miss.
 
 | Image | Netlist SHA-256 prefix | Seeds | Routed MHz |
 | --- | --- | --- | --- |
 | Lights | `4960f3ff8d36` | default | 359.71 |
-| DDR3 before the UART change | `4a19abf32429` | 4, 1, 2, 3 | 81.75*, 79.47*, 81.94*, 83.56 |
 | DDR3 | `c6992d4f866f` | 4, 1, 2, 3 | 81.75*, 79.47*, 81.94*, 83.56 |
+| RD32I | `e92e022db8ca` | default | 59.51 |
+| Pixels | `334ed6469eee` | 9 | 69.11 |
+| RD32IMD | `cb4738a6cc27` | 8 | 69.41 |
+| TP1 | `5d31c03f82e9` | 9 | 43.78 |
+
+Earlier trials are listed in seed order. All four DDR3 reports were identical before and after the UART update in `05d0786`. Pixels seed 9 on `6c49d69c96f1` tied the router's clock constraint exactly and failed with zero slack.
+
+| Image | Netlist SHA-256 prefix | Seeds | Routed MHz |
+| --- | --- | --- | --- |
+| DDR3 | `4a19abf32429` | 4, 1, 2, 3 | 81.75*, 79.47*, 81.94*, 83.56 |
+| RD32I | `299aea82f372` | default | 54.23 |
+| RD32I | `b380fe37e397` | default | 58.46 |
+| Pixels | `2ce3fdb09d37` | 9, 1 | 61.27*, 67.73 |
+| Pixels | `6c49d69c96f1` | 9, 1 | 65.00*, 65.70 |
+| RD32IMD | `587d57d33076` | 8, 1, 2, 3 | 55.01*, 60.49*, 59.57*, 65.78 |
+| RD32IMD | `5ef2167e018e` | 8 | 68.06 |
+| TP1 | `9cc6bcea2478` | 9 | 42.74 |
+| TP1 | `7fd54c2c8fc4` | 9 | 42.68 |
 
 ## NuttX Ethernet shell
 
