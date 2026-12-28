@@ -106,6 +106,42 @@ With Ethernet disconnected, the first reset left DONE low and the initial power 
 
 ## FPGA timing
 
+### Six reset copies and router settings
+
+At `63c8301` we split the performance reset, simplified the palette and UART counters and selected the fall-through PC earlier. We held the Pico (`4a421276f726`) and TFT (`a23c68e2ab09`) netlists and constraints fixed. The table gives routed MHz. A star marks a miss. No image was packaged.
+
+The first three seeds on both panels ranked four nextpnr settings by mean CPU frequency. We included misses and scored a 20-minute timeout as zero.
+
+| Setting | Heap weight / exponent | Alternate weights | Timing ripup | Pico CPU 1–3 | TFT CPU 1–3 | Mean MHz |
+|---|---|---|---|---|---|---:|
+| previous | 40 / 4 | yes | no | timeout, 59.18*, 66.23 | 54.13*, 56.05*, 60.82* | 49.40 |
+| stock | 10 / 2 | no | no | 59.40*, 60.32*, 59.18* | 63.81*, 56.44*, 62.72* | 60.31 |
+| medium | 20 / 3 | yes | no | 60.13*, 62.46*, 64.98* | 60.85*, 58.65*, 54.29* | 60.23 |
+| ripup | 30 / 4 | yes | yes | 64.41*, 64.57*, 63.57* | 66.16, 64.18*, 63.03* | 64.32 |
+
+The five completed runs at the previous setting averaged 59.28 MHz. Stock TFT seed 1 reached 82.23 MHz on DDR. All three DDR misses in the study also missed CPU timing.
+
+We selected ripup before running seeds 4–8. Each panel needed three passes overall, two on the five fresh seeds and one fresh pass at or above 66.3 MHz on the CPU. A pass requires all five clocks and the crossing checks. Pico cleared all three criteria with 3/8 overall, 3/5 fresh and a peak of 67.77 MHz. TFT fell short with 2/8, 1/5 and 65.43 MHz on its one fresh pass.
+
+| Panel at ripup | Seed | CPU | DDR | Graphics | MII RX | MII TX |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pico | 1 | 64.41* | 92.35 | 39.73 | 149.34 | 96.96 |
+| Pico | 2 | 64.57* | 99.45 | 40.71 | 166.50 | 87.67 |
+| Pico | 3 | 63.57* | 92.79 | 42.06 | 158.18 | 100.42 |
+| Pico | 4 | 65.39 | 100.72 | 41.12 | 156.76 | 95.72 |
+| Pico | 5 | 64.44* | 83.02* | 41.11 | 154.11 | 99.81 |
+| Pico | 6 | 64.54* | 95.57 | 42.46 | 168.10 | 99.86 |
+| Pico | 7 | 67.77 | 99.18 | 40.85 | 178.19 | 83.67 |
+| Pico | 8 | 65.62 | 90.66 | 38.67 | 176.65 | 101.17 |
+| TFT | 1 | 66.16 | 97.93 | 36.85 | 181.92 | 91.42 |
+| TFT | 2 | 64.18* | 97.51 | 39.30 | 172.92 | 89.56 |
+| TFT | 3 | 63.03* | 96.61 | 43.44 | 166.09 | 97.34 |
+| TFT | 4 | 62.85* | 88.01 | 40.02 | 164.18 | 84.14 |
+| TFT | 5 | 65.43 | 95.16 | 42.00 | 185.70 | 106.84 |
+| TFT | 6 | 62.44* | 96.81 | 38.95 | 168.69 | 97.93 |
+| TFT | 7 | 62.99* | 93.08 | 40.47 | 161.16 | 100.42 |
+| TFT | 8 | 61.81* | 82.78* | 39.38 | 147.45 | 96.14 |
+
 ### Registered fall-through and five reset copies
 
 At `9059dbc` the first three placements passed twice on Pico and once on TFT. The two slowest CPU paths ran from address decode to the palette RAM on Pico and from the shared local reset into request acceptance on TFT. We stopped this trial after seed 3 to address both paths. Values are routed MHz. A star marks a miss. These trials produced timing reports only.
