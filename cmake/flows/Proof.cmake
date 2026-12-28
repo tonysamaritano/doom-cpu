@@ -9,7 +9,7 @@ function(doom_cpu_add_yosys_proof target test script)
     add_custom_command(
         OUTPUT "${stamp}"
         COMMAND "${CMAKE_COMMAND}" -E rm -f "${stamp}"
-        COMMAND "${INSTALL_DIR}/bin/yosys" -Q -T -q -l "${log}" "${script}"
+        COMMAND "${INSTALL_DIR}/bin/yosys" -Q -T -q -t -l "${log}" "${script}"
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
         BYPRODUCTS "${log}"
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
@@ -19,6 +19,7 @@ function(doom_cpu_add_yosys_proof target test script)
     )
     add_custom_target("${target}" DEPENDS "${stamp}")
     set_property(GLOBAL APPEND PROPERTY DOOM_CPU_RTL_PROOFS "${target}")
+    set_property(GLOBAL APPEND PROPERTY DOOM_CPU_RTL_PROOF_LOGS "${log}")
     if(BUILD_TESTING)
         add_test(
             NAME "${test}"

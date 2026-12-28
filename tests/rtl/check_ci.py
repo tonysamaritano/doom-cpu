@@ -1,11 +1,30 @@
 """Run the registered RTL providers, failing if a build produced no runnable tests."""
 
+import argparse
 import json
+from pathlib import Path
 import subprocess
 import sys
 
 
-def main(ctest, selection, *providers):
+def longest_solve(log):
+    # Yosys -t timestamps the start of a SAT call and the next log entry.
+    # Use this only for diagnostics. Yosys -verify decides proof success.
+    longest = 0
+    start = None
+    with log.open(errors="replace") as source:
+        for line in source:
+            if not line.startswith("["):
+                continue
+            if start is not None:
+                longest = max(longest, float(line[1 : line.index("]")]) - start)
+                start = None
+            if "Solving problem with" in line:
+                start = float(line[1 : line.index("]")])
+    return longest
+
+
+def main(ctest, selection, providers, proof_logs):
     if not providers:
         sys.exit("RTL CI has no registered simulation providers")
 
@@ -21,6 +40,11 @@ def main(ctest, selection, *providers):
     if missing:
         sys.exit("Missing runnable RTL tests for " + ", ".join(sorted(missing)))
 
+    for log in proof_logs:
+        duration = longest_solve(log)
+        if duration >= 1:
+            print(f"{log.parent.name} longest SAT call {duration:.2f}s")
+
     print(
         f"RTL CI discovered {len(tests)} tests from {len(expected)} simulators and root checks",
         flush=True,
@@ -29,4 +53,9 @@ def main(ctest, selection, *providers):
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("ctest")
+    parser.add_argument("selection")
+    parser.add_argument("providers", nargs="+")
+    parser.add_argument("--proof-logs", nargs="+", type=Path, default=[])
+    sys.exit(main(**vars(parser.parse_args())))

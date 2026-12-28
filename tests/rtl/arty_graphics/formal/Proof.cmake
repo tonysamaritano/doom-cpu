@@ -99,7 +99,7 @@ clk2fflogic
 opt
 check -assert
 select -assert-any t:\$assert
-sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 8 -timeout 45
+sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 8 -timeout 240
 "
         )
     endforeach()

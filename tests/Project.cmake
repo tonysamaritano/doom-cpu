@@ -250,6 +250,7 @@ if(TARGET nuttx-test-inputs)
     add_dependencies(check-project nuttx-test-inputs)
 endif()
 get_property(rtl_proofs GLOBAL PROPERTY DOOM_CPU_RTL_PROOFS)
+get_property(proof_logs GLOBAL PROPERTY DOOM_CPU_RTL_PROOF_LOGS)
 add_dependencies(
     check-project
     interpreter-test-inputs
@@ -331,7 +332,7 @@ add_custom_target(
     check-rtl-ci
     COMMAND
         "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/rtl/check_ci.py"
-        "${CMAKE_CTEST_COMMAND}" "${rtl_selection}" ${providers}
+        "${CMAKE_CTEST_COMMAND}" "${rtl_selection}" ${providers} --proof-logs ${proof_logs}
     DEPENDS verilator ${rtl_simulations} ${rtl_proofs}
     USES_TERMINAL
     VERBATIM

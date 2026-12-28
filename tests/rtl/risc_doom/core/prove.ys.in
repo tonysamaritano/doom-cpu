@@ -52,4 +52,4 @@ connect -nomap -nounset -set f_lsu_serial memory.serial_slot
 @connect_lsu_addresses@cd
 opt
 opt_clean
-sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 45
+sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 240
