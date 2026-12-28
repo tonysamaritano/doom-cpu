@@ -166,18 +166,21 @@ module uart
         else
         begin : batched
             localparam integer QUIET = 20 * CLKS_PER_BIT;
-            localparam integer QUIET_BITS = $clog2(QUIET + 1);
-            reg [QUIET_BITS - 1 : 0] rx_wait;
+            localparam integer QUIET_BITS = $clog2(QUIET);
+            localparam integer RELOAD = QUIET - 1;
+            // A nonnegative count holds ticks left minus one. Underflow
+            // sets the quiet bit directly on the interrupt path.
+            reg [QUIET_BITS : 0] rx_wait;
+            wire quiet = rx_wait[QUIET_BITS];
             always @(posedge clk)
                 if (reset)
-                    rx_wait <= 0;
+                    rx_wait <= {QUIET_BITS + 1{1'b1}};
                 else if (push)
-                    rx_wait <= QUIET[QUIET_BITS - 1 : 0];
-                else if (rx_wait != 0)
+                    rx_wait <= RELOAD[QUIET_BITS : 0];
+                else if (!quiet)
                     rx_wait <= rx_wait - 1'b1;
             assign rx_irq = rx_available &&
-                            (level >= RX_TRIGGER[LEVEL_BITS - 1 : 0] ||
-                             rx_wait == 0);
+                            (level >= RX_TRIGGER[LEVEL_BITS - 1 : 0] || quiet);
 `ifdef UART_FORMAL
 `include "uart_batched_properties.svh"
 `endif
