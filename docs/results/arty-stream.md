@@ -106,6 +106,45 @@ With Ethernet disconnected, the first reset left DONE low and the initial power 
 
 ## FPGA timing
 
+### Registered interrupt and fetch buffer
+
+At `dc2c2a7`, Pico passed the [routing criteria](#six-reset-copies-and-router-settings) with 3/8 overall and 2/5 on seeds 4–8. **TFT fell short** with 2/8 and 1/5. Seed 6 cleared the 66.3 MHz margin on both. We kept the same clocks, constraints and ripup settings for all 16 trials. No image was packaged.
+
+| Panel | Passes before → after | Mean CPU MHz before → after | Change (MHz) | Standard error (MHz) |
+| --- | --- | --- | ---: | ---: |
+| Pico | 3 → 3 | 65.04 → 64.81 | −0.23 | 0.97 |
+| TFT | 2 → 2 | 63.61 → 63.78 | +0.17 | 0.79 |
+
+The changes are smaller than the standard error of the two means' difference, treating the builds as independent samples. Even with the buffer disabled, equivalent logic mapped to 41 fewer LUTs on Pico and 60 fewer on TFT. We cannot attribute a frequency change to either edit. Seven of eight Pico critical CPU paths ran through decode. Six of eight TFT paths started at the writeback class or operation.
+
+| Panel | IRQ only (`b984eba`) | With buffer | LUTs before → after | Flip-flops before → after |
+| --- | --- | --- | ---: | ---: |
+| Pico | `d39d8f12365a` | `57c080b33018` | 14,712 → 14,796 | 9,186 → 9,285 |
+| TFT | `f337ca85f2a2` | `51e50c92fdc3` | 14,674 → 14,720 | 9,192 → 9,291 |
+
+These are synthesis counts for the named netlists. Block RAM and DSP counts stayed fixed. With guest `e4ee98903ea5`, both 255-interval RTL simulations matched the IRQ-only build byte for byte in the frame profiles, event logs and MII captures.
+
+Routed MHz for the buffered build. A star marks a miss.
+
+| Panel | Seed | CPU | DDR | Graphics | MII RX | MII TX |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pico | 1 | 62.49* | 101.91 | 41.03 | 164.91 | 97.76 |
+| Pico | 2 | 67.11 | 86.63 | 41.99 | 129.45 | 93.67 |
+| Pico | 3 | 63.82* | 97.66 | 40.80 | 175.07 | 101.75 |
+| Pico | 4 | 63.65* | 100.14 | 40.40 | 149.88 | 90.74 |
+| Pico | 5 | 62.38* | 94.07 | 37.38 | 168.46 | 91.37 |
+| Pico | 6 | 68.41 | 97.67 | 38.20 | 155.28 | 100.96 |
+| Pico | 7 | 67.38 | 88.58 | 41.20 | 170.01 | 92.14 |
+| Pico | 8 | 63.25* | 97.19 | 40.08 | 153.92 | 102.13 |
+| TFT | 1 | 65.84 | 92.17 | 41.67 | 178.19 | 94.52 |
+| TFT | 2 | 63.63* | 89.52 | 40.09 | 132.00 | 95.11 |
+| TFT | 3 | 64.09* | 95.04 | 37.32 | 165.65 | 83.56 |
+| TFT | 4 | 62.24* | 96.53 | 40.38 | 179.15 | 98.04 |
+| TFT | 5 | 62.94* | 82.88* | 42.06 | 171.79 | 88.19 |
+| TFT | 6 | 66.55 | 89.43 | 41.12 | 172.38 | 94.46 |
+| TFT | 7 | 62.97* | 94.78 | 40.03 | 169.15 | 101.84 |
+| TFT | 8 | 62.02* | 97.09 | 38.99 | 148.77 | 99.75 |
+
 ### Six reset copies and router settings
 
 At `63c8301` we split the performance reset, simplified the palette and UART counters and selected the fall-through PC earlier. We held the Pico (`4a421276f726`) and TFT (`a23c68e2ab09`) netlists and constraints fixed. The table gives routed MHz. A star marks a miss. No image was packaged.
