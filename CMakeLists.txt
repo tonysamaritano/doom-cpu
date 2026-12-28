@@ -353,7 +353,7 @@ block()
         ${ddr_mhz}
         EXTRA_XDC ${ddr_xdc}
         VERIFY_IO ${ddr_verify}
-        SEED 4
+        SEED 3
     )
 endblock()
 

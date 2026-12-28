@@ -6,6 +6,16 @@ The board measurements below belong to the image and guest versions listed in ea
 
 See the [indexed video results](arty-stream.md) for routed timing, board playback, input response and the simulated CPU cost of streaming.
 
+## Bring-up image timing
+
+At `e6752f7`, the lights and standalone DDR3 images had no CPU or interrupt timer. The lights netlist and constraints matched the existing route. The DDR3 netlist changed after the UART update in `05d0786`. Rerouting produced the same four reports. Seed 3 met the 83⅓ MHz DDR clock. The table lists routed MHz in trial order, with a star for each miss.
+
+| Image | Netlist SHA-256 prefix | Seeds | Routed MHz |
+| --- | --- | --- | --- |
+| Lights | `4960f3ff8d36` | default | 359.71 |
+| DDR3 before the UART change | `4a19abf32429` | 4, 1, 2, 3 | 81.75*, 79.47*, 81.94*, 83.56 |
+| DDR3 | `c6992d4f866f` | 4, 1, 2, 3 | 81.75*, 79.47*, 81.94*, 83.56 |
+
 ## NuttX Ethernet shell
 
 The [direct-cable shell](../../firmware/nuttx/README.md#direct-ethernet-shell) used netlist `021cf89022ea` on top of `4eaae23`. These are routed clock estimates in MHz. The required CPU, DDR, graphics and two MII frequencies are 65, 83⅓, 25, 25 and 25 MHz.

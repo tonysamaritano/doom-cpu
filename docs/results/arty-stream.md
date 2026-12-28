@@ -110,6 +110,8 @@ With Ethernet disconnected, the first reset left DONE low and the initial power 
 
 At `dc2c2a7`, Pico passed the [routing criteria](#six-reset-copies-and-router-settings) with 3/8 overall and 2/5 on seeds 4–8. **TFT fell short** with 2/8 and 1/5. Seed 6 cleared the 66.3 MHz margin on both. We kept the same clocks, constraints and ripup settings for all 16 trials. No image was packaged.
 
+The frequency comparison uses `63c8301` as the baseline.
+
 | Panel | Passes before → after | Mean CPU MHz before → after | Change (MHz) | Standard error (MHz) |
 | --- | --- | --- | ---: | ---: |
 | Pico | 3 → 3 | 65.04 → 64.81 | −0.23 | 0.97 |
