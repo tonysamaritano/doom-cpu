@@ -35,6 +35,7 @@ set(soc_profile_cases
     "UNKNOWN_MICROARCH|unknown microarchitecture knob 'missing'"
     "ILLEGAL_MICROARCH_VALUE|illegal microarchitecture value 'fetch=midway'"
     "MISSING_MICROARCH_BLOCK|requires RTL block 'instruction_cache'"
+    "SERIAL_FETCH_SKID|requires 'fetch=pipelined'"
     "UNSATISFIED_MICROARCH_REQUIRES|requires 'fetch=serial'"
     "DUPLICATE_MICROARCH_SELECTION|microarchitecture knob 'fetch' more than once"
     "MICROARCH_PARAMETER_OVERRIDE|must select 'DATA_OUTSTANDING' through MICROARCH"

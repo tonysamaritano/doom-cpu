@@ -1,0 +1,5 @@
+`verilator_config
+// The queue can advance before decode accepts the instruction.
+public_flat_rd -module "risc_doom_fetch" -var "out_valid"
+public_flat_rd -module "risc_doom_fetch" -var "out_ready"
+public_flat_rd -module "risc_doom_fetch" -var "out_pc"

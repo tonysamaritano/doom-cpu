@@ -40,14 +40,36 @@ set(aligned_pcs
     delivery_pc
     next_pc
     out_next
+    raw_next
     predicted_next
 )
+if("SKID=1" IN_LIST design_PARAMETERS)
+    list(APPEND aligned_pcs skid.saved_pc skid.saved_next)
+    if(fetch_depth EQUAL 2)
+        # The proof bounds buffered strictly below DEPTH with a skid slot.
+        list(APPEND stable_signals "buffered[1]")
+    endif()
+    if(NOT prediction)
+        list(APPEND stable_signals skid.saved_hit skid.saved_taken)
+    endif()
+else()
+    list(APPEND stable_signals held)
+endif()
 if(NOT prediction)
     # The sequential configuration ignores all lookups and reports no hits.
-    foreach(signal IN ITEMS out_hit out_taken prediction_hit prediction_taken)
-        list(APPEND alignment_checks --stable-bit "${design_SOURCES}" "${signal}")
-    endforeach()
+    list(
+        APPEND stable_signals
+        out_hit
+        out_taken
+        raw_hit
+        raw_taken
+        prediction_hit
+        prediction_taken
+    )
 endif()
+foreach(signal IN LISTS stable_signals)
+    list(APPEND alignment_checks --stable-bit "${design_SOURCES}" "${signal}")
+endforeach()
 foreach(pc IN LISTS aligned_pcs)
     foreach(bit IN ITEMS 0 1)
         list(APPEND alignment_checks --stable-bit "${design_SOURCES}" "${pc}[${bit}]")

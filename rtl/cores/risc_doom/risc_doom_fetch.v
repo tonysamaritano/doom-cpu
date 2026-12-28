@@ -4,7 +4,7 @@
 module risc_doom_fetch
     #(parameter [31 : 0] RESET_PC = 32'h0000_0000,
       parameter integer REDIRECT_OFFER = 1, PIPELINED = 1, DEPTH = 2,
-      parameter PREDICTION = 0)
+      parameter PREDICTION = 0, SKID = 0)
     (input wire clk, reset,
      input wire redirect_valid,
      input wire [31 : 0] redirect_pc,
@@ -37,7 +37,8 @@ module risc_doom_fetch
 
     // Only registered occupancy grants new offers. In particular, neither
     // decode readiness nor a returning instruction is on the request path.
-    wire [COUNT_BITS - 1 : 0] reserved = pending + buffered;
+    wire held;
+    wire [COUNT_BITS - 1 : 0] reserved;
     wire available = redirect_valid ? REDIRECT_OFFER != 0 && pending < CAPACITY
                                     : reserved < CAPACITY;
     wire new_offer, push;
@@ -48,8 +49,10 @@ module risc_doom_fetch
     wire discard_offer = held_offer && (stale_offer || redirect_valid);
     wire response = pending != 0 && rsp_valid;
     wire fresh = response && stale == 0;
-    assign out_pc = delivery_pc;
-    wire consume = out_valid && out_ready;
+    wire raw_valid, raw_hit, raw_taken;
+    wire [31 : 0] raw_instruction, raw_next;
+    wire raw_ready;
+    wire consume = raw_valid && raw_ready;
     wire pop = buffered != 0 && consume;
 
     // A lookup describes next_pc, never a same-edge redirect. Freeze its
@@ -72,7 +75,7 @@ module risc_doom_fetch
             reg [31 : 0] predictions[0 : (1 << PTR_BITS) - 1];
             reg [PTR_BITS - 1 : 0] prediction_tail;
             wire [PTR_BITS - 1 : 0] slot = redirect_valid ? 0 : prediction_tail;
-            assign {out_hit, out_taken, out_next} = {predictions[head], 2'b00};
+            assign {raw_hit, raw_taken, raw_next} = {predictions[head], 2'b00};
             always @(posedge clk)
             begin
                 if (reset)
@@ -92,9 +95,9 @@ module risc_doom_fetch
             assign prediction_hit = 0;
             assign prediction_taken = 0;
             assign predicted_next = req_addr + 4;
-            assign out_hit = 0;
-            assign out_taken = 0;
-            assign out_next = delivery_pc + 4;
+            assign raw_hit = 0;
+            assign raw_taken = 0;
+            assign raw_next = delivery_pc + 4;
         end
     endgenerate
 
@@ -103,8 +106,8 @@ module risc_doom_fetch
         begin : serial
             reg idle;
             assign new_offer = available && !idle;
-            assign out_valid = !reset && !redirect_valid && buffered != 0;
-            assign out_instruction = words[head];
+            assign raw_valid = !reset && !redirect_valid && buffered != 0;
+            assign raw_instruction = words[head];
             assign push = fresh && !redirect_valid;
             // Every good response is buffered and the next offer has
             // one idle cycle after consuming or discarding the old word.
@@ -116,11 +119,62 @@ module risc_doom_fetch
         else
         begin : pipelined
             assign new_offer = available;
-            assign out_valid =
+            assign raw_valid =
                        !reset && !redirect_valid && (buffered != 0 || fresh);
-            assign out_instruction = buffered != 0 ? words[head] : rsp_data;
-            assign push = fresh && !redirect_valid &&
-                          (buffered != 0 || !out_ready);
+            assign raw_instruction = buffered != 0 ? words[head] : rsp_data;
+            wire must_buffer = buffered != 0 || !raw_ready;
+            assign push = fresh && !redirect_valid && must_buffer;
+        end
+    endgenerate
+
+    // The slot absorbs one stalled packet. Its credit stays reserved until
+    // decode takes it. The queue can advance whenever the slot was empty,
+    // independent of decode readiness. Never replace a held word on drain.
+    generate
+        if (SKID != 0 && PIPELINED == 0)
+        begin : invalid_skid
+            skid_requires_pipelined_fetch invalid();
+        end
+        if (SKID != 0)
+        begin : skid
+            reg full, saved_hit, saved_taken;
+            reg [31 : 0] saved_pc, saved_instruction, saved_next;
+            always @(posedge clk)
+            begin
+                if (reset || redirect_valid)
+                    full <= 0;
+                else
+                    full <= !out_ready && (full || raw_valid);
+                if (!full)
+                begin
+                    saved_pc <= delivery_pc;
+                    saved_instruction <= raw_instruction;
+                    saved_hit <= raw_hit;
+                    saved_taken <= raw_taken;
+                    saved_next <= raw_next;
+                end
+            end
+            assign raw_ready = !full;
+            assign held = full;
+            assign reserved = pending + buffered + held;
+            assign out_valid = !reset && !redirect_valid && (full || raw_valid);
+            assign out_pc = full ? saved_pc : delivery_pc;
+            assign out_instruction = full ? saved_instruction : raw_instruction;
+            assign out_hit = full ? saved_hit : raw_hit;
+            assign out_taken = full ? saved_taken : raw_taken;
+            assign out_next = full ? saved_next : raw_next;
+        end
+        else
+        begin : direct
+            assign raw_ready = out_ready;
+            assign held = 0;
+            assign reserved = pending + buffered;
+            assign out_valid = raw_valid;
+            assign out_pc = delivery_pc;
+            assign out_instruction = raw_instruction;
+            assign out_hit = raw_hit;
+            assign out_taken = raw_taken;
+            assign out_next = raw_next;
         end
     endgenerate
 
@@ -147,7 +201,7 @@ module risc_doom_fetch
             if (redirect_valid)
                 delivery_pc <= redirect_pc;
             else if (consume)
-                delivery_pc <= out_next;
+                delivery_pc <= raw_next;
 
             held_offer <= req_valid && !req_ready;
             if (req_valid && !req_ready)

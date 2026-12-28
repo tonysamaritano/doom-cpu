@@ -67,21 +67,15 @@ doom_cpu_add_simulation(risc-doom-lsu-sim DESIGN risc_doom_lsu CONFIG default)
 foreach(config IN ITEMS registered-load registered-offer registered-load-offer)
     doom_cpu_add_simulation(risc-doom-lsu-${config}-sim DESIGN risc_doom_lsu CONFIG ${config})
 endforeach()
-doom_cpu_add_simulation(risc-doom-fetch-sim DESIGN risc_doom_fetch CONFIG default)
-doom_cpu_add_simulation(
-    risc-doom-fetch-redirect-next-cycle-sim
-    DESIGN risc_doom_fetch
-    CONFIG redirect-next-cycle
-)
-foreach(depth IN LISTS RISC_DOOM_EXTENDED_FETCH_DEPTHS)
-    doom_cpu_add_simulation(
-        risc-doom-fetch-depth-${depth}-sim
-        DESIGN risc_doom_fetch
-        CONFIG depth-${depth}
-    )
-endforeach()
-foreach(config IN ITEMS serial serial-next-cycle btb-depth-2 btb-depth-5)
-    doom_cpu_add_simulation(risc-doom-fetch-${config}-sim DESIGN risc_doom_fetch CONFIG ${config})
+# Every fetch configuration gets the same protocol regression and proof.
+get_property(fetch_configs GLOBAL PROPERTY DOOM_CPU_DESIGN.risc_doom_fetch.CONFIGS)
+foreach(config IN LISTS fetch_configs)
+    set(name risc-doom-fetch)
+    if(NOT config STREQUAL "default")
+        string(APPEND name "-${config}")
+    endif()
+    doom_cpu_add_simulation(${name}-sim DESIGN risc_doom_fetch CONFIG ${config})
+    doom_cpu_add_fetch_proof(${name}-proof ${config})
 endforeach()
 doom_cpu_add_simulation(risc-doom-regfile-sim DESIGN risc_doom_regfile CONFIG default)
 doom_cpu_add_simulation(risc-doom-decode-sim DESIGN risc_doom_decode CONFIG default)

@@ -25,6 +25,12 @@ doom_cpu_add_design_config(
     NAME redirect-next-cycle
     PARAMETERS REDIRECT_OFFER=0
 )
+doom_cpu_add_design_config(DESIGN risc_doom_fetch NAME skid PARAMETERS SKID=1)
+doom_cpu_add_design_config(
+    DESIGN risc_doom_fetch
+    NAME skid-btb
+    PARAMETERS DEPTH=5 PREDICTION=1 SKID=1
+)
 doom_cpu_add_design_config(DESIGN risc_doom_fetch NAME serial PARAMETERS PIPELINED=0)
 doom_cpu_add_design_config(
     DESIGN risc_doom_fetch

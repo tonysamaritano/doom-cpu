@@ -25,8 +25,8 @@ doom_cpu_verilate(
     "${design_TOP}"
     ${coverage_option}
     SOURCES ${design_SOURCES}
-    HEADERS ${design_HEADERS}
-    OPTIONS ${verilator_options}
+    HEADERS ${design_HEADERS} ${design_SIM_PROBES}
+    OPTIONS ${verilator_options} ${design_SIM_PROBES}
 )
 
 if(BUILD_TESTING AND design_SIM_TESTS)

@@ -90,6 +90,7 @@ module risc_doom_core
     risc_doom_fetch #(.RESET_PC(RESET_PC),
                       .PREDICTION(BTB_ENTRIES != 0),
                       .DEPTH(`RISC_DOOM_UARCH_FETCH_DEPTH),
+                      .SKID(`RISC_DOOM_UARCH_FETCH_SKID),
                       .PIPELINED(PIPELINED_FETCH),
                       .REDIRECT_OFFER(REDIRECT_OFFER))
         fetch(.clk(clk),

@@ -83,6 +83,7 @@ The sections above describe the default selection of every `RISC_DOOM_UARCH_*` k
 | Knob value | Timing difference from the default |
 |---|---|
 | `fetch=serial` | One instruction slot. Every response enters the buffer, and fetch waits one idle cycle after decode takes or discards it. Independent instructions retire four clocks apart. |
+| `fetch_skid=buffered` | Pipelined fetch can hold one packet before decode without adding a credit or a cycle. The [comparison proof](../../tests/rtl/risc_doom/fetch/skid_compare.sv) checks the same requests, predictions and deliveries as the default direct path. |
 | `fetch_depth=3,4,5` | Pipelined fetch can keep more requests in flight across a longer instruction path. A redirect drains stale responses in request order. |
 | `forwarding=none` | Decode stalls while EX, MEM, the completion queue or WB holds a writer of a source register, then reads the register file after the writeback edge. No operand is deferred to a load slot. |
 | `load_bypass=registered` | The LSU captures every response and offers completion on the following cycle. |

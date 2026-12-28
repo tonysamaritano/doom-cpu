@@ -61,6 +61,10 @@ if(CHECK_MISSING_MICROARCH_BLOCK)
     doom_cpu_add_core_profile(bad_microarch MICROARCH icache_index_bits=9)
     return()
 endif()
+if(CHECK_SERIAL_FETCH_SKID)
+    doom_cpu_add_core_profile(bad_microarch MICROARCH fetch=serial fetch_skid=buffered)
+    return()
+endif()
 if(CHECK_UNSATISFIED_MICROARCH_REQUIRES)
     doom_cpu_add_core_microarch(
         test_knob
@@ -393,6 +397,7 @@ set(expected_defines
     RISC_DOOM_ENABLE_MULDIV
     RISC_DOOM_UARCH_FETCH=0
     RISC_DOOM_UARCH_FETCH_DEPTH=2
+    RISC_DOOM_UARCH_FETCH_SKID=0
     RISC_DOOM_UARCH_FORWARDING=1
     RISC_DOOM_UARCH_LOAD_BYPASS=1
     RISC_DOOM_UARCH_LOAD_USE=1

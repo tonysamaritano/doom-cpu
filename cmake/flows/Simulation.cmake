@@ -60,7 +60,18 @@ function(doom_cpu_add_simulation target)
     foreach(
         field
         IN
-        ITEMS TOP HDL SOURCES HEADERS INCLUDE_DIRS DEFINES PARAMETERS SIM_TESTS SIM_VIEWER SIM_APP
+        ITEMS
+            TOP
+            HDL
+            SOURCES
+            HEADERS
+            INCLUDE_DIRS
+            DEFINES
+            PARAMETERS
+            SIM_TESTS
+            SIM_VIEWER
+            SIM_APP
+            SIM_PROBES
     )
         string(APPEND resolved "${field}=${design_${field}}\n")
     endforeach()

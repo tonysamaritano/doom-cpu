@@ -72,6 +72,13 @@ doom_cpu_add_core_microarch(
     REQUIRES fetch=pipelined
 )
 doom_cpu_add_core_microarch(
+    fetch_skid
+    DEFINE RISC_DOOM_UARCH_FETCH_SKID
+    VALUES direct buffered
+    DEFAULT direct
+    REQUIRES fetch=pipelined
+)
+doom_cpu_add_core_microarch(
     forwarding
     DEFINE RISC_DOOM_UARCH_FORWARDING
     VALUES none full
@@ -170,6 +177,11 @@ foreach(size IN ITEMS 64 256)
         MICROARCH branch_target_buffer=${size}
     )
 endforeach()
+doom_cpu_add_derived_core_profile(
+    rd32imd-arty-ddr-btb64-skid
+    rd32imd-arty-ddr-btb64
+    MICROARCH fetch_skid=buffered
+)
 foreach(base IN ITEMS rd32imd-arty-ddr rd32imd-arty-ddr-btb64)
     doom_cpu_add_derived_core_profile(
         ${base}-pipelined-final

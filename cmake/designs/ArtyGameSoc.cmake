@@ -115,7 +115,13 @@ doom_cpu_add_rtl_block(
 )
 doom_cpu_add_rtl_block(NAME perf_counters SOURCES "../../rtl/soc/perf_counters.v")
 doom_cpu_add_rtl_block(NAME cached_system DEPENDS cached_soc perf_counters)
-doom_cpu_add_design(NAME cached_soc ROOT cached_system TOP cached_soc HDL verilog-2005)
+doom_cpu_add_design(
+    NAME cached_soc
+    ROOT cached_system
+    TOP cached_soc
+    HDL verilog-2005
+    SIM_PROBES "../../sim/arty_game/issue.vlt"
+)
 set_property(GLOBAL PROPERTY DOOM_CPU_DESIGN.cached_soc.LAYOUT "${layout}")
 include("${CMAKE_CURRENT_LIST_DIR}/CachedTiming.cmake")
 function(_doom_cpu_game_model config reset_pc)
