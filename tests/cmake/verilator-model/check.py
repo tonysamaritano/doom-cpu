@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 cmake, directory, *options = sys.argv[1:]
 work = Path(directory)
@@ -54,3 +55,18 @@ if subprocess.run(build).returncode == 0:
     sys.exit("Invalid RTL compiled")
 source.write_text(module)
 check(8)
+
+# On hosts with whole-second change times, two same-size edits can look
+# identical to the generator. Generate the first without a slow C++ build.
+driver = next(work.rglob("Vfixture.json")).with_suffix(".cpp")
+for _ in range(10):
+    time.sleep(1 - time.time() % 1)
+    source.write_text(module.replace('`include "values.vh"', "always @(posedge clk) q <= n + 4;"))
+    start = int(source.stat().st_ctime)
+    subprocess.run([*build, "--target", driver], check=True)
+    source.write_text(module.replace('`include "values.vh"', "always @(posedge clk) q <= n + 6;"))
+    if int(source.stat().st_ctime) == start:
+        break
+else:
+    sys.exit("Could not exercise two RTL edits in one second")
+check(11)
