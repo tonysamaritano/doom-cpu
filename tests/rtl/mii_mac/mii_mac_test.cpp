@@ -6,11 +6,11 @@
 
 using Bytes = std::vector<uint8_t>;
 
-static Bytes payload(unsigned length)
+static Bytes payload(unsigned length, unsigned bias = 0)
 {
     Bytes data(length);
     for (unsigned i = 0; i < length; ++i)
-        data[i] = length + 37 * i;
+        data[i] = length + 37 * i + bias;
     return data;
 }
 
@@ -39,8 +39,22 @@ static Bytes nibbles(Bytes packet)
 struct Bench
 {
     Vmii_mac &dut;
+    bool aligned = false;
+    Bytes packet(unsigned len) const
+    {
+        // Reusing a slot must not mask stale words from the earlier packet.
+        return payload(len, aligned ? 0x55 : 0);
+    }
     void edge(CData &clock)
     {
+        if (aligned)
+        {
+            dut.clk = dut.rx_clk = dut.tx_clk = 0;
+            dut.eval();
+            dut.clk = dut.rx_clk = dut.tx_clk = 1;
+            dut.eval();
+            return;
+        }
         clock = 0;
         dut.eval();
         clock = 1;
@@ -75,7 +89,7 @@ struct Bench
         dut.req_write = write;
         dut.req_data = data;
         dut.req_mask = mask;
-        tick(dut);
+        edge(dut.clk);
         check(dut.req_ready && dut.rsp_valid && dut.rsp_fault == fault,
               "MMIO response");
         dut.req_valid = 0;
@@ -101,7 +115,7 @@ struct Bench
 
     void read(unsigned len)
     {
-        const auto data = payload(len);
+        const auto data = packet(len);
         check(access(0) == len, "RX length without FCS");
         access(1, false, 0, true, 7);
         uint32_t word = 0;
@@ -118,7 +132,7 @@ struct Bench
 
     void queue(unsigned len)
     {
-        auto data = payload(len);
+        auto data = packet(len);
         data.resize((len + 3) & ~3u, 0xff);
         check(access(2) == 1, "TX space");
         for (unsigned i = 0; i < len; i += 4)
@@ -138,7 +152,7 @@ struct Bench
     void dma(unsigned len)
     {
         check(dut.dma_space, "DMA slot available");
-        auto data = payload(len);
+        auto data = packet(len);
         // Match scanout's random access. The header is filled last.
         for (unsigned i = len; i > 0; i -= 4)
         {
@@ -147,7 +161,7 @@ struct Bench
             for (unsigned j = 0; j < 4; ++j)
                 dut.dma_data |= uint32_t(data[i - 4 + j]) << (8 * j);
             dut.dma_put = 1;
-            tick(dut);
+            edge(dut.clk);
         }
         dut.dma_put = 0;
         dut.dma_length = len;
@@ -159,7 +173,7 @@ struct Bench
 
     void transmit(unsigned len, unsigned min_gap = 0)
     {
-        auto data = payload(len);
+        auto data = packet(len);
         if (len < 60)
             data.resize(60);
         unsigned gap = 0;
@@ -270,6 +284,18 @@ int main(int argc, char **argv)
         b.edge(dut.tx_clk);
     check(dut.tx_en, "reset while DMA and CPU own slots");
     b.reset();
+    b.dma(568);
+    b.transmit(568);
+#endif
+    // Coincident edges let the idle reader see a write to its slot.
+    // No such read is usable until the descriptor crosses the FIFO.
+    b.reset();
+    b.aligned = true;
+    b.queue(60);
+    b.transmit(60);
+    b.receive(nibbles(b.packet(60)));
+    b.read(60);
+#ifdef CACHED_STREAM
     b.dma(568);
     b.transmit(568);
 #endif

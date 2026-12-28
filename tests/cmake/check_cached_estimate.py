@@ -10,8 +10,10 @@ import re
 TOP = "cached_soc"
 BTB = "risc_doom_btb_bank"
 
-# texel_setup.starts is the largest array intentionally mapped to logic.
+# texel_setup.starts sets the ordinary limit. Check the stream RX queue separately.
 MAX_LOGIC_ARRAY_BITS = 200 * 9
+STREAM = ("console-flash-stream", "console-flash-stream-tft")
+RX_QUEUE = ("console.receive", "uart_byte_queue", "buffered.bytes", 256, 8)
 
 # Instance path prefix, macro, instances, arrays per instance, depth, width.
 # Check instruction/data and scratch/graphics separately, even if a swap
@@ -27,9 +29,10 @@ COMMON = (
     ("video.with_tp1.tp1.pixels.", "texel_colormap_bank", 2, 1, 64, 32),
     ("video.with_tp1.tp1.setup.", "texel_colormap_bank", 12, 1, 64, 32),
 )
-LCD = (
-    ("video.with_lcd.display.", "dual_clock_ram", 1, 1, 16384, 32),
-    ("video.with_lcd.display.", "frame_palette", 1, 2, 256, 16),
+PACKETS = (
+    ("with_net.mac.rx_ram", "dual_clock_ram", 1, 1, 2048, 32),
+    ("with_net.mac.tx_ram", "dual_clock_ram", 1, 1, 1024, 32),
+    ("with_net.mac.with_dma.dma_ram", "dual_clock_ram", 1, 1, 1024, 32),
 )
 
 
@@ -43,7 +46,7 @@ def instances(modules, name=TOP, prefix=""):
             yield from instances(modules, kind, path + ".")
 
 
-def verify_btb_ports(module, depth, width):
+def verify_ram_ports(module, depth, width):
     # After proc, each read or write port is a separate Yosys memory cell.
     ports = Counter()
     for cell in module["cells"].values():
@@ -53,16 +56,29 @@ def verify_btb_ports(module, depth, width):
             port_depth = 1 << int(params["ABITS"], 2)
             ports[kind, port_depth, int(params["WIDTH"], 2)] += 1
     if ports != {("$memrd", depth, width): 1, ("$memwr", depth, width): 1}:
-        raise ValueError(f"{BTB} expected 1R1W at {depth} x {width}, got {ports}")
+        name = module["attributes"]["hdlname"]
+        raise ValueError(f"{name} expected 1R1W at {depth} x {width}, got {ports}")
 
 
 def verify(config, modules, stats, btb_entries):
     params = modules[TOP]["parameter_default_values"]
-    if int(params["RESET_PC"], 2) != 0 or int(params["ENABLE_LCD"], 2) != (config == "lcd-boot"):
+    stream = config in STREAM
+    lcd = config != "boot"
+    expected_params = {
+        "RESET_PC": 0,
+        "ENABLE_LCD": lcd,
+        "ENABLE_STREAM": stream,
+        "ENABLE_TFT": config == "console-flash-stream-tft",
+    }
+    if any(int(params[key], 2) != value for key, value in expected_params.items()):
         raise ValueError(f"Expected the {config} hardware configuration")
     if btb_entries not in (0, 64, 256):
         raise ValueError(f"Unsupported branch_target_buffer={btb_entries}")
-    macros = {row[1] for row in COMMON + LCD} | {BTB}
+    macros = {row[1] for row in COMMON} | {BTB, "dual_clock_ram", "frame_palette"}
+    paths = {}
+    for path, kind in instances(modules):
+        paths.setdefault(kind, []).append(path)
+    queues = []
     for name, module in modules.items():
         attrs = module["attributes"]
         if "blackbox" in attrs or "whitebox" in attrs:
@@ -76,12 +92,29 @@ def verify(config, modules, stats, btb_entries):
         for array, memory in module.get("memories", {}).items():
             bits = memory["size"] * memory["width"]
             if bits > MAX_LOGIC_ARRAY_BITS:
+                if stream and paths.get(name) == [RX_QUEUE[0]]:
+                    queues.append(
+                        (RX_QUEUE[0], attrs["hdlname"], array, memory["size"], memory["width"])
+                    )
+                    continue
                 raise ValueError(
                     f"Undeclared array {attrs['hdlname']}.{array} has {bits} bits, "
                     f"limit {MAX_LOGIC_ARRAY_BITS}. Declare a memory macro."
                 )
 
-    expected = COMMON + LCD if config == "lcd-boot" else COMMON
+    if stream:
+        if queues != [RX_QUEUE]:
+            raise ValueError(f"Expected one stream RX queue {RX_QUEUE}, got {queues}")
+        print("console.receive 256 x 8 bits counted as logic")
+    expected = COMMON
+    if lcd:
+        frame = "video.with_stream.frame." if stream else "video.with_lcd.display."
+        expected += (
+            (frame, "dual_clock_ram", 1, 1, 16384, 32),
+            (frame, "frame_palette", 1, 2, 256, 16),
+        )
+    if stream:
+        expected += PACKETS
     if btb_entries:
         # Word PC tag, one direction bit and a word target.
         index_bits = btb_entries.bit_length() - 1
@@ -101,8 +134,8 @@ def verify(config, modules, stats, btb_entries):
             if label == macro and matches:
                 if arrays != [(depth, width)] * banks:
                     raise ValueError(f"{path} expected {banks} x {depth} x {width}, got {arrays}")
-                if macro == BTB:
-                    verify_btb_ports(module, depth, width)
+                if macro in (BTB, "dual_clock_ram"):
+                    verify_ram_ports(module, depth, width)
                 observed[prefix, macro] += 1
                 types[kind] += 1
                 bits += sum(size * width for size, width in arrays)
@@ -138,7 +171,7 @@ def verify(config, modules, stats, btb_entries):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", choices=("boot", "lcd-boot"))
+    parser.add_argument("config", choices=("boot", "lcd-boot", *STREAM))
     parser.add_argument("hierarchy", type=Path)
     parser.add_argument("stats", type=Path)
     parser.add_argument("btb_entries", type=int)

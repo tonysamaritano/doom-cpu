@@ -492,22 +492,22 @@ doom_cpu_add_synthesis(
 )
 include(cmake/flows/Ecp5.cmake)
 doom_cpu_add_platform(logic-estimate cmake/platforms/logic-estimate/synth.ys ESTIMATE_ONLY)
-foreach(config IN ITEMS boot lcd-boot)
+function(cached_memory_checks config rom)
+    set_property(GLOBAL APPEND PROPERTY DOOM_CPU_CACHED_ESTIMATES "${config}")
     doom_cpu_add_synthesis_estimate(
         arty-${config}-logic-estimate
         DESIGN arty_game_soc
         CONFIG ${config}
         PLATFORM logic-estimate
-        ROM arty-game-rom
+        ROM ${rom}
         HIERARCHY
     )
-    doom_cpu_add_ecp5_map(
-        arty-${config}-ecp5-map
-        DESIGN arty_game_soc
-        CONFIG ${config}
-        ROM arty-game-rom
-    )
-endforeach()
+    doom_cpu_add_ecp5_map(arty-${config}-ecp5-map DESIGN arty_game_soc CONFIG ${config} ROM ${rom})
+endfunction()
+cached_memory_checks(boot arty-game-rom)
+cached_memory_checks(lcd-boot arty-game-rom)
+cached_memory_checks(console-flash-stream arty-flash-rom)
+cached_memory_checks(console-flash-stream-tft arty-flash-rom)
 
 doom_cpu_add_platform(xc7-estimate cmake/platforms/xc7-estimate/synth.ys ESTIMATE_ONLY)
 doom_cpu_add_synthesis_estimate(

@@ -13,7 +13,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/AsyncFifo.cmake")
 doom_cpu_add_rtl_block(
     NAME mii_mac
     SOURCES "../../rtl/peripherals/ethernet/mii_mac.v"
-    DEPENDS async_fifo
+    DEPENDS async_fifo dual_clock_ram
 )
 doom_cpu_add_design(
     NAME mii_mac

@@ -1,4 +1,4 @@
-"""Audit the portable LCD system's transitive RTL sources before synthesis."""
+"""Audit the portable cached system's transitive RTL sources before synthesis."""
 
 from pathlib import Path
 import re

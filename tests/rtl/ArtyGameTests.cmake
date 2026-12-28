@@ -279,8 +279,6 @@ block()
             tp0-fault-rom
             tp1-fault-rom
             ${lint_sources}
-            arty-boot-logic-estimate
-            arty-lcd-boot-logic-estimate
             arty-reset-guest
             arty-reset-sim
             arty-game-boot-sim

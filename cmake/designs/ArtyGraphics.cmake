@@ -3,14 +3,13 @@ include("${CMAKE_CURRENT_LIST_DIR}/CachedTiming.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/AsyncFifo.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomSoc.cmake")
 
-doom_cpu_add_rtl_block(NAME arty_snapshot SOURCES "../../rtl/memory/dual_clock_ram.v")
-doom_cpu_add_memory_macro(dual_clock_ram BLOCK arty_snapshot)
+include("${CMAKE_CURRENT_LIST_DIR}/DualClockRam.cmake")
 doom_cpu_add_rtl_block(NAME arty_palette SOURCES "../../rtl/memory/frame_palette.v")
 doom_cpu_add_memory_macro(frame_palette BLOCK arty_palette)
 doom_cpu_add_rtl_block(
     NAME frame_capture
     SOURCES "../../rtl/soc/frame_capture.v"
-    DEPENDS arty_snapshot arty_palette
+    DEPENDS dual_clock_ram arty_palette
 )
 doom_cpu_add_rtl_block(NAME tft_8080 SOURCES "../../rtl/peripherals/display/tft_8080.v")
 doom_cpu_add_rtl_block(NAME tft_scanout SOURCES "../../rtl/soc/tft_scanout.v" DEPENDS tft_8080)

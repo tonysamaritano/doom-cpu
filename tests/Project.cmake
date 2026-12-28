@@ -346,15 +346,11 @@ block()
         message(FATAL_ERROR "Missing or invalid branch_target_buffer for ${ARTY_GAME_CPU}")
     endif()
     set(btb_entries "${CMAKE_MATCH_1}")
-    doom_cpu_resolve_design(arty_game_soc lcd-boot portable)
-    add_test(
-        NAME synthesis.cached.boundary
-        COMMAND
-            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_cached_sources.py"
-            ${portable_SOURCES}
-    )
-    set_property(TEST synthesis.cached.boundary PROPERTY LABELS "host;arty-ci")
-    foreach(config IN ITEMS boot lcd-boot)
+    get_property(configs GLOBAL PROPERTY DOOM_CPU_CACHED_ESTIMATES)
+    set(sources "")
+    foreach(config IN LISTS configs)
+        doom_cpu_resolve_design(arty_game_soc ${config} portable)
+        list(APPEND sources ${portable_SOURCES})
         set(target "arty-${config}-logic-estimate")
         add_test(
             NAME synthesis.cached.${config}
@@ -365,7 +361,6 @@ block()
                 "$<TARGET_PROPERTY:${target},DOOM_CPU_ESTIMATE_STATS>" "${btb_entries}"
         )
         set_property(TEST synthesis.cached.${config} PROPERTY LABELS arty-ci)
-        add_dependencies(check-project "${target}")
         set(mapping "arty-${config}-ecp5-map")
         add_test(
             NAME synthesis.cached.${config}.ecp5
@@ -375,9 +370,17 @@ block()
             WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/targets/${mapping}"
         )
         set_property(TEST synthesis.cached.${config}.ecp5 PROPERTY LABELS arty-ci)
-        add_dependencies(check-project "${mapping}")
-        add_dependencies(arty-ci-inputs "${mapping}")
+        add_dependencies(check-project "${target}" "${mapping}")
+        add_dependencies(arty-ci-inputs "${target}" "${mapping}")
     endforeach()
+    list(REMOVE_DUPLICATES sources)
+    add_test(
+        NAME synthesis.cached.boundary
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_cached_sources.py"
+            ${sources}
+    )
+    set_property(TEST synthesis.cached.boundary PROPERTY LABELS "host;arty-ci")
     add_test(
         NAME synthesis.cached.reject
         COMMAND
@@ -385,6 +388,8 @@ block()
             "$<TARGET_PROPERTY:arty-lcd-boot-logic-estimate,DOOM_CPU_ESTIMATE_HIERARCHY>"
             "$<TARGET_PROPERTY:arty-lcd-boot-logic-estimate,DOOM_CPU_ESTIMATE_STATS>"
             "${btb_entries}"
+            "$<TARGET_PROPERTY:arty-console-flash-stream-logic-estimate,DOOM_CPU_ESTIMATE_HIERARCHY>"
+            "$<TARGET_PROPERTY:arty-console-flash-stream-logic-estimate,DOOM_CPU_ESTIMATE_STATS>"
     )
     set_property(TEST synthesis.cached.reject PROPERTY LABELS arty-ci)
     get_property(base GLOBAL PROPERTY DOOM_CPU_CORE_LADDERS.history.BASE)

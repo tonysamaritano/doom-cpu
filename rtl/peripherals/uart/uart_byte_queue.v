@@ -22,13 +22,13 @@ module uart_byte_queue
         begin : invalid_depth
             unsupported_uart_queue_depth invalid();
         end
-        else if (DEPTH == 1)
+        if (DEPTH == 1)
         begin : single
             always @(posedge clk)
                 if (push)
                     front <= data;
         end
-        else
+        if (DEPTH > 1)
         begin : buffered
             localparam integer INDEX_BITS = $clog2(DEPTH);
             reg [7 : 0] bytes[0 : DEPTH - 1];

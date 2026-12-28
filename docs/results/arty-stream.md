@@ -179,3 +179,16 @@ With the HSD gamma tables, seed 2 (`22becfabfe15`) passed all clock, crossing, D
 With local play, TFT seed 12 was the sole passing shield route. Its CPU margin was 0.06 MHz. Seed 3 stopped after ten minutes in placement and produced no timing report. Pico seeds 7 and 8 passed. Seed 7 had more CPU margin. Both selected configurations (TFT `f5cb1d8b453d`, Pico `4f9b57f8eb2f`) reproduced byte for byte through the standard build and passed all crossing, DDR pin and 9,448 configuration frame checks. Both retained boot ROM `af4df3d16c5a` and the same block RAM count.
 
 Netlists from `4e6b7a026551` onward implement the corrected checksum. Earlier runs emitted `0000` on frame 641 part 16 and frame 829 part 0. Both now carry `ffff` and pass independent UDP validation. [The RTL regression](../../tests/rtl/indexed_scanout/indexed_scanout_test.cpp) forces that case directly.
+
+## Portable memory maps
+
+Local Yosys synthesis of the shared RAM revision (SHA-256 prefixes `e7d7d42b3fa5` for [RAM](../../rtl/memory/dual_clock_ram.v), `9f6c8b7e5de6` for the [MAC](../../rtl/peripherals/ethernet/mii_mac.v)). The generic estimate excludes declared macros and counts the 256-byte stream UART receive queue as logic. ECP5 mapping uses the actual arrays and boot ROM.
+
+| Profile | Macro bits | Generic logic cells | Arrays over 4,096 bits mapped to RAM | ECP5 RAM blocks | LUT4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `boot` | 3,591,616 | 63,013 | 43 | 235 | 11,146 |
+| `lcd-boot` | 4,124,096 | 64,909 | 44 | 269 | 11,645 |
+| `console-flash-stream` | 4,255,168 | 76,940 | 47 | 278 | 12,982 |
+| `console-flash-stream-tft` | 4,255,168 | 76,993 | 47 | 278 | 12,746 |
+
+All four exceed the ECP5-85’s 208 blocks. These checks establish memory inference only. No ECP5 placement, timing or hardware result is claimed. Reproduce with the [port checks](../architecture/portability.md#bring-up-a-port).

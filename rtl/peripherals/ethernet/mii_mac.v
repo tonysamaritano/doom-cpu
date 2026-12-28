@@ -71,7 +71,7 @@ module mii_mac
     wire commit_tx = take && req_word == 2 && req_write;
     reg response, fault, reading;
     reg [10 : 0] status;
-    reg [31 : 0] rx_word;
+    wire [31 : 0] rx_word;
     assign req_ready = !reset;
     assign rsp_valid = !reset && response;
     assign rsp_fault = rsp_valid && fault;
@@ -112,7 +112,6 @@ module mii_mac
 
     // Reserve one of four 2 KiB slots at SFD. Ignore a frame in its
     // entirety when full, even if the CPU frees space halfway through it.
-    reg [31 : 0] rx_ram[0 : 2047];
     reg [1 : 0] rx_slot;
     reg [27 : 0] assembly;
     reg [11 : 0] received;
@@ -136,11 +135,18 @@ module mii_mac
 
     // The four FCS bytes flush any partial final word into RAM. The
     // descriptor excludes them. The consumer copies only the stated bytes.
-    always @(posedge rx_clk)
-        if (rx_dv && frame && !bad && received[2 : 0] == 7)
-            rx_ram[{rx_slot, received[11 : 3]}] <= {rxd, assembly};
-    always @(posedge clk)
-        rx_word <= rx_ram[{read_slot, read_word}];
+    // Idle reads can collide with a write. Consumers sample only after
+    // the length FIFO grants ownership and a fresh read has completed.
+    dual_clock_ram #(.ADDR_BITS(11),
+                     .CONTINUOUS_READ(1))
+        rx_ram(.write_clk(rx_clk),
+               .write(rx_dv && frame && !bad && received[2 : 0] == 7),
+               .write_address({rx_slot, received[11 : 3]}),
+               .write_data({rxd, assembly}),
+               .read_clk(clk),
+               .read(1'b1),
+               .read_address({read_slot, read_word}),
+               .read_data(rx_word));
 
     always @(posedge rx_clk)
     begin
@@ -178,8 +184,8 @@ module mii_mac
 
     // Keep the TX descriptor until the final FCS nibble leaves. A slot
     // can be filled by the CPU while the other slot is on the wire.
-    reg [31 : 0] tx_ram[0 : 1023];
-    reg [31 : 0] tx_word, tx_crc;
+    wire [31 : 0] tx_word;
+    reg [31 : 0] tx_crc;
     reg tx_slot;
     reg [11 : 0] cursor;
     reg [2 : 0] phase;
@@ -203,11 +209,16 @@ module mii_mac
 
     wire [11 : 0] next_cursor = cursor + 1'b1;
     wire [8 : 0] fetch = phase == DATA ? next_cursor[11 : 3] : 0;
-    always @(posedge clk)
-        if (take && req_word == 3)
-            tx_ram[{write_slot, write_word}] <= req_data;
-    always @(posedge tx_clk)
-        tx_word <= tx_ram[{tx_slot, fetch}];
+    dual_clock_ram #(.ADDR_BITS(10),
+                     .CONTINUOUS_READ(1))
+        tx_ram(.write_clk(clk),
+               .write(take && req_word == 3),
+               .write_address({write_slot, write_word}),
+               .write_data(req_data),
+               .read_clk(tx_clk),
+               .read(1'b1),
+               .read_address({tx_slot, fetch}),
+               .read_data(tx_word));
     wire queued;
     wire [10 : 0] length;
     wire [31 : 0] outgoing;
@@ -218,8 +229,7 @@ module mii_mac
             // its space read through its length write. Alternate whole packets
             // under contention. Never switch owners during a preamble or FCS.
             reg write_dma, read_dma, selected_dma, favor_dma;
-            reg [31 : 0] dma_ram[0 : 1023];
-            reg [31 : 0] dma_word;
+            wire [31 : 0] dma_word;
             wire available_dma;
             wire [10 : 0] queued_length;
             wire dma_sent = sent && selected_dma;
@@ -242,12 +252,19 @@ module mii_mac
                     write_dma <= 0;
                 else if (dma_commit)
                     write_dma <= !write_dma;
-                if (dma_put)
-                    dma_ram[{write_dma, dma_address}] <= dma_data;
             end
+            dual_clock_ram #(.ADDR_BITS(10),
+                             .CONTINUOUS_READ(1))
+                dma_ram(.write_clk(clk),
+                        .write(dma_put),
+                        .write_address({write_dma, dma_address}),
+                        .write_data(dma_data),
+                        .read_clk(tx_clk),
+                        .read(1'b1),
+                        .read_address({read_dma, fetch}),
+                        .read_data(dma_word));
             always @(posedge tx_clk)
             begin
-                dma_word <= dma_ram[{read_dma, fetch}];
                 if (tx_reset)
                 begin
                     read_dma <= 0;

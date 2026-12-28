@@ -1,10 +1,12 @@
 # RISC-DOOM architecture
 
-Start with the [Arty A7-100T SoC](arty-a7-soc.md) for the board that plays DEMO1. Follow one transaction from its producer to the component that reports completion. The links below pair the relevant contract with its implementation.
+Start with the [Arty A7-100T SoC](arty-a7-soc.md) for the working console or the [portability contract](portability.md) for another board. Follow one transaction from its producer to the component that reports completion. The links below pair the relevant contract with its implementation.
 
 | Question | Reference | Start in the source |
 |---|---|---|
 | Which CPU and peripherals are in this build? | [System diagram and address map](arty-a7-soc.md) | [Board configuration](../../cmake/designs/ArtyGame.cmake) → [board wrapper](../../rtl/boards/arty_a7_game.v) → [SoC](../../rtl/soc/cached_soc.v) |
+| How does the console boot and play locally? | [Standalone boot and recovery](../../firmware/nuttx/README.md#standalone-boot-and-recovery) · [controls](../../firmware/nuttx/README.md#controls) | [Boot ROM](../../firmware/examples/arty-game-boot/main.c) · [NuttX port](../../firmware/nuttx/) |
+| How do the panel and Ethernet share a picture? | [Ethernet game](../../firmware/nuttx/README.md#ethernet-game) · [stream measurements](../results/arty-stream.md) | [Capture](../../rtl/soc/frame_capture.v) · [packet sender](../../rtl/peripherals/ethernet/indexed_scanout.v) · [TFT](../../rtl/soc/tft_scanout.v) |
 | Where can instructions stall, redirect or trap? | [RD32IMD pipeline](rd32imd-core.md) · [ISA](../isa/risc-doom.md) | [Core](../../rtl/cores/risc_doom/risc_doom_core.v) · [profiles](../../cmake/designs/RiscDoomCore.cmake) |
 | Who owns a request after acceptance? | [Memory interface](memory.md) · [Arty cache ordering](arty-a7-e1m1.md#ddr-ordering) · [Queue proofs](arty-ordering.md) | [Cache and refill arbitration](../../rtl/memory/line_cache.v) · [async FIFO](../../rtl/memory/async_fifo.v) |
 | How does a program get into DDR3L? | [Loader and linker views](arty-a7-e1m1.md) · [controller](arty-a7-ddr3.md#reuse-the-controller) | [ROM firmware](../../firmware/examples/arty-game-boot/main.c) · [DDR wrapper](../../rtl/boards/xc7_ddr3.v) |
