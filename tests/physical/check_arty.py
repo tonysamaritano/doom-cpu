@@ -31,20 +31,24 @@ class ArtyTests(unittest.TestCase):
                 sys.executable,
                 "-B",
                 ROOT / "cmake/flows/xc7/route.py",
-                "1",
                 sys.executable,
                 "-c",
             ]
 
-            def run(program, *args):
+            def run(program, *args, limit="1"):
                 return subprocess.run(
                     [*command, program, *args],
                     cwd=target,
+                    env=dict(os.environ, DOOM_CPU_XC7_ROUTE_TIMEOUT=limit),
                     capture_output=True,
                     text=True,
                     timeout=10,
                 )
 
+            for limit in ("0", "-1", "1.5", ""):
+                invalid = run("raise SystemExit(0)", limit=limit)
+                self.assertNotEqual(invalid.returncode, 0)
+                self.assertIn("DOOM_CPU_XC7_ROUTE_TIMEOUT", invalid.stderr)
             self.assertEqual(
                 run("import sys; print(sys.argv[1])", "two words").stdout, "two words\n"
             )

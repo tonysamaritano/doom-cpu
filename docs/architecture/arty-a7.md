@@ -171,7 +171,7 @@ python3 -m pip install pyserial==3.5
 | `arty-a7-lights-synth` and `arty-a7-synth` | Pinned Yosys maps complete designs to Series 7 resources. SRAM infers block RAM. The CPU PLL multiplies 100 MHz by ten and divides by forty. The UART uses 217 clocks per bit. |
 | `arty-a7-100t-lights` and `arty-a7-100t` | nextpnr uses the same [eight pins](../../cmake/platforms/arty-a7/arty-a7-100t.xdc) from [Digilent](https://github.com/Digilent/digilent-xdc/blob/master/Arty-A7-100-Master.xdc). The [packaging check](../../cmake/flows/xc7/verify.py) requires the routed clock to meet its target and compares decoded configuration frames with the packer's input before publishing `build/targets/<target>/<target>.bit`. |
 
-Inspect `route.json` and `route.log` beside each bitstream. If nextpnr times out, check the reported seed and last log line. Set `DOOM_CPU_XC7_ROUTE_TIMEOUT` in CMake to adjust the limit in seconds per route.
+Inspect `route.json` and `route.log` beside each bitstream. If nextpnr times out, check the reported seed and last log line. Set the environment variable `DOOM_CPU_XC7_ROUTE_TIMEOUT` in seconds before building to adjust the deadline without invalidating finished routes.
 
 openXC7 is an experimental implementation path. The reported frequency is an estimate. The router reports no measured clock-tree delays for this part. Frame comparison checks encoding, with ECC removed by the decoder. Only the real board can confirm the electrical interface and PLL startup.
 

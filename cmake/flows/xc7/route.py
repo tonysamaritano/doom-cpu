@@ -1,6 +1,8 @@
 """Bound one openXC7 route. The pinned launcher execs nextpnr in place."""
 
+import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -21,4 +23,8 @@ def route(seconds, command):
 
 
 if __name__ == "__main__":
-    sys.exit(route(int(sys.argv[1]), sys.argv[2:]))
+    # A longer deadline must not invalidate an already routed design.
+    limit = os.environ.get("DOOM_CPU_XC7_ROUTE_TIMEOUT", "3600")
+    if not re.fullmatch("[1-9][0-9]*", limit):
+        sys.exit("DOOM_CPU_XC7_ROUTE_TIMEOUT must be a positive whole number of seconds")
+    sys.exit(route(int(limit), sys.argv[1:]))

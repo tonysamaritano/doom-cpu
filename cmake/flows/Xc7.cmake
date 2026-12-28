@@ -1,11 +1,6 @@
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/Synthesis.cmake")
 
-set(DOOM_CPU_XC7_ROUTE_TIMEOUT 3600 CACHE STRING "Seconds allowed per nextpnr route")
-if(NOT DOOM_CPU_XC7_ROUTE_TIMEOUT MATCHES "^[1-9][0-9]*$")
-    message(FATAL_ERROR "DOOM_CPU_XC7_ROUTE_TIMEOUT must be a positive whole number of seconds")
-endif()
-
 # Use the same linked image at the board pins and in the mapped netlist.
 function(doom_cpu_add_fpga_rom target firmware profile)
     get_target_property(image ${firmware} DOOM_CPU_FIRMWARE_ROM)
@@ -166,9 +161,9 @@ function(
     add_custom_command(
         OUTPUT "${out}/design.fasm" "${out}/route.json" "${out}/route.log"
         COMMAND
-            "${Python3_EXECUTABLE}" -B "${route}" "${DOOM_CPU_XC7_ROUTE_TIMEOUT}"
-            "${bin}/nextpnr-xilinx" ${placement} --device "${part}" --json "${netlist}" --freq
-            "${mhz}" -o "xdc=${xdc}" -o fasm=design.fasm --report route.json --log route.log --quiet
+            "${Python3_EXECUTABLE}" -B "${route}" "${bin}/nextpnr-xilinx" ${placement} --device
+            "${part}" --json "${netlist}" --freq "${mhz}" -o "xdc=${xdc}" -o fasm=design.fasm
+            --report route.json --log route.log --quiet
         WORKING_DIRECTORY "${out}"
         DEPENDS
             openxc7
