@@ -67,14 +67,21 @@ struct Bench
             tick(dut);
             edge(dut.rx_clk);
             edge(dut.tx_clk);
+            check(!dut.tx_en, "TX enabled while idle");
         }
     }
-    void reset()
+    void reset(unsigned tx_clocks = 0)
     {
         dut.reset = 1;
         dut.req_valid = 1;
         tick(dut);
         check(!dut.req_ready && !dut.rsp_valid, "reset cancels requests");
+        // The PHY can keep clocking throughout reset or resume after release.
+        for (unsigned i = 0; i < tx_clocks; ++i)
+        {
+            edge(dut.tx_clk);
+            check(!dut.tx_en, "TX enabled during reset");
+        }
         dut.req_valid = dut.rx_dv = dut.rx_er = dut.reset = 0;
         idle();
         check(!dut.tx_en && !dut.rsp_valid, "idle after reset");
@@ -205,7 +212,7 @@ int main(int argc, char **argv)
     VerilatedContext context;
     Vmii_mac dut(&context);
     Bench b{dut};
-    b.reset();
+    b.reset(4);
     b.access(0, true, 1, true);
     b.access(1, true, 1, true);
     b.access(1, false, 0, true);
@@ -215,6 +222,14 @@ int main(int argc, char **argv)
     b.access(2, true, 1515, true);
 
     auto frame = nibbles(payload(60));
+    // A new run of 5s before the delimiter cannot repair a damaged preamble.
+    auto damaged = frame;
+    damaged[7] = 0;
+    b.receive(damaged);
+    check(!dut.rx_irq && b.access(0) == 0, "RX accepted a damaged preamble");
+    b.receive(frame);
+    b.read(60);
+
     b.receive(frame, 3);
     b.receive(frame, 15);
     b.receive(frame, 29);
@@ -259,7 +274,7 @@ int main(int argc, char **argv)
         b.edge(dut.tx_clk);
     }
     check(dut.tx_en, "reset during TX");
-    b.reset();
+    b.reset(4);
     b.queue(60);
     b.transmit(60);
     b.receive(nibbles(payload(60)));
