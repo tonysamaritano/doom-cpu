@@ -116,6 +116,8 @@ A `reset` row records the first reset edge. Its `value` is the TX FIFO occupancy
 
 ## Doom
 
+For processor or cached SoC changes, run the [NuttX streaming regressions](../../firmware/nuttx/README.md#ctest) on both panel models.
+
 Start with a single [wall column](../learning.md). Build `benchmark-wall-poc`
 for RD32I or `benchmark-wall-poc-rd32im` for hardware multiplication. Both
 measure the draw between the same two code markers and check the checksum.
