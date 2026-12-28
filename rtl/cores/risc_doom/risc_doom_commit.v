@@ -11,12 +11,12 @@ module risc_doom_commit
      input wire [3 : 0] unit_class, operation,
      input wire [2 : 0] csr,
      input wire [4 : 0] rd,
-     input wire [31 : 0] pc, value,
+     input wire [31 : 0] pc, sequential_pc, value,
      output wire retire_valid, wb_write,
      output reg [31 : 0] wb_data,
      output wire flush, redirect_valid, irq_waiting, fetch_redirect,
      output wire flush_pending, irq_pending,
-     output wire [31 : 0] redirect_pc, sequential_pc, fetch_target,
+     output wire [31 : 0] redirect_pc, fetch_target,
      output reg halted);
     reg trap_active, interrupt_enable;
     reg [31 : 0] trap_vector, trap_pc, trap_cause, trap_value;
@@ -62,7 +62,6 @@ module risc_doom_commit
     assign irq_waiting = !reset && irq_pending;
     wire irq_boundary = irq_waiting && !irq_defer;
     wire irq_take = irq_boundary && !(live && fault);
-    assign sequential_pc = pc + 32'd4;
     wire [31 : 0] resume_pc =
                       retire_valid ? (transfer ? target : sequential_pc) : pc;
     // Every TRET flushes, even when it faults. A fault and an eligible

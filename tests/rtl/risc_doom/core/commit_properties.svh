@@ -1,4 +1,7 @@
 reg started = 0;
+// Required only for a valid packet. The standalone proof takes this
+// contract as input. The core proof establishes it at this very port.
+(* keep *) wire f_pc_step = !valid || sequential_pc == pc + 32'd4;
 // Check the capacity decisions even on reset, when the architectural
 // strobes alone would hide a dependency on reset.
 wire f_irq_write = valid && !fault && unit_class == `RD_CLASS_SYSTEM &&

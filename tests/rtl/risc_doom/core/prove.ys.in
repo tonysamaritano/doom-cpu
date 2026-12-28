@@ -2,7 +2,7 @@ design -save input
 prep -top risc_doom_commit
 async2sync
 chformal -lower
-sat -verify -set-assumes -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 45
+sat -verify -set-assumes -set f_pc_step 1 -prove-asserts -seq 2 -tempinduct -maxsteps 10 -timeout 45
 
 design -load input
 hierarchy -top risc_doom_core
@@ -24,6 +24,9 @@ chformal -lower
 memory_map
 opt_clean
 sat -verify -prove f_bad_redirect 0 -seq 1 -timeout 45
+# The edge that creates any valid WB packet must also create its PC + 4.
+# No assumptions about prior state, valid bits, reset or queue contents.
+sat -verify -prove commit.f_pc_step 1 -seq 2 -prove-skip 1 -timeout 45
 design -pop
 # Allow back-to-back arbitrary decode packets and arbitrary operand data.
 # The full fetch, register file and instruction semantics run in Verilator.
