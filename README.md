@@ -64,7 +64,7 @@ Run each with `cmake --build --preset default --target <name>`. None needs a boa
 | `check-nuttx-ci` | Run [NuttX checks](firmware/nuttx/README.md#ctest) including Ethernet, offline TFT boot and live streaming in simulation | Configure with `-DDOOM_CPU_NUTTX_TESTS=ON` |
 | `doom-stream`, `check-nuttx-doom-stream-live-rtl` | Build the [Ethernet client](firmware/nuttx/README.md#ethernet-game) or check two-way play and mirrored video at the MII and LCD pins | SDL2 for the client, NuttX and Verilator for the test |
 | `arty-a7-100t-stream-tft`, `check-nuttx-doom-stream-live-tft-rtl` | Build the [parallel shield mirror](firmware/nuttx/README.md#parallel-tft-shield) or compare its pixels with Ethernet in simulation | OpenXC7 for the board image, NuttX and Verilator for the test |
-| `check-nuttx-tbt-rtl` | Drive the [TBT launcher](firmware/nuttx/README.md#tbt-launcher-prototype) with simulated buttons and check the TFT, E1M1 and NuttShell | Configure with `-DDOOM_CPU_TBT_LAUNCHER=ON` |
+| `check-nuttx-tbt-rtl` | Drive the [TBT launcher](firmware/nuttx/README.md#tbt-console) with simulated buttons and check the TFT, E1M1 and NuttShell | Configure with `-DDOOM_CPU_TBT_LAUNCHER=ON` |
 | `check-nuttx-doom-walk-rtl` | Play and restart E1M1 through [simulated controls](firmware/nuttx/README.md#game-task) | NuttX and game inputs |
 | `check-nuttx-doom-demo1-rtl` | Measure [headless DEMO1 throughput](firmware/nuttx/README.md#measure-demo1-in-simulation) on NuttX | NuttX and game inputs |
 | `check-arty-ci` | Board logic, memory checks, reset, boot and LCD bars | LLVM and pinned DDR sources |
