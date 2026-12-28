@@ -17,7 +17,7 @@ lint_off -rule UNUSEDPARAM  `XC7_SIM -lines 80-83
 
 // Black-box declarations provide port and parameter signatures only. Limit
 // exceptions to ODDR, IDELAYCTRL, IDELAYE2, the two SERDES types, IOBUFDS,
-// OBUFDS and PLLE2_BASE. Connections at their call sites are still checked.
+// OBUFDS, PLLE2_BASE and STARTUPE2. Connections at their call sites are still checked.
 lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 6188-6195
 lint_off -rule UNDRIVEN     `XC7_XTRA -lines 6196
 lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 6199-6206
@@ -42,6 +42,7 @@ lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 7950
 lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 8906-8930
 lint_off -rule UNDRIVEN     `XC7_XTRA -lines 8931-8938
 lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 8939-8942
+lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 9620-9621
 
 // FPGA register power-up values precede synchronous procedural updates.
 lint_off -rule PROCASSINIT `DDR_CTRL -lines 441-663

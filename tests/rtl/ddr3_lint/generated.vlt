@@ -1,0 +1,5 @@
+`verilator_config
+
+// The timer generates its own interrupt internally. Only the external
+// sources need to index the controller inputs using the shared table.
+lint_off -rule UNUSEDPARAM -file "*/arty-soc-map/*/cached_windows.vh" -match "*IRQ_TIMER_BIT*"

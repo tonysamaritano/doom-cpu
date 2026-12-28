@@ -1,7 +1,9 @@
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyGameSoc.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ArtyReset.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/Xc7Ddr3.cmake")
+if(NOT CMAKE_SCRIPT_MODE_FILE)
+    include("${CMAKE_CURRENT_LIST_DIR}/Xc7Ddr3.cmake")
+endif()
 
 if(NOT CACHED_MEMORY_PERIOD_NS EQUAL 12)
     message(FATAL_ERROR "The Arty DDR controller requires a 12 ns clock")
@@ -19,7 +21,8 @@ doom_cpu_add_rtl_block(
 )
 doom_cpu_add_design(NAME arty_a7_game ROOT arty_a7_game TOP arty_a7_game HDL verilog-2005)
 
-# Use the same device set and FIFO parameters as the bootable RTL model.
+# The board translates clock, baud, boot address and panel pins.
+# Forward every other setting unchanged or fail during configuration.
 function(_doom_cpu_arty_game_board config model)
     set(key "DOOM_CPU_DESIGN.cached_soc.CONFIG.${model}")
     get_property(devices GLOBAL PROPERTY "${key}.DEPENDS")
@@ -30,10 +33,25 @@ function(_doom_cpu_arty_game_board config model)
         list(APPEND defines ARTY_LCD_PINS)
     endif()
     list(
-        FILTER parameters
-        INCLUDE
-        REGEX "^(UART0_(RX|TX)_(DEPTH|TRIGGER)|INPUTS_BITS|ENABLE_STREAM|ENABLE_TFT)="
+        REMOVE_ITEM parameters
+        "CLOCK_HZ=${CACHED_CPU_HZ}"
+        "UART0_BAUD=${CACHED_BAUD}"
+        RESET_PC=0
+        ENABLE_LCD=1
     )
+    _doom_cpu_soc_top_parameters(arty_a7_game board_parameters)
+    if(NOT CACHED_CONSOLE IN_LIST defines)
+        list(FILTER board_parameters EXCLUDE REGEX "^(INPUTS_BITS$|UART0_)")
+    endif()
+    foreach(setting IN LISTS parameters)
+        string(REGEX REPLACE "=.*$" "" name "${setting}")
+        if(NOT name IN_LIST board_parameters)
+            message(
+                FATAL_ERROR
+                "Arty board '${config}' cannot apply ${setting} from model '${model}'"
+            )
+        endif()
+    endforeach()
     if(devices)
         list(PREPEND devices DEPENDS)
     endif()

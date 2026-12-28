@@ -19,9 +19,11 @@ block()
         add_test(
             NAME ${name}.lint
             COMMAND
-                "${verilator}" --lint-only --timescale 1ps/1ps --top-module "${board_TOP}" --Mdir
-                "${lint}" ${options} "${CMAKE_CURRENT_LIST_DIR}/ddr3_lint/third_party.vlt" -v
-                "${cells}/cells_sim.v" -v "${cells}/cells_xtra.v" ${board_SOURCES}
+                "${verilator}" --lint-only -Wwarn-UNUSEDPARAM --timescale 1ps/1ps --top-module
+                "${board_TOP}" --Mdir "${lint}" ${options}
+                "${CMAKE_CURRENT_LIST_DIR}/ddr3_lint/generated.vlt"
+                "${CMAKE_CURRENT_LIST_DIR}/ddr3_lint/third_party.vlt" -v "${cells}/cells_sim.v" -v
+                "${cells}/cells_xtra.v" ${board_SOURCES}
             WORKING_DIRECTORY "${lint}"
         )
         set_property(TEST ${name}.lint PROPERTY LABELS arty-ci)

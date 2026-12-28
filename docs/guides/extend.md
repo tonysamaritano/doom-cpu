@@ -41,7 +41,9 @@ The core owns destination registers, writeback, the PC and traps. A slow arithme
 
 ## Add a device
 
-For the cached SoC, declare the port in [CachedWindows.cmake](../../cmake/designs/CachedWindows.cmake) and select its [maps](../../cmake/designs/ArtyGameMap.cmake). Add its source dependency in [`_cached_map`](../../cmake/designs/ArtyGameSoc.cmake). Each map supplies one `cached_windows.vh`. Guard optional hardware with `if (DEVICE_SLOT >= 0)` and tie off the absent case. A missing port gets slot −1 and occupies no address space. Keep pin selection in the board top. Extend the [decode proof](../../tests/rtl/arty_decode/Proof.cmake) and run the `soc-lint` suite.
+For the cached SoC, declare the port in [CachedWindows.cmake](../../cmake/designs/CachedWindows.cmake) and select its [maps](../../cmake/designs/ArtyGameMap.cmake). Add its source dependency in [`_cached_map`](../../cmake/designs/ArtyGameSoc.cmake). Each map supplies one `cached_windows.vh`. Guard optional hardware with `if (DEVICE_SLOT >= 0)` and tie off the absent case. A missing port gets slot −1 and occupies no address space. Keep pin selection in the board top.
+
+Instantiate the device in [cached_soc.v](../../rtl/soc/cached_soc.v), check parameter forwarding in [ArtyGame.cmake](../../cmake/designs/ArtyGame.cmake), register its simulation and proof in the [root build](../../CMakeLists.txt) and update the [interpreter bus](../../sim/interpreter/bus.cpp) and [profiles](../../sim/interpreter/CMakeLists.txt) if guests run there. Extend the [decode proof](../../tests/rtl/arty_decode/Proof.cmake) and run the `soc-lint` suite.
 
 For the local SoC, follow these steps.
 
