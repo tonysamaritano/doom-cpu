@@ -305,6 +305,15 @@ set_tests_properties(
 )
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
+
+# The timer tests also verilate two cores. Configure with their current
+# options before Ninja can regenerate either model using the old defines.
+include("${CMAKE_CURRENT_LIST_DIR}/rtl/irq_timer/Profiles.cmake")
+foreach(profile IN LISTS IRQ_BOUNDARY_PROFILES)
+    get_target_property(inputs risc-doom-core-${profile}-sim DOOM_CPU_MODEL_INPUTS)
+    ExternalProject_Add_StepDependencies(irq-timer-sim configure "${inputs}")
+endforeach()
+
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 block()
     ExternalProject_Get_Property(verilator INSTALL_DIR)

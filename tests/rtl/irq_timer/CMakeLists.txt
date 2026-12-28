@@ -15,7 +15,8 @@ doom_cpu_verilate(
     HEADERS ${design_HEADERS}
     OPTIONS ${verilator_options} -GSOURCE_COUNT=4
 )
-foreach(profile IN ITEMS rd32imd rd32imd-load-bypass-registered)
+include(Profiles.cmake)
+foreach(profile IN LISTS IRQ_BOUNDARY_PROFILES)
     doom_cpu_resolve_design(risc_doom_core "${profile}" cpu)
     doom_cpu_verilator_options(cpu options)
     set(target irq_boundary_${profile})

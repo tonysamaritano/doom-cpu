@@ -65,6 +65,7 @@ function(doom_cpu_add_simulation target)
         string(APPEND resolved "${field}=${design_${field}}\n")
     endforeach()
     file(CONFIGURE OUTPUT "${model_inputs}" CONTENT "@resolved@" @ONLY)
+    set_property(TARGET ${target} PROPERTY DOOM_CPU_MODEL_INPUTS "${model_inputs}")
     # The sub-build generates its own register headers. When a definition
     # changes in place, refresh them before Verilator sees RTL using it.
     ExternalProject_Add_StepDependencies(${target} configure "${model_inputs}" ${design_HEADERS})
