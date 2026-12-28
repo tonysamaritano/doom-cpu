@@ -100,6 +100,8 @@ If the last byte arrives at COUNT `o`, offset `n` drives the edge after COUNT `o
 
 Keep changes outside level loads. End a section with the press that starts the load and release it first in the next section, after the new prompt. The success line must arrive after every change.
 
+With `--mii`, UART markers received before the Ethernet peer starts can schedule edges during the exchange. The runner checks that all edges fired when the peer finishes.
+
 On stderr, `pins epoch` records the external clock at reset release, `pins origin` the clock and section number, and `pins edge` the drive edge and mask. Edge zero gives the initial mask. Each `pins read` gives the external clock and COUNT just before acceptance, then the returned word. The [pin test](../../tests/firmware/check_console_pins.py) checks these against the script and [guest echo](../../tests/firmware/arty_console_pins.S). Run the [host checks](../../tests/software/pin_script.cpp) with `pin-script-test` and CTest `input_levels.script`.
 
 A `reset` row records the first reset edge. Its `value` is the TX FIFO occupancy just before reset clears it. Split the trace there before computing intervals because the timer restarts. The trace excludes UART traffic during each upload.

@@ -617,6 +617,7 @@ class Board
                 if (events)
                     events->packet(incoming, bytes);
             });
+        check_pins();
 #ifdef CACHED_STREAM
         // Ethernet finishes before the last panel pixel. Keep observing
         // pins through CS release, without submitting another request.
@@ -711,10 +712,16 @@ class Board
     }
 
   public:
+    void check_pins() const
+    {
+        if (pins && !pins->done())
+            fail("Incomplete pin script");
+    }
+
     void console(const Image &image, std::string_view marker,
                  std::string_view prompt, std::string_view burst,
                  ConsoleEvents *trace, UartDialog &dialog, bool preload,
-                 uint32_t limit)
+                 uint32_t limit, bool peer)
     {
         events = trace;
         frame_limit = limit;
@@ -728,8 +735,9 @@ class Board
         }
         if (!dialog.done() || !outgoing.bytes.empty())
             fail("Incomplete UART dialog");
-        if (pins && !pins->done())
-            fail("Incomplete pin script");
+        // Only the interactive MII exchange can own later button edges.
+        if (!peer)
+            check_pins();
         if (!image.empty() && !soc.executing)
             fail("Guest did not execute from DDR");
         frame_limit = 0;
@@ -1277,6 +1285,8 @@ try
         if (std::string_view(argv[1]) != "--console")
             throw std::runtime_error("Expected --console after MII mode");
     }
+#else
+    constexpr bool peer = false;
 #endif
 #ifdef CACHED_FLASH
     if (argc < 6 || std::string_view(argv[1]) != "--console")
@@ -1553,7 +1563,7 @@ try
         }
         board.console(image, argv[argc - 3], prompt, burst,
                       event_arg ? &events : nullptr, dialog, preload,
-                      frame_limit);
+                      frame_limit, peer);
 #ifdef CACHED_FLASH
         board.finish_flash(wait_panel);
 #endif
