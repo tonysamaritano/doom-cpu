@@ -1,7 +1,8 @@
 // Arty A7-100T. Keep the calibrated DDR3 PHY on its own four clocks.
 // The application starts in the boot ROM only after memory is available.
 module arty_a7_game
-    #(parameter integer ENABLE_TP1 = 1, CPU_MHZ = 65, GFX_DIVIDE = 40,
+    #(parameter integer ENABLE_TP1 = 1, ENABLE_STREAM = 0, ENABLE_TFT = 0,
+                        CPU_MHZ = 65, GFX_DIVIDE = 40,
 `ifdef CACHED_CONSOLE
       parameter integer INPUTS_BITS = 9, UART0_RX_DEPTH = 1,
                         UART0_RX_TRIGGER = 1, UART0_TX_DEPTH = 1,
@@ -257,6 +258,8 @@ module arty_a7_game
 `endif
     arty_game_soc #(.ENABLE_TP1(ENABLE_TP1),
                     .ENABLE_LCD(ENABLE_LCD),
+                    .ENABLE_STREAM(ENABLE_STREAM),
+                    .ENABLE_TFT(ENABLE_TFT),
                     .CLOCK_HZ(CPU_MHZ * 1000000),
                     .UART0_BAUD(BAUD),
 `ifdef CACHED_CONSOLE
@@ -278,12 +281,25 @@ module arty_a7_game
                        .eth_rxd(eth_rxd),
                        .eth_tx_en(eth_tx_en),
                        .eth_txd(eth_txd),
+`else
+                       .eth_rx_clk(1'b0),
+                       .eth_tx_clk(1'b0),
+                       .eth_rx_dv(1'b0),
+                       .eth_rxerr(1'b0),
+                       .eth_rxd(4'b0),
+                       .eth_tx_en(),
+                       .eth_txd(),
 `endif
 `ifdef CACHED_FLASH
                        .flash_clk(flash_clk),
                        .flash_cs_n(selected_n),
                        .flash_mosi(flash_mosi),
                        .flash_miso(flash_miso),
+`else
+                       .flash_clk(),
+                       .flash_cs_n(),
+                       .flash_mosi(),
+                       .flash_miso(1'b0),
 `endif
                        .gfx_clk(gfx_clk),
                        .gfx_reset(!gfx_ok),
@@ -296,14 +312,20 @@ module arty_a7_game
                        .buttons({{(INPUTS_BITS - 8){1'b0}}, buttons}),
 `elsif ARTY_LCD_PINS
                        .btn0(btn0),
+                       .buttons(1'b0),
 `else
                        .btn0(1'b0),
+                       .buttons(1'b0),
 `endif
                        .tx(tx),
 `ifdef CACHED_TFT
                        .tft_data(tft_data),
                        .tft_wr_n(tft_wr_n),
+                       .lcd_clk(),
+                       .lcd_din(),
 `else
+                       .tft_data(),
+                       .tft_wr_n(),
                        .lcd_clk(lcd_clk),
                        .lcd_din(lcd_din),
 `endif

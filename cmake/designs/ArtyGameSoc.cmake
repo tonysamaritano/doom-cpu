@@ -9,18 +9,6 @@ get_property(arty_core_blocks GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_GAME_CPU
 get_property(arty_core_defines GLOBAL PROPERTY "DOOM_CPU_SOC_CORE.${ARTY_GAME_CPU}.DEFINES")
 set(map_dir "${PROJECT_BINARY_DIR}/targets/arty-soc-map")
 set(layout arty)
-get_property(header GLOBAL PROPERTY "DOOM_CPU_MAP.${layout}.HEADER")
-if(NOT CMAKE_SCRIPT_MODE_FILE)
-    file(CONFIGURE OUTPUT "${map_dir}/cached_windows.vh" CONTENT "@header@" @ONLY)
-    foreach(
-        variant
-        IN
-        ITEMS console flash net flash_net stream flash_stream
-    )
-        get_property(header GLOBAL PROPERTY "DOOM_CPU_MAP.arty_${variant}.HEADER")
-        file(CONFIGURE OUTPUT "${map_dir}/${variant}_windows.vh" CONTENT "@header@" @ONLY)
-    endforeach()
-endif()
 include("${CMAKE_CURRENT_LIST_DIR}/AsyncFifo.cmake")
 doom_cpu_add_rtl_block(
     NAME mii_mac
@@ -35,7 +23,7 @@ doom_cpu_add_design(
     SIM_TESTS "../../tests/rtl/mii_mac"
 )
 doom_cpu_add_design_config(DESIGN mii_mac NAME default)
-doom_cpu_add_design_config(DESIGN mii_mac NAME stream DEFINES CACHED_STREAM)
+doom_cpu_add_design_config(DESIGN mii_mac NAME stream PARAMETERS ENABLE_DMA=1)
 doom_cpu_add_rtl_block(
     NAME indexed_scanout
     SOURCES "../../rtl/peripherals/ethernet/indexed_scanout.v"
@@ -48,40 +36,74 @@ doom_cpu_add_design(
     SIM_TESTS "../../tests/rtl/indexed_scanout"
 )
 doom_cpu_add_design_config(DESIGN indexed_scanout NAME default PARAMETERS CLOCK_HZ=${CACHED_CPU_HZ})
-function(_arty_console_map variant)
+# Derive the package pin flags, simulator features, source closure and
+# RTL include directory from the same address map.
+function(_cached_map variant map)
+    cmake_parse_arguments(PARSE_ARGV 2 option "STREAM" "" "")
+    if(option_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "Unknown map option '${option_UNPARSED_ARGUMENTS}'")
+    endif()
     set(key "DOOM_CPU_MAP.arty.VARIANT.${variant}")
-    set(defines CACHED_CONSOLE)
-    if(flash_reader IN_LIST ARGN)
+    set(dir "${map_dir}/${variant}")
+    set(defines "")
+    set(devices "")
+    foreach(field IN ITEMS WINDOWS HEADER ABSENT INTERRUPTS)
+        get_property(${field} GLOBAL PROPERTY "DOOM_CPU_MAP.${map}.${field}")
+    endforeach()
+    foreach(port IN LISTS ABSENT)
+        string(TOUPPER "${port}" id)
+        string(APPEND HEADER "localparam integer ${id}_SLOT = -1;\n")
+    endforeach()
+    if(NOT CMAKE_SCRIPT_MODE_FILE)
+        file(CONFIGURE OUTPUT "${dir}/cached_windows.vh" CONTENT "@HEADER@@INTERRUPTS@" @ONLY)
+    endif()
+    if(irq_timer IN_LIST WINDOWS)
+        list(APPEND defines CACHED_CONSOLE)
+        list(APPEND devices irq_timer)
+    endif()
+    if(inputs IN_LIST WINDOWS)
+        list(APPEND devices input_levels)
+    endif()
+    if(flash IN_LIST WINDOWS)
         list(APPEND defines CACHED_FLASH)
+        list(APPEND devices flash_reader)
     endif()
-    if(indexed_scanout IN_LIST ARGN)
-        list(APPEND defines CACHED_STREAM)
-    endif()
-    if(mii_mac IN_LIST ARGN)
+    if(ethernet IN_LIST WINDOWS)
         list(APPEND defines CACHED_ETHERNET)
+        list(APPEND devices mii_mac)
+    endif()
+    if(option_STREAM)
+        if(NOT ethernet IN_LIST WINDOWS)
+            message(FATAL_ERROR "The picture sender requires an Ethernet MAC in '${map}'")
+        endif()
+        list(APPEND defines CACHED_STREAM)
+        list(APPEND devices indexed_scanout)
+        set_property(GLOBAL PROPERTY "${key}.PARAMETERS" ENABLE_STREAM=1)
+    endif()
+    if(devices)
+        list(PREPEND devices DEPENDS)
     endif()
     doom_cpu_add_rtl_block(
         NAME arty_${variant}_map
-        HEADERS "${map_dir}/${variant}_windows.vh"
-        DEPENDS irq_timer input_levels ${ARGN}
+        HEADERS "${dir}/cached_windows.vh"
+        INCLUDE_DIRS "${dir}" ${devices}
     )
-    set_property(GLOBAL PROPERTY "${key}.LAYOUT" arty_${variant})
-    set_property(GLOBAL PROPERTY "${key}.DEFINES" ${defines})
+    set_property(GLOBAL PROPERTY "${key}.LAYOUT" ${map})
+    set_property(GLOBAL PROPERTY "${key}.DEFINES" "${defines}")
     set_property(GLOBAL PROPERTY "${key}.DEPENDS" arty_${variant}_map)
 endfunction()
-_arty_console_map(console)
-_arty_console_map(flash flash_reader)
-_arty_console_map(net mii_mac)
-_arty_console_map(flash_net flash_reader mii_mac)
-_arty_console_map(stream mii_mac indexed_scanout)
-_arty_console_map(flash_stream flash_reader mii_mac indexed_scanout)
+_cached_map(base arty)
+_cached_map(console arty_console)
+_cached_map(flash arty_flash)
+_cached_map(net arty_net)
+_cached_map(flash_net arty_flash_net)
+_cached_map(stream arty_stream STREAM)
+_cached_map(flash_stream arty_flash_stream STREAM)
 doom_cpu_add_rtl_block(NAME arty_boot_rom SOURCES "../../rtl/memory/arty_boot_rom.v")
 doom_cpu_add_memory_macro(arty_boot_rom BLOCK arty_boot_rom)
 doom_cpu_add_rtl_block(
     NAME arty_game_soc
     SOURCES "../../rtl/soc/arty_game_soc.v"
-    HEADERS "${map_dir}/cached_windows.vh"
-    INCLUDE_DIRS "${map_dir}"
     DEPENDS ${arty_core_blocks} risc_doom_system arty_boot_rom arty_cache arty_graphics sram uart
 )
 doom_cpu_add_rtl_block(NAME arty_perf SOURCES "../../rtl/soc/arty_perf.v")
@@ -94,6 +116,7 @@ function(_doom_cpu_game_model config reset_pc)
         arty-${config}
         DESIGN arty_game_soc
         CONFIG ${config}
+        MAP_VARIANT base
         ROM_PROFILE rd32imd-arty-boot
         CORE ${ARTY_GAME_CPU}
         PARAMETERS CLOCK_HZ=${CACHED_CPU_HZ} RESET_PC=${reset_pc} ${ARGN}
@@ -138,23 +161,7 @@ _doom_cpu_game_application(rd32imd-demo1 arty-game scratch)
 _doom_cpu_game_application(rd32imd-demo1-tp1 arty-game scratch tp1)
 _doom_cpu_game_application(rd32imd-demo1-lcd arty-lcd scratch tp1 lcd)
 
-function(_doom_cpu_console_hardware config depth)
-    set(variant console)
-    set(loader rd32imd-arty-boot)
-    if(config STREQUAL "console-stream")
-        set(variant stream)
-    elseif(config STREQUAL "console-flash-stream")
-        set(variant flash_stream)
-        set(loader rd32imd-flash-boot)
-    elseif(config STREQUAL "console-net")
-        set(variant net)
-    elseif(config STREQUAL "console-flash-net")
-        set(variant flash_net)
-        set(loader rd32imd-flash-net-boot)
-    elseif(config STREQUAL "console-flash-lcd")
-        set(variant flash)
-        set(loader rd32imd-flash-boot)
-    endif()
+function(_doom_cpu_console_hardware config variant loader depth)
     doom_cpu_add_soc_hardware(
         arty-${config}
         DESIGN arty_game_soc
@@ -173,13 +180,42 @@ function(_doom_cpu_console_hardware config depth)
             ${ARGN}
     )
 endfunction()
-_doom_cpu_console_hardware(console ${CACHED_CONSOLE_RX_DEPTH})
-_doom_cpu_console_hardware(console-net ${CACHED_CONSOLE_RX_DEPTH})
-_doom_cpu_console_hardware(console-stream ${CACHED_STREAM_RX_DEPTH} ENABLE_LCD=1)
-_doom_cpu_console_hardware(console-flash-stream ${CACHED_STREAM_RX_DEPTH} ENABLE_LCD=1)
-_doom_cpu_console_hardware(console-lcd ${CACHED_CONSOLE_RX_DEPTH} ENABLE_LCD=1)
-_doom_cpu_console_hardware(console-flash-lcd ${CACHED_CONSOLE_RX_DEPTH} ENABLE_LCD=1)
-_doom_cpu_console_hardware(console-flash-net ${CACHED_CONSOLE_RX_DEPTH})
+_doom_cpu_console_hardware(console console rd32imd-arty-boot ${CACHED_CONSOLE_RX_DEPTH})
+_doom_cpu_console_hardware(console-net net rd32imd-arty-boot ${CACHED_CONSOLE_RX_DEPTH})
+_doom_cpu_console_hardware(
+    console-stream
+    stream
+    rd32imd-arty-boot
+    ${CACHED_STREAM_RX_DEPTH}
+    ENABLE_LCD=1
+)
+_doom_cpu_console_hardware(
+    console-flash-stream
+    flash_stream
+    rd32imd-flash-boot
+    ${CACHED_STREAM_RX_DEPTH}
+    ENABLE_LCD=1
+)
+_doom_cpu_console_hardware(
+    console-lcd
+    console
+    rd32imd-arty-boot
+    ${CACHED_CONSOLE_RX_DEPTH}
+    ENABLE_LCD=1
+)
+_doom_cpu_console_hardware(
+    console-flash-lcd
+    flash
+    rd32imd-flash-boot
+    ${CACHED_CONSOLE_RX_DEPTH}
+    ENABLE_LCD=1
+)
+_doom_cpu_console_hardware(
+    console-flash-net
+    flash_net
+    rd32imd-flash-net-boot
+    ${CACHED_CONSOLE_RX_DEPTH}
+)
 doom_cpu_add_soc_view(
     rd32imd-flash-boot
     HARDWARE arty-console-flash-lcd
@@ -208,7 +244,7 @@ function(_arty_tft_mirror base)
         DESIGN arty_game_soc
         NAME ${base}-tft
         DEFINES ${DEFINES} CACHED_TFT
-        PARAMETERS ${PARAMETERS}
+        PARAMETERS ${PARAMETERS} ENABLE_TFT=1
         DEPENDS ${DEPENDS} tft_scanout
         ROM_PROFILE ${ROM_PROFILE}
     )
@@ -218,7 +254,13 @@ _arty_tft_mirror(console-flash-stream)
 
 # Negative control only. Run the same LCD guest with half the receive capacity.
 math(EXPR shallow_depth "${CACHED_CONSOLE_RX_DEPTH} / 2")
-_doom_cpu_console_hardware(console-shallow-lcd ${shallow_depth} ENABLE_LCD=1)
+_doom_cpu_console_hardware(
+    console-shallow-lcd
+    console
+    rd32imd-arty-boot
+    ${shallow_depth}
+    ENABLE_LCD=1
+)
 function(_doom_cpu_console_view config)
     set(timer irq_timer)
     set(uart console_uart)

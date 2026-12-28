@@ -298,7 +298,9 @@ class Board
             uint64_t count = 0;
             if (drive)
             {
-                count = soc.rootp->arty_game_soc__DOT__interrupts__DOT__count;
+                count =
+                    soc.rootp
+                        ->arty_game_soc__DOT__with_console__DOT__interrupts__DOT__count;
                 soc.buttons = pins->advance(cycles + 1);
             }
 #endif
@@ -318,11 +320,14 @@ class Board
             // The registered reply immediately after this edge belongs to
             // the request accepted on it. COUNT was sampled before the edge.
             if (drive &&
-                soc.rootp->arty_game_soc__DOT__controls__DOT__rsp_valid &&
-                !soc.rootp->arty_game_soc__DOT__controls__DOT__fault)
+                soc.rootp
+                    ->arty_game_soc__DOT__with_inputs__DOT__controls__DOT__rsp_valid &&
+                !soc.rootp
+                     ->arty_game_soc__DOT__with_inputs__DOT__controls__DOT__fault)
                 pins->record_read(
                     cycles, count,
-                    soc.rootp->arty_game_soc__DOT__controls__DOT__rsp_data);
+                    soc.rootp
+                        ->arty_game_soc__DOT__with_inputs__DOT__controls__DOT__rsp_data);
 #endif
             if (sample_panel && (rising & cpu))
             {

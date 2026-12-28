@@ -1,7 +1,7 @@
 // Scale the frozen 320x200 index buffer to a centered 426x320 picture.
 // Ethernet owns either shared read port whenever grant is low.
 module tft_scanout
-    #(parameter integer CLOCK_HZ = 65000000)
+    #(parameter integer CLOCK_HZ = 0)
     (input wire clk, reset, launch, grant,
      output wire busy, read,
      output wire [13 : 0] word_address,
@@ -10,6 +10,10 @@ module tft_scanout
      input wire [15 : 0] pixel,
      output wire [7 : 0] data,
      output wire wr_n, cs_n, dc, reset_n, initialized);
+    if (CLOCK_HZ <= 0)
+    begin : invalid_clock
+        clock_hz_must_be_positive invalid();
+    end
 
     reg [8 : 0] column, line, x;
     reg [9 : 0] row; // Units of 16 words.

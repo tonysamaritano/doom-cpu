@@ -98,6 +98,9 @@ function(doom_cpu_cached_windows name)
         endif()
     endforeach()
     get_property(optional GLOBAL PROPERTY DOOM_CPU_CACHED_OPTIONAL_PORTS)
+    # Only the RTL wrapper needs names for absent ports. Keep the decoded
+    # window table and all software views free of placeholder slots.
+    set_property(GLOBAL PROPERTY "DOOM_CPU_MAP.${name}.ABSENT" "${required}")
     list(REMOVE_ITEM required ${optional})
     if(required)
         message(FATAL_ERROR "Missing cached ports in '${name}': ${required}")

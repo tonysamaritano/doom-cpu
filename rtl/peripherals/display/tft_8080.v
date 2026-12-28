@@ -1,7 +1,7 @@
 // Write-only 8080 interface, 480x320 in landscape. Leave power and VCOM
 // at the panel's reset values.
 module tft_8080
-    #(parameter integer CLOCK_HZ = 65000000)
+    #(parameter integer CLOCK_HZ = 0)
     (input wire clk, reset, start,
      output wire busy,
      output reg initialized,
@@ -10,6 +10,10 @@ module tft_8080
      output wire ready,
      output reg [7 : 0] data,
      output reg wr_n, cs_n, dc, reset_n);
+    if (CLOCK_HZ <= 0)
+    begin : invalid_clock
+        clock_hz_must_be_positive invalid();
+    end
 
     // HSD 3.5-inch gamma 2.2 (MCUFRIEND_kbv, GAMMA9486 profile 3).
     // Each polarity starts with a command followed by 15 data bytes.

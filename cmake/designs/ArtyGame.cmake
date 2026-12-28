@@ -29,7 +29,11 @@ function(_doom_cpu_arty_game_board config model)
     if("ENABLE_LCD=1" IN_LIST parameters)
         list(APPEND defines ARTY_LCD_PINS)
     endif()
-    list(FILTER parameters INCLUDE REGEX "^(UART0_(RX|TX)_(DEPTH|TRIGGER)|INPUTS_BITS)=")
+    list(
+        FILTER parameters
+        INCLUDE
+        REGEX "^(UART0_(RX|TX)_(DEPTH|TRIGGER)|INPUTS_BITS|ENABLE_STREAM|ENABLE_TFT)="
+    )
     if(devices)
         list(PREPEND devices DEPENDS)
     endif()

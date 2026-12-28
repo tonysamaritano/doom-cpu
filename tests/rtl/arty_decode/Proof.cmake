@@ -59,21 +59,21 @@ endmodule
         if(config MATCHES "^console")
             set(console 1)
             set(device_ports
-                "connect -nounset -set f_sources interrupts.sources
-connect -nounset -set f_due interrupts.due
-connect -nounset -set f_enabled interrupts.enabled
+                "connect -nounset -set f_sources with_console.interrupts.sources
+connect -nounset -set f_due with_console.interrupts.due
+connect -nounset -set f_enabled with_console.interrupts.enabled
 connect -nounset -set f_rx console.rx_irq
 connect -nounset -set f_tx console.tx_irq
 connect -nounset -set f_error console.rx_error
-connect -nounset -set f_timer_data interrupts.req_data
-connect -nounset -set f_timer_word interrupts.req_word
-connect -nounset -set f_timer_mask interrupts.req_mask
-connect -nounset -set f_timer_write interrupts.req_write
-connect -nounset -set f_inputs_valid controls.req_valid
-connect -nounset -set f_inputs_write controls.req_write
-connect -nounset -set f_inputs_mask controls.req_mask
-connect -nounset -set f_inputs_meta controls.meta
-connect -nounset -set f_inputs_levels controls.levels"
+connect -nounset -set f_timer_data with_console.interrupts.req_data
+connect -nounset -set f_timer_word with_console.interrupts.req_word
+connect -nounset -set f_timer_mask with_console.interrupts.req_mask
+connect -nounset -set f_timer_write with_console.interrupts.req_write
+connect -nounset -set f_inputs_valid with_inputs.controls.req_valid
+connect -nounset -set f_inputs_write with_inputs.controls.req_write
+connect -nounset -set f_inputs_mask with_inputs.controls.req_mask
+connect -nounset -set f_inputs_meta with_inputs.controls.meta
+connect -nounset -set f_inputs_levels with_inputs.controls.levels"
             )
         endif()
         set(flash 0)
@@ -81,29 +81,29 @@ connect -nounset -set f_inputs_levels controls.levels"
         set(extra "")
         if(config MATCHES "^console-flash-")
             set(flash 1)
-            set(extra " c:reader")
+            set(extra " c:with_flash.reader")
             string(
                 APPEND device_ports
                 "
-connect -nounset -set f_flash_valid reader.req_valid
-connect -nounset -set f_flash_word reader.req_word"
+connect -nounset -set f_flash_valid with_flash.reader.req_valid
+connect -nounset -set f_flash_word with_flash.reader.req_word"
             )
         endif()
         if(config MATCHES "-(net|stream)$")
             set(net 1)
-            string(APPEND extra " c:mac")
+            string(APPEND extra " c:with_net.mac")
             string(
                 APPEND device_ports
                 "
-connect -nounset -set f_net_valid mac.req_valid
-connect -nounset -set f_net_word mac.req_word
-connect -nounset -set f_net_write mac.req_write
-connect -nounset -set f_net_mask mac.req_mask
-connect -nounset -set f_net_data mac.req_data"
+connect -nounset -set f_net_valid with_net.mac.req_valid
+connect -nounset -set f_net_word with_net.mac.req_word
+connect -nounset -set f_net_write with_net.mac.req_write
+connect -nounset -set f_net_mask with_net.mac.req_mask
+connect -nounset -set f_net_data with_net.mac.req_data"
             )
         endif()
         if(config MATCHES "-stream$")
-            string(APPEND device_ports "\nconnect -nounset -set f_mac_irq mac.rx_irq")
+            string(APPEND device_ports "\nconnect -nounset -set f_mac_irq with_net.mac.rx_irq")
         endif()
         list(APPEND inputs ${cells} ${model_HEADERS} ${devices})
         list(TRANSFORM model_INCLUDE_DIRS PREPEND "-I")

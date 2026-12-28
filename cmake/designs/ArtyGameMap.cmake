@@ -135,6 +135,9 @@ block()
                 PROPERTY DOOM_CPU_MMIO.${timer}.SYMBOLS "IRQ_${source}_LINE=${bit}"
             )
         endforeach()
+        if(NOT ETHERNET_RX IN_LIST sources)
+            string(APPEND header "localparam integer IRQ_ETHERNET_RX_BIT = -1;\n")
+        endif()
         list(LENGTH sources count)
         set_property(
             GLOBAL
@@ -143,10 +146,17 @@ block()
         )
         string(APPEND header "localparam integer IRQ_SOURCE_COUNT = ${count} - 1;\n")
         foreach(map IN LISTS ARGN)
-            set_property(GLOBAL APPEND_STRING PROPERTY DOOM_CPU_MAP.${map}.HEADER "${header}")
+            set_property(GLOBAL PROPERTY DOOM_CPU_MAP.${map}.INTERRUPTS "${header}")
         endforeach()
     endfunction()
-    _arty_interrupts(irq_timer arty_console arty_flash arty_net arty_flash_net)
+    _arty_interrupts(
+        irq_timer
+        arty
+        arty_console
+        arty_flash
+        arty_net
+        arty_flash_net
+    )
     list(APPEND sources ETHERNET_RX)
     _arty_interrupts(stream_timer arty_stream arty_flash_stream)
 endblock()

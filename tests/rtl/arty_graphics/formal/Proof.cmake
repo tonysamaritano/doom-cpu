@@ -33,28 +33,30 @@ endmodule
     )
     foreach(mode IN ITEMS 0 1 stream)
         set(lcd ${mode})
+        set(stream 0)
         set(load "design -load bridge")
         set(display "")
         if(mode STREQUAL "stream")
             set(lcd 1)
+            set(stream 1)
             string(REPLACE "read_verilog " "read_verilog -DCACHED_STREAM " stream_read "${read}")
             set(load
                 "design -reset
 ${stream_read}"
             )
             set(display
-                "connect -nomap -nounset -set f_configure with_lcd.video.configure
-connect -nomap -nounset -set f_palette with_lcd.frame.palette_write
-connect -nomap -nounset -set f_present with_lcd.frame.present
-connect -nomap -nounset -set f_launch with_lcd.launch
-connect -nomap -nounset -set f_video with_lcd.video.launch
-connect -nomap -nounset -set f_panel with_lcd.mirror.launch
-connect -nomap -nounset -set f_panel_busy with_lcd.mirror.busy
-connect -nomap -nounset -set f_saved_mode with_lcd.panel_only
-connect -nomap -nounset -set f_saved_network with_lcd.network_only
-connect -nomap -nounset -set f_capture with_lcd.frame.capture
-connect -nomap -nounset -set f_busy with_lcd.frame.busy
-connect -nomap -nounset -set f_lcd_data with_lcd.frame.data"
+                "connect -nomap -nounset -set f_configure with_stream.video.configure
+connect -nomap -nounset -set f_palette with_stream.frame.palette_write
+connect -nomap -nounset -set f_present with_stream.frame.present
+connect -nomap -nounset -set f_launch with_stream.launch
+connect -nomap -nounset -set f_video with_stream.video.launch
+connect -nomap -nounset -set f_panel with_stream.serial_panel.mirror.launch
+connect -nomap -nounset -set f_panel_busy with_stream.serial_panel.mirror.busy
+connect -nomap -nounset -set f_saved_mode with_stream.panel_only
+connect -nomap -nounset -set f_saved_network with_stream.network_only
+connect -nomap -nounset -set f_capture with_stream.frame.capture
+connect -nomap -nounset -set f_busy with_stream.frame.busy
+connect -nomap -nounset -set f_lcd_data with_stream.frame.data"
             )
         elseif(lcd)
             set(display
@@ -70,7 +72,7 @@ connect -nomap -nounset -set f_lcd_data with_lcd.display.data"
         string(
             APPEND checks
             "${load}
-chparam -set ENABLE_LCD ${lcd} arty_graphics
+chparam -set ENABLE_LCD ${lcd} -set ENABLE_STREAM ${stream} -set CLOCK_HZ ${CACHED_CPU_HZ} arty_graphics
 hierarchy -top arty_graphics
 proc
 flatten

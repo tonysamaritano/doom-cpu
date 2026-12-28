@@ -1,7 +1,7 @@
 // One synchronous index read, a byte selection and one palette lookup.
 // The address advances only when the SPI transmitter accepts a pixel.
 module lcd_scanout
-    #(parameter integer CLOCK_HZ = 65000000)
+    #(parameter integer CLOCK_HZ = 0)
     (input wire clk, reset, launch, blank, grant,
      input wire [1 : 0] mode, speed,
      output wire busy, read,
@@ -10,6 +10,10 @@ module lcd_scanout
      output reg [7 : 0] index,
      input wire [15 : 0] pixel,
      output wire lcd_clk, lcd_din, lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl);
+    if (CLOCK_HZ <= 0)
+    begin : invalid_clock
+        clock_hz_must_be_positive invalid();
+    end
 
     wire small_window = mode == 2;
     wire crop = mode == 3;

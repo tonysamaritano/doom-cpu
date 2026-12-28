@@ -2,7 +2,7 @@
 // idle. The first transaction initializes the display. A window change
 // clears all 240 by 240 pixels before streaming the new rectangle.
 module pico_lcd
-    #(parameter integer CLOCK_HZ = 65000000)
+    #(parameter integer CLOCK_HZ = 0)
     (input wire clk, reset, start,
      input wire [1 : 0] mode, speed,
      output wire busy,
@@ -11,6 +11,10 @@ module pico_lcd
      output wire pixel_ready,
      output wire lcd_clk, lcd_din,
      output reg lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl);
+    if (CLOCK_HZ <= 0)
+    begin : invalid_clock
+        clock_hz_must_be_positive invalid();
+    end
 
     // The ninth bit is D/C. The panel's landscape orientation, power
     // and gamma settings follow Waveshare's Pico-LCD-1.3 reference.

@@ -1,7 +1,8 @@
 // The harness delays mem_run independently on the two routes to the
 // synchronizers. The on-board domains and queues supply all other timing.
 module arty_reset_test
-    #(parameter [31 : 0] RESET_PC = 0)
+    #(parameter [31 : 0] RESET_PC = 0,
+      parameter integer CLOCK_HZ = 0)
     (input wire cpu_clk, gfx_clk, clk, reset_n, calibrated, cal_gfx, cal_cpu,
      input wire [1 : 0] broken,
      output wire controller_reset, mem_run, running, gfx_ok, halted,
@@ -51,6 +52,7 @@ module arty_reset_test
     wire unused_lcd_clk, unused_lcd_din, unused_lcd_cs_n, unused_lcd_dc,
          unused_lcd_reset_n, unused_lcd_bl;
     arty_game_soc #(.RESET_PC(RESET_PC),
+                    .CLOCK_HZ(CLOCK_HZ),
                     .ENABLE_LCD(1))
         s(.clk(cpu_clk),
           .reset(!running),
@@ -60,6 +62,20 @@ module arty_reset_test
           .mem_reset(!mem_run),
           .rx(1'b1),
           .btn0(1'b0),
+          .buttons(1'b0),
+          .eth_rx_clk(1'b0),
+          .eth_tx_clk(1'b0),
+          .eth_rx_dv(1'b0),
+          .eth_rxerr(1'b0),
+          .eth_rxd(4'b0),
+          .eth_tx_en(),
+          .eth_txd(),
+          .flash_clk(),
+          .flash_cs_n(),
+          .flash_mosi(),
+          .flash_miso(1'b0),
+          .tft_data(),
+          .tft_wr_n(),
           .tx(unused_tx),
           .halted(halted),
           .executing(unused_executing),

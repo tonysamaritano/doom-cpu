@@ -41,6 +41,10 @@ The core owns destination registers, writeback, the PC and traps. A slow arithme
 
 ## Add a device
 
+For the cached SoC, declare the port in [CachedWindows.cmake](../../cmake/designs/CachedWindows.cmake) and select its [maps](../../cmake/designs/ArtyGameMap.cmake). Add its source dependency in [`_cached_map`](../../cmake/designs/ArtyGameSoc.cmake). Each map supplies one `cached_windows.vh`. Guard optional hardware with `if (DEVICE_SLOT >= 0)` and tie off the absent case. A missing port gets slot −1 and occupies no address space. Keep pin selection in the board top. Extend the [decode proof](../../tests/rtl/arty_decode/Proof.cmake) and run the `soc-lint` suite.
+
+For the local SoC, follow these steps.
+
 1. In [RiscDoomSoc.cmake](../../cmake/designs/RiscDoomSoc.cmake), bind the block with `doom_cpu_register_soc_rtl_instances`. Give `doom_cpu_add_mmio_instance` an aligned, disjoint power-of-two window. Select it in `doom_cpu_add_soc_config`.
 2. In the [local SoC](../../rtl/soc/risc_doom_soc.v), add `ENABLE_`, `_BASE` and `_MASK` parameters. Update `SLOTS`, decode and permission vectors, `mapped`, ready, fault, read data and response selection. Tie off the disabled path so it builds without the device sources.
 3. Document read side effects and write completion in the [memory contract](../architecture/memory.md). Update the independent decode and response checks in [adapter_properties.svh](../../tests/rtl/soc/adapter_properties.svh).

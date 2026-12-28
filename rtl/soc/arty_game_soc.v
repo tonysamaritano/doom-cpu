@@ -1,36 +1,25 @@
 // Board-independent clock domains for the bootable Arty system. A single
 // ordered data slot prevents MMIO from passing a pending cache refill.
 module arty_game_soc
-    #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, UART0_BAUD = 500000,
-`ifdef CACHED_CONSOLE
+    #(parameter integer ENABLE_TP1 = 1, ENABLE_LCD = 0, ENABLE_STREAM = 0,
+                        ENABLE_TFT = 0, UART0_BAUD = 500000,
       parameter integer INPUTS_BITS = 1,
-`endif
       parameter integer UART0_RX_DEPTH = 1, UART0_RX_TRIGGER = 1,
-                        UART0_TX_DEPTH = 1, UART0_TX_TRIGGER = 0,
-                        CLOCK_HZ = 65000000, I_INDEX_BITS = 10,
-                        D_INDEX_BITS = 9,
+                        UART0_TX_DEPTH = 1, UART0_TX_TRIGGER = 0, CLOCK_HZ = 0,
+                        I_INDEX_BITS = 10, D_INDEX_BITS = 9,
       parameter [31 : 0] RESET_PC = 0)
     (input wire clk, reset, gfx_clk, gfx_reset, mem_clk, mem_reset, rx, btn0,
-`ifdef CACHED_CONSOLE
      input wire [INPUTS_BITS - 1 : 0] buttons,
-`endif
-`ifdef CACHED_ETHERNET
      input wire eth_rx_clk, eth_rx_dv, eth_rxerr, eth_tx_clk,
      input wire [3 : 0] eth_rxd,
      output wire eth_tx_en,
      output wire [3 : 0] eth_txd,
-`endif
-`ifdef CACHED_FLASH
      input wire flash_miso,
      output wire flash_cs_n, flash_clk, flash_mosi,
-`endif
      output wire tx, halted, executing,
-`ifdef CACHED_TFT
      output wire [7 : 0] tft_data,
      output wire tft_wr_n,
-`else
      output wire lcd_clk, lcd_din,
-`endif
      output wire lcd_cs_n, lcd_dc, lcd_reset_n, lcd_bl,
      output wire req_valid, req_write,
      input wire req_ready,
@@ -46,29 +35,16 @@ module arty_game_soc
      output wire sim_draw, sim_load_wait
 `endif
     );
+    if (CLOCK_HZ <= 0)
+    begin : invalid_clock
+        clock_hz_must_be_positive invalid();
+    end
+
 `ifndef VERILATOR
     wire retire_valid;
     wire [31 : 0] retire_pc;
 `endif
-`ifdef CACHED_STREAM
-`ifdef CACHED_FLASH
-`include "flash_stream_windows.vh"
-`else
-`include "stream_windows.vh"
-`endif
-`elsif CACHED_ETHERNET
-`ifdef CACHED_FLASH
-`include "flash_net_windows.vh"
-`else
-`include "net_windows.vh"
-`endif
-`elsif CACHED_FLASH
-`include "flash_windows.vh"
-`elsif CACHED_CONSOLE
-`include "console_windows.vh"
-`else
 `include "cached_windows.vh"
-`endif
     wire irq;
     wire [WINDOW_COUNT - 1 : 0] live, held, instruction_map;
     reg [31 : 0] pc, address;
@@ -159,123 +135,147 @@ module arty_game_soc
     wire inputs, inputs_response, inputs_fault, inputs_ready;
     wire [31 : 0] inputs_data;
     wire unused_rx_available, unused_tx_ready;
-`ifdef CACHED_STREAM
     wire dma_put, dma_commit, dma_space, mac_rx_irq;
     wire [8 : 0] dma_address;
     wire [31 : 0] dma_data;
     wire [10 : 0] dma_length;
-`endif
     wire uart_rx_irq, uart_tx_irq, uart_rx_error;
-`ifdef CACHED_CONSOLE
-    wire [IRQ_SOURCE_COUNT : 1] sources;
-`ifdef CACHED_STREAM
-    assign sources[IRQ_ETHERNET_RX_BIT] = mac_rx_irq;
-`endif
-    assign sources[IRQ_UART_RX_BIT] = uart_rx_irq;
-    assign sources[IRQ_UART_TX_BIT] = uart_tx_irq;
-    assign sources[IRQ_UART_ERROR_BIT] = uart_rx_error;
-    assign timer = held[IRQ_TIMER_SLOT];
-    irq_timer #(.SOURCE_COUNT(IRQ_SOURCE_COUNT))
-        interrupts(.clk(clk),
-                   .reset(reset),
-                   .sources(sources),
-                   .irq(irq),
-                   .req_valid(offered && timer),
-                   .req_write(write),
-                   .req_word(address[4 : 2]),
-                   .req_mask(mask),
-                   .req_data(data),
-                   .req_ready(timer_ready),
-                   .rsp_valid(timer_response),
-                   .rsp_fault(timer_fault),
-                   .rsp_data(timer_data));
-    assign inputs = held[INPUTS_SLOT];
-    input_levels controls(.clk(clk),
-                          .reset(reset),
-                          .pins({{(32 - INPUTS_BITS){1'b0}}, buttons}),
-                          .req_valid(offered && inputs),
-                          .req_write(write),
-                          .req_mask(mask),
-                          .req_ready(inputs_ready),
-                          .rsp_valid(inputs_response),
-                          .rsp_fault(inputs_fault),
-                          .rsp_data(inputs_data));
-`else
-    assign irq = 0;
-    assign timer = 0;
-    assign timer_ready = 1;
-    assign timer_response = 0;
-    assign timer_fault = 0;
-    assign timer_data = 0;
-    assign inputs = 0;
-    assign inputs_ready = 1;
-    assign inputs_response = 0;
-    assign inputs_fault = 0;
-    assign inputs_data = 0;
-`endif
+    generate
+        if (IRQ_TIMER_SLOT >= 0)
+        begin : with_console
+            wire [IRQ_SOURCE_COUNT : 1] sources;
+            if (IRQ_ETHERNET_RX_BIT >= 0)
+            begin : rx_source
+                assign sources[IRQ_ETHERNET_RX_BIT] = mac_rx_irq;
+            end
+            assign sources[IRQ_UART_RX_BIT] = uart_rx_irq;
+            assign sources[IRQ_UART_TX_BIT] = uart_tx_irq;
+            assign sources[IRQ_UART_ERROR_BIT] = uart_rx_error;
+            assign timer = held[IRQ_TIMER_SLOT];
+            irq_timer #(.SOURCE_COUNT(IRQ_SOURCE_COUNT))
+                interrupts(.clk(clk),
+                           .reset(reset),
+                           .sources(sources),
+                           .irq(irq),
+                           .req_valid(offered && timer),
+                           .req_write(write),
+                           .req_word(address[4 : 2]),
+                           .req_mask(mask),
+                           .req_data(data),
+                           .req_ready(timer_ready),
+                           .rsp_valid(timer_response),
+                           .rsp_fault(timer_fault),
+                           .rsp_data(timer_data));
+        end
+        else
+        begin : no_console
+            assign irq = 0;
+            assign timer = 0;
+            assign timer_ready = 1;
+            assign timer_response = 0;
+            assign timer_fault = 0;
+            assign timer_data = 0;
+        end
+        if (INPUTS_SLOT >= 0)
+        begin : with_inputs
+            assign inputs = held[INPUTS_SLOT];
+            input_levels controls(.clk(clk),
+                                  .reset(reset),
+                                  .pins({{(32 - INPUTS_BITS){1'b0}}, buttons}),
+                                  .req_valid(offered && inputs),
+                                  .req_write(write),
+                                  .req_mask(mask),
+                                  .req_ready(inputs_ready),
+                                  .rsp_valid(inputs_response),
+                                  .rsp_fault(inputs_fault),
+                                  .rsp_data(inputs_data));
+        end
+        else
+        begin : no_inputs
+            assign inputs = 0;
+            assign inputs_ready = 1;
+            assign inputs_response = 0;
+            assign inputs_fault = 0;
+            assign inputs_data = 0;
+            wire unused_buttons = |buttons;
+        end
+    endgenerate
     wire flash, flash_response, flash_ready;
     wire [31 : 0] flash_data;
-`ifdef CACHED_FLASH
-    // Stores fault locally. Speculative instruction fetches never select NOR.
-    assign flash = held[FLASH_SLOT] && !write;
-    flash_reader reader(.clk(clk),
-                        .reset(reset),
-                        .req_valid(offered && flash),
-                        .req_word(address[23 : 2]),
-                        .req_ready(flash_ready),
-                        .rsp_valid(flash_response),
-                        .rsp_data(flash_data),
-                        .cs_n(flash_cs_n),
-                        .sclk(flash_clk),
-                        .mosi(flash_mosi),
-                        .miso(flash_miso));
-`else
-    assign flash = 0;
-    assign flash_ready = 1;
-    assign flash_response = 0;
-    assign flash_data = 0;
-`endif
+    generate
+        if (FLASH_SLOT >= 0)
+        begin : with_flash
+            // Stores fault locally. Speculative instruction fetches never
+            // select NOR.
+            assign flash = held[FLASH_SLOT] && !write;
+            flash_reader reader(.clk(clk),
+                                .reset(reset),
+                                .req_valid(offered && flash),
+                                .req_word(address[23 : 2]),
+                                .req_ready(flash_ready),
+                                .rsp_valid(flash_response),
+                                .rsp_data(flash_data),
+                                .cs_n(flash_cs_n),
+                                .sclk(flash_clk),
+                                .mosi(flash_mosi),
+                                .miso(flash_miso));
+        end
+        else
+        begin : no_flash
+            assign flash = 0;
+            assign flash_ready = 1;
+            assign flash_response = 0;
+            assign flash_data = 0;
+            wire unused_miso = flash_miso;
+            assign {flash_cs_n, flash_clk, flash_mosi} = 3'b100;
+        end
+    endgenerate
     wire ethernet, eth_response, eth_fault, eth_ready;
     wire [31 : 0] eth_data;
-`ifdef CACHED_ETHERNET
-    assign ethernet = held[ETHERNET_SLOT];
-    mii_mac mac(.clk(clk),
-`ifdef CACHED_STREAM
-                .rx_irq(mac_rx_irq),
-`endif
-`ifdef CACHED_STREAM
-                .dma_put(dma_put),
-                .dma_commit(dma_commit),
-                .dma_address(dma_address),
-                .dma_data(dma_data),
-                .dma_length(dma_length),
-                .dma_space(dma_space),
-`endif
-
-                .reset(reset),
-                .req_valid(offered && ethernet),
-                .req_write(write),
-                .req_word(address[3 : 2]),
-                .req_mask(mask),
-                .req_data(data),
-                .req_ready(eth_ready),
-                .rsp_valid(eth_response),
-                .rsp_fault(eth_fault),
-                .rsp_data(eth_data),
-                .rx_clk(eth_rx_clk),
-                .rx_dv(eth_rx_dv),
-                .rx_er(eth_rxerr),
-                .rxd(eth_rxd),
-                .tx_clk(eth_tx_clk),
-                .tx_en(eth_tx_en),
-                .txd(eth_txd));
-`else
-    assign ethernet = 0;
-    assign eth_response = 0;
-    assign eth_fault = 0;
-    assign eth_ready = 1;
-    assign eth_data = 0;
-`endif
+    generate
+        if (ETHERNET_SLOT >= 0)
+        begin : with_net
+            assign ethernet = held[ETHERNET_SLOT];
+            mii_mac #(.ENABLE_DMA(ENABLE_STREAM))
+                mac(.clk(clk),
+                    .rx_irq(mac_rx_irq),
+                    .dma_put(dma_put),
+                    .dma_commit(dma_commit),
+                    .dma_address(dma_address),
+                    .dma_data(dma_data),
+                    .dma_length(dma_length),
+                    .dma_space(dma_space),
+                    .reset(reset),
+                    .req_valid(offered && ethernet),
+                    .req_write(write),
+                    .req_word(address[3 : 2]),
+                    .req_mask(mask),
+                    .req_data(data),
+                    .req_ready(eth_ready),
+                    .rsp_valid(eth_response),
+                    .rsp_fault(eth_fault),
+                    .rsp_data(eth_data),
+                    .rx_clk(eth_rx_clk),
+                    .rx_dv(eth_rx_dv),
+                    .rx_er(eth_rxerr),
+                    .rxd(eth_rxd),
+                    .tx_clk(eth_tx_clk),
+                    .tx_en(eth_tx_en),
+                    .txd(eth_txd));
+        end
+        else
+        begin : no_net
+            assign ethernet = 0;
+            assign eth_response = 0;
+            assign eth_fault = 0;
+            assign eth_ready = 1;
+            assign eth_data = 0;
+            wire unused_mii = |{eth_rx_clk, eth_tx_clk, eth_rx_dv,  eth_rxerr,
+                                eth_rxd,    dma_put,    dma_commit, dma_address,
+                                dma_data,   dma_length};
+            assign {eth_tx_en, eth_txd, mac_rx_irq, dma_space} = 0;
+        end
+    endgenerate
     wire invalid = !(external_data || rom || scratch || display || serial ||
                      counters || timer || inputs || flash || ethernet);
     wire i_ready, i_response, d_response, i_miss, d_miss;
@@ -407,6 +407,8 @@ module arty_game_soc
                 .rsp_data(uart_data));
     arty_graphics #(.ENABLE_TP1(ENABLE_TP1),
                     .ENABLE_LCD(ENABLE_LCD),
+                    .ENABLE_STREAM(ENABLE_STREAM),
+                    .ENABLE_TFT(ENABLE_TFT),
                     .CLOCK_HZ(CLOCK_HZ),
                     .GRAPHICS_BASE(GRAPHICS_BASE),
                     .GRAPHICS_MASK(GRAPHICS_MASK))
@@ -418,22 +420,17 @@ module arty_game_soc
               .req_valid(offered && display),
               .req_control(control),
               .req_lcd(lcd),
-`ifdef CACHED_STREAM
               .dma_put(dma_put),
               .dma_commit(dma_commit),
               .dma_address(dma_address),
               .dma_data(dma_data),
               .dma_length(dma_length),
               .dma_space(dma_space),
-`endif
 
-`ifdef CACHED_TFT
               .tft_data(tft_data),
               .tft_wr_n(tft_wr_n),
-`else
               .lcd_clk(lcd_clk),
               .lcd_din(lcd_din),
-`endif
               .lcd_cs_n(lcd_cs_n),
               .lcd_dc(lcd_dc),
               .lcd_reset_n(lcd_reset_n),

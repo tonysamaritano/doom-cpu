@@ -1,6 +1,7 @@
 // Full-duplex MII. The CPU streams little-endian words. Packet RAM changes
 // owners only via the length FIFOs. No descriptor is visible for a bad FCS.
 module mii_mac
+    #(parameter integer ENABLE_DMA = 0)
     (input wire clk, reset,
      input wire req_valid, req_write,
      input wire [1 : 0] req_word,
@@ -10,13 +11,11 @@ module mii_mac
      output wire [31 : 0] rsp_data,
      input wire rx_clk, rx_dv, rx_er,
      input wire [3 : 0] rxd,
-`ifdef CACHED_STREAM
      input wire dma_put, dma_commit,
      input wire [8 : 0] dma_address,
      input wire [31 : 0] dma_data,
      input wire [10 : 0] dma_length,
      output wire dma_space, rx_irq,
-`endif
      input wire tx_clk,
      output reg tx_en,
      output reg [3 : 0] txd);
@@ -49,9 +48,7 @@ module mii_mac
     // Byte offsets 0/4 are RX length (write to release) and RX data.
     // Offsets 8/12 are TX space (write length to commit) and TX data.
     wire rx_available, tx_space;
-`ifdef CACHED_STREAM
     assign rx_irq = rx_available;
-`endif
     wire [10 : 0] rx_length;
     reg [8 : 0] read_word, write_word;
     reg [1 : 0] read_slot;
@@ -211,66 +208,78 @@ module mii_mac
             tx_ram[{write_slot, write_word}] <= req_data;
     always @(posedge tx_clk)
         tx_word <= tx_ram[{tx_slot, fetch}];
-`ifdef CACHED_STREAM
-    // Independent producer queues preserve the CPU's reservation from
-    // its space read through its length write. Alternate whole packets
-    // under contention. Never switch owners during a preamble or FCS.
-    reg write_dma, read_dma, selected_dma, favor_dma;
-    reg [31 : 0] dma_ram[0 : 1023];
-    reg [31 : 0] dma_word;
-    wire available_dma;
-    wire [10 : 0] queued_length;
-    wire dma_sent = sent && selected_dma;
-    assign cpu_sent = sent && !selected_dma;
-    async_fifo #(.ADDR_BITS(1),
-                 .WIDTH(11))
-        dma_frames(.wr_clk(clk),
-                   .wr_reset(reset),
-                   .wr_valid(dma_commit),
-                   .wr_ready(dma_space),
-                   .wr_data(dma_length),
-                   .rd_clk(tx_clk),
-                   .rd_reset(tx_reset),
-                   .rd_valid(available_dma),
-                   .rd_ready(dma_sent),
-                   .rd_data(queued_length));
-    always @(posedge clk)
-    begin
-        if (reset)
-            write_dma <= 0;
-        else if (dma_commit)
-            write_dma <= !write_dma;
-        if (dma_put)
-            dma_ram[{write_dma, dma_address}] <= dma_data;
-    end
-    always @(posedge tx_clk)
-    begin
-        dma_word <= dma_ram[{read_dma, fetch}];
-        if (tx_reset)
-        begin
-            read_dma <= 0;
-            selected_dma <= 0;
-            favor_dma <= 0;
+    wire queued;
+    wire [10 : 0] length;
+    wire [31 : 0] outgoing;
+    generate
+        if (ENABLE_DMA != 0)
+        begin : with_dma
+            // Independent producer queues preserve the CPU's reservation from
+            // its space read through its length write. Alternate whole packets
+            // under contention. Never switch owners during a preamble or FCS.
+            reg write_dma, read_dma, selected_dma, favor_dma;
+            reg [31 : 0] dma_ram[0 : 1023];
+            reg [31 : 0] dma_word;
+            wire available_dma;
+            wire [10 : 0] queued_length;
+            wire dma_sent = sent && selected_dma;
+            assign cpu_sent = sent && !selected_dma;
+            async_fifo #(.ADDR_BITS(1),
+                         .WIDTH(11))
+                dma_frames(.wr_clk(clk),
+                           .wr_reset(reset),
+                           .wr_valid(dma_commit),
+                           .wr_ready(dma_space),
+                           .wr_data(dma_length),
+                           .rd_clk(tx_clk),
+                           .rd_reset(tx_reset),
+                           .rd_valid(available_dma),
+                           .rd_ready(dma_sent),
+                           .rd_data(queued_length));
+            always @(posedge clk)
+            begin
+                if (reset)
+                    write_dma <= 0;
+                else if (dma_commit)
+                    write_dma <= !write_dma;
+                if (dma_put)
+                    dma_ram[{write_dma, dma_address}] <= dma_data;
+            end
+            always @(posedge tx_clk)
+            begin
+                dma_word <= dma_ram[{read_dma, fetch}];
+                if (tx_reset)
+                begin
+                    read_dma <= 0;
+                    selected_dma <= 0;
+                    favor_dma <= 0;
+                end
+                else
+                begin
+                    if (phase == IDLE)
+                        selected_dma <=
+                            available_dma && (!tx_available || favor_dma);
+                    if (sent)
+                        favor_dma <= !selected_dma;
+                    if (dma_sent)
+                        read_dma <= !read_dma;
+                end
+            end
+            assign queued = tx_available || available_dma;
+            assign length = selected_dma ? queued_length : cpu_length;
+            assign outgoing = selected_dma ? dma_word : tx_word;
         end
         else
-        begin
-            if (phase == IDLE)
-                selected_dma <= available_dma && (!tx_available || favor_dma);
-            if (sent)
-                favor_dma <= !selected_dma;
-            if (dma_sent)
-                read_dma <= !read_dma;
+        begin : cpu_only
+            wire unused_dma =
+                     |{dma_put, dma_commit, dma_address, dma_data, dma_length};
+            assign dma_space = 0;
+            assign cpu_sent = sent;
+            assign queued = tx_available;
+            assign length = cpu_length;
+            assign outgoing = tx_word;
         end
-    end
-    wire queued = tx_available || available_dma;
-    wire [10 : 0] length = selected_dma ? queued_length : cpu_length;
-    wire [31 : 0] outgoing = selected_dma ? dma_word : tx_word;
-`else
-    assign cpu_sent = sent;
-    wire queued = tx_available;
-    wire [10 : 0] length = cpu_length;
-    wire [31 : 0] outgoing = tx_word;
-`endif
+    endgenerate
     wire [11 : 0] limit = length < 60 ? 12'd120 : {length, 1'b0};
     wire [3 : 0] nibble = cursor[11 : 1] < length
                               ? outgoing[{cursor[2 : 0], 2'b00} +: 4]

@@ -30,6 +30,49 @@ foreach(profile IN LISTS soc_profiles)
     endif()
 endforeach()
 
+# A panel variant changes the hardware view without adding a firmware profile.
+block()
+    get_property(configs GLOBAL PROPERTY DOOM_CPU_DESIGN.arty_game_soc.CONFIGS)
+    foreach(config IN LISTS configs)
+        if(NOT TEST soc.lint.arty-${config})
+            doom_cpu_add_soc_lint(arty-${config} arty_game_soc ${config})
+        endif()
+    endforeach()
+endblock()
+
+block()
+    doom_cpu_resolve_design(arty_game_soc console-stream-tft design)
+    set(design_PARAMETERS "")
+    foreach(
+        design_TOP
+        IN
+        ITEMS
+            arty_game_soc
+            arty_graphics
+            arty_lcd
+            lcd_scanout
+            pico_lcd
+            tft_scanout
+            tft_8080
+            indexed_scanout
+    )
+        set(test "soc.lint.reject-no-clock.${design_TOP}")
+        doom_cpu_verilator_lint_command(
+            design
+            "${soc_lint_verilator}"
+            "${soc_lint_dir}/${test}"
+            lint
+        )
+        add_test(NAME ${test} COMMAND ${lint})
+        set_tests_properties(
+            ${test}
+            PROPERTIES
+                LABELS soc-lint
+                PASS_REGULAR_EXPRESSION "/${design_TOP}[.]v:[^\n]*clock_hz_must_be_positive"
+        )
+    endforeach()
+endblock()
+
 add_test(
     NAME soc.lint.reject-bad-profile
     COMMAND

@@ -35,7 +35,7 @@ module indexed_scanout
     localparam integer WAIT_BITS = $clog2((CLOCK_HZ + 249) / 250);
     if (CLOCK_HZ < 1000)
     begin : invalid_clock
-        indexed_scanout_requires_clock_hz invalid();
+        clock_hz_must_be_positive invalid();
     end
     reg [WAIT_BITS - 1 : 0] waited;
     wire colors = part == 50;

@@ -4,11 +4,8 @@ block()
     set(verilator "${INSTALL_DIR}/bin/verilator")
     ExternalProject_Get_Property(yosys INSTALL_DIR)
     set(cells "${INSTALL_DIR}/share/yosys/xilinx")
-    foreach(
-        config
-        IN
-        ITEMS default lcd console console-lcd flash console-net flash-net stream
-    )
+    get_property(configs GLOBAL PROPERTY DOOM_CPU_DESIGN.arty_a7_game.CONFIGS)
+    foreach(config IN LISTS configs)
         if(config STREQUAL "default")
             set(name arty_game)
         else()

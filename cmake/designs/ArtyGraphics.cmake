@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/CachedTiming.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/AsyncFifo.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/RiscDoomSoc.cmake")
 
@@ -39,7 +40,7 @@ doom_cpu_add_design(
     HDL verilog-2005
     SIM_TESTS "../../tests/rtl/arty_graphics"
 )
-doom_cpu_add_design_config(DESIGN arty_graphics NAME default)
+doom_cpu_add_design_config(DESIGN arty_graphics NAME default PARAMETERS CLOCK_HZ=${CACHED_CPU_HZ})
 doom_cpu_add_design_config(
     DESIGN arty_graphics
     NAME lcd

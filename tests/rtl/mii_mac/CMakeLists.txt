@@ -1,5 +1,5 @@
 include(../PeripheralTests.cmake)
-if("CACHED_STREAM" IN_LIST design_DEFINES)
+if("ENABLE_DMA=1" IN_LIST design_PARAMETERS)
     add_peripheral_regression(mii_mac_test mii_mac_test.cpp mii_mac_model mii_mac.stream)
     target_compile_definitions(mii_mac_test PRIVATE CACHED_STREAM)
 else()
