@@ -108,7 +108,9 @@ With Ethernet disconnected, the first reset left DONE low and the initial power 
 
 ### Registered interrupt and fetch buffer
 
-At `dc2c2a7`, Pico passed the [routing criteria](#six-reset-copies-and-router-settings) with 3/8 overall and 2/5 on seeds 4–8. **TFT fell short** with 2/8 and 1/5. Seed 6 cleared the 66.3 MHz margin on both. We kept the same clocks, constraints and ripup settings for all 16 trials. No image was packaged.
+At `dc2c2a7`, Pico passed the [routing criteria](#six-reset-copies-and-router-settings) with 3/8 overall and 2/5 on seeds 4–8. **TFT missed the repeatability target** with 2/8 and 1/5. We kept the same clocks, constraints and ripup settings for all 16 trials.
+
+Both builds use seed 6. It cleared the 66.3 MHz margin on both panels and reproduced both route reports byte for byte during packaging. The Pico configuration `2cffa892b80e` reached 68.41 MHz and the TFT configuration `45053ceaa27b` reached 66.55 MHz in routing. Both passed the DDR, graphics, MII, crossing and bitstream checks. The CPU still runs at 65 MHz. These are build results only.
 
 The frequency comparison uses `63c8301` as the baseline.
 

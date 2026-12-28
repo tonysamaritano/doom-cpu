@@ -106,7 +106,7 @@ function(
     cmake_parse_arguments(
         PARSE_ARGV 5
         ROUTE
-        "ALT_ROUTER_WEIGHTS"
+        "ALT_ROUTER_WEIGHTS;TIMING_RIPUP"
         "VERIFY_IO;SEED;TIMING_WEIGHT;CRITICALITY_EXPONENT"
         "CLOCKS;EXTRA_XDC"
     )
@@ -127,6 +127,9 @@ function(
     endif()
     if(ROUTE_ALT_ROUTER_WEIGHTS)
         list(APPEND placement --router2-alt-weights)
+    endif()
+    if(ROUTE_TIMING_RIPUP)
+        list(APPEND placement --tmg-ripup)
     endif()
     set(clock_args "${mhz}")
     if(ROUTE_CLOCKS)

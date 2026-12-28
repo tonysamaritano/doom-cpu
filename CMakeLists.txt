@@ -273,13 +273,8 @@ doom_cpu_add_xc7_synthesis(arty-a7-ddr3-synth DESIGN arty_a7_ddr3 CONFIG default
 add_dependencies(arty-a7-ddr3-synth uberddr3)
 block()
     set(board xc7a100tcsg324-1 cmake/platforms/arty-a7/arty-a7-100t.xdc)
-    set(placement
-        TIMING_WEIGHT
-        40
-        CRITICALITY_EXPONENT
-        4
-        ALT_ROUTER_WEIGHTS
-    )
+    set(router_options CRITICALITY_EXPONENT 4 ALT_ROUTER_WEIGHTS)
+    set(placement TIMING_WEIGHT 40 ${router_options})
     set(ddr_mhz 83.333333)
     set(ddr_xdc cmake/platforms/arty-a7/arty-a7-100t-ddr3.xdc)
     set(ddr_verify cmake/platforms/arty-a7/verify_ddr3.py)
@@ -334,10 +329,11 @@ block()
         list(APPEND game_clocks mii_rx=25 mii_tx=25)
         arty_cached_bitstream(console-net 2 ${console_xdc} ${net_xdc})
         arty_cached_bitstream(flash-net 2 ${console_xdc} ${net_xdc} ${flash_xdc})
-        arty_cached_bitstream(stream 7 ${console_xdc} ${net_xdc} ${flash_xdc} ${lcd_xdc})
+        set(placement TIMING_WEIGHT 30 ${router_options} TIMING_RIPUP)
+        arty_cached_bitstream(stream 6 ${console_xdc} ${net_xdc} ${flash_xdc} ${lcd_xdc})
         arty_cached_bitstream(
             stream-tft
-            12
+            6
             ${console_xdc}
             ${net_xdc}
             ${flash_xdc}
