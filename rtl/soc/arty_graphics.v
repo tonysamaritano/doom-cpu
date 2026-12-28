@@ -49,7 +49,7 @@ module arty_graphics
     // CONFIG writes a template word. Reject mutation during scanout.
     wire bad_write = reg_id == 0   ? (|req_data[31 : 22] || !idle)
                      : reg_id == 1 ? |req_data[31 : 24]
-                     : reg_id == 2 ? |req_data
+                     : reg_id == 2 ? |req_data[31 : 1]
                                    : 1'b1;
 `else
     wire bad_write = reg_id == 0   ? (|req_data[31 : 4] || &req_data[3 : 2])
@@ -65,7 +65,15 @@ module arty_graphics
 
     wire [31 : 0] frames;
     wire replay;
-    wire [31 : 0] local_data = reg_id == 0 ? {30'b0, replay, idle} : frames;
+`ifdef CACHED_STREAM
+    // Let a shared guest distinguish older, mirror-only FPGA images.
+    wire panel_capable = 1;
+`else
+    wire panel_capable = 0;
+`endif
+    wire [31 : 0] local_data = reg_id == 0
+                                   ? {29'b0, panel_capable, replay, idle}
+                                   : frames;
 
     // A write completes when queued. A read blocks all subsequent CPU
     // requests until its own response has crossed back. The single read
@@ -163,15 +171,21 @@ module arty_graphics
             wire [15 : 0] pixel;
             wire launch = answer && presenting;
             wire configure = lcd_write && reg_id == 0;
-            reg network_only;
+            reg network_only, panel_only;
+            // The request bus can change immediately after a posted PRESENT.
+            // Hold its destination through the cross-clock snapshot reply.
+            always @(posedge clk)
+                if (reset)
+                    panel_only <= 0;
+                else if (accepted && present)
+                    panel_only <= req_write && req_data[0];
             always @(posedge clk)
                 if (reset)
                     network_only <= 0;
                 else if (configure && req_data[21 : 16] == 28)
                     network_only <= req_data[0];
 
-            // Prime the panel during boot. No live snapshot is
-            // needed until the first attached viewer requests a picture.
+            // Prime the panel before the first game snapshot.
             wire prime = !lcd_bl && !panel_busy;
             assign replay = 0;
             assign idle = net_idle && !panel_busy && lcd_bl;
@@ -197,7 +211,7 @@ module arty_graphics
                                 .pixel(pixel));
             indexed_scanout video(.clk(clk),
                                   .reset(reset),
-                                  .launch(launch),
+                                  .launch(launch && !panel_only),
                                   .configure(configure),
                                   .data(req_data[23 : 0]),
                                   .idle(net_idle),
@@ -221,7 +235,8 @@ module arty_graphics
 `endif
                 mirror(.clk(clk),
                        .reset(reset),
-                       .launch(prime || (launch && !network_only)),
+                       .launch(prime ||
+                               (launch && (panel_only || !network_only))),
                        .grant(!(net_read || net_color)),
                        .busy(panel_busy),
                        .read(panel_read),

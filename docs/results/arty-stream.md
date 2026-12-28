@@ -2,6 +2,20 @@
 
 The clocks are 65 MHz CPU, 83⅓ MHz DDR and 25 MHz graphics. Rates above 35 FPS describe unpaced TP1 throughput. The interactive guest runs at 35 tics/s. Hashes below are SHA-256 prefixes.
 
+## Local play without a viewer
+
+The [cold boot test](../../tests/firmware/check_stream_boot.py) reproduced the fault in RTL simulation with guest `2b0a971d74bc`. Six calls to the input service left the TFT on its startup bars. Guest `890aa5ac3c99` adds 132 bytes to process the handshake during play and defer template writes until an idle frame. The slot now contains 1,226,670 words including its header.
+
+**Arty TFT, 2026-12-28 UTC.** Three full reads matched the previous installation. After writing game slot `6b3e3d3fba90` and then FPGA configuration `f5cb1d8b453d`, each 16 MiB readback matched the expected bytes. The recovery shell was unchanged. With both viewers paused, JPROGRAM loaded the FPGA from flash. UART reached Doom status bar initialization in 18.30 s without a host upload. NuttShell reported the Doom task at 97.6% CPU before the client joined and again after it left.
+
+All six menu transitions matched within 94 complete pictures, with no skips and a median input-to-decoded-picture latency of 32.10 ms. A second connection received 1,051 pictures at 35.00 FPS with no skips. The browser then displayed E1M1. Ethernet stayed connected. This test did not include a physical power cycle or visual confirmation of the shield.
+
+**RTL simulation.** Both panel builds booted the new slot and completed five game frames with no viewer. The first matched native E1M1 at the display pins, subsequent pictures changed, and neither sent video. A separate TFT run held both MII clocks low throughout boot. It produced the same five game frames. SW2 still selected the shell and SW3 bypassed flash. The [graphics proof](../../tests/rtl/arty_graphics/formal/graphics_properties.svh) checked the latched destination through capture, stalls and reset.
+
+A late viewer, menu tap, disconnect and split handshake exercised both outputs. All 117 mirrored pictures per panel agreed with the Ethernet indices and palette. Local draws continued between sessions. The menu first changed picture 2 after 2,465,257 clocks (37.93 ms). Over 45 steady tics input service used 1.420% of CPU time at one packet per picture and 0.647% at one per three pictures.
+
+The [unpaced test link](../../tests/firmware/nuttx_doom-demo1.c) explicitly turns off both readers in its control run after one warm-up picture. This keeps local LCD traffic out of the Ethernet cost comparison. With the revised display service, guest `e4ee98903ea5` matched all 256 native digests in both short RTL replays. Across 255 intervals the control took 238,258,034 clocks and retired 87,230,207 instructions. Streaming took 238,265,096 clocks and retired 87,233,760 instructions. Neither missed a deadline. The new link and header setup changed instruction placement and counts, so compare the two runs here with each other.
+
 ## LCD and Ethernet on the board, 2026-12-27 UTC
 
 Configuration `10e5187f0d01` added the LCD mirror with the same boot ROM and game slot as the Ethernet-only run below. Loaded into FPGA SRAM, it delivered **1,051 complete pictures at 35.00 FPS** to the Mac with no sequence gaps. The Mac detected all six automap changes in 93 consecutive pictures, with a median of 43.30 ms from tap to decode. Chrome also reported 35.0 FPS on the live connection. Sequence numbers count transmitted pictures and exclude draws skipped before capture.
@@ -76,7 +90,7 @@ After a power cycle with JP1 fitted, the shield displayed Doom and the viewer re
 
 The operator confirmed the corrected ammo, face and wall colors in the running game with configuration `5ac16c6e4b3b` in SRAM. Three complete reads matched the previous installation before programming. The programmer verified the configuration and full-chip readback matched it byte for byte. All 12,951,428 bytes after the configuration were unchanged.
 
-With Ethernet disconnected, the first reset left DONE low and the initial power check showed a white panel. A second JTAG reset without a host bitstream booted the installed image. UART reported `FLASH OK`, NuttShell, WAD loading and Doom status bar initialization. The operator confirmed the startup bars then and again after removing all power and reconnecting USB alone. DONE and EOS were high with no CRC error after the cold boot. The first failure remains unexplained. The streaming game waits for a viewer before replacing the bars.
+With Ethernet disconnected, the first reset left DONE low and the initial power check showed a white panel. A second JTAG reset without a host bitstream booted the installed image. UART reported `FLASH OK`, NuttShell, WAD loading and Doom status bar initialization. The operator confirmed the startup bars then and again after removing all power and reconnecting USB alone. DONE and EOS were high with no CRC error after the cold boot. The first failure remains unexplained. That guest (`2b0a971d74bc`) waited for a viewer before replacing the bars.
 
 ## FPGA timing
 
@@ -119,6 +133,28 @@ The [stream target](../../CMakeLists.txt) uses 120 RAMB36 and 20 RAMB18 blocks, 
 | `ccc7feae5117` | TFT with HSD gamma | 1 | 61.87* | 89.51 | 39.91 | 145.31 | 98.94 |
 |  |  | 2 | **69.18** | 98.89 | 45.25 | 164.10 | 97.97 |
 |  |  | 4 | 62.31* | 97.55 | 43.37 | 150.06 | 102.27 |
+| `8f2837eeab39` | TFT with local play | 1 | 64.32* | 102.59 | 39.71 | 143.47 | 100.05 |
+|  |  | 2 | 63.13* | 99.08 | 36.88 | 171.61 | 100.81 |
+|  | TFT placement timed out | 3 | — | — | — | — | — |
+|  |  | 4 | 62.57* | 89.61 | 41.27 | 158.48 | 105.11 |
+|  |  | 5 | 64.51* | 102.85 | 39.56 | 182.25 | 98.43 |
+|  |  | 6 | 64.05* | 97.70 | 40.55 | 173.16 | 94.52 |
+|  |  | 7 | 64.97* | 98.59 | 43.30 | 175.78 | 107.26 |
+|  |  | 8 | 62.80* | 84.93 | 42.15 | 141.32 | 86.98 |
+|  |  | 9 | 59.60* | 93.26 | 40.69 | 181.06 | 99.56 |
+|  |  | 10 | 59.78* | 81.73* | 41.31 | 145.69 | 102.90 |
+|  |  | 11 | 63.58* | 89.63 | 36.58 | 162.73 | 85.64 |
+|  |  | 12 | **65.06** | 102.04 | 39.85 | 187.55 | 101.27 |
+|  |  | 13 | 60.20* | 91.48 | 41.52 | 163.32 | 104.23 |
+|  |  | 14 | 60.86* | 94.09 | 36.99 | 144.34 | 96.66 |
+| `7d2485f60c06` | Pico with local play | 1 | 62.77* | 91.36 | 40.68 | 145.37 | 89.32 |
+|  |  | 2 | 57.28* | 91.07 | 38.81 | 133.49 | 93.77 |
+|  |  | 3 | 55.57* | 89.81 | 39.54 | 145.16 | 93.16 |
+|  |  | 4 | 63.58* | 99.30 | 40.17 | 154.56 | 92.52 |
+|  |  | 5 | 56.32* | 89.14 | 40.70 | 153.30 | 96.87 |
+|  |  | 6 | 62.03* | 101.47 | 39.82 | 152.53 | 80.80 |
+|  |  | 7 | **67.08** | 96.52 | 40.54 | 168.63 | 99.10 |
+|  |  | 8 | **65.93** | 91.92 | 43.59 | 165.54 | 103.23 |
 
 Seed 3 produced bitstreams `d13d8d0f2503` for Ethernet alone and `ba9dd51ee500` with the mirror. Both passed routed clock crossings and decoded to 9,012 source frames plus 436 zero-filled frames. Mirroring added no block RAM.
 
@@ -127,5 +163,7 @@ After adding panel selection, the original Pico seed missed timing on a fresh sy
 With slower TFT control writes, seed 4 alone met every clock target. Its bitstream (`7308ddc02a11`) passed the same crossing and frame checks with unchanged boot ROM and block RAM count.
 
 With the HSD gamma tables, seed 2 (`22becfabfe15`) passed all clock, crossing, DDR pin and frame checks. Repeating the route produced identical FPGA configuration bytes. The boot ROM and block RAM count stayed the same.
+
+With local play, TFT seed 12 was the sole passing shield route. Its CPU margin was 0.06 MHz. Seed 3 stopped after ten minutes in placement and produced no timing report. Pico seeds 7 and 8 passed. Seed 7 had more CPU margin. Both selected configurations (TFT `f5cb1d8b453d`, Pico `4f9b57f8eb2f`) reproduced byte for byte through the standard build and passed all crossing, DDR pin and 9,448 configuration frame checks. Both retained boot ROM `af4df3d16c5a` and the same block RAM count.
 
 Netlists from `4e6b7a026551` onward implement the corrected checksum. Earlier runs emitted `0000` on frame 641 part 16 and frame 829 part 0. Both now carry `ffff` and pass independent UDP validation. [The RTL regression](../../tests/rtl/indexed_scanout/indexed_scanout_test.cpp) forces that case directly.

@@ -54,13 +54,17 @@ wire f_push = f_wr_valid && space;
 wire f_tp_ok = ENABLE_TP1 != 0 && req_mask == 15 && req_addr[1 : 0] == 0 &&
                req_addr[5 : 2] != 15 && (req_write || req_addr[5 : 2] == 7);
 `ifdef CACHED_STREAM
+wire f_video, f_panel, f_panel_busy, f_saved_mode, f_saved_network;
+reg f_panel_only, f_network_only;
+localparam F_PANEL_CAPABLE = 1'b1;
 wire f_lcd_ok =
          ENABLE_LCD != 0 && req_mask == 15 &&
          (req_write ? (req_addr[3 : 2] == 0 && req_data < 4194304 && idle) ||
                           (req_addr[3 : 2] == 1 && req_data < 16777216) ||
-                          (req_addr[3 : 2] == 2 && req_data == 0)
+                          (req_addr[3 : 2] == 2 && req_data <= 1)
                     : req_addr[3 : 2] != 1);
 `else
+localparam F_PANEL_CAPABLE = 1'b0;
 wire f_lcd_ok = ENABLE_LCD != 0 && req_mask == 15 &&
                 (req_write ? (req_addr[3 : 2] == 0 && req_data < 12) ||
                                  (req_addr[3 : 2] == 1 && req_data < 16777216)
@@ -73,6 +77,22 @@ wire f_accept = req_valid && req_ready;
 wire f_queue = f_accept && !f_fault && !f_local;
 wire f_remote_read = f_queue && (!req_write || f_snapshot);
 wire f_local_write = f_accept && f_local && req_write && !f_fault;
+
+`ifdef CACHED_STREAM
+always @(posedge clk)
+    if (reset)
+    begin
+        f_panel_only <= 0;
+        f_network_only <= 0;
+    end
+    else
+    begin
+        if (f_accept && f_snapshot)
+            f_panel_only <= req_write && req_data == 1;
+        if (f_local_write && req_addr[3 : 2] == 0 && req_data[21 : 16] == 28)
+            f_network_only <= req_data[0];
+    end
+`endif
 
 // Even a blocked PRESENT, a status poll or a rejected write must leave
 // a qualified press pending until the CPU actually writes CONFIG.
@@ -135,8 +155,9 @@ reg f_open, f_posted, f_epoch, f_meta, f_sample, f_return;
 reg [1 : 0] f_kind;
 reg [32 : 0] f_expected;
 wire f_arrived = f_open && f_sample != f_epoch && palette_ready;
-wire [31 : 0] f_local_data =
-                  req_addr[3 : 2] == 0 ? {30'b0, replay, idle} : frames;
+wire [31 : 0] f_local_data = req_addr[3 : 2] == 0
+                                 ? {29'b0, F_PANEL_CAPABLE, replay, idle}
+                                 : frames;
 always @(posedge clk)
     if (reset)
     begin
@@ -291,6 +312,14 @@ begin
                 assert (f_lcd_data == req_data[23 : 0]);
             assert (f_present == (f_accept && f_snapshot));
             assert (f_launch == (f_arrived && f_kind[1]));
+`ifdef CACHED_STREAM
+            assert (f_saved_mode == f_panel_only);
+            assert (f_saved_network == f_network_only);
+            assert (f_video == (f_launch && !f_panel_only));
+            assert (f_panel ==
+                    ((!lcd_bl && !f_panel_busy) ||
+                     (f_launch && (f_panel_only || !f_network_only))));
+`endif
             assert (f_capture == (f_offer && f_copy));
             assert (f_busy == (f_reading && f_copy));
             assert ((copying || captured) == f_busy);

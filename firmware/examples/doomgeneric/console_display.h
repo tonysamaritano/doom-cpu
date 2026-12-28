@@ -7,8 +7,8 @@
 #include "texel_pipeline_v1_regs.h"
 
 #ifdef ARTY_STREAM
-bool stream_attach(const uint8_t peer[6], uint32_t session);
-void stream_detach(void);
+void stream_attach(const uint8_t peer[6], uint32_t session);
+void stream_detach(bool keep_panel);
 #endif
 
 /* The status read orders all earlier writes through the graphics bridge. */

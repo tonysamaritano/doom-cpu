@@ -101,7 +101,7 @@ In the shell image, the [driver](boards/common/ethernet.c) polls the [MAC](../..
 
 ## Ethernet game
 
-Use the [direct cable](#direct-ethernet-shell) and a full-duplex 100 Mb/s link. For a 3.5-inch shield, follow [parallel TFT](#parallel-tft-shield) below. The default Pico image drives IO8–IO13. Connect the [bare Pico LCD](../../docs/architecture/arty-a7-lcd.md#connect-and-check-the-panel) with power off or leave those pins free. SDL2 is optional for RTL checks. Install its development package before configuring CMake to build the client.
+Doom starts on the panel with the [board controls](#arty-bring-up) alone. To join the running game, use the [direct cable](#direct-ethernet-shell) and a full-duplex 100 Mb/s link. For a 3.5-inch shield, follow [parallel TFT](#parallel-tft-shield) below. The default Pico image drives IO8–IO13. Connect the [bare Pico LCD](../../docs/architecture/arty-a7-lcd.md#connect-and-check-the-panel) with power off or leave those pins free. SDL2 is optional for RTL checks. Install its development package before configuring CMake to build the client.
 
 ```sh
 cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
@@ -118,13 +118,13 @@ build/targets/doom-stream/doom-stream doom://10.0.0.1
 
 The launcher checks NSH, starts `doom` and returns after status bar initialization. Return SW3 to off after the upload so it releases the menu key. Reassert it before resetting a volatile image with a mismatched flash slot. The separate network shell stays available.
 
-The first client starts play. The LCD starts black and [mirrors the live stream](../../docs/architecture/arty-a7-soc.md#indexed-ethernet-video) while a viewer is attached. For an [HTML viewer](../../src/doom-stream/README.md#browser-viewer), use the browser bridge in place of the last command. See [controls and protocol](../../src/doom-stream/README.md).
+The Pico clears to black before E1M1. A viewer [shares the panel picture](../../docs/architecture/arty-a7-soc.md#indexed-ethernet-video) while connected. Closing it leaves local play running. For an [HTML viewer](../../src/doom-stream/README.md#browser-viewer), use the browser bridge in place of the last command. See [controls and protocol](../../src/doom-stream/README.md).
 
 To record a visual check, pass `--ask-panel` to the launcher and start the client in a second terminal. Toggle the map with Tab and compare both displays before answering the prompt.
 
 For offline playback use `check-nuttx-doom-stream-demo1-short-rtl`, then `build/targets/doom-stream/doom-stream --replay build/targets/nuttx-doom-stream/demo1/short.mii`. Add `--headless` before `--replay` to decode without a display. The reported offline replay rate measures only the host decoder and display.
 
-For standalone boot, `arty-stream-slot` packages the autostart guest for the **game slot**. The matching bitstream uses the game loader. SW2 selects the shell and SW3 selects UART recovery. An LCD guest and an Ethernet guest have different peripherals. Keep each image with its matching guest and obtain separate approval before replacing either flash region.
+For standalone boot, `arty-stream-slot` packages the autostart guest for the **game slot**. Upgrading from a viewer-dependent build requires both the new slot and its matching FPGA configuration. The matching bitstream uses the game loader. SW2 selects the shell and SW3 selects UART recovery. An LCD guest and an Ethernet guest have different peripherals. Keep each image with its matching guest and obtain separate approval before replacing either flash region.
 
 ### Parallel TFT shield
 
@@ -137,11 +137,11 @@ cmake --build --preset default --target arty-a7-100t-stream-tft
 
 1. **Power off and disconnect the Pico wiring.** Verify the controller, header labels, jack clearance and supply connections before fitting the shield. The [Arty reference manual](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=23) rules out 5 V signals. Check that the shield cannot feed a regulator output back into the Arty’s 3.3 V rail. Leave the SD socket empty. Touch and SD are unused.
 2. Match the [pin map](../../cmake/platforms/arty-a7/arty-a7-100t-tft.xdc). DB0–7 use IO8, IO9, IO2–7. A0–4 carry RD, WR, RS, CS and RESET. RD and SD select (IO10) stay high.
-3. With power still off, [open MODE jumper JP1](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=17) to prevent automatic configuration from the old Pico image. Fit the verified shield and leave all switches off. Connect the direct Ethernet cable and power.
+3. With power still off, [open MODE jumper JP1](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=17) to prevent automatic configuration from the old Pico image. Fit the verified shield and leave all switches off. Connect power. Ethernet is optional.
 4. With operator approval and the streaming game already installed, run `python3 tools/arty/bringup.py nuttx-stream-tft --boot-installed --ask-panel`. This checks JTAG configuration only. The ROM loads the existing game from flash. With no compatible slot, use SW3 and the [UART procedure](#ethernet-game) with mode `nuttx-stream-tft`, omitting `--boot-installed`.
-5. Look for white, yellow, cyan, green, magenta, red, blue and black with a white-centered black square at upper left. Connect the [viewer](../../src/doom-stream/README.md#browser-viewer) and compare the map on both screens before answering the panel prompt. Check the small yellow ammo counts, face and gray walls. Solid bars alone can hide a [gamma problem](../../docs/results/arty-stream.md#parallel-tft).
+5. Look for white, yellow, cyan, green, magenta, red, blue and black with a white-centered black square at upper left. Wait for E1M1, then optionally connect the [viewer](../../src/doom-stream/README.md#browser-viewer) and compare the map on both screens before answering the panel prompt. Check the small yellow ammo counts, face and gray walls. Solid bars alone can hide a [gamma problem](../../docs/results/arty-stream.md#parallel-tft).
 
-Keep JP1 open for volatile testing. For [standalone boot](#standalone-boot-and-recovery), install the verified TFT configuration at offset zero. If the streaming slot already matches, leave it and the separate shell slot intact. After full flash readback, disconnect power, fit JP1 and reconnect with all switches off. Expect color bars until the first viewer connects. The game needs no JTAG or UART upload.
+Keep JP1 open for volatile testing. For [standalone boot](#standalone-boot-and-recovery), install the verified TFT configuration at offset zero. If the streaming slot already matches, leave it and the separate shell slot intact. After full flash readback, disconnect power, fit JP1 and reconnect with all switches off. Expect color bars followed by E1M1 without a cable, viewer or host upload.
 
 Before switching displays, disconnect power and open JP1. Remove the old display and restore the matching FPGA configuration before enabling automatic boot again.
 

@@ -190,6 +190,12 @@ class ConsoleEvents
             displayed = 0;
             return;
         }
+#ifdef CACHED_STREAM
+        // Observe the destination the guest requested, independently of
+        // which scanout engines the bridge ultimately starts.
+        if (SOC(video__DOT__accepted) && SOC(video__DOT__present))
+            record("stream_present", 0, SOC(data));
+#endif
 #if SIMULATE_LCD && defined(CACHED_CONSOLE)
 #define VIDEO(net) SOC(video__DOT__##net)
 #define DISPLAY(net) VIDEO(with_lcd__DOT__display__DOT__##net)

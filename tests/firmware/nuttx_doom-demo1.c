@@ -38,10 +38,9 @@ int __wrap_doom_run(void)
     // This test attaches before Doom startup, while the panel is clearing.
     while (!(lcd[LCD_STATUS] & LCD_IDLE))
         usleep(10000);
-    if (!stream_attach(peer, 0x12345678))
-        return EXIT_FAILURE;
+    stream_attach(peer, 0x12345678);
     // Unpaced DEMO1 can render faster than SPI. Select Ethernet only
-    // after the header bank so every draw reaches the wire checker.
+    // so every draw reaches the wire checker.
     lcd[LCD_CONFIG] = (28u << 16) | 1u;
 #endif
     doomgeneric_benchmark_wad = __doom_wad_start;
@@ -56,7 +55,7 @@ int __wrap_doom_run(void)
     // outside the loop. The test link never feeds live input to DEMO1.
     bool idle = rd32_buttons_flush().held & 1;
     if (idle)
-        stream_detach();
+        stream_detach(false);
 #endif
 
     // Create draws tic one. Stop before Doom reports demo completion

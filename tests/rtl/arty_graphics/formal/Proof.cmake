@@ -46,7 +46,12 @@ ${stream_read}"
                 "connect -nomap -nounset -set f_configure with_lcd.video.configure
 connect -nomap -nounset -set f_palette with_lcd.frame.palette_write
 connect -nomap -nounset -set f_present with_lcd.frame.present
-connect -nomap -nounset -set f_launch with_lcd.video.launch
+connect -nomap -nounset -set f_launch with_lcd.launch
+connect -nomap -nounset -set f_video with_lcd.video.launch
+connect -nomap -nounset -set f_panel with_lcd.mirror.launch
+connect -nomap -nounset -set f_panel_busy with_lcd.mirror.busy
+connect -nomap -nounset -set f_saved_mode with_lcd.panel_only
+connect -nomap -nounset -set f_saved_network with_lcd.network_only
 connect -nomap -nounset -set f_capture with_lcd.frame.capture
 connect -nomap -nounset -set f_busy with_lcd.frame.busy
 connect -nomap -nounset -set f_lcd_data with_lcd.frame.data"

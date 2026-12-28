@@ -18,6 +18,7 @@ static struct stream_receiver input;
 static uint32_t activity;
 static unsigned received, sent;
 static uint8_t hello[8];
+static uint8_t peer_mac[6];
 static struct sockaddr_in peer;
 
 static int endpoint(int type, int port)
@@ -35,14 +36,14 @@ static int endpoint(int type, int port)
 
 static void disconnect(void)
 {
-    stream_detach();
+    stream_detach(true);
     close(client);
     client = -1;
     received = sent = 0;
     input = (struct stream_receiver){0};
 }
 
-static bool attach(void)
+static bool resolve_peer(void)
 {
     // Resolve the Ethernet address of the TCP peer through NuttX's ARP
     // table. The client never supplies an arbitrary DMA destination.
@@ -52,8 +53,7 @@ static bool attach(void)
         ioctl(client, SIOCGARP, (unsigned long)&arp) < 0)
         return false;
     input.session = stream_read32(hello + 4);
-    if (!stream_attach((const uint8_t *)arp.arp_ha.sa_data, input.session))
-        return false;
+    memcpy(peer_mac, arp.arp_ha.sa_data, sizeof(peer_mac));
     memcpy(hello, "IDX1", 4);
     return true;
 }
@@ -88,7 +88,7 @@ static void handshake(uint32_t now)
         received += n;
         if (received < sizeof(hello))
             return;
-        if (!attach())
+        if (!resolve_peer())
         {
             disconnect();
             return;
@@ -103,23 +103,15 @@ static void handshake(uint32_t now)
         return;
     }
     sent += n;
+    if (sent == sizeof(hello))
+        stream_attach(peer_mac, input.session);
 }
 
 bool remote_start(void)
 {
     listener = endpoint(SOCK_STREAM, STREAM_SESSION);
     controls = endpoint(SOCK_DGRAM, STREAM_INPUT);
-    if (listener < 0 || controls < 0 || listen(listener, 1) < 0)
-        return false;
-    // Keep E1M1 at its opening until the first viewer is ready.
-    while (sent != sizeof(hello))
-    {
-        int yaw;
-        remote_command(timer_word(IRQ_TIMER_COUNT_LO), &yaw);
-        if (sent != sizeof(hello))
-            usleep(10000);
-    }
-    return true;
+    return listener >= 0 && controls >= 0 && listen(listener, 1) == 0;
 }
 
 uint32_t remote_command(uint32_t now, int *yaw)
@@ -129,8 +121,7 @@ uint32_t remote_command(uint32_t now, int *yaw)
         disconnect();
     if (sent != sizeof(hello))
     {
-        // Startup waits here outside the game loop. Leave the first
-        // input queued for a tic that can actually apply it.
+        // Complete the nonblocking handshake alongside local play.
         handshake(now);
         return 0;
     }

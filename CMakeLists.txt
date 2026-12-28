@@ -338,10 +338,10 @@ block()
         list(APPEND game_clocks mii_rx=25 mii_tx=25)
         arty_cached_bitstream(console-net 2 ${console_xdc} ${net_xdc})
         arty_cached_bitstream(flash-net 2 ${console_xdc} ${net_xdc} ${flash_xdc})
-        arty_cached_bitstream(stream 2 ${console_xdc} ${net_xdc} ${flash_xdc} ${lcd_xdc})
+        arty_cached_bitstream(stream 7 ${console_xdc} ${net_xdc} ${flash_xdc} ${lcd_xdc})
         arty_cached_bitstream(
             stream-tft
-            2
+            12
             ${console_xdc}
             ${net_xdc}
             ${flash_xdc}

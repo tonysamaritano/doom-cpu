@@ -13,6 +13,9 @@ from check_nuttx_telnet import Peer, checksum, wire, CLIENT, SERVER, require
 import stream_wire
 from check_console_panel import COLORS, panel_digest
 
+# RGB565 digests of native E1M1 frame.idx scaled by picture() with PLAYPAL 0.
+OPENING = {"pico": 3346808181, "tft": 2995004944}
+
 
 def startup_pixel(x, y):
     if not 27 <= x < 453:
@@ -127,6 +130,8 @@ class Viewer(Peer):
         require(self.fin, "Missing server FIN after input stopped")
         self.step(self.tcp(16, b""))
         require(not self.part, "Disconnect tore a frame")
+        for _ in range(4):
+            require(not self.step(), "Video after disconnect")
         last = len(self.frames)
         self.session += 1
         self.port += 1
@@ -196,24 +201,49 @@ def simulate(game, simulator, rom, trace, pcs, mirror):
             if proc.poll() is None:
                 proc.kill()
 
+    # Match every complete raster to the preceding guest request. Only a
+    # panel-only write can account for a picture absent from the wire.
+    end = "tft_end" if mirror == "tft" else "lcd_end"
+    pending = 0  # The startup fill is checked against viewer.panels[0].
+    shared = local = 0
+    resumed = False
+    period = None
     with trace.open() as handle:
-        panel = [
-            (r["event"], int(r["value"]))
-            for r in csv.DictReader(handle)
-            if r["event"] in ("lcd_half_period", "lcd_end", "tft_end")
-        ]
-    if mirror == "tft":
-        expected = [("tft_end", digest) for digest in viewer.panels]
-        bus = "8080"
-    else:
-        expected = [
-            sample
-            for digest in viewer.panels
-            for sample in (("lcd_half_period", 1), ("lcd_end", digest))
-        ]
-        bus = "32.5 MHz SPI"
-    require(panel == expected, f"{bus} and Ethernet disagree: got {panel}, expected {expected}")
-    print(f"Verified LCD startup and {len(viewer.frames)} mirrored frames on {bus}")
+        for row in csv.DictReader(handle):
+            event, value = row["event"], int(row["value"])
+            if event == "stream_present":
+                require(pending is None and value in (0, 1), "Overlapping or invalid PRESENT")
+                pending = value
+            elif event == "lcd_half_period":
+                require(period is None and value == 1, "Unexpected SPI clock")
+                period = value
+            elif event in ("lcd_end", "tft_end"):
+                require(event == end and pending is not None, "Unrequested panel frame")
+                require(period == (1 if mirror == "pico" else None), "Missing SPI rate")
+                if pending:
+                    if local == 0:
+                        require(value == OPENING[mirror], "Wrong local opening frame")
+                    if shared > 1:
+                        resumed = True
+                    local += 1
+                else:
+                    if shared > 0:
+                        require(local, "No local frames before first viewer")
+                    require(
+                        shared < len(viewer.panels) and value == viewer.panels[shared],
+                        f"Panel and Ethernet disagree at picture {shared}",
+                    )
+                    shared += 1
+                pending = period = None
+    require(
+        shared == len(viewer.panels) and local and pending is None and period is None,
+        f"Incomplete {mirror} scanout: {shared} shared, {local} local",
+    )
+    if viewer.fin:
+        require(resumed, "Panel did not resume local play between sessions")
+    print(
+        f"Verified LCD startup and {len(viewer.frames)} mirrored frames on {mirror}, {local} local"
+    )
 
 
 def run(game, simulator, rom, pcs, tap, mirror):
@@ -246,7 +276,7 @@ def input_cost(trace, pcs, period):
     # and count a receive interrupt in that window only once.
     service, interrupts, work = [], [], []
     start, command, handler, worker, switch = (int(pc, 16) for pc in pcs)
-    dispatch = previous = irq = poll = trap = None
+    dispatch = previous = irq = poll = trap = sample = None
     pictures = 0
     with trace.open() as handle:
         for row in csv.DictReader(handle):
@@ -257,7 +287,13 @@ def input_cost(trace, pcs, period):
                 pictures += 1
                 if pictures == 48:
                     break
-            if event == "trap":
+            if event == "stream_present":
+                # Only a mirrored picture belongs to the input benchmark.
+                if row["value"] == "0":
+                    require(sample is not None, "Mirrored frame without input service")
+                    service.append(sample)
+                sample = None
+            elif event == "trap":
                 trap = tick
             elif event == "resume" and irq is not None:
                 interrupts.append((irq, tick))
@@ -266,7 +302,8 @@ def input_cost(trace, pcs, period):
                 if pc == start:
                     dispatch = tick
                 elif pc == command and dispatch is not None:
-                    service.append((dispatch, tick))
+                    require(sample is None, "Multiple input samples before PRESENT")
+                    sample = (dispatch, tick)
                     dispatch = None
                 elif pc == handler:
                     irq = trap
