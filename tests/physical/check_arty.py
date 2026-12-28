@@ -342,10 +342,18 @@ class ArtyTests(unittest.TestCase):
                 report.write_text(json.dumps({"fmax": {"clk": rate}}))
                 verify.check_clock(report, target)
 
-            check(25, 25, 25)
-            check(52, 52, 52)
+            # A one-picosecond margin passes. nextpnr rejects an exact tie.
+            for target, constraint in [
+                (25, 25),
+                (52, 52),
+                (52, 52.00208282470703),
+                (65, 65.00260162353516),
+            ]:
+                with self.subTest(target=target, constraint=constraint):
+                    check(target, constraint, 1_000_000 / (1_000_000 / constraint - 1))
+                    with self.assertRaises(ValueError):
+                        check(target, constraint, constraint)
             # Routed single-precision constraints for the PLL and DDR3 clock.
-            check(52, 52.00208282470703, 52.00208282470703)
             check(60, 60.00239944458008, 61)
             check(83.333333, 83.33333587646484, 86)
             verify.check_clocks(report, verify.parse_clocks(["clk=83.333333"]))

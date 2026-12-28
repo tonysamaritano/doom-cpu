@@ -30,7 +30,7 @@ def check_rate(name, rate, mhz):
     if (
         not any(math.isclose(constraint, target, rel_tol=2**-23) for target in targets)
         or not math.isfinite(rate["achieved"])
-        or rate["achieved"] < max(mhz, constraint)
+        or rate["achieved"] <= max(mhz, constraint)
     ):
         raise ValueError(f"expected {mhz} MHz on {name}, got {rate}")
     print(f"Routed {name} estimate {rate['achieved']:.2f} MHz, target {mhz} MHz")
