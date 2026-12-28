@@ -1,12 +1,14 @@
-"""Exercise physical build recovery without a network, Docker, or an OpenROAD installation."""
+"""Exercise physical build recovery with local fixtures and a loopback HTTP server."""
 
 import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
 import shlex
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import unittest
 from zipfile import ZipFile
 
@@ -107,6 +109,56 @@ class RecoveryTests(unittest.TestCase):
 
     def build_target(self, target, **options):
         return self.run_command(CMAKE, "--build", self.build, "--target", target, **options)
+
+    def test_platform_download(self):
+        # Exercise the real CMake transport on loopback. Only the missing
+        # technology file may be requested, even after an interrupted build.
+        self.build_target("nangate45_platform")
+        cached = self.cache / self.assets["TECH_LEF"]
+        expected = cached.read_bytes()
+        cached.unlink()
+        requests = []
+        replies = []
+
+        class Source(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                body = replies.pop(0) if replies else None
+                self.send_response(503 if body is None else 200)
+                self.end_headers()
+                if body is not None:
+                    self.wfile.write(body)
+
+        with HTTPServer(("127.0.0.1", 0), Source) as server:
+            manifest = self.root / "assets.cmake"
+            manifest.write_text(
+                manifest.read_text().replace(
+                    self.upstream.as_uri(), f"http://127.0.0.1:{server.server_port}"
+                )
+            )
+            thread = Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                self.build_target("nangate45_platform", succeeds=False)
+                self.assertEqual(requests, ["/tech.lef"] * 3)
+                self.assertFalse(cached.exists())
+                self.assertFalse((self.cache / "tech.lef.part").exists())
+
+                requests.clear()
+                replies.extend([b"wrong bytes", None, expected])
+                self.assertIn("SHA-256", self.build_target("nangate45_platform", succeeds=False))
+                self.assertEqual(requests, ["/tech.lef"])
+                self.assertFalse(cached.exists())
+
+                requests.clear()
+                self.build_target("nangate45_platform")
+                self.assertEqual(requests, ["/tech.lef"] * 2)
+                self.assertEqual(cached.read_bytes(), expected)
+            finally:
+                server.shutdown()
+                thread.join()
+
+        self.build_target("nangate45_platform")
 
     def test_platform_cache(self):
         self.build_target("nangate45_platform")

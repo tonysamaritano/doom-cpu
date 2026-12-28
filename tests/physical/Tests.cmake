@@ -33,7 +33,11 @@ add_test(
     NAME ddr3_host.protocol
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_ddr3.py"
 )
-foreach(test IN ITEMS platform_cache package_retry timing_receipt timing_retry)
+foreach(
+    test
+    IN
+    ITEMS platform_cache platform_download package_retry timing_receipt timing_retry
+)
     add_test(
         NAME "physical.${test}"
         COMMAND

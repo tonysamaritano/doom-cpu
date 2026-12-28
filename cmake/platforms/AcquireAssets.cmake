@@ -18,6 +18,33 @@ function(asset_has_hash path expected output)
     set(${output} "${matches}" PARENT_SCOPE)
 endfunction()
 
+function(download_asset url staged)
+    # Retry transport failures only. A completed transfer still has to pass
+    # the manifest hash before it can replace anything in the cache.
+    foreach(attempt RANGE 1 3)
+        message(STATUS "Downloading ${url} (attempt ${attempt})")
+        file(
+            DOWNLOAD "${url}"
+            "${staged}"
+            TLS_VERIFY ON
+            TIMEOUT 120
+            INACTIVITY_TIMEOUT 30
+            STATUS status
+        )
+        list(GET status 0 code)
+        if(code EQUAL 0)
+            return()
+        endif()
+        file(REMOVE "${staged}")
+        list(GET status 1 reason)
+        if(attempt EQUAL 3)
+            message(FATAL_ERROR "Could not download '${url}' (${code}, ${reason}).")
+        endif()
+        message(STATUS "Transfer failed (${code}, ${reason}). Retrying in ${attempt}s.")
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep "${attempt}")
+    endforeach()
+endfunction()
+
 foreach(role IN LISTS platform_asset_roles)
     set(relative_path "${platform_asset_${role}_path}")
     set(expected "${platform_asset_${role}_sha256}")
@@ -43,22 +70,7 @@ foreach(role IN LISTS platform_asset_roles)
         endif()
         file(COPY_FILE "${source}" "${staged}")
     else()
-        set(url "${platform_base_url}/${relative_path}")
-        message(STATUS "Downloading ${url}")
-        file(
-            DOWNLOAD "${url}"
-            "${staged}"
-            TLS_VERIFY ON
-            TIMEOUT 120
-            INACTIVITY_TIMEOUT 30
-            STATUS download_status
-        )
-        list(GET download_status 0 download_code)
-        if(NOT download_code STREQUAL "0")
-            list(GET download_status 1 download_error)
-            file(REMOVE "${staged}")
-            message(FATAL_ERROR "Could not download '${url}' (${download_error}).")
-        endif()
+        download_asset("${platform_base_url}/${relative_path}" "${staged}")
     endif()
 
     asset_has_hash("${staged}" "${expected}" staged_matches)

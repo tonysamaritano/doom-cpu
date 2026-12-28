@@ -15,6 +15,8 @@ docker tag "$image@$digest" "$image:3.0.14"
 
 To use a native build instead, configure with `-DDOOM_CPU_OPENROAD_EXECUTABLE=/absolute/path/to/openroad`. For offline cell libraries, configure with `-DDOOM_CPU_NANGATE45_SOURCE_DIR=/path/to/nangate45`, keeping the upstream `lib/` and `lef/` folders.
 
+The build rechecks cached platform files against the manifest before use. A failed download gets two retries. A completed transfer with the wrong hash fails immediately and leaves the cache untouched.
+
 ## Pick a layout
 
 | Target | Result |
