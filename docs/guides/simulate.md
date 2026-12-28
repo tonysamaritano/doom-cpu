@@ -9,6 +9,8 @@ There are two ways to run a program.
 
 Both load the same raw ROM. Set up the submodules and PyYAML as shown in the [README](../../README.md#pick-a-check). The first firmware build compiles Clang, the linker and the runtime from source.
 
+When editing RTL, list included files in the design's `HEADERS`. The [simulation build](../../cmake/flows/simulation/Verilate.cmake) tracks both sources and headers so a change that splits or joins generated C++ files works in the same build directory.
+
 ## Hello World
 
 ```sh

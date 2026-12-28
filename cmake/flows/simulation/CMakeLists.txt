@@ -7,7 +7,7 @@ if(APPLE AND NOT DEFINED CMAKE_OBJCXX_COMPILER)
 endif()
 
 include(CTest)
-find_package(verilator REQUIRED CONFIG)
+include("${CMAKE_CURRENT_LIST_DIR}/Verilate.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../Design.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/VerilatorOptions.cmake")
 include("${DOOM_CPU_SIM_MANIFEST}")
@@ -20,12 +20,13 @@ endif()
 set(model_target "${DOOM_CPU_SIM_DESIGN}_model")
 add_library(${model_target} STATIC)
 target_compile_features(${model_target} PUBLIC cxx_std_17)
-verilate(${model_target}
+doom_cpu_verilate(
+    ${model_target}
+    "${design_TOP}"
     ${coverage_option}
-    TOP_MODULE "${design_TOP}"
-    PREFIX "V${design_TOP}"
     SOURCES ${design_SOURCES}
-    VERILATOR_ARGS ${verilator_options}
+    HEADERS ${design_HEADERS}
+    OPTIONS ${verilator_options}
 )
 
 if(BUILD_TESTING AND design_SIM_TESTS)

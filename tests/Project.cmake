@@ -305,10 +305,23 @@ set_tests_properties(
 )
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+block()
+    ExternalProject_Get_Property(verilator INSTALL_DIR)
+    add_test(
+        NAME build.verilator-sources
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/verilator-model/check.py"
+            "${CMAKE_COMMAND}" "${PROJECT_BINARY_DIR}/targets/verilator-model-test"
+            "-Dverilator_DIR:PATH=${INSTALL_DIR}"
+            "-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}"
+            "-DCMAKE_OSX_SYSROOT:STRING=${CMAKE_OSX_SYSROOT}"
+    )
+    set_property(TEST build.verilator-sources PROPERTY LABELS rtl-ci)
+endblock()
 
 # The RTL job has no submodules, guest tools or physical platform. Build
 # every eligible provider before asking CTest which tests it registered.
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_property(rtl_simulations GLOBAL PROPERTY DOOM_CPU_RTL_CI_SIMULATIONS)
 # Use the same labels for discovery and the audit. Only registered providers
 # may contribute nested RTL suites, even in an incremental build.

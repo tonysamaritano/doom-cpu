@@ -11,12 +11,13 @@ get_property(ram GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.dual_clock_ram.SOURCES)
 set(sources ${design_SOURCES})
 list(REMOVE_ITEM sources "${ram}")
 add_executable(mii_mac_poison mii_mac_test.cpp)
-verilate(mii_mac_poison
+doom_cpu_verilate(
+    mii_mac_poison
+    "${design_TOP}"
     COVERAGE
-    TOP_MODULE "${design_TOP}"
-    PREFIX "V${design_TOP}"
     SOURCES ${sources} "${CMAKE_CURRENT_LIST_DIR}/dual_clock_ram.v"
-    VERILATOR_ARGS ${verilator_options}
+    HEADERS ${design_HEADERS}
+    OPTIONS ${verilator_options}
 )
 target_compile_features(mii_mac_poison PRIVATE cxx_std_17)
 if(case STREQUAL "stream")
