@@ -106,6 +106,23 @@ With Ethernet disconnected, the first reset left DONE low and the initial power 
 
 ## FPGA timing
 
+### Independent display write enables
+
+The bridge at source SHA-256 `db26793f0f3f` decodes CONFIG, PALETTE and PRESENT in parallel. A Yosys comparison against `c692b56` found identical outputs, child ports and register inputs for all eight combinations of panel type and TP1 enable. The earlier display path was no longer the longest path in these six routes. All three Pico attempts missed 65 MHz, so this revision was dropped from the timing study. Neither image was packaged.
+
+| Netlist | Panel | Seed | CPU | DDR | Graphics | MII RX | MII TX |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `a0d2c85833bc` | Pico | 1 | 60.44* | 88.94 | 40.62 | 150.83 | 101.98 |
+| | | 2 | 61.27* | 96.07 | 43.47 | 145.69 | 92.06 |
+| | | 3 | 62.52* | 94.13 | 44.92 | 137.61 | 95.92 |
+| `78c94490f09e` | TFT | 1 | 60.55* | 92.41 | 39.10 | 154.58 | 89.18 |
+| | | 2 | 67.87 | 91.68 | 39.41 | 156.96 | 94.61 |
+| | | 3 | 64.14* | 97.33 | 37.05 | 140.63 | 82.82 |
+
+Values are routed MHz. A star marks a missed target. Both seed 1 runs were repeated after a file output error. All ten reported rates matched.
+
+### Earlier placements
+
 The [stream target](../../CMakeLists.txt) uses 120 RAMB36 and 20 RAMB18 blocks, equivalent to 130 of 135 full blocks. All rows use the same constraints. Values are routed MHz. A star marks a clock that missed its target. Both MII clocks passed 25 MHz on every route.
 
 | Netlist | Change | Seed | CPU | DDR | Graphics | MII RX | MII TX |

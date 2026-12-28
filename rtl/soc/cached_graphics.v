@@ -45,20 +45,21 @@ module cached_graphics
     // palette writes can pass its snapshot, even if the CPU posts it.
     wire idle, palette_ready;
     wire [1 : 0] reg_id = req_addr[3 : 2];
-    // CONFIG writes a template word. Reject mutation during scanout.
-    wire stream_fault = reg_id == 0   ? (|req_data[31 : 22] || !idle)
-                        : reg_id == 1 ? |req_data[31 : 24]
-                        : reg_id == 2 ? |req_data[31 : 1]
-                                      : 1'b1;
-    wire panel_fault = reg_id == 0   ? (|req_data[31 : 4] || &req_data[3 : 2])
-                       : reg_id == 1 ? |req_data[31 : 24]
-                                     : 1'b1;
-    wire bad_write = ENABLE_STREAM != 0 ? stream_fault : panel_fault;
-    wire lcd_fault = ENABLE_LCD == 0 || !(&req_mask) ||
-                     (req_write ? bad_write : reg_id == 1);
+    // Decode each register independently. A local write never needs to
+    // wait for PRESENT or traverse the TP1 fault path.
+    wire lcd_word = ENABLE_LCD != 0 && &req_mask;
+    wire config_ok =
+             reg_id == 0 &&
+             (ENABLE_STREAM != 0 ? idle && !(|req_data[31 : 22])
+                                 : !(|req_data[31 : 4]) && !(&req_data[3 : 2]));
+    wire palette_ok = reg_id == 1 && !(|req_data[31 : 24]);
+    wire post_ok = reg_id == 2 && ENABLE_STREAM != 0 && !(|req_data[31 : 1]);
+    wire lcd_fault =
+             !lcd_word ||
+             (req_write ? !(config_ok || palette_ok || post_ok) : reg_id == 1);
     wire reject = req_lcd ? lcd_fault
                           : req_control && (ENABLE_TP1 == 0 || control_fault);
-    wire present = req_lcd && reg_id == 2 && !reject;
+    wire present = req_lcd && lcd_word && (req_write ? post_ok : reg_id == 2);
     wire local_access = req_lcd && !present;
 
     wire [31 : 0] frames;
@@ -79,8 +80,8 @@ module cached_graphics
     reg [32 : 0] reply;
     (* async_reg = "true" *) reg [1 : 0] reply_sync;
     wire space;
-    wire available = !pending && space && (!present || idle);
-    assign req_ready = !reset && available;
+    wire available = !reset && !pending && space;
+    assign req_ready = available && (!present || idle);
     // The data slot can look ahead to the registered reply. Only
     // rsp_valid delivers it, and reset cancels the delivery.
     assign rsp_available = returning;
@@ -150,7 +151,10 @@ module cached_graphics
     wire take = offer && (snapshot || (control ? io_ready : cpu_ready));
     wire copying, captured;
     wire [13 : 0] source;
-    wire lcd_write = accepted && local_access && req_write && !reject;
+    wire lcd_write = req_valid && available && req_lcd && lcd_word && req_write;
+    wire configure = lcd_write && config_ok;
+    wire palette_write = lcd_write && palette_ok;
+    wire start_capture = req_valid && available && present && idle;
     generate
         if (ENABLE_STREAM == 0)
         begin : no_dma
@@ -172,14 +176,13 @@ module cached_graphics
             wire [31 : 0] word;
             wire [15 : 0] pixel;
             wire launch = answer && presenting;
-            wire configure = lcd_write && reg_id == 0;
             reg network_only, panel_only;
             // The request bus can change immediately after a posted PRESENT.
             // Hold its destination through the cross-clock snapshot reply.
             always @(posedge clk)
                 if (reset)
                     panel_only <= 0;
-                else if (accepted && present)
+                else if (start_capture)
                     panel_only <= req_write && req_data[0];
             always @(posedge clk)
                 if (reset)
@@ -195,8 +198,8 @@ module cached_graphics
                                 .reset(reset),
                                 .gfx_clk(gfx_clk),
                                 .gfx_reset(gfx_reset),
-                                .palette_write(lcd_write && reg_id == 1),
-                                .present(accepted && present),
+                                .palette_write(palette_write),
+                                .present(start_capture),
                                 .data(req_data[23 : 0]),
                                 .palette_ready(palette_ready),
                                 .capture(offer && snapshot),
@@ -289,7 +292,6 @@ module cached_graphics
             (* async_reg = "true" *) reg [1 : 0] button_sync;
             reg [BITS - 1 : 0] duration;
             reg pressed, requested;
-            wire configure = lcd_write && reg_id == 0;
             assign replay = requested;
             always @(posedge clk)
             begin
@@ -327,8 +329,8 @@ module cached_graphics
                         .gfx_clk(gfx_clk),
                         .gfx_reset(gfx_reset),
                         .configure(configure),
-                        .palette_write(lcd_write && reg_id == 1),
-                        .present(accepted && present),
+                        .palette_write(palette_write),
+                        .present(start_capture),
                         .launch(answer && presenting),
                         .data(req_data[23 : 0]),
                         .idle(idle),
@@ -349,7 +351,8 @@ module cached_graphics
         end
         if (ENABLE_LCD == 0)
         begin : no_lcd
-            wire unused_lcd = |{presenting, lcd_write, btn0};
+            wire unused_lcd = |{presenting, configure, palette_write,
+                                start_capture, btn0};
             assign replay = 0;
             assign idle = 1;
             assign palette_ready = 1;
