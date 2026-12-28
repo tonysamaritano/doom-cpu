@@ -2,6 +2,12 @@
 
 The clocks are 65 MHz CPU, 83⅓ MHz DDR and 25 MHz graphics. Rates above 35 FPS describe unpaced TP1 throughput. The interactive guest runs at 35 tics/s. Hashes below are SHA-256 prefixes.
 
+## Network startup failures in RTL simulation
+
+Standalone guest `2b60df334a79` releases partially opened sockets and skips remote input if setup fails. Control flow and diagnostics changed the linked image from `890aa5ac3c99` by −60 bytes. The [test link](../../tests/firmware/nuttx_doom-offline.c) adds fault injection to the same objects. With either socket, either bind, listen or Ethernet registration forced to fail, each boot displayed five game pictures at the TFT pins. The first matched native E1M1. No socket remained open from the failed setup.
+
+On the normal path, all 116 complete mirror pictures agreed across TFT and Ethernet, including reconnect. The number captured during disconnect depends on when the guest closes the session. The changed executable also shifts instruction placement. A menu tap changed picture 2 after 2,455,133 CPU clocks (37.77 ms). The short simulated DEMO1 comparison matched all 256 native digests in each run and all 255 transmitted pictures and palettes after warm-up.
+
 ## Transmit stalls in RTL simulation
 
 With guest `890aa5ac3c99`, the [stalled-link test](../../tests/firmware/check_stream_stall.py) stopped MII TX after ten packets. RX continued to deliver controls. Two distinct pictures completed at the TFT pins during the pause. Picture 5 resumed on Ethernet and matched the TFT without reconnecting.

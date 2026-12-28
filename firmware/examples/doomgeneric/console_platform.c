@@ -5,6 +5,7 @@
 #include "console_wait.h"
 #ifdef ARTY_STREAM
 #include "console_remote.h"
+#include <stdio.h>
 #endif
 #include "game.h"
 
@@ -94,7 +95,7 @@ int doom_run(void)
      * input cutoff. A slow frame can require more than one command. */
 #ifdef ARTY_STREAM
     if (!remote_start())
-        return EXIT_FAILURE;
+        puts("Remote play unavailable, continuing locally");
 #endif
     sched_yield();
     console_buttons_start(&game, IRQ_TIMER_HZ);

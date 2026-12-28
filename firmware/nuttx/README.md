@@ -101,7 +101,7 @@ In the shell image, the [driver](boards/common/ethernet.c) polls the [MAC](../..
 
 ## Ethernet game
 
-Doom starts on the panel with the [board controls](#arty-bring-up) alone. To join the running game, use the [direct cable](#direct-ethernet-shell) and a full-duplex 100 Mb/s link. For a 3.5-inch shield, follow [parallel TFT](#parallel-tft-shield) below. The default Pico image drives IO8–IO13. Connect the [bare Pico LCD](../../docs/architecture/arty-a7-lcd.md#connect-and-check-the-panel) with power off or leave those pins free. SDL2 is optional for RTL checks. Install its development package before configuring CMake to build the client.
+Doom starts on the panel with the [board controls](#arty-bring-up) alone. If the stream sockets cannot start, the game releases them and continues locally. Restart the game to retry remote play. The [offline test](../../tests/firmware/check_stream_offline.py) forces Ethernet registration and each socket setup call to fail in separate simulated boots. To join the running game, use the [direct cable](#direct-ethernet-shell) and a full-duplex 100 Mb/s link. For a 3.5-inch shield, follow [parallel TFT](#parallel-tft-shield) below. The default Pico image drives IO8–IO13. Connect the [bare Pico LCD](../../docs/architecture/arty-a7-lcd.md#connect-and-check-the-panel) with power off or leave those pins free. SDL2 is optional for RTL checks. Install its development package before configuring CMake to build the client.
 
 ```sh
 cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
@@ -156,7 +156,7 @@ cmake --build --preset default --target check-nuttx-ci
 
 CI runs the interpreter and port checks (`nuttx`) and selected pin tests (`nuttx-pins-ci`). The latter boot the Ethernet shell over UART and flash, start the TFT game without a viewer and exercise control, mirrored frames, loss of the transmit clock and reconnection. The TFT cases share one simulator build for each boot path.
 
-The other kernel fixtures repeat the interpreter workloads in cached RTL. Those runs, the second panel build for Pico, the 10 Mb/s comparison, cold boot with both MII clocks stopped and the long replays carry `local-only` to keep the hosted job within its time budget. To include them, build `nuttx-test-inputs` and run `ctest --test-dir build -L nuttx --output-on-failure`. CTest prepares the shared game transcript before its readers and serializes writers of the same dialog. The option also adds these tests to `check-project`. Set it back to `OFF` to keep OS downloads out of the default suites.
+The other kernel fixtures repeat the interpreter workloads in cached RTL. Those runs, the second panel build for Pico, the six network failure boots, the 10 Mb/s comparison, cold boot with both MII clocks stopped and the long replays carry `local-only` to keep the hosted job within its time budget. To include them, build `nuttx-test-inputs` and run `ctest --test-dir build -L nuttx --output-on-failure`. CTest prepares the shared game transcript before its readers and serializes writers of the same dialog. The option also adds these tests to `check-project`. Set it back to `OFF` to keep OS downloads out of the default suites.
 
 The [port build](CMakeLists.txt) stages NuttX and builds the release variants. Register [kernel fixtures](../../tests/firmware/NuttX.cmake) and [game checks](../../tests/firmware/NuttXDoom.cmake) with the other firmware tests. Choose the checker explicitly when a stop line alone cannot establish success.
 

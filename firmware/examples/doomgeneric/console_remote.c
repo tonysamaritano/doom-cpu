@@ -13,7 +13,7 @@
 
 /* The game task owns these sockets. Task teardown closes all three,
  * including on an engine error. No network callbacks touch game state. */
-static int listener, controls, client = -1;
+static int listener = -1, controls, client = -1;
 static struct stream_receiver input;
 static uint32_t activity;
 static unsigned received, sent;
@@ -29,8 +29,11 @@ static int endpoint(int type, int port)
         .sin_port = htons(port),
         .sin_addr.s_addr = htonl(CONFIG_NETINIT_IPADDR),
     };
-    if (fd < 0 || bind(fd, (const struct sockaddr *)&local, sizeof(local)) < 0)
+    if (fd >= 0 && bind(fd, (const struct sockaddr *)&local, sizeof(local)) < 0)
+    {
+        close(fd);
         return -1;
+    }
     return fd;
 }
 
@@ -109,14 +112,28 @@ static void handshake(uint32_t now)
 
 bool remote_start(void)
 {
-    listener = endpoint(SOCK_STREAM, STREAM_SESSION);
-    controls = endpoint(SOCK_DGRAM, STREAM_INPUT);
-    return listener >= 0 && controls >= 0 && listen(listener, 1) == 0;
+    // Publish the listener only when both channels are ready.
+    int tcp = endpoint(SOCK_STREAM, STREAM_SESSION);
+    if (tcp < 0)
+        return false;
+    int udp = endpoint(SOCK_DGRAM, STREAM_INPUT);
+    if (udp < 0 || listen(tcp, 1) < 0)
+    {
+        if (udp >= 0)
+            close(udp);
+        close(tcp);
+        return false;
+    }
+    controls = udp;
+    listener = tcp;
+    return true;
 }
 
 uint32_t remote_command(uint32_t now, int *yaw)
 {
     *yaw = 0;
+    if (listener < 0)
+        return 0;
     if (client >= 0 && now - activity > 2 * IRQ_TIMER_HZ)
         disconnect();
     if (sent != sizeof(hello))
