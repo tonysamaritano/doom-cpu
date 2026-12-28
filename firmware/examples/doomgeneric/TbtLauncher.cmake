@@ -43,7 +43,7 @@ function(add_tbt_launcher)
     foreach(
         unit
         IN
-        ITEMS menu launcher supervisor game_heap console_session
+        ITEMS menu launcher foreground supervisor game_heap console_session
     )
         set(source "${ui}/${unit}.c")
         if(unit STREQUAL "console_session")

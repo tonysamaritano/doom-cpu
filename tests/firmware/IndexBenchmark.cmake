@@ -270,7 +270,7 @@ block()
 endblock()
 
 if(BUILD_TESTING)
-    foreach(test IN ITEMS doom-tp1-zone-test doom-command-test doom-level-test)
+    foreach(test IN ITEMS doom-tp1-zone-test doom-command-test doom-level-test tbt-ownership-test)
         if(TARGET ${test})
             add_dependencies(doom-test-inputs ${test})
         endif()

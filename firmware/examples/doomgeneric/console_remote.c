@@ -2,7 +2,7 @@
 #include "console_remote.h"
 #include "console_display.h"
 #include "console_endpoint.h"
-#include "input.h"
+#include "console_peer.h"
 #include "irq_timer.h"
 
 #include <arpa/inet.h>
@@ -15,7 +15,7 @@
 /* Task teardown closes the game descriptors, including on an engine error.
  * Only the launcher retains a separate reference to the TCP listener. */
 static int listener = -1, controls, client = -1;
-static struct stream_receiver input;
+static struct console_peer input;
 static uint32_t activity;
 static unsigned received, sent;
 static uint8_t hello[8];
@@ -28,7 +28,7 @@ static void disconnect(void)
     close(client);
     client = -1;
     received = sent = 0;
-    input = (struct stream_receiver){0};
+    input = (struct console_peer){0};
 }
 
 static bool resolve_peer(void)
@@ -40,7 +40,7 @@ static bool resolve_peer(void)
     if (memcmp(hello, "DCS1", 4) ||
         ioctl(client, SIOCGARP, (unsigned long)&arp) < 0)
         return false;
-    input.session = stream_read32(hello + 4);
+    input.receiver.session = stream_read32(hello + 4);
     memcpy(peer_mac, arp.arp_ha.sa_data, sizeof(peer_mac));
     memcpy(hello, "IDX1", 4);
     return true;
@@ -92,7 +92,7 @@ static void handshake(uint32_t now)
     }
     sent += n;
     if (sent == sizeof(hello))
-        stream_attach(peer_mac, input.session);
+        stream_attach(peer_mac, input.receiver.session);
 }
 
 bool remote_start(void)
@@ -142,7 +142,7 @@ uint32_t remote_command(uint32_t now, int *yaw)
         if (n < 0)
             break;
         if (from.sin_addr.s_addr == peer.sin_addr.s_addr &&
-            stream_receive(&input, packet, n))
+            peer_receive(&input, packet, n))
             activity = now;
     }
     if (now - activity > IRQ_TIMER_HZ / 5)
@@ -153,5 +153,5 @@ uint32_t remote_command(uint32_t now, int *yaw)
             disconnect();
         return 0;
     }
-    return stream_sample(&input, yaw);
+    return peer_sample(&input, yaw);
 }

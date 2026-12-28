@@ -170,7 +170,7 @@ class Viewer(Peer):
 
 
 @contextmanager
-def network(game, simulator, rom, trace, pcs, mirror, link="--mii"):
+def network(game, simulator, rom, trace, pcs, mirror, link="--mii", dialog=None):
     entry, *_ = pcs
     cmd = [
         simulator,
@@ -178,6 +178,7 @@ def network(game, simulator, rom, trace, pcs, mirror, link="--mii"):
         "--console",
         game,
         "--preload",
+        *(["--dialog", dialog] if dialog else []),
         "--events",
         trace,
         ",".join(pcs),

@@ -6,6 +6,7 @@
 #include "irq_timer.h"
 #ifdef ARTY_LCD
 #include "../arty-game-boot/lcd.h"
+#include "console_port.h"
 #include "i_video.h"
 #ifdef ARTY_STREAM
 #include "ethernet.h"
@@ -41,7 +42,7 @@ void stream_detach(bool keep_panel)
 
 void I_SetPalette(byte *palette)
 {
-    lcd_set_palette(palette);
+    game_palette(palette);
 }
 #endif
 
@@ -63,7 +64,7 @@ void DG_DrawFrame(void)
     }
     // Older FPGA images always transmit, even without valid headers.
     if (output == MIRROR || (status & LCD_HAS_PANEL_ONLY))
-        lcd[LCD_PRESENT] = output == MIRROR ? 0 : LCD_PRESENT_PANEL_ONLY;
+        game_present(output == MIRROR);
 #elif defined(ARTY_LCD)
     /* A busy PRESENT stalls the CPU, including interrupt service. Skip
      * that draw and take the newest picture once the panel is idle. */

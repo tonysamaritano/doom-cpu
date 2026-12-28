@@ -77,16 +77,30 @@ def sessions(dump, root, guest):
         "game_heap_close",
         "menu_draw",
     ]
-    names = {symbol(k): k for k in [*calls, "remote_command"]}
+    transfers = [
+        "foreground_game",
+        "foreground_menu",
+        "console_drain_tp1",
+        "wait_idle",
+        "foreground_color",
+        "foreground_palette",
+        "foreground_present",
+    ]
+    names = {symbol(k): k for k in [*calls, *transfers, "remote_command"]}
     uart, rows = play(root, guest, names)
     require(uart.count(b"Console busy") == 4 and uart.count(b"TBT HOME") == 4, "Bad session count")
     require(b"Remote play unavailable" not in uart, "Lost stream listener")
     heaps = [line.split() for line in uart.splitlines() if line.endswith(b"Umem")]
     require(len(heaps) == 8 and len({(h[2], h[4], h[5], h[6]) for h in heaps}) == 1, "Heap drift")
     events, frames, tics = [], [], []
+    order = []
     for row in rows:
         if row["event"] == "retire":
             name = names[f"{int(row['pc']):08x}"]
+            if name in transfers:
+                if not order or order[-1] != name:
+                    order.append(name)
+                continue
             if name == "remote_command":
                 tics[-1] += 1
             else:
@@ -96,6 +110,24 @@ def sessions(dump, root, guest):
                     tics.append(0)
         if row["event"] == "tft_end" and frames:
             frames[-1].append(int(row["value"]))
+    # Every ownership change must pass through idle. Collapse repeated
+    # calls for palette entries and consecutive frames during play.
+    for i, name in enumerate(order):
+        if name == "foreground_game":
+            require(
+                order[i + 1 : i + 4] == ["wait_idle", "foreground_palette", "foreground_present"],
+                f"Game transfer {order}",
+            )
+        if name == "console_drain_tp1":
+            require(
+                order[i + 1 : i + 5]
+                == ["wait_idle", "foreground_menu", "wait_idle", "foreground_color"],
+                f"Menu transfer {order}",
+            )
+    require(
+        order.count("foreground_game") == order.count("console_drain_tp1") == 4, "Missing transfer"
+    )
+    print("Display transfers", order, flush=True)
     require(events == ["menu_draw"] + calls * 4, f"Teardown order {events}")
     print("Game tics", tics, "free, largest", heaps[-1][2], heaps[-1][4])
     require(min(tics) >= 35 and min(map(len, frames)) >= 37, "Short session")

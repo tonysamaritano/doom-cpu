@@ -2,21 +2,7 @@
 #pragma once
 
 #include "console_input.h"
-
-/* Logical controls, independent of the board's pin order and polarity. */
-enum console_button
-{
-    BUTTON_FIRE,
-    BUTTON_USE,
-    BUTTON_FORWARD,
-    BUTTON_PAUSE,
-    BUTTON_BACK,
-    BUTTON_LEFT,
-    BUTTON_RIGHT,
-    BUTTON_MENU,
-    BUTTON_MAP,
-    BUTTON_COUNT
-};
+#include "console_keys.h"
 
 struct console_game
 {

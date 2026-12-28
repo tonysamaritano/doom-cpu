@@ -1,7 +1,6 @@
 #include "launcher.h"
-#include "buttons.h"
-#include "irq_timer.h"
-#include "lcd.h"
+#include "console_keys.h"
+#include "foreground.h"
 #include "menu.h"
 #include "supervisor.h"
 #include <stdio.h>
@@ -10,27 +9,15 @@
 // Bit positions at the console input register, in physical button order.
 enum
 {
-    SELECT = 1 << 0,
-    BACK = 1 << 2,
-    NEXT = 1 << 6,
-    PREVIOUS = 1 << 5
+    SELECT = 1 << BUTTON_FIRE,
+    BACK = 1 << BUTTON_FORWARD,
+    NEXT = 1 << BUTTON_RIGHT,
+    PREVIOUS = 1 << BUTTON_LEFT
 };
 enum
 {
     KEYS = SELECT | BACK | NEXT | PREVIOUS
 };
-
-static bool wait_idle(void)
-{
-    uint64_t start = timer_ticks();
-    while (!(lcd[LCD_STATUS] & LCD_IDLE))
-    {
-        if (timer_ticks() - start >= IRQ_TIMER_HZ)
-            return false;
-        usleep(10000);
-    }
-    return true;
-}
 
 // A complete tap belongs to the launcher. A key held at entry, a chord
 // or a lost transition must not confirm a launch or fire in the game.
@@ -42,7 +29,7 @@ static unsigned tap(unsigned *held)
         if (session_requested())
             return 0;
         struct button_sample sample;
-        enum button_result result = rd32_buttons_take(&sample);
+        enum button_result result = foreground_take(DASHBOARD, &sample);
         if (result == BUTTON_EMPTY)
         {
             usleep(10000);
@@ -65,13 +52,13 @@ static unsigned held;
 
 static bool present(enum page page)
 {
-    if (!(lcd[LCD_STATUS] & LCD_HAS_PANEL_ONLY) || !wait_idle())
+    if (!foreground_idle(DASHBOARD))
         return false;
-    menu_open((uint8_t *)(uintptr_t)GRAPHICS_BASE);
+    menu_open(foreground_pixels(DASHBOARD));
     menu_draw(page);
     menu_close();
-    lcd[LCD_PRESENT] = LCD_PRESENT_PANEL_ONLY;
-    if (!wait_idle())
+    foreground_present(DASHBOARD, false);
+    if (!foreground_idle(DASHBOARD))
         return false;
     printf("TBT %u\n", (unsigned)page);
     return true;
@@ -79,11 +66,11 @@ static bool present(enum page page)
 
 static bool display(enum page page)
 {
-    if (!(lcd[LCD_STATUS] & LCD_HAS_PANEL_ONLY) || !wait_idle())
+    if (!foreground_menu())
         return false;
     for (unsigned i = 0; i < 256; ++i)
-        lcd_set_color(i, menu_color(i));
-    held = rd32_buttons_flush().held & KEYS;
+        foreground_color(DASHBOARD, i, menu_color(i));
+    held = 0;
     return present(page);
 }
 

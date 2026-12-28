@@ -55,7 +55,7 @@ doom_cpu_link_rom(
 )
 add_custom_target(${stress} DEPENDS ${name} "${out}/${stress}.bin")
 
-foreach(check IN ITEMS sessions stress)
+foreach(check IN ITEMS sessions stress viewer)
     set(image "${out}/${name}.bin")
     set(extra "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump")
     set(input ${name})
@@ -79,3 +79,23 @@ foreach(check IN ITEMS sessions stress)
         DEPENDS ${input} arty-console-stream-tft-sim arty-console-preload-rom
     )
 endforeach()
+
+add_executable(
+    tbt-ownership-test
+    EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/tbt_host/ownership.c"
+    "${ui}/foreground.c"
+)
+target_link_libraries(tbt-ownership-test PRIVATE button-stream-native)
+target_compile_definitions(tbt-ownership-test PRIVATE TBT_LAUNCHER)
+target_include_directories(
+    tbt-ownership-test
+    PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/tbt_host"
+        "${ui}"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${PROJECT_SOURCE_DIR}/firmware/examples/arty-game-boot"
+        "${PROJECT_SOURCE_DIR}/src/doom-stream"
+)
+set_target_properties(tbt-ownership-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
+add_test(NAME doom.tbt.ownership COMMAND tbt-ownership-test)

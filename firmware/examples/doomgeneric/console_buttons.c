@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "console_buttons.h"
-#include "buttons.h"
+#include "console_port.h"
 
 /* Keep one private copy across command cutoffs. The producer can fill
  * its entire queue while a tap is waiting for its release command. */
@@ -33,7 +33,7 @@ bool console_peek(struct input_sample *sample)
     {
         /* A resync supplies the latest held state at confirmation time.
          * The board counts it even if that state matches the old mask. */
-        if (rd32_buttons_take(&front) == BUTTON_EMPTY)
+        if (game_take(&front) == BUTTON_EMPTY)
             return false;
         pending = true;
     }
@@ -49,6 +49,6 @@ void console_pop(void)
 struct input_sample console_resync(void)
 {
     pending = false;
-    struct button_sample start = rd32_buttons_flush();
+    struct button_sample start = game_sync();
     return (struct input_sample){start.at, start.held};
 }

@@ -151,7 +151,7 @@ Build the optional TFT guest and test it with DDR preloaded in the RTL simulator
 
 ```sh
 cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
-cmake --build --preset default --target check-nuttx-tbt-rtl check-nuttx-tbt-sessions-rtl check-nuttx-tbt-stress-rtl
+cmake --build --preset default --target check-nuttx-tbt-rtl check-nuttx-tbt-sessions-rtl check-nuttx-tbt-stress-rtl check-nuttx-tbt-viewer-rtl
 ```
 
 The `nuttx-tbt` target builds just `build/targets/nuttx-tbt/nuttx-tbt.bin`. The normal flash slots stay unchanged. The [pin test](../../tests/firmware/check_tbt.py) compares TFT output against host LVGL, then checks both the E1M1 opening and an interactive serial shell.
@@ -162,7 +162,7 @@ Tap **BTN3** or **BTN2** to browse. Release **BTN0** to select **DOOM**, **INFO*
 
 The [supervisor](launcher/supervisor.c) owns the stream listener and lends one child the scratch stack. After the child disappears it drains TP1, checks the guard and resets the [game heap](launcher/game_heap.c), keeping its backing memory reserved for relaunch. A failed check blocks relaunch until reset. Leave the supervisor running. Use `doom quit` for normal shutdown. NuttX installs signal handlers on first dispatch, so a kill sent before the child runs can be ignored. Killing the supervisor requires reset.
 
-The [launcher](launcher/launcher.c) uses the board's debounced button queue. [LVGL](launcher/menu.c) draws L8 values directly into the 320 × 200 graphics buffer. Menu updates go to the panel only. Touch and SD remain unused.
+The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. Release a held control before using it again. The first input packet from a viewer establishes its starting keys and mouse position. [LVGL](launcher/menu.c) draws L8 values directly into the 320 × 200 graphics buffer. Menu updates go to the panel only. Touch and SD remain unused.
 
 The build uses the checked-in glyphs. To change them, run `python3 firmware/nuttx/launcher/fonts.py` with Pillow and variable WOFF2 font support.
 

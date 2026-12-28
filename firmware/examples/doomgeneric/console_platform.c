@@ -1,16 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "buttons.h"
 #include "console_buttons.h"
 #include "console_display.h"
+#include "console_port.h"
 #include "console_wait.h"
 #ifdef ARTY_STREAM
 #include "console_remote.h"
 #include <stdio.h>
 #endif
 #include "game.h"
-#ifdef TBT_LAUNCHER
-#include "supervisor.h"
-#endif
 
 #include "d_loop.h"
 #include "doomgeneric.h"
@@ -71,22 +68,26 @@ void I_WaitVBL(int count)
     I_Sleep(count * 1000 / 70);
 }
 
+static bool drain_game(void)
+{
+    return console_drain_tp1(&tp1_registers[TEXEL_PIPELINE_V1_REG_STATUS / 4]);
+}
+
 bool doom_release(void)
 {
     /* The hook has sampled since boot, even if startup was cancelled. */
-#ifndef TBT_LAUNCHER
-    rd32_buttons_stop();
-#endif
-    if (playing)
+    if (game_stop_sampling() && playing)
     {
         playing = false;
         console_buttons_finish();
     }
-    return console_drain_tp1(&tp1_registers[TEXEL_PIPELINE_V1_REG_STATUS / 4]);
+    return game_release(drain_game);
 }
 
 int doom_run(void)
 {
+    if (!game_claim(drain_game))
+        return EXIT_FAILURE;
     doomgeneric_benchmark_wad = __doom_wad_start;
     doomgeneric_benchmark_wad_size =
         (uintptr_t)__doom_wad_end - (uintptr_t)__doom_wad_start;
@@ -107,10 +108,8 @@ int doom_run(void)
     playing = true;
     for (;;)
     {
-#ifdef TBT_LAUNCHER
-        if (session_quitting())
+        if (game_quitting())
             return EXIT_SUCCESS;
-#endif
         I_StartFrame();
         console_advance(&game, console_wait(&game.input.clock));
         S_UpdateSounds(players[consoleplayer].mo);

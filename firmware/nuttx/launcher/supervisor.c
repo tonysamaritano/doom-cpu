@@ -33,6 +33,13 @@ static volatile enum
     BAD_STACK
 } child;
 
+void session_fault(void)
+{
+    state = OFF;
+    puts("Console unavailable. Reset required.");
+    exit(EXIT_FAILURE);
+}
+
 bool session_requested(void)
 {
     return state == REQUESTED;
@@ -165,12 +172,8 @@ static int supervise(int argc, char **argv)
     {
         launcher_wait(bypass);
         state = ACTIVE;
-        if (!run_game())
-        {
-            state = OFF;
-            puts("Console unavailable. Reset required.");
-            return EXIT_FAILURE;
-        }
+        if (!run_game() || state == OFF)
+            session_fault();
         show_home();
         state = MENU;
         puts("TBT HOME");
