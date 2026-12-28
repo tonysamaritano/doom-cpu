@@ -2,6 +2,17 @@
 
 The clocks are 65 MHz CPU, 83⅓ MHz DDR and 25 MHz graphics. Rates above 35 FPS describe unpaced TP1 throughput. The interactive guest runs at 35 tics/s. Hashes below are SHA-256 prefixes.
 
+## TFT cable recovery on the board, 2026-12-28 UTC
+
+The [seed 6 TFT build](#registered-interrupt-and-fetch-buffer) ran in FPGA SRAM with configuration `45053ceaa27b` and guest `75bb84f4c37f`. The UART loader at `fbf9331` uploaded and verified 4,906,432 bytes in 115.59 s. The operator confirmed matching pictures and controls, continuous local play with BTN2 and BTN3 during both cable pulls, and automatic mirroring after each reconnect. Receipt `973b3f5d7964` records the panel check. Flash stayed unchanged. This run did not exercise power-on boot.
+
+| Cable pull | Mac link down | Last frame / skips | Recovered frame / skips | Viewer FPS |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | ~29 s | 7,054 / 11 | 7,487 / 7 | 35.0 |
+| 2 | ~34 s | 8,076 / 7 | 8,252 / 0 | 35.0 |
+
+The Mac sampled link state once per second and negotiated 100 Mb/s full duplex each time. The browser retained its last counters during each outage. Recovered values are samples after playback resumed. Skips restart with each connection and exclude the outage.
+
 ## Network startup failures in RTL simulation
 
 Standalone guest `2b60df334a79` releases partially opened sockets and skips remote input if setup fails. Control flow and diagnostics changed the linked image from `890aa5ac3c99` by −60 bytes. The [test link](../../tests/firmware/nuttx_doom-offline.c) adds fault injection to the same objects. With either socket, either bind, listen or Ethernet registration forced to fail, each boot displayed five game pictures at the TFT pins. The first matched native E1M1. No socket remained open from the failed setup.
