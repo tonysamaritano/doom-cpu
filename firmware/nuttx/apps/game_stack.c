@@ -11,6 +11,22 @@ static _Alignas(STACKFRAME_ALIGN) unsigned char stack[GAME_STACK_SIZE]
 static volatile uint32_t *guard;
 static const uint32_t pattern = 0x421695ef;
 
+// A supervisor can supply the stack directly when it serializes launches
+// and waits for each child's teardown. The standalone shell uses the hook.
+int doom_spawn(main_t entry)
+{
+    posix_spawnattr_t attr;
+    int err = posix_spawnattr_init(&attr);
+    if (err)
+        return -err;
+    err = posix_spawnattr_setstacksize(&attr, sizeof(stack));
+    if (!err)
+        err = posix_spawnattr_setstackaddr(&attr, stack);
+    int pid = err ? -err : task_spawn("doom", entry, NULL, &attr, NULL, NULL);
+    posix_spawnattr_destroy(&attr);
+    return pid;
+}
+
 int __real_task_spawn(const char *, main_t, const posix_spawn_file_actions_t *,
                       const posix_spawnattr_t *, char *const[], char *const[]);
 

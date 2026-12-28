@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "console_remote.h"
 #include "console_display.h"
+#include "console_endpoint.h"
 #include "input.h"
 #include "irq_timer.h"
 
@@ -11,8 +12,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-/* The game task owns these sockets. Task teardown closes all three,
- * including on an engine error. No network callbacks touch game state. */
+/* Task teardown closes the game descriptors, including on an engine error.
+ * Only the launcher retains a separate reference to the TCP listener. */
 static int listener = -1, controls, client = -1;
 static struct stream_receiver input;
 static uint32_t activity;
@@ -20,22 +21,6 @@ static unsigned received, sent;
 static uint8_t hello[8];
 static uint8_t peer_mac[6];
 static struct sockaddr_in peer;
-
-static int endpoint(int type, int port)
-{
-    int fd = socket(AF_INET, type | SOCK_NONBLOCK, 0);
-    const struct sockaddr_in local = {
-        .sin_family = AF_INET,
-        .sin_port = htons(port),
-        .sin_addr.s_addr = htonl(CONFIG_NETINIT_IPADDR),
-    };
-    if (fd >= 0 && bind(fd, (const struct sockaddr *)&local, sizeof(local)) < 0)
-    {
-        close(fd);
-        return -1;
-    }
-    return fd;
-}
 
 static void disconnect(void)
 {
@@ -113,11 +98,11 @@ static void handshake(uint32_t now)
 bool remote_start(void)
 {
     // Publish the listener only when both channels are ready.
-    int tcp = endpoint(SOCK_STREAM, STREAM_SESSION);
+    int tcp = console_listener();
     if (tcp < 0)
         return false;
-    int udp = endpoint(SOCK_DGRAM, STREAM_INPUT);
-    if (udp < 0 || listen(tcp, 1) < 0)
+    int udp = console_endpoint(SOCK_DGRAM, STREAM_INPUT);
+    if (udp < 0 || console_listen(tcp) < 0)
     {
         if (udp >= 0)
             close(udp);
@@ -134,6 +119,8 @@ uint32_t remote_command(uint32_t now, int *yaw)
     *yaw = 0;
     if (listener < 0)
         return 0;
+    if (client >= 0)
+        console_reject_pending(listener);
     if (client >= 0 && now - activity > 2 * IRQ_TIMER_HZ)
         disconnect();
     if (sent != sizeof(hello))

@@ -49,7 +49,7 @@ def start_game(port):
 
 def check_startup(port, version, mode):
     if mode == "nuttx-tbt":
-        # NSH starts only after the operator leaves the menu.
+        # The boot page is drawn before NSH announces its prompt.
         game.expect(port, b"TBT 0" + EOL, "TBT launcher")
         print("Launcher ready. Turn SW3 off and check the TFT.", flush=True)
         return dict(checks=["launcher_ready"])

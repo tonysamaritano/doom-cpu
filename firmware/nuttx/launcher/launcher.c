@@ -3,6 +3,7 @@
 #include "irq_timer.h"
 #include "lcd.h"
 #include "menu.h"
+#include "supervisor.h"
 #include <stdio.h>
 #include <unistd.h>
 
@@ -38,6 +39,8 @@ static unsigned tap(unsigned *held)
     unsigned candidate = 0;
     for (;;)
     {
+        if (session_requested())
+            return 0;
         struct button_sample sample;
         enum button_result result = rd32_buttons_take(&sample);
         if (result == BUTTON_EMPTY)
@@ -58,42 +61,75 @@ static unsigned tap(unsigned *held)
     }
 }
 
-bool launcher_play(void)
+static unsigned held;
+
+static bool present(enum page page)
 {
     if (!(lcd[LCD_STATUS] & LCD_HAS_PANEL_ONLY) || !wait_idle())
         return false;
+    menu_open((uint8_t *)(uintptr_t)GRAPHICS_BASE);
+    menu_draw(page);
+    menu_close();
+    lcd[LCD_PRESENT] = LCD_PRESENT_PANEL_ONLY;
+    if (!wait_idle())
+        return false;
+    printf("TBT %u\n", (unsigned)page);
+    return true;
+}
 
+static bool display(enum page page)
+{
+    if (!(lcd[LCD_STATUS] & LCD_HAS_PANEL_ONLY) || !wait_idle())
+        return false;
     for (unsigned i = 0; i < 256; ++i)
         lcd_set_color(i, menu_color(i));
-    menu_open((uint8_t *)(uintptr_t)GRAPHICS_BASE);
+    held = rd32_buttons_flush().held & KEYS;
+    return present(page);
+}
+
+bool launcher_home(void)
+{
+    return display(PLAY);
+}
+
+void launcher_error(void)
+{
+    display(RESET_NEEDED);
+}
+
+void launcher_wait(bool bypass)
+{
     enum page page = PLAY;
-    unsigned held = rd32_buttons_flush().held & KEYS;
-    bool play = false;
     for (;;)
     {
-        menu_draw(page);
-        lcd[LCD_PRESENT] = LCD_PRESENT_PANEL_ONLY;
-        if (!wait_idle() || page == TERMINAL)
-            break;
-        printf("TBT %u\n", (unsigned)page);
-        unsigned key = tap(&held);
-        if (page == DETAILS)
+        if (bypass)
         {
-            if (key == BACK)
-                page = INFO;
+            if (session_requested())
+                return;
+            usleep(20000);
+            continue;
+        }
+        unsigned key = tap(&held);
+        if (!key || (page == PLAY && key == SELECT))
+            return;
+        if (page == DETAILS || page == TERMINAL)
+        {
+            if (key != BACK)
+                continue;
+            page = page == DETAILS ? INFO : PLAY;
         }
         else if (key == SELECT)
-        {
-            if (page == PLAY)
-            {
-                play = true;
-                break;
-            }
             page = page == INFO ? DETAILS : TERMINAL;
-        }
         else if (key == NEXT || key == PREVIOUS)
             page = (page + (key == NEXT ? 1 : CHOICE_COUNT - 1)) % CHOICE_COUNT;
+        else
+            continue;
+        if (!present(page))
+        {
+            puts("Display unavailable. Use the shell.");
+            bypass = true;
+        }
+        else if (page == PLAY)
+            puts("TBT HOME");
     }
-    menu_close();
-    return play;
 }

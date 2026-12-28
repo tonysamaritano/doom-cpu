@@ -8,6 +8,9 @@
 #include <stdio.h>
 #endif
 #include "game.h"
+#ifdef TBT_LAUNCHER
+#include "supervisor.h"
+#endif
 
 #include "d_loop.h"
 #include "doomgeneric.h"
@@ -71,7 +74,9 @@ void I_WaitVBL(int count)
 bool doom_release(void)
 {
     /* The hook has sampled since boot, even if startup was cancelled. */
+#ifndef TBT_LAUNCHER
     rd32_buttons_stop();
+#endif
     if (playing)
     {
         playing = false;
@@ -102,6 +107,10 @@ int doom_run(void)
     playing = true;
     for (;;)
     {
+#ifdef TBT_LAUNCHER
+        if (session_quitting())
+            return EXIT_SUCCESS;
+#endif
         I_StartFrame();
         console_advance(&game, console_wait(&game.input.clock));
         S_UpdateSounds(players[consoleplayer].mo);

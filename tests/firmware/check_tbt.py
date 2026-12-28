@@ -37,6 +37,9 @@ def exercise(root, guest, runner, address, pages, shell):
             pins.append(f"after {prompt.hex()}")
         start = 100000 if i else 4600000
         pins.extend([f"{start} {key}", f"{start + 2300000} 0"])
+    if shell:
+        mark = b"usleep 350000" if shell == "sleep" else b"TBT-OK"
+        pins.extend([f"after {mark.hex()}", "2000000 4", "4300000 0"])
     with tempfile.TemporaryDirectory(dir=guest.parent) as tmp:
         script, trace, dialog = [Path(tmp) / name for name in ("buttons", "events.csv", "dialog")]
         script.write_text("\n".join(pins) + "\n")
@@ -45,16 +48,20 @@ def exercise(root, guest, runner, address, pages, shell):
         init = address("nsh_initialize")
         command = [runner, "--console", guest, "--preload", "--pins", script]
         if shell:
-            dialog.write_text(f"{PROMPT.hex()} {b'echo TBT-OK'.hex()}0d\n")
+            if shell == "sleep":
+                turns = [(b"TBT 4", mark + b"\r"), (PROMPT, b"echo AWAKE\r")]
+            else:
+                turns = [(b"TBT 4", b"echo TBT-OK\recho PART"), (b"TBT HOME", b"IAL\r")]
+            dialog.write_text("".join(f"{a.hex()} {b.hex()}\n" for a, b in turns))
             command += ["--dialog", dialog]
         command += ["--events", trace, ",".join((entry, close, init))]
         command += (
-            ["--stop-on-line", "TBT-OK\r"]
+            ["--stop-on-line", "AWAKE\r" if shell == "sleep" else "PARTIAL\r"]
             if shell
             else ["--frame-pc", entry, "--stop-after-frames", "4"]
         )
         run = subprocess.run(
-            command + ["--cycles", "150000000"],
+            command + ["--cycles", "110000000" if shell else "150000000"],
             cwd=root / "arty-console-preload-rom",
             capture_output=True,
         )
@@ -75,9 +82,19 @@ def exercise(root, guest, runner, address, pages, shell):
         all(row["value"] == "1" for row in rows if row["event"] == "stream_present"),
         "Unexpected network frame",
     )
-    if shell:
+    if shell == "sleep":
         require(
-            run.stdout.endswith(b"\nTBT-OK\r\n") and len(frames) == len(expected),
+            frames == expected + [pages[0]]
+            and b"TBT HOME\r\n" + PROMPT in run.stdout
+            and run.stdout.endswith(b"\nAWAKE\r\n"),
+            "Menu blocked on foreground command",
+        )
+    elif shell:
+        require(
+            b"\nTBT-OK\r\n" in run.stdout
+            and run.stdout.endswith(b"\nPARTIAL\r\n")
+            and frames == expected + [pages[0]]
+            and PROMPT in run.stdout,
             "NSH handoff failed",
         )
     else:
@@ -95,5 +112,5 @@ if __name__ == "__main__":
     pages = reference(preview)
     symbols = symbols_for(dump, guest)
     shell_override(root, guest, runner)
-    for shell in (True, False):
+    for shell in ("sleep", "partial", None):
         exercise(root, guest, runner, symbols, pages, shell)

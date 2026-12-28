@@ -13,6 +13,19 @@ function(add_tbt_launcher)
         -isystem
         "${root}"
     )
+    # Only engine code allocates from the game heap. The OS, network stack
+    # and LVGL retain their normal libc allocator.
+    compile_nuttx_game(
+        "${out}"
+        -DTBT_LAUNCHER=1
+        "-I${ui}"
+        -Dmalloc=game_malloc
+        -Dcalloc=game_calloc
+        -Drealloc=game_realloc
+        -Dfree=game_free
+        -Dstrdup=game_strdup
+    )
+    set(inputs ${objects} ${ARCHIVES} "${rd32i_builtins_archive}")
     set(objects "")
     foreach(source IN LISTS lvgl_sources)
         cmake_path(GET source STEM unit)
@@ -27,10 +40,14 @@ function(add_tbt_launcher)
         list(APPEND objects "${out}/${unit}.o")
     endforeach()
     list(TRANSFORM facts PREPEND "-D" OUTPUT_VARIABLE definitions)
-    foreach(unit IN ITEMS menu launcher autostart)
+    foreach(
+        unit
+        IN
+        ITEMS menu launcher supervisor game_heap console_session
+    )
         set(source "${ui}/${unit}.c")
-        if(unit STREQUAL "autostart")
-            set(source "${ui}/../apps/autostart.c")
+        if(unit STREQUAL "console_session")
+            set(source "${ui}/../apps/${unit}.c")
         endif()
         doom_cpu_compile_source(
             "${unit}"
@@ -41,6 +58,9 @@ function(add_tbt_launcher)
                 ${flags}
                 "-I${output}"
                 "-I${ui}/../boards/common"
+                "-I${ui}/../apps"
+                "-I${CMAKE_CURRENT_SOURCE_DIR}"
+                "-I${PROJECT_SOURCE_DIR}/src/doom-stream"
                 "-I${PROJECT_SOURCE_DIR}/firmware/examples/arty-game-boot"
                 -DTBT_LAUNCHER=1
                 ${definitions}
@@ -48,12 +68,15 @@ function(add_tbt_launcher)
         )
         list(APPEND objects "${out}/${unit}.o")
     endforeach()
+    # Only the supervisor can spawn a game on scratch. Shell commands
+    # run on standard NuttX task stacks, even when invoked in background.
+    list(REMOVE_ITEM LINK_OPTIONS --wrap=task_spawn)
     doom_cpu_link_rom(
         "${name}"
         "${out}"
         "${SCRIPT}"
         INPUTS ${objects} ${inputs}
-        OPTIONS ${LINK_OPTIONS} --wrap=readline_fd_ex --wrap=nsh_initialize
+        OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize
     )
     nuttx_game_image("${name}" "${out}" "${provider}" ${objects} ${inputs})
 

@@ -12,9 +12,24 @@ def symbols(objdump, objects):
 def check(objdump, objects):
     early = [obj for obj in objects if not obj.endswith(".deferred.o")]
     late = [obj for obj in objects if obj.endswith(".deferred.o")]
+    table = symbols(objdump, late)
+    if any(obj.endswith("/game_heap.o") for obj in early):
+        imports = set(re.findall(r"\*UND\*\s+\w+ (\S+)$", table, re.MULTILINE))
+        allocators = {
+            "malloc",
+            "free",
+            "realloc",
+            "calloc",
+            "strdup",
+            "memalign",
+            "aligned_alloc",
+            "strndup",
+        }
+        if forbidden := imports & allocators:
+            sys.exit("Game bypasses private heap: " + ", ".join(sorted(forbidden)))
     definitions = {
         fields[-1]
-        for line in symbols(objdump, late).splitlines()
+        for line in table.splitlines()
         if len(fields := line.split()) >= 4
         and (fields[1] in ("g", "w") or fields[-3] == "*COM*")
         and fields[-3] != "*UND*"

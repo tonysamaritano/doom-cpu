@@ -14,6 +14,7 @@ enum page
     SHELL,
     DETAILS,
     TERMINAL,
+    RESET_NEEDED,
     CHOICE_COUNT = DETAILS
 };
 

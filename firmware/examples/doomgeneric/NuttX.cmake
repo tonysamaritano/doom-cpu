@@ -15,6 +15,35 @@ function(nuttx_game_image target output provider)
     set_property(TARGET ${target} PROPERTY DOOM_CPU_FIRMWARE_ROM "${output}/${target}.bin")
 endfunction()
 
+# The launcher and standalone games use the same renderer and platform list.
+function(compile_nuttx_game dir)
+    set(objects ${stock})
+    list(APPEND options ${ARGN})
+    foreach(source IN LISTS sources platform)
+        cmake_path(GET source STEM name)
+        string(APPEND name ".deferred")
+        set(warnings ${doomgeneric_guest_warnings})
+        if(source IN_LIST platform)
+            set(warnings "")
+            cmake_path(ABSOLUTE_PATH source)
+        endif()
+        doom_cpu_compile_source(
+            "${name}"
+            "${source}"
+            "${dir}"
+            O2
+            OPTIONS ${options} ${warnings}
+            DEPENDS
+                ${provider}
+                "${FLAGS}"
+                "${output}/soc.h"
+                "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}/texel_pipeline_v1_regs.h"
+        )
+        list(APPEND objects "${dir}/${name}.o")
+    endforeach()
+    set(objects ${objects} PARENT_SCOPE)
+endfunction()
+
 # The game image shares NSH's kernel, startup and libraries. Only this
 # application target pulls in the renderer and the shareware data.
 function(add_nuttx_doom target PROFILE variant)
@@ -50,7 +79,7 @@ function(add_nuttx_doom target PROFILE variant)
         ""
         "${doomgeneric_wad}"
     )
-    set(objects "${output}/wad.o")
+    set(stock "${output}/wad.o")
 
     set(sources ${demo1_tp1_sources})
     list(REMOVE_ITEM sources "${engine}/i_input.c" "${engine}/i_timer.c" "${engine}/i_system.c")
@@ -93,28 +122,7 @@ function(add_nuttx_doom target PROFILE variant)
     if("ethernet" IN_LIST instances)
         list(APPEND platform console_remote.c)
     endif()
-    foreach(source IN LISTS sources platform)
-        cmake_path(GET source STEM name)
-        string(APPEND name ".deferred")
-        set(warnings ${doomgeneric_guest_warnings})
-        if(source IN_LIST platform)
-            set(warnings "")
-            cmake_path(ABSOLUTE_PATH source)
-        endif()
-        doom_cpu_compile_source(
-            "${name}"
-            "${source}"
-            "${output}"
-            O2
-            OPTIONS ${options} ${warnings}
-            DEPENDS
-                ${provider}
-                "${FLAGS}"
-                "${output}/soc.h"
-                "${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}/texel_pipeline_v1_regs.h"
-        )
-        list(APPEND objects "${output}/${name}.o")
-    endforeach()
+    compile_nuttx_game("${output}")
     set(inputs ${objects} ${ARCHIVES} "${rd32i_builtins_archive}")
     list(APPEND LINK_OPTIONS "--defsym=doom_framebuffer=${graphics}")
     doom_cpu_link_rom("${target}" "${output}" "${SCRIPT}" INPUTS ${inputs} OPTIONS ${LINK_OPTIONS})

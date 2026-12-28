@@ -7,7 +7,7 @@
 
 #include "serial.h"
 
-#ifdef CONFIG_RD32_GAME
+#if defined(CONFIG_RD32_GAME) && !defined(TBT_LAUNCHER)
 #include "buttons.h"
 #include "game.h"
 
@@ -51,7 +51,7 @@ void __real__exit(int status) __attribute__((noreturn));
 // can cancel it through nxtask_delete.
 void __wrap__exit(int status)
 {
-#ifdef CONFIG_RD32_GAME
+#if defined(CONFIG_RD32_GAME) && !defined(TBT_LAUNCHER)
     if (owner && owner == getpid())
     {
         owner = 0;

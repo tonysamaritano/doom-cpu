@@ -118,6 +118,13 @@ static void draw(lv_event_t *event)
     text(layer, 34, 7, "TONY BUILDS THINGS", &tbt_mono, INK);
     rect(layer, 0, 31, MENU_WIDTH, 2, INK);
     rect(layer, 0, 161, MENU_WIDTH, 2, INK);
+    if (page == RESET_NEEDED)
+    {
+        text(layer, 14, 61, "CONSOLE STOPPED", &tbt_mono, INK);
+        rect(layer, 14, 88, 36, 4, TOMATO);
+        text(layer, 14, 112, "PRESS RESET TO RESTART", &tbt_mono, INK);
+        return;
+    }
     if (page == DETAILS || page == TERMINAL)
     {
         bool info = page == DETAILS;
@@ -133,13 +140,8 @@ static void draw(lv_event_t *event)
         text(layer, 14, 117,
              info ? "VIDEO   320 X 200 / INDEXED" : "TYPE DOOM TO PLAY",
              &tbt_mono, INK);
-        if (info)
-        {
-            key(layer, 14, "1");
-            text(layer, 46, 170, "BACK", &tbt_mono, INK);
-        }
-        else
-            text(layer, 14, 170, "CONTINUE ON UART B", &tbt_mono, INK);
+        key(layer, 14, "1");
+        text(layer, 46, 170, info ? "BACK" : "HOME", &tbt_mono, INK);
         return;
     }
     text(layer, 246, 7, items[page].number, &tbt_mono, INK);
