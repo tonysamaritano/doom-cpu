@@ -250,6 +250,42 @@ class Display
                 }
     }
 
+    void wait_idle()
+    {
+        while (!transfer(config))
+        {
+            const auto completed = transfer(count);
+            check(completed <= panel.frame_count(),
+                  "frame counter advanced before CS release");
+        }
+    }
+
+    void restart_line(unsigned pixels)
+    {
+        stage({0, 2, 7});
+        check(transfer(present) == 0, "unexpected PRESENT reply");
+        // Skip the black clear. Count RGB565 bits at the SPI pins and
+        // reset on the last sampling edge, before the next pixel starts.
+        while (panel.event() != PicoLcd::Event::Pixels)
+            tick();
+        for (unsigned bits = 0; bits < pixels * 16;)
+        {
+            const bool low = !dut.lcd_clk;
+            tick();
+            if (low && dut.lcd_clk)
+                ++bits;
+        }
+        check(!panel.frame_count(), "completed a partial LCD line");
+        reset();
+
+        constexpr Pattern next{0, 2, 8};
+        stage(next);
+        check(transfer(present) == 0, "unexpected PRESENT reply");
+        wait_idle();
+        verify(next, 1, 1);
+        reset();
+    }
+
   public:
     void run()
     {
@@ -258,6 +294,9 @@ class Display
         faults();
         replay_button();
         cancel();
+        // Interrupt both nonzero remainders of the 4:3 horizontal step.
+        restart_line(7);
+        restart_line(8);
         // Mutate the live framebuffer, palette, size and divider as soon as
         // PRESENT returns. The next PRESENT waits for the previous transfer.
         constexpr Pattern images[] = {{0, 2, 1}, {0, 2, 2}, {1, 2, 3},
@@ -284,12 +323,7 @@ class Display
             ++n;
             check(transfer(config) == 0, "LCD idle immediately after PRESENT");
         }
-        while (!transfer(config))
-        {
-            const auto completed = transfer(count);
-            check(completed <= panel.frame_count(),
-                  "frame counter advanced before CS release");
-        }
+        wait_idle();
         verify(images[n - 1], clears, n);
         dut.final();
     }
