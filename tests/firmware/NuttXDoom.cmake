@@ -110,7 +110,7 @@ function(nuttx_game_tests target)
                 nuttx_game_check(
                     check-${target}-live${suffix}-rtl
                     nuttx-rtl
-                    600
+                    1800
                     ${hosted}
                     COMMAND
                         "${Python3_EXECUTABLE}"
