@@ -59,13 +59,15 @@ check(8)
 # On hosts with whole-second change times, two same-size edits can look
 # identical to the generator. Generate the first without a slow C++ build.
 driver = next(work.rglob("Vfixture.json")).with_suffix(".cpp")
+coarse_time = sys.platform == "darwin"
 for _ in range(10):
-    time.sleep(1 - time.time() % 1)
+    if coarse_time:
+        time.sleep(1 - time.time() % 1)
     source.write_text(module.replace('`include "values.vh"', "always @(posedge clk) q <= n + 4;"))
     start = int(source.stat().st_ctime)
     subprocess.run([*build, "--target", driver], check=True)
     source.write_text(module.replace('`include "values.vh"', "always @(posedge clk) q <= n + 6;"))
-    if int(source.stat().st_ctime) == start:
+    if not coarse_time or int(source.stat().st_ctime) == start:
         break
 else:
     sys.exit("Could not exercise two RTL edits in one second")

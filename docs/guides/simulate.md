@@ -49,8 +49,6 @@ All three models run the [UART guest](../../tests/firmware/arty_console_uart.S).
 
 Larger receive batches let a high-priority reader sleep long enough for a lower-priority writer to refill TX during a paste. The timeout still wakes a reader for a single keystroke. When changing the trigger, check how many bytes leave TX while RX is active. A complete echo can hide a long pause in one direction.
 
-The [UART proof](../../tests/rtl/uart/uart_batched_properties.svh) checks expiry against the previous cycle's remaining time. A byte arriving on the expiry edge restarts the wait. A full batch still raises the interrupt immediately.
-
 For a half-duplex test, insert `--exchange PROMPT BYTES` before `--stop-on-line`. The runner expects that exact first line from the guest, sends the text bytes back to back without a newline, then listens for the success line. The guest must wait until the burst ends before replying.
 
 For full duplex, use `--dialog FILE` before `--stop-on-line`. Each line contains a prompt and a reply in hex, separated by one space. For example, `3e20 68690d` sends `hi` and a carriage return after the guest prints `> `. A dash in place of the first prompt starts input at handoff. Each match starts one burst. Overlapping bursts and unfinished scripts fail. The runner prints all guest output, including echoes during transmission. The [dialog test](../../tests/firmware/check_console_dialog.py) compares it byte for byte.
