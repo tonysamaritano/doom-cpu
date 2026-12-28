@@ -327,7 +327,7 @@ block()
         COMMAND
             "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/cmake/verilator-model/check.py"
             "${CMAKE_COMMAND}" "${PROJECT_BINARY_DIR}/targets/verilator-model-test"
-            "-Dverilator_DIR:PATH=${INSTALL_DIR}"
+            "-DCMAKE_BUILD_TYPE:STRING=Release" "-Dverilator_DIR:PATH=${INSTALL_DIR}"
             "-DCMAKE_CXX_COMPILER:FILEPATH=${CMAKE_CXX_COMPILER}"
             "-DCMAKE_OSX_SYSROOT:STRING=${CMAKE_OSX_SYSROOT}"
     )
