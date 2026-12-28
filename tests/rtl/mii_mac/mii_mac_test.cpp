@@ -233,7 +233,11 @@ int main(int argc, char **argv)
         b.receive(nibbles(payload(i)));
     b.receive(nibbles(payload(70)), -1, true);
     for (unsigned i = 61; i <= 63; ++i)
+    {
+        check(dut.rx_irq, "RX interrupt while descriptors remain");
         b.read(i);
+        check(dut.rx_irq == (i != 63), "RX interrupt at release reply");
+    }
     check(b.access(0) == 0, "full at SFD discards entire frame");
     b.receive(nibbles(payload(1514)));
     b.read(1514);

@@ -85,7 +85,8 @@ wire [2 : 0] expected_sources = {f_error, f_tx, f_rx};
 always @*
 begin
     assert (f_sources == expected_sources);
-    assert (f_irq == (!reset && |(f_enabled & {expected_sources, f_due})));
+    if (reset)
+        assert (!f_irq);
 end
 wire [31 : 0] f_timer_data;
 wire [2 : 0] f_timer_word;
@@ -206,6 +207,16 @@ begin
 `ifdef CACHED_CONSOLE
     if (f_past)
     begin
+        assert (f_irq ==
+                (!reset &&
+                 $past(!reset && |(f_enabled & {expected_sources, f_due}))));
+        // One clock after the commit reply, only the other enabled
+        // levels sampled with that reply may assert the interrupt.
+        if ($past(f_past && timer_response) &&
+            $past(write && f_word_index == 3 && f_timer_ok, 2))
+            assert (f_irq ==
+                    (!reset &&
+                     $past(|(f_enabled[IRQ_SOURCE_COUNT : 1] & f_sources))));
         assert (f_inputs_meta == ($past(reset) ? 0 : $past({23'b0, buttons})));
         assert (f_inputs_levels == ($past(reset) ? 0 : $past(f_inputs_meta)));
         assert (inputs_response ==
@@ -234,14 +245,8 @@ begin
         begin
             assert (timer_fault == !$past(f_timer_ok));
 `ifdef CACHED_CONSOLE
-            // A compare commit acknowledges the timer alone. Enabled UART
-            // levels must keep the external interrupt asserted.
             if ($past(write && f_word_index == 3 && f_timer_ok))
-            begin
                 assert (!f_due);
-                assert (f_irq ==
-                        |(f_enabled[IRQ_SOURCE_COUNT : 1] & f_sources));
-            end
 `endif
         end
         if (response)

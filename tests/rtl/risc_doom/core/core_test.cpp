@@ -1,4 +1,5 @@
 #include "Vrisc_doom_core.h"
+#include "instructions.h"
 #include "verilated_cov.h"
 #if CORE_CAPTURE_VCD
 #include "verilated_vcd_c.h"
@@ -15,100 +16,14 @@
 
 namespace
 {
+using namespace rd32;
 constexpr uint32_t io_word = 0x40000000u;
 constexpr uint32_t code_word = 64;
 constexpr uint32_t sram_word = 0x10000000u;
-constexpr unsigned trap_vector = 0;
-constexpr unsigned trap_pc = 1;
-constexpr unsigned trap_cause = 2;
-constexpr unsigned trap_value = 3;
-constexpr unsigned interrupt_enable = 4;
-constexpr uint32_t external_interrupt = 0x8000000bu;
-constexpr uint32_t tret = 0x2013;
 constexpr bool pipelined_multiply = TEST_UARCH_MULTIPLIER == 2;
 constexpr bool pipelined_divide = TEST_UARCH_DIVIDER == 1;
 constexpr unsigned divider_depth = 19;
 constexpr unsigned load_use_delay = TEST_UARCH_LOAD_USE ? 0 : 1;
-
-uint32_t immediate(unsigned opcode, unsigned op, unsigned rd, unsigned rs1,
-                   int value)
-{
-    return ((static_cast<uint32_t>(value) & 0xfffu) << 20) | (rs1 << 15) |
-           (op << 12) | (rd << 7) | opcode;
-}
-
-uint32_t split_immediate(unsigned opcode, unsigned op, unsigned rs1,
-                         unsigned rs2, int value)
-{
-    const unsigned bits = static_cast<uint32_t>(value) & 0xfffu;
-    return ((bits >> 5) << 25) | (rs2 << 20) | (rs1 << 15) | (op << 12) |
-           ((bits & 31u) << 7) | opcode;
-}
-
-uint32_t addi(unsigned rd, unsigned rs1, int value)
-{
-    return immediate(3, 0, rd, rs1, value);
-}
-
-uint32_t add(unsigned rd, unsigned rs1, unsigned rs2)
-{
-    return (rs2 << 20) | (rs1 << 15) | (rd << 7) | 1u;
-}
-
-uint32_t muldiv(unsigned op, unsigned rd, unsigned lhs, unsigned rhs)
-{
-    return (rhs << 20) | (lhs << 15) | (op << 12) | (rd << 7) | 0x61u;
-}
-
-uint32_t doom(unsigned op, unsigned rd, unsigned lhs, unsigned rhs)
-{
-    return (rhs << 20) | (lhs << 15) | (op << 12) | (rd << 7) | 0x63u;
-}
-
-uint32_t lui(unsigned rd, uint32_t value)
-{
-    return (value & 0xfffff000u) | (rd << 7) | 5u;
-}
-
-uint32_t auipc(unsigned rd, uint32_t value)
-{
-    return (value & 0xfffff000u) | (rd << 7) | 7u;
-}
-
-uint32_t load(unsigned op, unsigned rd, unsigned rs1, int offset)
-{
-    return immediate(9, op, rd, rs1, offset);
-}
-
-uint32_t store(unsigned op, unsigned rs1, unsigned rs2, int offset)
-{
-    return split_immediate(11, op, rs1, rs2, offset);
-}
-
-uint32_t branch(unsigned op, unsigned rs1, unsigned rs2, int displacement)
-{
-    return split_immediate(13, op, rs1, rs2, displacement / 2);
-}
-
-uint32_t jal(unsigned rd, int displacement)
-{
-    return (static_cast<uint32_t>(displacement / 2) << 12) | (rd << 7) | 15u;
-}
-
-uint32_t jalr(unsigned rd, unsigned rs1, int offset)
-{
-    return immediate(17, 0, rd, rs1, offset);
-}
-
-uint32_t csrr(unsigned rd, unsigned csr)
-{
-    return immediate(19, 0, rd, 0, csr);
-}
-
-uint32_t csrw(unsigned csr, unsigned rs1)
-{
-    return immediate(19, 1, 0, rs1, csr);
-}
 
 struct Retirement
 {

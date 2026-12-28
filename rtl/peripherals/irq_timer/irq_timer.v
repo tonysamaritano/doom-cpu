@@ -21,9 +21,11 @@ module irq_timer
     reg [63 : 0] count, deadline;
     reg [31 : 0] staged;
     reg [SOURCE_COUNT : 0] enabled;
-    reg due, response, fault;
+    reg due, response, fault, interrupt;
     wire [SOURCE_COUNT : 0] pending = {sources, due};
-    assign irq = !reset && |(pending & enabled);
+    // Keep device comparators off the CPU stall and flush paths.
+    // A one-cycle bus allows exactly one register before interrupt entry.
+    assign irq = !reset && interrupt;
     assign req_ready = !reset;
     assign rsp_valid = !reset && response;
     assign rsp_fault = rsp_valid && fault;
@@ -42,6 +44,7 @@ module irq_timer
             deadline <= DISABLED;
             staged <= DISABLED[31 : 0];
             enabled <= 0;
+            interrupt <= 0;
             due <= 0;
             response <= 0;
             fault <= 0;
@@ -50,6 +53,7 @@ module irq_timer
         else
         begin
             count <= count + 1'b1;
+            interrupt <= |(pending & enabled);
             response <= req_valid;
             fault <= !legal;
             if (req_valid && legal && !req_write)

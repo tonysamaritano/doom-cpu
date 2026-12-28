@@ -12,6 +12,7 @@ struct Timer
     uint32_t staged = UINT32_MAX;
     uint32_t mask = 0;
     bool due = false;
+    bool interrupt = false;
 
     uint32_t pending(unsigned sources) const
     {
@@ -33,7 +34,8 @@ struct Timer
         }
 
         const auto levels = pending(dut.sources);
-        check(dut.irq == bool(levels & mask), "live source change");
+        check(dut.irq == interrupt, "interrupt changed between edges");
+        interrupt = bool(levels & mask);
         const bool word = dut.req_valid && dut.req_mask == 15;
         bool legal = false;
         uint32_t data = 0;
@@ -85,8 +87,7 @@ struct Timer
         check(dut.rsp_fault == (dut.req_valid && !legal), "access fault");
         if (legal && !dut.req_write)
             check(dut.rsp_data == data, "read must return pre-edge state");
-        check(dut.irq == bool(pending(dut.sources) & mask),
-              "interrupt level after edge");
+        check(dut.irq == interrupt, "previous enabled levels after edge");
     }
 };
 
@@ -120,11 +121,15 @@ int main(int argc, char **argv)
     idle();
     check(!dut.irq, "count just reached deadline");
     idle();
-    check(dut.irq, "comparison must take exactly one cycle");
+    check(!dut.irq && timer.due, "compare precedes the interrupt");
+    idle();
+    check(dut.irq, "interrupt must follow the comparison by one cycle");
     store(IRQ_TIMER_COMPARE_LO, 1);
     check(dut.irq, "staging must leave a due interrupt active");
     store(IRQ_TIMER_COMPARE_HI, 0);
-    check(!dut.irq, "commit must acknowledge before reply");
+    check(dut.irq, "commit clears the source before the interrupt");
+    idle();
+    check(!dut.irq, "acknowledgement must reach WB before a new trap");
     idle();
     check(dut.irq, "past deadline must retrigger");
 
@@ -135,6 +140,8 @@ int main(int argc, char **argv)
     timer.cycle(dut);
     check(!dut.irq && dut.rsp_data == 15, "mask must leave raw levels visible");
     store(IRQ_TIMER_ENABLE, UINT32_MAX);
+    check(!dut.irq, "unmask is registered");
+    idle();
     check(dut.irq, "unmask must expose existing levels");
     store(IRQ_TIMER_COMPARE_HI, 1);
     check(dut.irq, "other sources survive timer acknowledgment");
@@ -142,6 +149,7 @@ int main(int argc, char **argv)
     idle();
     check(!dut.irq, "upper half of deadline");
     store(IRQ_TIMER_COMPARE_HI, 0);
+    idle();
     idle();
     check(dut.irq, "reuse staged low half");
     store(IRQ_TIMER_COMPARE_LO, UINT32_MAX);

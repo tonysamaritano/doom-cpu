@@ -12,9 +12,11 @@ always @(posedge clk)
 begin
     f_past <= 1;
     assert (req_ready == !reset);
-    assert (irq == (!reset && (f_levels & enabled) != 0));
+    if (reset)
+        assert (!irq);
     if (f_past)
     begin
+        assert (irq == (!reset && $past(!reset && (f_levels & enabled) != 0)));
         assert (rsp_valid == (!reset && $past(!reset && req_valid)));
         assert (rsp_fault == (rsp_valid && !$past(f_ok)));
         if (rsp_valid && !rsp_fault && !$past(req_write))

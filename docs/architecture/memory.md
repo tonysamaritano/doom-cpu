@@ -122,7 +122,7 @@ The [irq_timer](../../rtl/peripherals/irq_timer/irq_timer.v) accepts one aligned
 
 One owner writes both halves with interrupts masked. The staged word and deadline reset to all ones. A deadline of all ones disables the timer. On each running edge except a commit, the timer samples whether the unsigned count has reached the active deadline. This adds one clock of latency. An overdue deadline reasserts on the edge after commit. Do not schedule across the 64-bit wrap.
 
-IRQ is high while any enabled level is high outside reset. Masking and reading leave sources intact. Acknowledge external levels at the device. The [transition proof](../../tests/rtl/irq_timer/irq_timer_properties.svh) checks every starting count, including low-word carry, and the [bus regression](../../tests/rtl/irq_timer/irq_timer_test.cpp) checks consecutive accesses and interrupt timing.
+Outside reset, IRQ reports the enabled levels sampled one clock earlier. Masking and reading leave sources intact. Acknowledge external levels at the device. Acknowledging the last event must clear its level on the accepting edge. With a direct one-cycle reply and load bypass, the CPU can take an interrupt two clocks after acceptance. Another IRQ register would let a stale level trigger a trap at that boundary. The [transition proof](../../tests/rtl/irq_timer/irq_timer_properties.svh) checks every starting count, including low-word carry, and the [bus regression](../../tests/rtl/irq_timer/irq_timer_test.cpp) checks consecutive accesses and interrupt timing.
 
 ## Input levels
 
