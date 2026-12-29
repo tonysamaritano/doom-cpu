@@ -151,7 +151,8 @@ Build the optional DOOM OS launcher for the parallel TFT. The default UI is the 
 
 ```sh
 cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
-cmake --build --preset default --target tbt-home-test tbt-ownership-test tbt-power-test power-meter-test-inputs
+cmake --build --preset default --target tbt-home-test tbt-ownership-test tbt-deferred-inputs \
+  tbt-power-test power-meter-test-inputs
 ctest --test-dir build -R '^(doom[.]tbt[.]|arty_power_tft[.])' --output-on-failure
 cmake --build --preset default --target check-nuttx-tbt-rtl check-nuttx-tbt-sessions-rtl \
   check-nuttx-tbt-stress-rtl check-nuttx-tbt-home-rtl check-nuttx-tbt-viewer-rtl \
@@ -328,7 +329,7 @@ Run `check-nuttx-game-memory` and `check-nuttx-game-strings` on the interpreter 
 
 The [external application](apps/CMakeLists.txt) registers `doom` with the shell. The [spawn hook](apps/game_stack.c) claims the stack at the bottom of scratch before NuttX writes any task state. A failed spawn returns the claim. After a successful spawn the stack belongs to that task until reboot. Invalid and duplicate invocations get independent heap stacks, and the engine refuses to start there.
 
-The owner [initializes engine globals](apps/game_memory.c) with interrupts enabled. The [build check](check_deferred.py) permits only [`doom_run` and `doom_release`](apps/game.h) across this boundary. Keep the shell and game at the same FIFO priority. The game must yield or block to let the shell run.
+The owner [initializes engine globals](apps/game_memory.c) with interrupts enabled. The [build check](check_deferred.py) permits only [`doom_run` and `doom_release`](apps/game.h) across this boundary. Both launcher images explicitly select the private heap check, which rejects direct allocator imports from deferred objects. The single-run images use the system heap. Keep the shell and game at the same FIFO priority. The game must yield or block to let the shell run.
 
 On exit, the owner stops input. Until initialization finishes it must leave the engine untouched. Once ready, it also [polls TP1 status](../examples/doomgeneric/console_display.c) for at most one game tic. The ordered read follows posted writes. Cleanup must work during a signal or engine error, so it uses the hardware counter and never sleeps or prints. A timeout or TP1 error turns an otherwise successful exit into failure. The shell remains usable. Reboot before reusing graphics memory.
 

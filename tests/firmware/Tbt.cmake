@@ -25,6 +25,16 @@ nuttx_game_check(
     DEPENDS ${name} tbt-preview arty-console-stream-tft-sim arty-console-preload-rom
 )
 
+add_test(
+    NAME doom.tbt.deferred
+    COMMAND
+        "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_LIST_DIR}/check_tbt_deferred.py"
+        "${PROJECT_SOURCE_DIR}/firmware/nuttx/check_deferred.py"
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin" "${out}"
+)
+set_tests_properties(doom.tbt.deferred PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
+add_custom_target(tbt-deferred-inputs DEPENDS llvm-mc llvm-objdump)
+
 # Fault injection is confined to a second link. Production objects are unchanged.
 set(stress "${name}-stress")
 doom_cpu_compile_source(

@@ -42,7 +42,7 @@ doom_cpu_link_rom(
     OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize
     SECTIONS .wad
 )
-nuttx_game_image("${cold_guest}" "${cold}" "${provider}" ${cold_objects} ${inputs})
+nuttx_game_image("${cold_guest}" "${cold}" "${provider}" private ${cold_objects} ${inputs})
 set(arty_tools "${PROJECT_SOURCE_DIR}/tools/arty")
 add_custom_command(
     OUTPUT "${cold}/slot.bin"

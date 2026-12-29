@@ -117,7 +117,7 @@ function(add_tbt_launcher)
         INPUTS ${objects} ${inputs}
         OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize
     )
-    nuttx_game_image("${name}" "${out}" "${provider}" ${objects} ${inputs})
+    nuttx_game_image("${name}" "${out}" "${provider}" private ${objects} ${inputs})
 
     if(NOT DOOM_CPU_TBT_CLASSIC)
         include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/TbtCold.cmake")

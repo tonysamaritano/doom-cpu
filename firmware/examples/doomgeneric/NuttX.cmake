@@ -4,12 +4,12 @@ option(DOOM_CPU_TBT_FOUNDRY "Use Foundry artwork instead of the UAC console" OFF
 option(DOOM_CPU_TBT_CLASSIC "Use the original LVGL front end in the TBT launcher" OFF)
 
 # Each front end must leave the deferred game state alone until launch.
-function(nuttx_game_image target output provider)
+function(nuttx_game_image target output provider heap)
     add_custom_target(
         ${target}
         COMMAND
             "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/firmware/nuttx/check_deferred.py"
-            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" ${ARGN}
+            --heap "${heap}" "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump" ${ARGN}
         DEPENDS "${output}/${target}.bin"
         VERBATIM
     )
@@ -128,7 +128,7 @@ function(add_nuttx_doom target PROFILE variant)
     set(inputs ${objects} ${ARCHIVES} "${rd32i_builtins_archive}")
     list(APPEND LINK_OPTIONS "--defsym=doom_framebuffer=${graphics}")
     doom_cpu_link_rom("${target}" "${output}" "${SCRIPT}" INPUTS ${inputs} OPTIONS ${LINK_OPTIONS})
-    nuttx_game_image("${target}" "${output}" "${provider}" ${inputs})
+    nuttx_game_image("${target}" "${output}" "${provider}" system ${inputs})
 
     if("lcd" IN_LIST instances)
         # Retain the UART image unchanged. Only the cold boot image starts a game.

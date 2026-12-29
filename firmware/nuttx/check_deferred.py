@@ -1,5 +1,6 @@
 """Only the session's two entry points may cross into the deferred application."""
 
+import argparse
 import re
 import subprocess
 import sys
@@ -9,11 +10,11 @@ def symbols(objdump, objects):
     return subprocess.check_output([objdump, "-t", *objects], text=True)
 
 
-def check(objdump, objects):
+def check(objdump, objects, heap):
     early = [obj for obj in objects if not obj.endswith(".deferred.o")]
     late = [obj for obj in objects if obj.endswith(".deferred.o")]
     table = symbols(objdump, late)
-    if any(obj.endswith("/game_heap.o") for obj in early):
+    if heap == "private":
         imports = set(re.findall(r"\*UND\*\s+\w+ (\S+)$", table, re.MULTILINE))
         allocators = {
             "malloc",
@@ -46,4 +47,9 @@ def check(objdump, objects):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1], sys.argv[2:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--heap", choices=["private", "system"], required=True)
+    parser.add_argument("objdump")
+    parser.add_argument("objects", nargs="+")
+    args = parser.parse_args()
+    check(args.objdump, args.objects, args.heap)

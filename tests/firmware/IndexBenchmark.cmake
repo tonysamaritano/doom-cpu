@@ -277,6 +277,7 @@ if(BUILD_TESTING)
             doom-tp1-zone-test
             doom-command-test
             doom-level-test
+            tbt-deferred-inputs
             tbt-ownership-test
             tbt-home-test
             tbt-power-test
