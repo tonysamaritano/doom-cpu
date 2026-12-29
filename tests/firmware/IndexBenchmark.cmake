@@ -273,7 +273,13 @@ if(BUILD_TESTING)
     foreach(
         test
         IN
-        ITEMS doom-tp1-zone-test doom-command-test doom-level-test tbt-ownership-test tbt-home-test
+        ITEMS
+            doom-tp1-zone-test
+            doom-command-test
+            doom-level-test
+            tbt-ownership-test
+            tbt-home-test
+            tbt-power-test
     )
         if(TARGET ${test})
             add_dependencies(doom-test-inputs ${test})

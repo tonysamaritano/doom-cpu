@@ -35,25 +35,26 @@ def reference(preview, cold=False):
 
 def monitor_taps(pins):
     # Offsets from the first DETAILS prompt. Allow two complete measurement
-    # windows, freeze, tour all three pages, then run for one more window.
+    # windows, freeze, tour all available pages, then run for one more window.
     for start, key in (
         (200_000, 1),
         (44_100_000, 1),
         (52_800_000, 64),
         (61_600_000, 64),
         (70_400_000, 64),
-        (84_000_000, 1),
-        (111_000_000, 4),
+        (79_200_000, 64),
+        (92_800_000, 1),
+        (119_800_000, 4),
     ):
         pins.extend([f"{start} {key}", f"{start + 2_300_000} 0"])
 
 
 def check_monitor(frames):
-    require(len(frames) == 9, f"Unexpected monitor refresh count: {frames}")
-    warmup, first, second, held, kernel, io, again, restart, live = frames
+    require(len(frames) == 10, f"Unexpected monitor refresh count: {frames}")
+    warmup, first, second, held, kernel, io, power, again, restart, live = frames
     require(held == again, "Page navigation changed the held sample")
     require(warmup == restart, "Resume reused an old counter window")
-    require(len({warmup, first, second, held, kernel, io, live}) == 7, "Stale monitor page")
+    require(len({warmup, first, second, held, kernel, io, power, live}) == 8, "Stale monitor page")
 
 
 def exercise(root, guest, runner, address, pages, shell):
@@ -98,7 +99,7 @@ def exercise(root, guest, runner, address, pages, shell):
             if shell
             else ["--frame-pc", entry, "--stop-after-frames", "4"]
         )
-        limit = 360_000_000 if monitor else 220_000_000 if foundry else 150_000_000
+        limit = 369_000_000 if monitor else 220_000_000 if foundry else 150_000_000
         run = subprocess.run(
             command + ["--cycles", str(limit)],
             cwd=root / "arty-console-preload-rom",

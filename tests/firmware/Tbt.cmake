@@ -136,6 +136,22 @@ add_dependencies(tbt-home-test doomgeneric-wad)
 add_test(NAME doom.tbt.home COMMAND tbt-home-test "${doomgeneric_wad}")
 set_tests_properties(doom.tbt.home doom.tbt.ownership PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
 
+if(NOT DOOM_CPU_TBT_CLASSIC)
+    add_executable(
+        tbt-power-test
+        EXCLUDE_FROM_ALL
+        "${CMAKE_CURRENT_LIST_DIR}/tbt_host/instruments.c"
+        "${ui}/power.c"
+        "${ui}/monitor.c"
+        "${mark}"
+    )
+    target_include_directories(tbt-power-test PRIVATE "${ui}" "${root}")
+    target_compile_definitions(tbt-power-test PRIVATE ${facts})
+    set_target_properties(tbt-power-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
+    add_test(NAME doom.tbt.power COMMAND tbt-power-test)
+    set_tests_properties(doom.tbt.power PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
+endif()
+
 if(TARGET arty-tbt-slot)
     nuttx_game_check(
         check-nuttx-tbt-cold-rtl

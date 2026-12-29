@@ -76,7 +76,12 @@ static bool show_readings(void)
 
 static bool refresh_readings(void)
 {
-    return !telemetry_update(&readings) || show_readings();
+    if (!telemetry_update(&readings))
+        return true;
+    // A disconnected meter may have dropped out of the rotation.
+    if (!monitor_available(&readings, channel))
+        channel = POWER;
+    return show_readings();
 }
 
 // Run inside the launcher task and reuse its tap filter. Never poll during
@@ -99,14 +104,14 @@ static bool instruments(void)
         if (key == BACK || !key)
             break;
         if (key == NEXT || key == PREVIOUS)
-            channel =
-                (channel + (key == NEXT ? 1 : INSTRUMENTS - 1)) % INSTRUMENTS;
+            channel = monitor_step(&readings, channel, key == NEXT);
         if (key == SELECT && readings.delta[CYCLES])
         {
             frozen = !frozen;
             if (!frozen)
             {
                 readings.delta[CYCLES] = 0;
+                readings.power.power_count = readings.power.thermal_count = 0;
                 telemetry_start();
             }
         }
@@ -197,6 +202,22 @@ void launcher_error(void)
     display(RESET_NEEDED, false);
 }
 
+static unsigned wait_key(bool timed, bool pause)
+{
+#ifdef TBT_FOUNDRY
+    if (timed)
+        telemetry_wait();
+    unsigned key = tap(&held, NULL);
+    if (timed)
+        telemetry_wait_done(pause);
+    return key;
+#else
+    (void)timed;
+    (void)pause;
+    return tap(&held, NULL);
+#endif
+}
+
 bool launcher_pause(void)
 {
     enum page page = RESUME;
@@ -205,7 +226,7 @@ bool launcher_pause(void)
     puts("TBT PAUSED");
     for (;;)
     {
-        unsigned key = tap(&held, NULL);
+        unsigned key = wait_key(true, true);
         if (!key)
             return false;
         if (key == BACK || key == SELECT)
@@ -230,7 +251,7 @@ void launcher_wait(bool bypass)
             usleep(20000);
             continue;
         }
-        unsigned key = tap(&held, NULL);
+        unsigned key = wait_key(page == PLAY, false);
         if (!key)
             return;
         if (page == PLAY && key == SELECT)

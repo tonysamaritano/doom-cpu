@@ -17,11 +17,13 @@ enum ink
     ICE,
     WHITE,
     AMBER,
-    MINT
+    MINT,
+    TRACE_BG,
+    TRACE_WARM
 };
-static const uint32_t palette[] = {0x03080c, 0x0a151b, 0x152d36,
-                                   0x335864, 0x648f9c, 0x91cbd8,
-                                   0xe1f7f7, 0xffb443, 0x89ecae};
+static const uint32_t palette[] = {0x03080c, 0x0a151b, 0x152d36, 0x335864,
+                                   0x648f9c, 0x91cbd8, 0xe1f7f7, 0xffb443,
+                                   0x89ecae, 0x103436, 0x3a2815};
 unsigned monitor_colors(void)
 {
     return sizeof(palette) / sizeof(palette[0]);
@@ -43,13 +45,19 @@ static void bar(unsigned x, unsigned y, unsigned w, unsigned h, enum ink c)
 static void label(unsigned x, unsigned y, const char *s, enum ink ink,
                   unsigned scale)
 {
+    static const uint8_t lower_m[7] = {0, 0, 26, 21, 21, 21, 21};
+    static const uint8_t lower_s[7] = {0, 0, 15, 16, 14, 1, 30};
     static const uint8_t percent[7] = {25, 25, 2, 4, 8, 19, 19};
     for (; *s && x + 5 * scale <= FRAME_WIDTH; ++s, x += 6 * scale)
     {
         unsigned ch = (unsigned char)*s;
-        if (ch >= sizeof(small) / sizeof(*small))
+        const uint8_t *bits = ch == 'm'                             ? lower_m
+                              : ch == 's'                           ? lower_s
+                              : ch == '%'                           ? percent
+                              : ch < sizeof(small) / sizeof(*small) ? small[ch]
+                                                                    : NULL;
+        if (!bits)
             continue;
-        const uint8_t *bits = ch == '%' ? percent : small[ch];
         unsigned h = scale == 2 ? 10 : 7;
         for (unsigned i = 0; i < h; ++i)
             for (unsigned j = 0; j < 5; ++j)
@@ -78,11 +86,42 @@ static void key(unsigned x, const char *button, const char *name)
     label(x + 20, 186, name, ICE, 1);
 }
 
-static void header(enum instrument page, bool hold)
+// A sensor page only enters the rotation after a real sample. The run
+// report remains useful even on the original FPGA with no sensor link.
+bool monitor_available(const struct readings *r, enum instrument page)
 {
-    static const char *const title[] = {"CORE TRACE", "KERNEL", "I/O STATUS"};
+    const struct sensors *s = &r->power.sample;
+    if (page == RAILS)
+        return s->input || s->core || s->external;
+    if (page == SILICON)
+        return s->internal;
+    if (page == PROFILE)
+        return r->home.metered || r->paused.metered || r->game.play.metered ||
+               r->game.hangar.metered;
+    return true;
+}
+
+enum instrument monitor_step(const struct readings *r, enum instrument page,
+                             bool forward)
+{
+    do
+        page = (page + (forward ? 1 : INSTRUMENTS - 1)) % INSTRUMENTS;
+    while (!monitor_available(r, page));
+    return page;
+}
+
+static void header(const struct readings *r, enum instrument page, bool hold)
+{
+    static const char *const title[] = {
+        "CORE TRACE", "KERNEL",  "I/O STATUS",  "POWER",
+        "RAIL LOAD",  "SILICON", "LOAD PROFILE"};
     static const char *const sub[] = {("RD32IMD / " TBT_MHZ " MHZ"),
-                                      ("NUTTX " TBT_OS), "ARTY A7-100T"};
+                                      ("NUTTX " TBT_OS),
+                                      "ARTY A7-100T",
+                                      "LAST RUN / DOOM",
+                                      "POWER DISTRIBUTION",
+                                      "ARTIX-7 / XADC",
+                                      "5V / ACTIVE INTERVALS"};
     static const enum ink shades[] = {GLASS, EDGE, DIM, WHITE};
     bar(0, 0, 320, 34, GLASS);
     for (unsigned x = 0; x < 54; x++)
@@ -92,12 +131,23 @@ static void header(enum instrument page, bool hold)
     label(88, 6, title[page], WHITE, 2);
     label(88, 21, sub[page], ICE, 1);
     bar(274, 6, 36, 12, hold ? AMBER : MINT);
-    label(281, 9, hold ? "HELD" : "LIVE", VOID, 1);
-    right(310, 22,
-          page == CORE     ? "01 / 03"
-          : page == KERNEL ? "02 / 03"
-                           : "03 / 03",
-          ICE);
+    label(281, 9,
+          hold                                 ? "HELD"
+          : (page == POWER || page == PROFILE) ? "LAST"
+                                               : "LIVE",
+          VOID, 1);
+    unsigned index = 0, count = 0;
+    for (unsigned i = 0; i < INSTRUMENTS; ++i)
+        if (monitor_available(r, i))
+        {
+            ++count;
+            if (i == (unsigned)page)
+                index = count;
+        }
+    char pages[] = "00 / 00";
+    pages[1] += index;
+    pages[6] += count;
+    right(310, 22, pages, ICE);
     bar(0, 34, 320, 1, DIM);
     bar(0, 179, 320, 1, EDGE);
     key(14, "2", "");
@@ -234,19 +284,317 @@ static void io(const struct readings *r)
     label(12, 165, "UART B / " TBT_BAUD " 8N1", DIM, 1);
 }
 
+// Fixed point throughout. Distinguish absent sources and valid zeroes.
+static void decimal(unsigned x, unsigned y, uint64_t milli, bool valid,
+                    enum ink ink)
+{
+    char text[16] = "--";
+    if (valid)
+    {
+        if (milli >= 1000000000)
+            strcpy(text, ">999999");
+        else
+            snprintf(text, sizeof(text), "%u.%03u", (unsigned)(milli / 1000),
+                     (unsigned)(milli % 1000));
+    }
+    right(x, y, text, valid ? ink : DIM);
+}
+
+// A narrow decimal point leaves room for six full-size digits.
+static void headline(const char *name, const char *value, const char *unit,
+                     enum ink color)
+{
+    label(12, 43, name, ICE, 1);
+    unsigned x = 12;
+    for (; *value && x <= 117; ++value)
+    {
+        if (*value == '.')
+        {
+            bar(x, 78, 3, 3, color);
+            x += 7;
+            continue;
+        }
+        const uint8_t *bits = small[(unsigned char)*value];
+        for (unsigned y = 0; y < 7; ++y)
+            for (unsigned j = 0; j < 5; ++j)
+                if (bits[y] & (16 >> j))
+                    bar(x + j * 3, 55 + y * 4, 3, 4, color);
+        x += 18;
+    }
+    label(12, 89, unit, ICE, 1);
+}
+
+static void tenths(char *buf, int t)
+{
+    unsigned magnitude = t < 0 ? -(unsigned)t : (unsigned)t;
+    snprintf(buf, 16, "%s%u.%u", t < 0 ? "-" : "", magnitude / 10,
+             magnitude % 10);
+}
+
+// Samples run oldest to newest. Show the plotted range even if the
+// signal is flat. No connecting line before the first valid sample.
+static void chart(const char *title, const int16_t *values, unsigned count,
+                  enum ink ink, bool scaled)
+{
+    const unsigned x = 162, y = 55, height = 40;
+    unsigned n = count < TRACE ? count : TRACE;
+    int low = 0, high = 0;
+    for (unsigned i = 0; i < n; ++i)
+    {
+        int v = values[(count - n + i) % TRACE];
+        if (!i || v < low)
+            low = v;
+        if (!i || v > high)
+            high = v;
+    }
+    // Keep a small fluctuation from spanning the entire height.
+    int span = scaled ? 20 : 100;
+    if (high - low < span)
+    {
+        low = (high + low - span) / 2;
+        if (ink != MINT && low < 0)
+            low = 0;
+        high = low + span;
+    }
+    label(x, 43, title, ICE, 1);
+    bar(x - 2, y - 2, 148, height + 5, GLASS);
+    for (unsigned i = 0; i <= height; i += 10)
+        for (unsigned j = 0; j < TRACE * 3; j += 3)
+            bar(x + j, y + i, 1, 1, EDGE);
+    for (unsigned j = 0; j < TRACE; j += 8)
+        bar(x + j * 3, y, 1, height + 1, BAND);
+    if (!n)
+    {
+        bar(177, 69, 96, 13, GLASS);
+        label(181, 72, ink == ICE ? "AWAITING RENDER" : "INPUT OFFLINE", ICE,
+              1);
+        return;
+    }
+    char buf[16];
+    if (scaled)
+        tenths(buf, high);
+    else
+        snprintf(buf, sizeof(buf), "%d", high);
+    right(x - 7, y, buf, DIM);
+    if (scaled)
+        tenths(buf, low);
+    else
+        snprintf(buf, sizeof(buf), "%d", low);
+    right(x - 7, y + height - 6, buf, DIM);
+    int last = 0;
+    for (unsigned i = 0; i < n; ++i)
+    {
+        int value = values[(count - n + i) % TRACE];
+        int h = (value - low) * height / (high - low);
+        unsigned px = x + (TRACE - n + i) * 3;
+        unsigned py = y + height - h;
+        if (h)
+            bar(px, py + 1, 2, h, ink == AMBER ? TRACE_WARM : TRACE_BG);
+        if (i && last != h)
+            bar(px, y + height - (last > h ? last : h), 1,
+                1 + (last > h ? last - h : h - last), ink);
+        bar(px, py, 3, 1, ink);
+        if (i + 1 == n)
+            bar(px, py - 1, 3, 3, WHITE);
+        last = h;
+    }
+}
+
+static uint64_t elapsed_ms(const struct interval *span)
+{
+    return span->ticks / (1000 * TBT_CLOCK_MHZ);
+}
+
+static unsigned mean_mw(const struct interval *span)
+{
+    uint64_t us = span->ticks / TBT_CLOCK_MHZ;
+    return us ? span->microjoules * 1000 / us : 0;
+}
+
+static void report(const struct run *r, bool input)
+{
+    bool energy = r->frames && r->play.metered;
+    char text[16] = "--";
+    if (r->frames)
+    {
+        uint64_t total =
+            energy ? r->play.microjoules : r->play.ticks / TBT_CLOCK_MHZ;
+        uint64_t tenths = (total / r->frames + 50) / 100;
+        if (tenths >= 1000000)
+            strcpy(text, ">99999");
+        else
+            snprintf(text, sizeof(text), "%u.%u", (unsigned)(tenths / 10),
+                     (unsigned)(tenths % 10));
+    }
+    if (energy || !r->frames)
+        headline("BOARD ENERGY", text, "mJ / FRAME", energy ? AMBER : DIM);
+    else
+        headline("MEAN TIME", text, "ms / FRAME", AMBER);
+    chart("FRAME TIME / ms", r->tenths_ms, r->frames, ICE, true);
+    columns(109, "RENDER", "FRAMES", "ACTIVE s", "FPS");
+    uint64_t us = r->play.ticks / TBT_CLOCK_MHZ;
+    uint64_t ms = us / 1000;
+    label(12, 125, "DOOM", WHITE, 1);
+    if (r->frames)
+        number(138, 125, r->frames, WHITE);
+    else
+        right(138, 125, "--", DIM);
+    decimal(222, 125, ms, r->frames, WHITE);
+    decimal(307, 125, us ? 1000000000ULL * r->frames / us : 0, us, MINT);
+    if (!r->frames)
+    {
+        bar(12, 141, 296, 1, EDGE);
+        label(12, 150, "PLAY DOOM THEN QUIT TO SEE YOUR RUN", ICE, 1);
+        if (!input)
+            label(12, 164, "5V METER OFFLINE", AMBER, 1);
+        return;
+    }
+    if (!energy)
+    {
+        columns(146, "5V METER", "mJ / FR", "CYC / FR", "INS / FR");
+        label(12, 162, "OFFLINE", AMBER, 1);
+        right(138, 162, "--", DIM);
+        if (r->play.ticks / r->frames <= UINT32_MAX)
+            number(222, 162, r->play.ticks / r->frames, WHITE);
+        else
+            right(222, 162, "--", DIM);
+        if (r->counted)
+            number(307, 162, r->retired / r->frames, WHITE);
+        else
+            right(307, 162, "--", DIM);
+        return;
+    }
+    columns(146, "5V BUS", "TOTAL J", "MEAN W", "M INS / J");
+    label(12, 162, "PLAY", ICE, 1);
+    decimal(138, 162, r->play.microjoules / 1000, true, AMBER);
+    decimal(222, 162, mean_mw(&r->play), us, WHITE);
+    decimal(307, 162,
+            r->play.microjoules ? r->retired * 1000 / r->play.microjoules : 0,
+            r->counted && r->play.microjoules, WHITE);
+}
+
+static void rails(const struct power *p)
+{
+    const struct sensors *s = &p->sample;
+    char text[16] = "--";
+    if (s->input)
+        snprintf(text, sizeof(text), "%u.%03u", (unsigned)p->load.now / 1000,
+                 (unsigned)p->load.now % 1000);
+    headline("5V BUS", text, "WATTS", AMBER);
+    chart("INPUT / mW", p->milliwatts, p->power_count, AMBER, false);
+    columns(109, "SUPPLY", "VOLTS", "AMPS", "WATTS");
+    label(12, 125, "5V BUS", ICE, 1);
+    decimal(138, 125, s->input_mv, s->input, WHITE);
+    decimal(222, 125, s->input_ma, s->input, WHITE);
+    decimal(307, 125, p->load.now, s->input, AMBER);
+    label(12, 139, "CORE+BRAM", ICE, 1);
+    decimal(138, 139, s->core_mv, s->internal, WHITE);
+    decimal(222, 139, s->core_ma, s->core, WHITE);
+    decimal(307, 139, (s->core_mv * s->core_ma + 500) / 1000,
+            s->core && s->internal, WHITE);
+    label(12, 153, "JACK / BAT", ICE, 1);
+    decimal(138, 153, s->external_mv, s->external, WHITE);
+    label(164, 153, "PEAK W", ICE, 1);
+    decimal(307, 153, p->load.high, s->input, WHITE);
+    label(12, 167, "5V MIN", ICE, 1);
+    decimal(138, 167, p->supply.low, s->input, WHITE);
+    label(164, 167, "SWING mV", ICE, 1);
+    if (s->input)
+        number(307, 167, p->supply.high - p->supply.low, AMBER);
+    else
+        right(307, 167, "--", DIM);
+}
+
+static void volts(unsigned y, const char *name, struct range r)
+{
+    label(12, y, name, ICE, 1);
+    decimal(138, y, r.low, true, WHITE);
+    decimal(222, y, r.now, true, MINT);
+    decimal(307, y, r.high, true, WHITE);
+}
+
+static void silicon(const struct power *p)
+{
+    char text[16];
+    tenths(text, p->die.now);
+    headline("DIE / CELSIUS", text, "", MINT);
+    tenths(text, p->die.high - p->die.low);
+    label(12, 89, "SWING", ICE, 1);
+    label(52, 89, text, MINT, 1);
+    chart("TEMP HISTORY / C", p->temperature, p->thermal_count, MINT, true);
+    columns(109, "SENSOR", "MIN", "NOW", "MAX");
+    label(12, 124, "DIE C", ICE, 1);
+    tenths(text, p->die.low);
+    right(138, 124, text, WHITE);
+    tenths(text, p->die.now);
+    right(222, 124, text, MINT);
+    tenths(text, p->die.high);
+    right(307, 124, text, AMBER);
+    volts(138, "VCCINT V", p->vccint);
+    volts(152, "VCCBRAM V", p->vccbram);
+    volts(166, "VCCAUX V", p->vccaux);
+}
+
+static void profile(const struct readings *r)
+{
+    static const char *const names[] = {"HOME", "PLAY", "PAUSE", "E1M1"};
+    static const enum ink colors[] = {ICE, AMBER, MINT};
+    const struct interval *modes[] = {&r->home, &r->game.play, &r->paused,
+                                      &r->game.hangar};
+    label(12, 42, "MEAN LOAD / WATTS", ICE, 1);
+    right(307, 42, "5V BUS", DIM);
+    unsigned peak = 1;
+    for (unsigned i = 0; i < 3; ++i)
+        if (modes[i]->metered && mean_mw(modes[i]) > peak)
+            peak = mean_mw(modes[i]);
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        const struct interval *span = modes[i];
+        unsigned y = 56 + 15 * i;
+        label(12, y, names[i], ICE, 1);
+        bar(62, y, 186, 7, BAND);
+        bool valid = span->metered && elapsed_ms(span);
+        if (valid)
+            bar(62, y, 186ULL * mean_mw(span) / peak, 7, colors[i]);
+        for (unsigned x = 67; x < 248; x += 6)
+            bar(x, y, 1, 7, VOID);
+        decimal(307, y, mean_mw(span), valid, WHITE);
+    }
+    columns(105, "MODE", "TIME s", "ENERGY J", "MEAN W");
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        const struct interval *span = modes[i];
+        unsigned y = 121 + i * 15;
+        label(12, y, names[i], i == 3 ? AMBER : ICE, 1);
+        decimal(138, y, elapsed_ms(span), span->ticks, WHITE);
+        decimal(222, y, span->microjoules / 1000, span->metered,
+                i == 3 ? AMBER : WHITE);
+        decimal(307, y, mean_mw(span), span->metered && elapsed_ms(span),
+                WHITE);
+    }
+}
+
 void monitor_draw(uint8_t *frame, const struct readings *r,
                   enum instrument page, bool hold)
 {
     pixels = frame;
     memset(frame, VOID, FRAME_SIZE);
-    header(page, hold);
+    header(r, page, hold);
     if (!r->delta[CYCLES])
         label(106, 104, "SAMPLING COUNTERS", ICE, 1);
     else if (page == CORE)
         core(r->delta);
     else if (page == KERNEL)
         kernel(r);
-    else
+    else if (page == IO)
         io(r);
+    else if (page == POWER)
+        report(&r->game, r->power.sample.input);
+    else if (page == RAILS)
+        rails(&r->power);
+    else if (page == SILICON)
+        silicon(&r->power);
+    else
+        profile(r);
     pixels = NULL;
 }

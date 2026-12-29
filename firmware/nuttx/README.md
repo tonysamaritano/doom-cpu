@@ -166,15 +166,21 @@ Tap **BTN2** for the next destination or **BTN3** for the previous one. Release 
 
 #### UAC live statistics
 
-In Foundry, open **INFO** and tap **BTN0** again for **Live Stats**. Tap **BTN2** or **BTN3** to change pages. Once the first sample arrives, **BTN0** holds it across all pages. Tap again to start a fresh interval. **BTN1** returns to Info. The launcher samples only while the monitor is live. No viewer or Ethernet cable is required.
+In Foundry, open **INFO** and tap **BTN0** again for **Live Stats**. Tap **BTN2** or **BTN3** to change pages. Once the first sample arrives, **BTN0** holds it across all pages. Tap again to start a fresh interval. **BTN1** returns to Info. No viewer or Ethernet cable is required.
 
 | Page | Reading |
 |---|---|
 | Core Trace | The [eight counters](../../rtl/soc/perf_counters.v) cover the interval shown in milliseconds. IPC and CPI are instructions per clock and clocks per instruction. MIPS uses the configured CPU clock. Counts include idle, interrupts and the monitor itself. Cache wait cycles overlap. Hit percentages truncate to three decimal places. |
 | Kernel | CPU busy uses the scheduler's decaying non-idle time, independent of instruction throughput. Stack bytes sum the task stack capacities. Heap statistics describe the NuttX allocator. The reserved game arena remains allocated between sessions. |
 | I/O Status | The nine input bits are raw synchronized levels. Queue peak and resyncs come from the button driver. Net frames count completed [indexed transmissions](../../rtl/peripherals/ethernet/indexed_scanout.v). Local panel updates do not advance that register. The protocol rows show NuttX counters, which can wrap. They cannot indicate physical link state. |
+| Power | Play, quit to Home, then open the monitor to see the last run. The chart shows the last 48 render intervals. Mean time, FPS, cycles and retired instructions cover the run. With a continuous 5 V energy reading, the page shows millijoules per rendered frame, joules, mean watts and millions of instructions per joule. |
+| Rail Load | With board sensors, the chart tracks input power. The 5 V reading already includes the shared core and block RAM rail. Core power is estimated from core voltage and combined current. Jack / Bat is the external supply voltage. |
+| Silicon | With internal sensors, the chart tracks die temperature. The table shows observed minima, current readings and maxima for the die and three supply voltages. Swing is the difference between the high and low readings. |
+| Load Profile | With an energy meter, the bars compare mean power for the latest completed Home and pause waits and the entire active run. The E1M1 row counts the portion of play whose frames ended in that level, including partial attempts. |
 
-The [sampler](launcher/telemetry.c) takes a counter snapshot about every quarter second and reads the OS and device statistics in succession. Only the eight hardware counters latch together. A dash indicates an unavailable ratio. The [UAC mark](launcher/pack_mark.py) comes from the pinned IWAD at build time.
+The [sampler](launcher/telemetry.c) takes a counter snapshot about every quarter second while Live Stats runs and reads the OS and device statistics in succession. Only the eight hardware counters latch together. Starting a fresh interval clears the sensor charts and extrema. A dash indicates an unavailable reading. The [UAC mark](launcher/pack_mark.py) comes from the pinned IWAD at build time.
+
+The [run meter](launcher/power.c) records each completed draw after the renderer finishes, even if the panel is busy. Startup, the launcher pause screen and the restored frame are excluded. The last complete frame ends the interval. Starting a fresh monitor interval preserves the run. The current FPGA image exposes no sensor registers, so Power shows frame timing and marks the meter offline. The other three sensor pages appear only with data from [board readers](launcher/power.h). A missing energy sample invalidates the affected interval. Synthetic readings stay in the [native test](../../tests/firmware/tbt_host/instruments.c).
 
 #### Standalone slot
 
