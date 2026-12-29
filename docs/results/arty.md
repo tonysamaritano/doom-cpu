@@ -6,6 +6,21 @@ The board measurements below belong to the image and guest versions listed in ea
 
 See the [indexed video results](arty-stream.md) for routed timing, board playback, input response and the simulated CPU cost of streaming.
 
+## UAC console drivers on the metered TFT
+
+On 2026-12-29 the Arty A7-100T ran the [four console drivers](../../firmware/nuttx/README.md#console-devices) at `02ddf4e`. JTAG loaded configuration `0ac94c87920b` into FPGA SRAM. With SW3 high the recovery ROM received UART guest `3980a9a3b3a8` and verified the DDR copy before execution. Flash was unchanged.
+
+NuttShell listed each device once and `rdperf` returned both CPU and cache counters before and after the three games. Each E1M1 run quit to Home, answered a shell echo and left 1,173,064 bytes free in one heap block. UART confirmed the state transitions. Panel visibility and physical button navigation remain unconfirmed for this run.
+
+| Run | Draws | CPU clocks | Samples | 5 V (µJ) | Core + BRAM (µJ) |
+|---|---:|---:|---:|---:|---:|
+| 1 | 527 | 979,869,601 | 150,749 | 46,184,552 | 4,485,664 |
+| 2 | 527 | 979,869,639 | 150,749 | 46,188,059 | 4,491,226 |
+| 3 | 527 | 979,869,498 | 150,749 | 46,180,054 | 4,493,742 |
+| Total | 1,581 | 2,939,608,738 | 452,247 | 138,552,665 | 13,470,632 |
+
+At 65 MHz the three measured intervals totaled 45.225 seconds, or **34.96 FPS**. The [meter](#xadc-energy-per-frame) recorded **87.64 mJ per completed draw** at the 5 V input, including **8.52 mJ** on the shared core and block RAM rail. The 5 V input averaged 3.064 W. Each sample count agreed with the timer to within one 100 µs sample. These values include the waits between draws. The [simulator comparison](nuttx.md#console-drivers) measures work through display submission separately.
+
 ## UAC Phobos standalone boot
 
 On 2026-12-29 the [UAC launcher](../../firmware/nuttx/README.md#tbt-console) at `96e60ff` booted from SPI with SW3 down. A full 16 MiB readback `5cacf2ef9440` matched the new two-record slot `650a87f70090` and every byte outside it. The FPGA configuration remained `0ac94c87920b`. The cold guest was `64d2f085bf5b`.
