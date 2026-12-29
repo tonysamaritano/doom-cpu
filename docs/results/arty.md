@@ -70,6 +70,22 @@ The 65 MHz sessions ran first. Each launch used `doom` followed by `doom quit` a
 
 Every sample count agreed with the CPU timer to within one 100 µs sample. Across the three launches at 66.600 MHz, NuttX uptime advanced 55.130 s while the host measured 55.134 s. At 65 MHz the corresponding intervals were 55.060 s and 55.064 s. The [four devices](../../firmware/nuttx/README.md#console-devices) registered once each and `rdperf` returned live counters before and after each group. All six sessions returned to Home, answered a shell echo and left 1,173,064 bytes free in one block. JTAG status passed. The physical panel was unconfirmed for these runs.
 
+### Flash installation at 66.600 MHz
+
+On 2026-12-29 I installed configuration `073b3c64bf5c` and the two-record UAC slot `0e1cce350b9e` at `0x400000` on the Arty A7-100T. The cold guest `87f6600707d2` used firmware `d673438` and the isolated clock settings [above](#e1m1-at-66600-mhz). Two full backups matched the previous image `5cacf2ef9440`. Both writes passed programmer verification. All 16 MiB read back as expected (`ce6bfa983e4a`), including the unchanged recovery area at `0xd00000`.
+
+With the 66.600 MHz configuration in SRAM, the CPU read and verified both records in flash. After a JTAG reset, the FPGA loaded its configuration from SPI. **SW3 was on**, so the [boot ROM](../../firmware/examples/arty-game-boot/main.c) selected UART recovery. I sent only the 979,020-byte executable from the first record. The ROM verified its DDR digest `f9b019f1`. The [launcher](../../firmware/nuttx/launcher/cold.c) then read and verified the 4,196,020-byte padded game data from flash. This run leaves automatic boot with SW3 off, a power cycle and physical panel visibility unverified.
+
+All four console devices registered and `rdperf` reported live counters. Each E1M1 session ran for 15 seconds after status bar initialization, returned to Home, answered a shell echo and left 1,173,064 bytes free in one block. JTAG reported configuration complete with no CRC or ID error.
+
+| Run | Draws | CPU clocks | Samples | 5 V (µJ) | Core + BRAM (µJ) |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 527 | 1,003,983,092 | 150,748 | 46,197,906 | 4,415,800 |
+| 2 | 528 | 1,005,830,264 | 151,025 | 46,285,985 | 4,439,282 |
+| 3 | 528 | 1,005,830,427 | 151,025 | 46,301,279 | 4,448,045 |
+
+Over 45.280 seconds the game completed 1,583 draws at **34.960 FPS**. The 5 V input averaged **87.672 mJ per draw**, including **8.404 mJ** on the shared core and block RAM rail. Each count agreed with the timer to within one sample. These totals cover only the SPI configuration with the UART recovery launch.
+
 ## UAC console drivers on the metered TFT
 
 On 2026-12-29 the Arty A7-100T ran the [four console drivers](../../firmware/nuttx/README.md#console-devices) at `02ddf4e`. JTAG loaded configuration `0ac94c87920b` into FPGA SRAM. With SW3 high the recovery ROM received UART guest `3980a9a3b3a8` and verified the DDR copy before execution. Flash was unchanged.

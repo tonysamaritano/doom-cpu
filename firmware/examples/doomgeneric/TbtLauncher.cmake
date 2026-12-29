@@ -4,11 +4,7 @@ function(add_tbt_launcher)
     set(name nuttx-tbt)
     set(out "${PROJECT_BINARY_DIR}/targets/${name}")
     file(CONFIGURE OUTPUT "${out}/memory.ld" CONTENT "@regions@" @ONLY)
-    set(facts
-        TBT_OS="${VERSION}"
-        TBT_MHZ="${CACHED_CPU_MHZ}"
-        TBT_BAUD="${CACHED_BAUD}"
-    )
+    set(facts TBT_OS="${VERSION}" TBT_MHZ="${CACHED_CPU_MHZ}" TBT_BAUD="${CACHED_BAUD}")
     set(meter_dir "${PROJECT_BINARY_DIR}/targets/power-meter")
     set(art_dir "${out}/art")
     set(art "${art_dir}/phobos.inc")
