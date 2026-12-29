@@ -6,6 +6,14 @@ The board measurements below belong to the image and guest versions listed in ea
 
 See the [indexed video results](arty-stream.md) for routed timing, board playback, input response and the simulated CPU cost of streaming.
 
+## UAC Phobos standalone boot
+
+On 2026-12-29 the [UAC launcher](../../firmware/nuttx/README.md#tbt-console) at `96e60ff` booted from SPI with SW3 down. A full 16 MiB readback `5cacf2ef9440` matched the new two-record slot `650a87f70090` and every byte outside it. The FPGA configuration remained `0ac94c87920b`. The cold guest was `64d2f085bf5b`.
+
+After JPROGRAM, the ROM reported `FLASH OK` at 13.05 seconds. Home and NuttShell were ready at 18.99 seconds. Both boot records came from flash. E1M1 ran for 422 draws at 34.94 FPS, then quit to Home and passed a shell echo. The [meter](#xadc-energy-per-frame) recorded 120,778 samples in 785,059,106 CPU clocks. Mean energy per draw was 87.24 mJ at the 5 V input and 8.30 mJ on the shared core and block RAM rail. The operator confirmed the panel. This run used an FPGA reset with power connected.
+
+The [offline simulation](../../tests/firmware/check_tbt_cold.py) with both Ethernet clocks stopped matched all 21 loading states, Home, eight Hangar frames and the original E1M1 opening at the display pins. The first and last Hangar frames were 410 ms apart. Separate runs rejected a damaged game record with SW2 high and matched the recovery screen for a missing record.
+
 ## XADC energy per frame
 
 Three E1M1 runs on `e86c6b5` averaged **87.23 mJ per completed draw** at the 5 V input and **8.23 mJ per draw** on the shared FPGA core and block RAM supply. The 5 V measurement includes that rail. These measurements cover the game loop, including work and waits between draws. They cannot isolate the CPU or the renderer alone. The table shows repeatability with nominal sensor gains. It does not establish absolute accuracy.
