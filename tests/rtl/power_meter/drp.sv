@@ -10,21 +10,28 @@ module XADC
      output wire BUSY, EOC, JTAGBUSY, JTAGLOCKED, JTAGMODIFIED, OT, ALM,
                  CHANNEL, MUXADDR);
     reg [6 : 0] channel;
+    reg [3 : 0] token = 0;
     integer delay_left = 0;
+    initial
+        if (INIT_40 != 0 || INIT_41 != 16'h4f0f || INIT_42 != 16'h0400 ||
+            INIT_48 != 16'h4701 || INIT_49 != 16'h0006)
+            $fatal(1, "Wrong simultaneous channel configuration");
     always @(posedge DCLK)
     begin
+        if (EOS)
+            token <= token + 1'b1;
         if (DEN)
         begin
-            if (delay_left || DWE)
+            if (delay_left != 0 || DWE)
                 $fatal(1, "Overlapping read or write to XADC");
             channel <= DADDR;
             delay_left <= 3;
         end
-        else if (delay_left)
+        else if (delay_left != 0)
             delay_left <= delay_left - 1;
         DRDY <= delay_left == 1;
         if (delay_left == 1)
-            DO <= {1'b0, channel, 8'h9b};
+            DO <= {1'b0, channel, token, 4'hb};
     end
 endmodule
 
@@ -49,7 +56,9 @@ module drp_check;
         if (valid)
         begin
             // Die, aux, BRAM, core V, core I, external V, input I, input V.
-            if (sample !== 96'h009_029_069_019_1a9_129_199_119)
+            // A stale channel from either interrupted scan has a different tag.
+            if (sample !== (count == 0 ? 96'h001_021_061_011_1a1_121_191_111
+                                       : 96'h004_024_064_014_1a4_124_194_114))
                 $fatal(1, "Unexpected channel packing %h", sample);
             count = count + 1;
         end

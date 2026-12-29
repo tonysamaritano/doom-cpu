@@ -59,9 +59,7 @@ def exercise(checker, tools, work):
     check("private", "game_heap.o")
     assemble("supervisor.o", imports + ".long game_state\n")
     for heap in ("private", "system"):
-        check(
-            heap, "supervisor.o", "Early reference to deferred application: game_state"
-        )
+        check(heap, "supervisor.o", "Early reference to deferred application: game_state")
 
 
 if __name__ == "__main__":

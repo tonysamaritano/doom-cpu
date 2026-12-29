@@ -25,6 +25,24 @@ module meter_check;
         end
     endtask
 
+    task automatic reject
+        (input integer offset,
+         input [11 : 0] bad,
+         input [31 : 0] next_epoch);
+        reg [11 : 0] good;
+        begin
+            good = sample[offset +: 12];
+            sample[offset +: 12] = bad;
+            repeat (32) @(negedge clk)
+                ;
+            check(METER_EPOCH, 0);
+            sample[offset +: 12] = good;
+            repeat (32) @(negedge clk)
+                ;
+            check(METER_EPOCH, next_epoch);
+        end
+    endtask
+
     initial
     begin
         @(negedge clk);
@@ -43,6 +61,7 @@ module meter_check;
         repeat (10) @(negedge clk)
             ;
         // A new tick cannot tear a previously latched snapshot.
+        check(METER_INPUT, {8'b0, 12'd600, 12'd3500});
         check(METER_BOARD_LO, 3500 * 600);
         check(METER_CORE_LO, 1360 * 420);
         check(METER_COUNT, 1);
@@ -51,11 +70,11 @@ module meter_check;
         check(METER_COUNT, 2);
 
         // Cross the low-word carry with continuous samples.
-        repeat (16 * 2000 - 6) @(negedge clk)
+        repeat (16 * 2000 - 7) @(negedge clk)
             ;
         check(METER_EPOCH, 1);
         check(METER_COUNT, 2002);
-        check(METER_BOARD_LO, 64'd3500 * (600 + 2001 * 800) & 'hffffffff);
+        check(METER_BOARD_LO, 32'd3500 * (600 + 2001 * 800));
         check(METER_BOARD_HI, 1);
         check(METER_CORE_LO, 1360 * 420 * 2002);
         check(METER_CORE_HI, 0);
@@ -67,14 +86,14 @@ module meter_check;
         repeat (16) @(negedge clk)
             ;
         check(METER_EPOCH, 2);
-        sample[47 : 36] = 4095;
-        repeat (16) @(negedge clk)
-            ;
-        check(METER_EPOCH, 0);
-        sample[47 : 36] = 420;
-        repeat (16) @(negedge clk)
-            ;
-        check(METER_EPOCH, 3);
+        reject(0, 2735, 3);
+        reject(0, 4095, 4);
+        reject(12, 0, 5);
+        reject(12, 4095, 6);
+        reject(36, 0, 7);
+        reject(36, 4095, 8);
+        reject(48, 1000, 9);
+        reject(48, 1800, 10);
         reset = 1;
         @(negedge clk);
         check(METER_EPOCH, 0);

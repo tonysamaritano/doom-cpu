@@ -31,9 +31,7 @@ class Pads(unittest.TestCase):
             ("A15", "A16", 10, 133, 67),
         ):
             tile = f"LIOB33_X0Y{y}"
-            pins.extend(
-                [f"{p},{tile},IO_AD{channel}P_15", f"{n},{tile},IO_AD{channel}N_15"]
-            )
+            pins.extend([f"{p},{tile},IO_AD{channel}P_15", f"{n},{tile},IO_AD{channel}N_15"])
             region = dict(baseaddr="0x00000000", frames=42, words=4, offset=offset)
             tiles[tile] = {"bits": {"CLB_IO_CLK": region}}
         self.grid.write_text(json.dumps(tiles))

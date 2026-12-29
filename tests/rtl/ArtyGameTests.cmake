@@ -582,34 +582,45 @@ block()
 endblock()
 
 block()
-    ExternalProject_Get_Property(iverilog INSTALL_DIR)
-    get_property(source GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.power_meter.SOURCES)
+    ExternalProject_Get_Property(verilator INSTALL_DIR)
     set(dir "${PROJECT_BINARY_DIR}/targets/power-meter")
-    set(test "${CMAKE_CURRENT_LIST_DIR}/power_meter/check.sv")
-    add_custom_command(
-        OUTPUT "${dir}/check.vvp"
-        COMMAND
-            "${INSTALL_DIR}/bin/iverilog" -g2012 -s meter_check -I "${dir}" -o "${dir}/check.vvp"
-            ${source} "${test}"
-        DEPENDS iverilog ${source} "${test}" "${dir}/meter_regs.vh"
-        VERBATIM
-    )
-    get_property(reader GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_xadc.SOURCES)
-    set(drp "${CMAKE_CURRENT_LIST_DIR}/power_meter/drp.sv")
-    add_custom_command(
-        OUTPUT "${dir}/drp.vvp"
-        COMMAND
-            "${INSTALL_DIR}/bin/iverilog" -g2012 -s drp_check -o "${dir}/drp.vvp" ${reader} "${drp}"
-        DEPENDS iverilog ${reader} "${drp}"
-        VERBATIM
-    )
-    add_custom_target(power-meter-test-inputs DEPENDS "${dir}/check.vvp" "${dir}/drp.vvp")
+    set(flags -CFLAGS -std=c++20)
+    if(CMAKE_OSX_SYSROOT)
+        list(
+            APPEND flags
+            -CFLAGS
+            "-isysroot ${CMAKE_OSX_SYSROOT}"
+            -LDFLAGS
+            "-isysroot ${CMAKE_OSX_SYSROOT}"
+        )
+    endif()
+    add_custom_target(power-meter-test-inputs)
     add_dependencies(rtl-firmware-test-inputs power-meter-test-inputs)
-    add_test(NAME arty_power_tft.meter COMMAND "${INSTALL_DIR}/bin/vvp" "${dir}/check.vvp")
-    add_test(NAME arty_power_tft.drp COMMAND "${INSTALL_DIR}/bin/vvp" "${dir}/drp.vvp")
-    set_tests_properties(
-        arty_power_tft.meter
-        arty_power_tft.drp
-        PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 10
-    )
+    foreach(bench IN ITEMS meter drp)
+        if(bench STREQUAL "meter")
+            set(block power_meter)
+            set(test check.sv)
+        else()
+            set(block arty_xadc)
+            set(test drp.sv)
+        endif()
+        get_property(source GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.${block}.SOURCES)
+        set(tb "${CMAKE_CURRENT_LIST_DIR}/power_meter/${test}")
+        set(exe "${dir}/${bench}/${bench}_check")
+        add_custom_command(
+            OUTPUT "${exe}"
+            COMMAND
+                "${INSTALL_DIR}/bin/verilator" --binary ${flags} -j 2 --Mdir "${dir}/${bench}"
+                -I${dir} --top-module "${bench}_check" -o "${exe}" ${source} "${tb}"
+            DEPENDS verilator ${source} "${tb}" "${dir}/meter_regs.vh"
+            VERBATIM
+        )
+        add_custom_target(power-${bench}-bench DEPENDS "${exe}")
+        add_dependencies(power-meter-test-inputs power-${bench}-bench)
+        add_test(NAME arty_power_tft.${bench} COMMAND "${exe}")
+        set_tests_properties(
+            arty_power_tft.${bench}
+            PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 10
+        )
+    endforeach()
 endblock()
