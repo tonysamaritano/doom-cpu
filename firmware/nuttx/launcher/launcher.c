@@ -2,6 +2,9 @@
 #include "console_keys.h"
 #include "foreground.h"
 #include "menu.h"
+#ifdef TBT_FOUNDRY
+#include "monitor.h"
+#endif
 #include "supervisor.h"
 #include <sched.h>
 #include <stdio.h>
@@ -17,12 +20,13 @@ enum
 };
 enum
 {
-    KEYS = SELECT | BACK | NEXT | PREVIOUS
+    KEYS = SELECT | BACK | NEXT | PREVIOUS,
+    DISPLAY_ERROR = 1 << BUTTON_COUNT
 };
 
 // A complete tap belongs to the launcher. A key held at entry, a chord
 // or a lost transition must not confirm a launch or fire in the game.
-static unsigned tap(unsigned *held)
+static unsigned tap(unsigned *held, bool (*refresh)(void))
 {
     unsigned candidate = 0;
     for (;;)
@@ -33,6 +37,8 @@ static unsigned tap(unsigned *held)
         enum button_result result = foreground_take(DASHBOARD, &sample);
         if (result == BUTTON_EMPTY)
         {
+            if (refresh && !refresh())
+                return DISPLAY_ERROR;
             usleep(10000);
             continue;
         }
@@ -58,6 +64,58 @@ static bool submit(void)
 }
 
 #ifdef TBT_FOUNDRY
+static struct readings readings;
+static enum instrument channel;
+static bool frozen;
+
+static bool show_readings(void)
+{
+    monitor_draw(foreground_pixels(DASHBOARD), &readings, channel, frozen);
+    return submit();
+}
+
+static bool refresh_readings(void)
+{
+    return !telemetry_update(&readings) || show_readings();
+}
+
+// Run inside the launcher task and reuse its tap filter. Never poll during
+// play, pause or normal navigation. A shell launch still preempts the menu.
+static bool instruments(void)
+{
+    channel = CORE;
+    frozen = false;
+    readings = (struct readings){0};
+    telemetry_start();
+    for (unsigned i = 0; i < monitor_colors(); ++i)
+        foreground_color(DASHBOARD, i, monitor_color(i));
+    for (;;)
+    {
+        if (!show_readings())
+            return false;
+        unsigned key = tap(&held, frozen ? NULL : refresh_readings);
+        if (key == DISPLAY_ERROR)
+            return false;
+        if (key == BACK || !key)
+            break;
+        if (key == NEXT || key == PREVIOUS)
+            channel =
+                (channel + (key == NEXT ? 1 : INSTRUMENTS - 1)) % INSTRUMENTS;
+        if (key == SELECT && readings.delta[CYCLES])
+        {
+            frozen = !frozen;
+            if (!frozen)
+            {
+                readings.delta[CYCLES] = 0;
+                telemetry_start();
+            }
+        }
+    }
+    for (unsigned i = 0; i < monitor_colors(); ++i)
+        foreground_color(DASHBOARD, i, menu_color(i));
+    return true;
+}
+
 // Every animation has a fixed end. The idle menu waits on input and
 // does no work while the game owns the panel.
 static bool splash(void)
@@ -147,7 +205,7 @@ bool launcher_pause(void)
     puts("TBT PAUSED");
     for (;;)
     {
-        unsigned key = tap(&held);
+        unsigned key = tap(&held, NULL);
         if (!key)
             return false;
         if (key == BACK || key == SELECT)
@@ -172,7 +230,7 @@ void launcher_wait(bool bypass)
             usleep(20000);
             continue;
         }
-        unsigned key = tap(&held);
+        unsigned key = tap(&held, NULL);
         if (!key)
             return;
         if (page == PLAY && key == SELECT)
@@ -189,9 +247,18 @@ void launcher_wait(bool bypass)
         bool ready = true;
         if (page == DETAILS || page == TERMINAL)
         {
-            if (key != BACK)
+            if (key == BACK)
+                page = page == DETAILS ? INFO : PLAY;
+#ifdef TBT_FOUNDRY
+            else if (page == DETAILS && key == SELECT)
+            {
+                ready = instruments();
+                if (session_requested())
+                    return;
+            }
+#endif
+            else
                 continue;
-            page = page == DETAILS ? INFO : PLAY;
         }
         else if (key == SELECT)
             page = page == INFO ? DETAILS : TERMINAL;

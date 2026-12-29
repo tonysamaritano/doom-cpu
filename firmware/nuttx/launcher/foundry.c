@@ -246,7 +246,13 @@ static void footer(enum page page)
     {
         key(44, "1");
         text(69, 186, page == DETAILS ? "BACK" : "HOME", IVORY);
-        text(141, 186, "TONY BUILDS THINGS", SILVER);
+        if (page == DETAILS)
+        {
+            key(151, "0");
+            text(177, 186, "LIVE STATS", IVORY);
+        }
+        else
+            text(141, 186, "TONY BUILDS THINGS", SILVER);
     }
     else
     {

@@ -6,6 +6,7 @@ function(add_tbt_launcher)
     file(CONFIGURE OUTPUT "${out}/memory.ld" CONTENT "@regions@" @ONLY)
     set(facts TBT_OS="${VERSION}" TBT_MHZ="${CACHED_CPU_MHZ}" TBT_BAUD="${CACHED_BAUD}")
     set(flags "@${FLAGS}" "-I${ui}")
+    set(instruments "")
     if(DOOM_CPU_TBT_CLASSIC)
         include("${ui}/Lvgl.cmake")
         set(renderer menu)
@@ -13,15 +14,25 @@ function(add_tbt_launcher)
         list(APPEND facts LV_KCONFIG_IGNORE)
     else()
         set(renderer foundry)
+        set(instruments telemetry monitor)
         set(root "${out}/art")
         set(art "${root}/foundry.inc")
+        set(mark "${root}/uac.inc")
         list(APPEND flags "-I${root}")
-        list(APPEND facts TBT_FOUNDRY=1)
+        list(APPEND facts TBT_FOUNDRY=1 TBT_CLOCK_MHZ=${CACHED_CPU_MHZ})
         add_custom_command(
             OUTPUT "${art}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${root}"
             COMMAND "${Python3_EXECUTABLE}" -I -B "${ui}/pack_art.py" "${ui}/foundry.png" "${art}"
             DEPENDS "${ui}/pack_art.py" "${ui}/foundry.png"
+            VERBATIM
+        )
+        add_custom_command(
+            OUTPUT "${mark}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${root}"
+            COMMAND
+                "${Python3_EXECUTABLE}" -I -B "${ui}/pack_mark.py" "${doomgeneric_wad}" "${mark}"
+            DEPENDS "${ui}/pack_mark.py" doomgeneric-wad "${doomgeneric_wad}"
             VERBATIM
         )
     endif()
@@ -67,7 +78,7 @@ function(add_tbt_launcher)
     foreach(
         unit
         IN
-        ITEMS ${renderer} launcher foreground supervisor game_heap console_session
+        ITEMS ${renderer} ${instruments} launcher foreground supervisor game_heap console_session
     )
         set(source "${ui}/${unit}.c")
         if(unit STREQUAL "console_session")
@@ -79,7 +90,7 @@ function(add_tbt_launcher)
             "${out}"
             Os
             OPTIONS ${ui_options}
-            DEPENDS ${provider} "${FLAGS}" "${output}/soc.h" ${art}
+            DEPENDS ${provider} "${FLAGS}" "${output}/soc.h" ${art} ${mark}
         )
         list(APPEND objects "${out}/${unit}.o")
     endforeach()

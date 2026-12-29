@@ -33,8 +33,32 @@ def reference(preview, cold=False):
     return pages
 
 
+def monitor_taps(pins):
+    # Offsets from the first DETAILS prompt. Allow two complete measurement
+    # windows, freeze, tour all three pages, then run for one more window.
+    for start, key in (
+        (200_000, 1),
+        (44_100_000, 1),
+        (52_800_000, 64),
+        (61_600_000, 64),
+        (70_400_000, 64),
+        (84_000_000, 1),
+        (111_000_000, 4),
+    ):
+        pins.extend([f"{start} {key}", f"{start + 2_300_000} 0"])
+
+
+def check_monitor(frames):
+    require(len(frames) == 9, f"Unexpected monitor refresh count: {frames}")
+    warmup, first, second, held, kernel, io, again, restart, live = frames
+    require(held == again, "Page navigation changed the held sample")
+    require(warmup == restart, "Resume reused an old counter window")
+    require(len({warmup, first, second, held, kernel, io, live}) == 7, "Stale monitor page")
+
+
 def exercise(root, guest, runner, address, pages, shell):
     foundry = len(pages) > 7
+    monitor = foundry and not shell
     # A held Select at boot and a short glitch must not launch or repeat.
     pins = ["initial 1", f"after {b'TBT 0'.hex()}", "100000 0", "2400000 64", "2410000 0"]
     # Arty BTN0..3 map to bits 0, 2, 6 and 5.
@@ -46,6 +70,9 @@ def exercise(root, guest, runner, address, pages, shell):
         if i:
             prompt = f"TBT {page}\r\n".encode()
             pins.append(f"after {prompt.hex()}")
+            if page == 3 and monitor:
+                monitor_taps(pins)
+                pins.append(f"after {prompt.hex()}")
         start = 100000 if i else 4600000
         pins.extend([f"{start} {key}", f"{start + 2300000} 0"])
     if shell:
@@ -71,8 +98,9 @@ def exercise(root, guest, runner, address, pages, shell):
             if shell
             else ["--frame-pc", entry, "--stop-after-frames", "4"]
         )
+        limit = 360_000_000 if monitor else 220_000_000 if foundry else 150_000_000
         run = subprocess.run(
-            command + ["--cycles", "220000000" if foundry else "150000000"],
+            command + ["--cycles", str(limit)],
             cwd=root / "arty-console-preload-rom",
             capture_output=True,
         )
@@ -98,6 +126,14 @@ def exercise(root, guest, runner, address, pages, shell):
             index = 14 + (2 * last + n - (n > last)) * 4
             expected.extend(pages[index : index + 4])
         expected.append(pages[n])
+        if n == 3 and monitor:
+            # Both copies of DETAILS must match the host, including palette
+            # restoration after the last live update.
+            start = len(expected)
+            end = frames.index(pages[n], start)
+            check_monitor(frames[start:end])
+            expected.append(pages[n])
+            frames = frames[:start] + frames[end:]
         last = n
     if foundry and not shell:
         expected.append(pages[8])

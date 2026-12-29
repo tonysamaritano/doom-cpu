@@ -164,9 +164,25 @@ For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-
 
 Tap **BTN2** for the next destination or **BTN3** for the previous one. Release **BTN0** to select **PLAY**, **INFO** or **SHELL**. Play shows the Hangar card before E1M1. **BTN1** leaves a detail page. SW2 skips the splash and initial menu. SW3 still selects ROM recovery.
 
+#### UAC live statistics
+
+In Foundry, open **INFO** and tap **BTN0** again for **Live Stats**. Tap **BTN2** or **BTN3** to change pages. Once the first sample arrives, **BTN0** holds it across all pages. Tap again to start a fresh interval. **BTN1** returns to Info. The launcher samples only while the monitor is live. No viewer or Ethernet cable is required.
+
+| Page | Reading |
+|---|---|
+| Core Trace | The [eight counters](../../rtl/soc/perf_counters.v) cover the interval shown in milliseconds. IPC and CPI are instructions per clock and clocks per instruction. MIPS uses the configured CPU clock. Counts include idle, interrupts and the monitor itself. Cache wait cycles overlap. Hit percentages truncate to three decimal places. |
+| Kernel | CPU busy uses the scheduler's decaying non-idle time, independent of instruction throughput. Stack bytes sum the task stack capacities. Heap statistics describe the NuttX allocator. The reserved game arena remains allocated between sessions. |
+| I/O Status | The nine input bits are raw synchronized levels. Queue peak and resyncs come from the button driver. Net frames count completed [indexed transmissions](../../rtl/peripherals/ethernet/indexed_scanout.v). Local panel updates do not advance that register. The protocol rows show NuttX counters, which can wrap. They cannot indicate physical link state. |
+
+The [sampler](launcher/telemetry.c) takes a counter snapshot about every quarter second and reads the OS and device statistics in succession. Only the eight hardware counters latch together. A dash indicates an unavailable ratio. The [UAC mark](launcher/pack_mark.py) comes from the pinned IWAD at build time.
+
+#### Standalone slot
+
 The separate `arty-tbt-slot` target builds `build/targets/arty-tbt-slot/slot.bin` for the [game slot](#standalone-boot-and-recovery). You can build the slot and run the [cold boot test](../../tests/firmware/check_tbt_cold.py) without a board. Keep the two records together. The ROM verifies the first RD01 record containing the executable. The [launcher](launcher/cold.c) copies the second record into the IWAD region in DDR. The bar tracks the copy and lights its final cell only after readback passes. A missing or damaged second record leaves the shell available and disables Play. Set SW3 and reset to enter recovery. The stock slots and the separate shell slot keep their existing layouts.
 
-**Home during play** — Hold **BTN2 + BTN3** together on the board for 600 ms. Release both when the pause page appears. This also works inside Doom's menu or while Doom itself is paused.
+#### Home during play
+
+Hold **BTN2 + BTN3** together on the board for 600 ms. Release both when the pause page appears. This also works inside Doom's menu or while Doom itself is paused.
 
 | To | On the pause page |
 |---|---|
