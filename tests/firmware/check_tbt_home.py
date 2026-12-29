@@ -120,15 +120,15 @@ def exercise(dump, root, guest, pages, mode):
             "Bad suspend count",
         )
         start_frames = [v for t, v in frames if t < entries[0]]
-        launch = [pages[0], *hangar(pages)]
+        launch = [pages["play"], *hangar(pages)]
         require(start_frames[-len(launch) :] == launch, "Missing Home or Hangar")
-        require(frames[-1][1] == pages[0], "Did not return to Home")
+        require(frames[-1][1] == pages["play"], "Did not return to Home")
         before = [v for t, v in frames if t < pauses[0]][-1]
         after = next(v for t, v in frames if t > entries[1])
         print("Restored TFT", before, after, flush=True)
         require(before == after, "Pixels or palette changed")
         menus = [v for t, v in frames if pauses[0] < t < entries[1]]
-        require(menus == pages[5:7], f"Wrong paused pages {menus}")
+        require(menus == [pages["resume"], pages["quit"]], f"Wrong paused pages {menus}")
         resumed = [t for t in ticks if entries[1] < t < pauses[1]]
         intervals = [b - a for a, b in zip(resumed, resumed[1:])]
         print("Resume intervals", intervals[:5], flush=True)

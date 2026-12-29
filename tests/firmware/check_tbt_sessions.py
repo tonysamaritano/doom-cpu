@@ -139,8 +139,8 @@ def sessions(dump, root, guest, preview):
     # This capture ends at the next doom_run. Only the second launch uses
     # BTN0, so its Hangar screen follows the first return to Home.
     for index, captured in enumerate(frames):
-        tail = [pages[0]]
-        if index == 0 and len(pages) > 7:
+        tail = [pages["play"]]
+        if index == 0:
             tail.extend(hangar(pages))
         require(
             captured[-len(tail) :] == tail,

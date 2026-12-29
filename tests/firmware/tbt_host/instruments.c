@@ -112,6 +112,18 @@ static void accounting(void)
     check(game.play.samples == 600 && game.play.core_uj == 27000);
     check(game.play.ticks == 60 * ms && game.hangar.ticks == 25 * ms);
 
+    // Consecutive frames advance the baseline even without a resume.
+    b.tick += ms + ms / 20;
+    b.microjoules += 512;
+    b.core_uj += 29;
+    run_frame(&game, b, false);
+    check(game.play.microjoules == 220512 && game.tenths_ms[2] == 11);
+    b.core_uj--;
+    run_frame(&game, b, false);
+    check(!game.play.metered);
+    run_begin(&game, b);
+    b.tick += ms;
+    run_frame(&game, b, true);
     // Neither a good later frame nor a partial total repairs a missing sample.
     b.epoch++;
     b.tick += ms;
@@ -301,6 +313,11 @@ static void session(void)
     close(fd[1]);
     telemetry_report();
     telemetry_report();
+    meter_words[METER_EPOCH] = 0;
+    telemetry_play(false);
+    telemetry_frame(false);
+    telemetry_report();
+    meter_words[METER_EPOCH] = 2;
     check(!fflush(stdout) && dup2(saved, STDOUT_FILENO) >= 0);
     close(saved);
     check(read(fd[0], line, sizeof(line) - 1) > 0);
@@ -386,6 +403,9 @@ int main(void)
     check(monitor_step(&r, POWER, true) == PROFILE);
     power_observe(&r.power, &s);
     check(r.power.load.low == r.power.load.high);
+    s.input_ma = 450;
+    power_observe(&r.power, &s);
+    check(r.power.load.low == 2250 && r.power.load.high > 2250);
     check(r.power.die.low == r.power.die.high);
     render(&r);
     return 0;

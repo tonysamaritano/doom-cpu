@@ -10,7 +10,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import require
 from check_stream import OPENING, startup, symbols_for
-from check_tbt import hangar, reference
+from check_tbt import hangar, reference, series
 
 
 def boot(root, slot, pins, *extra, cycles=900000000):
@@ -69,7 +69,7 @@ def recovery(address, root, slot, preview, work):
         cycles=160000000,
     )
     require(
-        panel(trace) == [startup("tft"), reference(preview, cold=True)[-1]],
+        panel(trace) == [startup("tft"), reference(preview)["bad-data"]],
         "Missing recovery screen",
     )
 
@@ -87,16 +87,12 @@ def verify(uart, trace, preview):
     pages = reference(preview)
     frames = panel(trace)
     print("Offline TFT", frames, flush=True)
+    progress = [startup("tft"), *series(pages, "boot")]
+    require(frames[: len(progress)] == progress, "Missing boot progress")
+    opening = [pages["play"], *hangar(pages), OPENING["tft"]]
+    frames = frames[len(progress) :]
     require(
-        frames[0] == startup("tft")
-        and frames[1:22] == reference(preview, cold=True)[:-1]
-        and frames[1:22:5] == pages[9:14],
-        "Missing boot progress",
-    )
-    opening = [pages[0], *hangar(pages), OPENING["tft"]]
-    first_game = 21 + len(opening)
-    require(
-        frames[22 : first_game + 1] == opening and len(set(frames[first_game:])) > 1,
+        frames[: len(opening)] == opening and len(set(frames[len(opening) - 1 :])) > 1,
         "Expected Home, Hangar and E1M1 motion",
     )
 

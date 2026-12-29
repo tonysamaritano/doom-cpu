@@ -1,0 +1,7 @@
+details 4205d256
+info 28df735b
+play 8b7ed535
+quit 69830230
+resume 2306e743
+shell bd4ec986
+terminal 0398a631

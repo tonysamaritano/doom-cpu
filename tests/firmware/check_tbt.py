@@ -1,6 +1,7 @@
 """Drive physical button levels and compare the resulting TFT writes to the host renderer."""
 
 import csv
+import io
 from pathlib import Path
 import struct
 import subprocess
@@ -13,70 +14,117 @@ from check_nuttx_telnet import PROMPT, require
 from check_stream import OPENING, picture, startup, symbols_for
 
 
-def check_uac(images, cold):
+def check_uac(images):
     # Independently check the physical layout before using the host frames
     # as the panel oracle. A moving HUD must not displace the metal jambs.
-    if cold:
-        cells = [165 * 320 + 69 + 9 * i + i // 2 for i in range(20)]
-        on, off = images[20][cells[0]], images[0][cells[0]]
-        require(on != off, "Invisible load indicator")
-        for n, page in enumerate(images[:21]):
-            require(
-                [page[x] for x in cells] == [on] * n + [off] * (20 - n),
-                f"Wrong boot progress at cell {n}",
-            )
-    else:
-        closed, *motion = hangar(images)
-        for page in motion:
-            for y in range(26, 170):
-                row = y * 320
-                require(
-                    closed[row : row + 64] == page[row : row + 64]
-                    and closed[row + 256 : row + 320] == page[row + 256 : row + 320],
-                    "Hangar frame moved",
-                )
-        # The original center of the door must travel upwards before
-        # disappearing. Check a wide strip through the UAC logo.
-        stripe = closed[100 * 320 + 64 : 100 * 320 + 256]
-        offsets = [image.find(stripe) for image in (closed, *motion)]
-        visible = [x for x in offsets if x >= 0]
+    progress = series(images, "boot")
+    cells = [165 * 320 + 69 + 9 * i + i // 2 for i in range(20)]
+    on, off = progress[-1][cells[0]], progress[0][cells[0]]
+    require(on != off, "Invisible load indicator")
+    for n, page in enumerate(progress):
         require(
-            len(visible) > 2
-            and offsets[-1] == -1
-            and visible == sorted(set(visible), reverse=True),
-            "Door did not lift",
+            [page[x] for x in cells] == [on] * n + [off] * (20 - n),
+            f"Wrong boot progress at cell {n}",
         )
-
-
-def reference(preview, cold=False):
-    frames = subprocess.check_output([preview, "--cold"] if cold else [preview])
-    count = (len(frames) - 512) // 64000
-    require(
-        count in ((22,) if cold else (7, 38, 45)) and len(frames) == 512 + count * 64000,
-        "Missing launcher page",
-    )
-    palette = struct.unpack_from("<256H", frames)
-    images = [frames[i : i + 64000] for i in range(512, len(frames), 64000)]
-    if count != 7:
-        if count == 45 or (cold and palette[0] == 0x0041):
-            require((palette[0], palette[1], palette[4]) == (0x0041, 0xE7BE, 0xFDA8), "UAC colors")
-            check_uac(images, cold)
-        else:
+    closed, *motion = hangar(images)
+    for page in motion:
+        for y in range(26, 170):
+            row = y * 320
             require(
-                (palette[236], palette[242], palette[244]) == (0xEA02, 0xFE46, 0xFF99),
-                "Foundry colors",
+                closed[row : row + 64] == page[row : row + 64]
+                and closed[row + 256 : row + 320] == page[row + 256 : row + 320],
+                "Hangar frame moved",
             )
-        require(255 not in frames[512:], "Unpainted pixels")
-    else:
-        require((palette[0], *palette[-3:]) == (0x2124, 0xF77C, 0xE266, 0x9DFA), "TBT colors")
-    pages = [picture("tft", image, palette) for image in images]
-    require(len(set(pages)) == count, "Repeated launcher page")
-    return pages
+    # The original center of the door must travel upwards before
+    # disappearing. Check a wide strip through the UAC logo.
+    stripe = closed[100 * 320 + 64 : 100 * 320 + 256]
+    offsets = [image.find(stripe) for image in (closed, *motion)]
+    visible = [x for x in offsets if x >= 0]
+    require(
+        len(visible) > 2 and offsets[-1] == -1 and visible == sorted(set(visible), reverse=True),
+        "Door did not lift",
+    )
+
+
+def series(pages, prefix):
+    return [pages[key] for key in sorted(pages) if key.startswith(prefix + ".")]
 
 
 def hangar(pages):
-    # The moving door adds seven frames after the common navigation set.
-    return [pages[8], *pages[38:]] if len(pages) > 7 else []
+    return series(pages, "hangar")
+
+
+def render(preview):
+    stream = io.BytesIO(subprocess.check_output([preview]))
+    ui = stream.readline().decode().strip()
+    require(ui in ("CLASSIC", "FOUNDRY", "UAC"), "Unknown launcher")
+    palette = struct.unpack("<256H", stream.read(512))
+    images = {}
+    while line := stream.readline():
+        name = line.decode().strip()
+        image = stream.read(64000)
+        require(name and name not in images and len(image) == 64000, f"Invalid frame {name}")
+        if ui != "CLASSIC":
+            require(255 not in image, f"Unpainted pixels on {name}")
+        images[name] = image
+    if ui == "UAC":
+        require((palette[0], palette[1], palette[4]) == (0x0041, 0xE7BE, 0xFDA8), "UAC colors")
+        check_uac(images)
+    elif ui == "FOUNDRY":
+        require(
+            (palette[236], palette[242], palette[244]) == (0xEA02, 0xFE46, 0xFF99), "Foundry colors"
+        )
+    else:
+        require((palette[0], *palette[-3:]) == (0x2124, 0xF77C, 0xE266, 0x9DFA), "TBT colors")
+    pages = {name: picture("tft", image, palette) for name, image in images.items()}
+    require(len(set(pages.values())) == len(pages), "Repeated launcher page")
+    return ui, pages
+
+
+def reference(preview):
+    ui, pages = render(preview)
+    pins = Path(__file__).with_name(f"tbt_{ui.lower()}.txt")
+    expected = {
+        name: int(value, 16) for name, value in map(str.split, pins.read_text().splitlines())
+    }
+    require(pages.keys() == expected.keys(), f"Changed pages: {pages.keys() ^ expected.keys()}")
+    for name, digest in pages.items():
+        require(digest == expected[name], f"{ui} {name} TFT {digest:08x} != {expected[name]:08x}")
+    return pages
+
+
+def boot(root, guest, preview):
+    pages = reference(preview)
+    runner = root / "arty-console-stream-tft-sim/app/arty_game_sim"
+    with tempfile.TemporaryDirectory(dir=guest.parent) as tmp:
+        trace = Path(tmp) / "events.csv"
+        # present() waits for LCD_IDLE before emitting the page number.
+        run = subprocess.run(
+            [
+                runner,
+                "--console",
+                guest,
+                "--preload",
+                "--events",
+                trace,
+                "0",
+                "--stop-on-line",
+                "TBT 0\r",
+                "--cycles",
+                "150000000",
+            ],
+            cwd=root / "arty-console-preload-rom",
+            stdout=subprocess.PIPE,
+            check=True,
+        )
+        require(run.stdout.startswith(b"TBT 0\r\n"), "No Home prompt")
+        with trace.open() as file:
+            frames = [
+                int(row["value"]) for row in csv.DictReader(file) if row["event"] == "tft_end"
+            ]
+    expected = [startup("tft"), *series(pages, "boot")[::5], pages["play"]]
+    require(frames == expected, f"Wrong Home frames {frames} vs {expected}")
+    print("Boot to Home TFT", expected)
 
 
 def monitor_taps(pins):
@@ -104,7 +152,7 @@ def check_monitor(frames):
 
 
 def exercise(root, guest, runner, address, pages, shell):
-    dashboard = len(pages) > 7
+    dashboard = "reset" in pages
     monitor = dashboard and not shell
     # A held Select at boot and a short glitch must not launch or repeat.
     pins = ["initial 1", f"after {b'TBT 0'.hex()}", "100000 0", "2400000 64", "2410000 0"]
@@ -163,36 +211,33 @@ def exercise(root, guest, runner, address, pages, shell):
     require(calls[: len(before_shell)] == before_shell, "Shell started before display release")
     frames = [int(row["value"]) for row in rows if row["event"] == "tft_end"]
     expected = [startup("tft")]
-    if dashboard:
-        # Eight static pages, Hangar, five splash frames, then four
-        # intermediate frames for each ordered pair of destinations.
-        expected.extend(pages[9:14])
+    expected.extend(series(pages, "boot")[::5])
     last = None
     for n, _ in route:
-        if dashboard and last is not None and last < 3 and n < 3:
-            index = 14 + (2 * last + n - (n > last)) * 4
-            expected.extend(pages[index : index + 4])
-        expected.append(pages[n])
+        page = ("play", "info", "shell", "details")[n]
+        if last:
+            expected.extend(series(pages, f"pan.{last}.{page}"))
+        expected.append(pages[page])
         if n == 3 and monitor:
             # Both copies of DETAILS must match the host, including palette
             # restoration after the last live update.
             start = len(expected)
-            end = frames.index(pages[n], start)
+            end = frames.index(pages[page], start)
             check_monitor(frames[start:end])
-            expected.append(pages[n])
+            expected.append(pages[page])
             frames = frames[:start] + frames[end:]
-        last = n
+        last = page
     if dashboard and not shell:
         expected.extend(hangar(pages))
-    expected.append(pages[4] if shell else OPENING["tft"])
-    require(frames[: len(expected)] == expected, f"Panel mismatch: {frames} vs {expected}")
+    expected.append(pages["terminal"] if shell else OPENING["tft"])
+    require(frames == expected, f"Panel mismatch: {frames} vs {expected}")
     require(
         all(row["value"] == "1" for row in rows if row["event"] == "stream_present"),
         "Unexpected network frame",
     )
     if shell == "sleep":
         require(
-            frames == expected + [pages[0]]
+            frames == expected + [pages["play"]]
             and b"TBT HOME\r\n" + PROMPT in run.stdout
             and run.stdout.endswith(b"\nAWAKE\r\n"),
             "Menu blocked on foreground command",
@@ -201,7 +246,7 @@ def exercise(root, guest, runner, address, pages, shell):
         require(
             b"\nTBT-OK\r\n" in run.stdout
             and run.stdout.endswith(b"\nPARTIAL\r\n")
-            and frames == expected + [pages[0]]
+            and frames == expected + [pages["play"]]
             and PROMPT in run.stdout,
             "NSH handoff failed",
         )
@@ -216,10 +261,10 @@ def exercise(root, guest, runner, address, pages, shell):
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--preview":
-        preview = Path(sys.argv[2])
-        pages = reference(preview)
-        if len(pages) > 7:
-            require(reference(preview, cold=True)[:21:5] == pages[9:14], "Splash mismatch")
+        reference(Path(sys.argv[2]))
+        sys.exit(0)
+    if len(sys.argv) == 5 and sys.argv[1] == "--boot":
+        boot(*map(Path, sys.argv[2:]))
         sys.exit(0)
     dump, root, guest, preview = map(Path, sys.argv[1:])
     runner = root / "arty-console-stream-tft-sim/app/arty_game_sim"

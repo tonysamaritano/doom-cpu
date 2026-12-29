@@ -160,7 +160,9 @@ int main(void)
     wrong_owner();
     tick_step = IRQ_TIMER_HZ;
     registers[LCD_STATUS] = LCD_HAS_PANEL_ONLY;
+    uint64_t start = now;
     check(!foreground_game(drain));
+    check(now - start == 2 * IRQ_TIMER_HZ);
     check(foreground_pixels(DASHBOARD) == doom_framebuffer);
     registers[LCD_STATUS] |= LCD_IDLE;
     transfer(GAME);
@@ -176,6 +178,18 @@ int main(void)
     busy = false;
     transfer(DASHBOARD);
     check(queue.resyncs == 2);
+    foreground_present(DASHBOARD, false);
+    check(registers[LCD_PRESENT] == LCD_PRESENT_PANEL_ONLY);
+    change(1);
+    pins = 0; // Raw release has not yet reached the debouncer.
+    check(foreground_game(drain));
+    check(foreground_sync(GAME).held == 0);
+    foreground_present(GAME, true);
+    check(registers[LCD_PRESENT] == 0);
+    check(foreground_release(NULL));
+    wrong_owner();
+    check(foreground_menu());
+    change(0);
     pending_press();
     viewer();
     puts("Drain failure, all eight levels both ways, overflow and viewer "

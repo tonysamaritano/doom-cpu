@@ -147,7 +147,9 @@ Before switching displays, disconnect power and open JP1. Remove the old display
 
 ### TBT console
 
-Build the optional DOOM OS launcher for the parallel TFT. The default UI is the UAC Phobos console. The RTL checks exercise both preloaded DDR and standalone boot.
+DOOM OS is the optional NuttX console that launches the game and returns to Home. TBT is its build target and serial protocol prefix. The default interface follows the Union Aerospace Corporation (UAC) theme. Phobos is its map of destinations on the parallel TFT.
+
+Choose one interface with `-DDOOM_CPU_TBT_UI=UAC` (default), `FOUNDRY` or `CLASSIC`. Each configuration registers a boot test that compares the Home picture at the panel pins. With the launcher and NuttX tests enabled, build `check-nuttx-tbt-uac-boot-rtl`, substituting `foundry` or `classic` for the other interfaces. The full commands below assume UAC.
 
 ```sh
 cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
@@ -212,9 +214,9 @@ The [Phobos console](launcher/uac.c) draws into the 320 × 200 indexed buffer. T
 
 Navigation pans WIMAP0 and its episode-one lights beneath a slower grid and a fixed instrument frame. The crosshair starts on the original Hangar node. At launch, DOOR2_1 rises between DOORTRAK rails to reveal SKY1. The jambs use W28_5 and W46_38. Animation stops when the selection settles, and the launcher does no rendering during play.
 
-Configure with `-DDOOM_CPU_TBT_FOUNDRY=ON` for the previous [Foundry](launcher/foundry.c) UI. The [sprite sheet](launcher/foundry.png) uses indices 0–222 for scenery, 223–254 for the UI and 255 for transparency. Export with PNG filter 0 for the [build-time packer](launcher/pack_art.py). Edit the [lettering](launcher/lettering.h) separately.
+Configure with `-DDOOM_CPU_TBT_UI=FOUNDRY` for the previous [Foundry](launcher/foundry.c) UI. The [sprite sheet](launcher/foundry.png) uses indices 0–222 for scenery, 223–254 for the UI and 255 for transparency. Export with PNG filter 0 for the [build-time packer](launcher/pack_art.py). Edit the [lettering](launcher/lettering.h) separately.
 
-For the original [LVGL launcher](launcher/menu.c), configure with `-DDOOM_CPU_TBT_CLASSIC=ON` and omit the cold test. To change its checked-in glyphs, run `python3 firmware/nuttx/launcher/fonts.py` with Pillow and variable WOFF2 font support.
+For the original [LVGL launcher](launcher/menu.c), configure with `-DDOOM_CPU_TBT_UI=CLASSIC` and omit the power dashboard and cold tests. To change its checked-in glyphs, run `python3 firmware/nuttx/launcher/fonts.py` with Pillow and variable WOFF2 font support.
 
 ## CTest
 

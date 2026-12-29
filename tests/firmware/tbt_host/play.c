@@ -15,6 +15,7 @@
 #include "irq_timer.h"
 #include "lcd.h"
 #include "m_menu.h"
+#include "monitor.h"
 #include "supervisor.h"
 #include <stdlib.h>
 #include <string.h>
@@ -51,7 +52,20 @@ static bool detached, quit, jam;
 static uint16_t at_resume;
 static uint8_t snapshot[FRAME_SIZE];
 static bool allocated, starve;
-static unsigned allocations;
+static unsigned allocations, starts, resumes;
+
+void telemetry_play(bool resume)
+{
+    if (resume)
+        ++resumes;
+    else
+        ++starts;
+}
+
+void telemetry_frame(bool hangar)
+{
+    (void)hangar;
+}
 
 void *sample_alloc(size_t bytes)
 {
@@ -131,6 +145,7 @@ bool launcher_pause(void)
     CHECK(detached && allocated && foreground_menu());
     memset(foreground_pixels(DASHBOARD), 0x5a, sizeof(doom_framebuffer));
     foreground_color(DASHBOARD, 19, 0x1234);
+    registers[LCD_PRESENT] = 0;
     buttons(0);
     now += (uint64_t)delay * IRQ_TIMER_HZ;
     buttons(at_resume);
@@ -217,6 +232,7 @@ static void suspend(unsigned seconds, uint16_t extra)
     CHECK(home_continue(&game, drained) && sessions == before + 1);
     CHECK(state() == digest && frame_digest(doom_framebuffer) == frame);
     CHECK(!detached && game.input.clock.deadline == now);
+    CHECK(registers[LCD_PRESENT] == LCD_PRESENT_PANEL_ONLY);
     const byte *rgb = native_palette + 255 * 3;
     unsigned last =
         ((rgb[0] >> 3) << 11) | ((rgb[1] >> 2) << 5) | (rgb[2] >> 3);
@@ -263,6 +279,10 @@ static void short_chord_to_right(void)
 
 static void exercise(void)
 {
+    CHECK(home_controls(HOME | FIRE, now, false) == FIRE);
+    CHECK(home_controls(HOME, now, true) == 0);
+    CHECK(home_controls(RIGHT, now, true) == 0);
+    CHECK(home_controls(0, now, true) == 0);
     short_chord_to_right();
     at_resume = 255;
     suspend(1, FORWARD);
@@ -374,5 +394,7 @@ int main(int argc, char **argv)
     doomgeneric_Create(sizeof(args) / sizeof(*args) - 1, args);
     console_buttons_start(&game, IRQ_TIMER_HZ);
     exercise();
+    CHECK(starts == 1 && resumes == sessions);
     failed_resume();
+    CHECK(resumes == sessions - 2);
 }

@@ -8,7 +8,27 @@ add_executable(
     "${CMAKE_CURRENT_LIST_DIR}/tbt_preview.c"
 )
 target_include_directories(tbt-preview PRIVATE "${ui}" "${root}")
-target_compile_definitions(tbt-preview PRIVATE ${facts})
+target_compile_definitions(tbt-preview PRIVATE ${facts} TBT_UI="${DOOM_CPU_TBT_UI}")
+
+# Give each selected UI a short pin check, even when running without a WAD tour.
+string(TOLOWER "${DOOM_CPU_TBT_UI}" variant)
+nuttx_game_check(
+    check-nuttx-tbt-${variant}-boot-rtl
+    nuttx-rtl
+    360
+    CI
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${CMAKE_CURRENT_LIST_DIR}/check_tbt.py"
+        --boot
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${name}.bin"
+        "$<TARGET_FILE:tbt-preview>"
+    DEPENDS ${name} tbt-preview arty-console-stream-tft-sim arty-console-preload-rom
+)
+
 # Local only. This longer tour exercises the monitor, both interactive
 # shell waits and all destination transitions beyond the hosted Home path.
 nuttx_game_check(
@@ -152,7 +172,10 @@ add_executable(
     console_game.c
 )
 target_link_libraries(tbt-home-test PRIVATE doom-console-native button-stream-native)
-target_compile_definitions(tbt-home-test PRIVATE TBT_LAUNCHER malloc=sample_alloc free=sample_free)
+target_compile_definitions(
+    tbt-home-test
+    PRIVATE TBT_LAUNCHER TBT_DASHBOARD malloc=sample_alloc free=sample_free
+)
 target_include_directories(
     tbt-home-test
     PRIVATE
@@ -166,7 +189,7 @@ add_dependencies(tbt-home-test doomgeneric-wad)
 add_test(NAME doom.tbt.home COMMAND tbt-home-test "${doomgeneric_wad}")
 set_tests_properties(doom.tbt.home doom.tbt.ownership PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
 
-if(NOT DOOM_CPU_TBT_CLASSIC)
+if(NOT DOOM_CPU_TBT_UI STREQUAL "CLASSIC")
     add_executable(
         tbt-power-test
         EXCLUDE_FROM_ALL
