@@ -12,10 +12,11 @@ function(add_tbt_tests name out ui)
         message(FATAL_ERROR "Unknown launcher test inputs: ${test_UNPARSED_ARGUMENTS}")
     endif()
     set(tests "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+    set(board "${PROJECT_SOURCE_DIR}/firmware/nuttx/boards/common")
 
     # Render the same scene on the host. The pin test drives the production guest.
     add_executable(tbt-preview EXCLUDE_FROM_ALL ${test_PREVIEW} "${tests}/tbt_preview.c")
-    target_include_directories(tbt-preview PRIVATE "${ui}" "${test_ART}")
+    target_include_directories(tbt-preview PRIVATE "${ui}" "${test_ART}" "${board}")
     target_compile_definitions(tbt-preview PRIVATE ${test_HOST_DEFINITIONS})
 
     # Check the splash and Home at the panel pins before the longer tour.
@@ -85,6 +86,7 @@ function(add_tbt_tests name out ui)
         DEPENDS ${test_GUEST_DEPENDS}
     )
     set(fakes
+        rd32_devices_register
         launcher_home
         launcher_error
         launcher_wait
@@ -104,6 +106,39 @@ function(add_tbt_tests name out ui)
         OPTIONS ${test_LINK_OPTIONS} ${fakes}
     )
     add_custom_target(${stress} DEPENDS ${name} "${out}/${stress}.bin")
+
+    nuttx_game_check(
+        check-nuttx-tbt-devices-rtl
+        nuttx-rtl
+        180
+        CI
+        COMMAND
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${tests}/check_tbt_devices.py"
+            "${PROJECT_BINARY_DIR}/targets"
+            "${out}/${name}.bin"
+            "${out}/${stress}.bin"
+        DEPENDS ${stress} arty-console-stream-tft-sim arty-power-tft-sim arty-console-preload-rom
+    )
+
+    # Local comparison against the pre-driver cycle budgets. Replays a full
+    # second of the production game on each of the two TFT configurations.
+    nuttx_game_check(
+        check-nuttx-tbt-pace-rtl
+        nuttx-rtl
+        1200
+        COMMAND
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${tests}/check_tbt_pace.py"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            "${PROJECT_BINARY_DIR}/targets"
+            "${out}/${name}.bin"
+        DEPENDS ${name} arty-console-stream-tft-sim arty-power-tft-sim arty-console-preload-rom
+    )
 
     foreach(
         check
@@ -205,7 +240,10 @@ function(add_tbt_tests name out ui)
         EXCLUDE_FROM_ALL
         "${tests}/tbt_host/instruments.c"
         "${ui}/telemetry.c"
-        "${ui}/meter.c"
+        "${board}/meter.c"
+        "${board}/rd32_devices.c"
+        "${ui}/devices.c"
+        "${tests}/tbt_host/devices.c"
         "${ui}/power.c"
         "${ui}/monitor.c"
         "${test_MARK}"
@@ -218,7 +256,7 @@ function(add_tbt_tests name out ui)
             "${test_METER}"
             "${tests}/tbt_host"
             "${tests}/tbt_host/os"
-            "${PROJECT_SOURCE_DIR}/firmware/nuttx/boards/common"
+            "${board}"
             "${PROJECT_SOURCE_DIR}/firmware/examples/arty-game-boot"
     )
     target_compile_definitions(tbt-power-test PRIVATE ${test_HOST_DEFINITIONS})

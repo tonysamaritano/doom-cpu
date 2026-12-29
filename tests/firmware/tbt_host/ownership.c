@@ -11,6 +11,12 @@
 
 uint32_t registers[4], pins;
 uint8_t doom_framebuffer[64000];
+
+uint8_t *devices_pixels(void)
+{
+    return doom_framebuffer;
+}
+
 uint64_t now, tick_step;
 static struct button_stream queue;
 static jmp_buf rejected;

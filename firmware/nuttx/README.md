@@ -156,7 +156,8 @@ cmake --build --preset default --target tbt-home-test tbt-ownership-test tbt-def
 ctest --test-dir build -R '^(doom[.]tbt[.]|arty_power_tft[.])' --output-on-failure
 cmake --build --preset default --target check-nuttx-tbt-uac-boot-rtl check-nuttx-tbt-rtl \
   check-nuttx-tbt-sessions-rtl check-nuttx-tbt-stress-rtl check-nuttx-tbt-home-rtl check-nuttx-tbt-viewer-rtl \
-  check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-cold-rtl
+  check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-cold-rtl \
+  check-nuttx-tbt-devices-rtl check-nuttx-tbt-pace-rtl
 ```
 
 The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The hosted guest suite builds the preview and runs the native tests. The preview checks every frame for unpainted pixels. The hosted NuttX suite checks the splash and Home at the panel pins, starts a game with BTN0, pauses, resumes, quits to Home and relaunches. The longer local [pin test](../../tests/firmware/check_tbt.py) also compares navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
@@ -164,6 +165,23 @@ The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/
 For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-shield) with JP1 open and only SW3 on. Leave Ethernet disconnected or use the direct cable. Run `python3 tools/arty/bringup.py nuttx-tbt --ask-panel` and lower SW3 when the menu appears. The loader checks the UART greeting. Confirm the picture separately.
 
 Tap **BTN2** for the next destination or **BTN3** for the previous one. Release **BTN0** to select **PLAY**, **INFO** or **SHELL**. Play opens the Hangar door before E1M1. **BTN1** leaves a detail page. SW2 skips the splash and initial menu. SW3 still selects ROM recovery.
+
+#### Console devices
+
+The launcher [registers four NuttX character drivers](boards/common/rd32_devices.c) before the splash, including when SW2 skips Home. These are board-specific interfaces for the flat build. The stock games keep their existing startup. The [supervisor](launcher/devices.c) opens the devices once and keeps the handles across game exits. If startup fails it releases its own handles and registrations and leaves NSH available.
+
+Each read returns one [complete record](boards/common/rd32_devices.h). A short buffer gives `EMSGSIZE`.
+
+| Path | Read result | Access |
+|---|---|---|
+| `/dev/rdpanel0` | `struct rd32_panel` with dimensions, idle status, panel-only capability and network frame count | Only the single `O_RDWR` handle gets the indexed pixel address. Other readers get a null address. |
+| `/dev/rdbuttons0` | `struct rd32_keys` with raw pins, debounced levels, last change time in timer ticks, queue peak and resync count | Observing the existing sampler leaves queued transitions for the foreground owner. |
+| `/dev/rdpower0` | `struct rd32_power` with cumulative microjoules, sample count, epoch and sensor values | Reads return `ENODEV` on an unmetered SoC or `EAGAIN` before the first valid epoch. |
+| `/dev/rdperf0` | `uint32_t[COUNTERS]` in `enum counter` order | One latch captures cycles, retired instructions and both cache counter groups together. |
+
+The panel writer draws into the 320 × 200 buffer, writes a complete RGB888 palette when needed and submits [`RD32_PANEL_PRESENT`](boards/common/rd32_io.h) for local display. Palette writes and submissions return `EAGAIN` while busy. A second writer gets `EBUSY`. This ownership rule coordinates cooperating tasks in a shared address space.
+
+Live Stats reads through the file handles. During play the foreground owner uses the same board routines directly for display, input and frame accounting. The [pace test](../../tests/firmware/check_tbt_pace.py) checks for device file operations during play and compares render work and TFT output with the [pre-driver baseline](../../docs/results/nuttx.md#console-drivers).
 
 #### UAC live statistics
 
@@ -181,7 +199,7 @@ Open **INFO** and tap **BTN0** again for **Live Stats**. Tap **BTN2** or **BTN3*
 
 The [sampler](launcher/telemetry.c) takes a counter snapshot about every quarter second while Live Stats runs and reads the OS and device statistics in succession. Only the eight hardware counters latch together. Starting a fresh interval clears the sensor charts and extrema. A dash indicates an unavailable reading. The [UAC mark](launcher/pack_mark.py) comes from the pinned IWAD at build time.
 
-The [run meter](launcher/power.c) records each completed draw after the renderer finishes, even if the panel is busy. Startup, the launcher pause screen and the restored frame are excluded. The last complete frame ends the interval. Starting a fresh monitor interval preserves the run. The [metered TFT](../../docs/architecture/arty-a7-soc.md#energy-meter) build adds live readings. On older hardware Power shows frame timing and marks the meter offline. The other three sensor pages appear only with data from [board readers](launcher/meter.c). A missing energy sample invalidates the affected interval. The [native test](../../tests/firmware/tbt_host/instruments.c) checks raw energy and temperature conversion. The [DRP test](../../tests/rtl/power_meter/drp.sv) checks XADC channel order and recovery from interrupted reads.
+The [run meter](launcher/power.c) records each completed draw after the renderer finishes, even if the panel is busy. Startup, the launcher pause screen and the restored frame are excluded. The last complete frame ends the interval. Starting a fresh monitor interval preserves the run. The [metered TFT](../../docs/architecture/arty-a7-soc.md#energy-meter) build adds live readings. On older hardware Power shows frame timing and marks the meter offline. The other three sensor pages appear only with data from [the board meter](boards/common/meter.c). A missing energy sample invalidates the affected interval. The [native test](../../tests/firmware/tbt_host/instruments.c) checks raw energy and temperature conversion. The [DRP test](../../tests/rtl/power_meter/drp.sv) checks XADC channel order and recovery from interrupted reads.
 
 Build `arty-a7-100t-power-tft` with `nuttx-tbt` or its standalone slot for energy measurements. After playing, quit to Home, enter **INFO → Live Stats** and tap **BTN2** three times for **POWER**. The amber number is mean 5 V bus energy in millijoules per completed draw. The smaller green number is the shared core and block RAM contribution in the same units. The bus already includes that load. These readings include time between draws and use no idle subtraction.
 

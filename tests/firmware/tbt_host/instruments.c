@@ -1,5 +1,5 @@
 // Synthetic sensor fixtures for the native renderer only.
-#include "buttons.h"
+#include "devices.h"
 #include "indexed_frame.h"
 #include "irq_timer.h"
 #include "lettering.h"
@@ -25,32 +25,40 @@ static const unsigned ms = TBT_CLOCK_MHZ * 1000;
 
 uint32_t pins, meter_words[16];
 
+void test_devices(void);
+
+static void read_sensors(struct sensors *s)
+{
+    struct rd32_power sample;
+    *s = devices_power(&sample) ? sample.sensors : (struct sensors){0};
+}
+
 static void conversion(void)
 {
     struct boundary b = {0};
     struct sensors s = {0};
     meter_words[METER_EPOCH] = 42;
-    board_energy(&b);
-    board_sensors(&s);
+    rd32_energy_locked(&b);
+    read_sensors(&s);
     check(!b.epoch && !s.input);
     pins = METER_SIGNATURE << 16;
     meter_words[METER_INPUT] = (512 << 12) | 3500;
     meter_words[METER_EXTERNAL] = 1024 << 12;
     meter_words[METER_CORE] = (1360 << 12) | 1365;
     meter_words[METER_DIE] = (2480 << 12) | 2457;
-    board_sensors(&s);
+    read_sensors(&s);
     check(s.input && s.internal && s.core && !s.external);
     check(s.input_mv == 5118 && s.input_ma == 500);
     check(s.core_ma == 500 && s.core_mv == 1000);
     check(s.bram_mv == 996 && s.aux_mv == 1800);
     meter_words[METER_EXTERNAL] = (3072 << 12) | 2048;
-    board_sensors(&s);
+    read_sensors(&s);
     check(s.external && s.external_mv == 8000 && s.core_ma == 1500);
     // Independently round the transfer function on both sides of zero.
     for (int raw = 0; raw < 4096; ++raw)
     {
         meter_words[METER_DIE] = raw << 12;
-        board_sensors(&s);
+        read_sensors(&s);
         double tenths = raw * 5039.75 / 4096 - 2731.5;
         int expected = (int)(tenths + (tenths < 0 ? -0.5 : 0.5));
         if (s.die_tenths != expected)
@@ -65,7 +73,7 @@ static void conversion(void)
         meter_words[METER_COUNT] = i;
         meter_words[METER_BOARD_LO] = meter_words[METER_CORE_LO] = raw;
         meter_words[METER_BOARD_HI] = meter_words[METER_CORE_HI] = raw >> 32;
-        board_energy(&b);
+        rd32_energy_locked(&b);
         check(b.epoch == 42 && b.samples == i);
         check(b.microjoules == ((__uint128_t)raw * 2396 + 8388608) / 16777216);
         check(b.core_uj == ((__uint128_t)raw * 600 + 8388608) / 16777216);
@@ -73,7 +81,7 @@ static void conversion(void)
     }
     meter_words[METER_EPOCH] = 0;
     s = (struct sensors){0};
-    board_sensors(&s);
+    read_sensors(&s);
     check(!s.input && !s.internal);
 }
 
@@ -88,7 +96,7 @@ static void accounting(void)
     b.microjoules += 100000;
     b.core_uj += 12000;
     b.samples += 250;
-    run_frame(&game, b, true);
+    run_frame(&game, &b, true);
     check(game.frames == 1 && game.retired == 42 && game.tenths_ms[0] == 250);
     check(game.hangar.metered && game.hangar.microjoules == 100000);
 
@@ -105,7 +113,7 @@ static void accounting(void)
     b.microjoules += 120000;
     b.core_uj += 15000;
     b.samples += 350;
-    run_frame(&game, b, false);
+    run_frame(&game, &b, false);
     check(game.frames == 2 && game.retired == 143 && game.counted);
     check(game.play.metered && game.play.microjoules == 220000);
     check(game.hangar.samples == 250 && game.hangar.core_uj == 12000);
@@ -116,26 +124,26 @@ static void accounting(void)
     b.tick += ms + ms / 20;
     b.microjoules += 512;
     b.core_uj += 29;
-    run_frame(&game, b, false);
+    run_frame(&game, &b, false);
     check(game.play.microjoules == 220512 && game.tenths_ms[2] == 11);
     b.core_uj--;
-    run_frame(&game, b, false);
+    run_frame(&game, &b, false);
     check(!game.play.metered);
     run_begin(&game, b);
     b.tick += ms;
-    run_frame(&game, b, true);
+    run_frame(&game, &b, true);
     // Neither a good later frame nor a partial total repairs a missing sample.
     b.epoch++;
     b.tick += ms;
-    run_frame(&game, b, false);
+    run_frame(&game, &b, false);
     b.tick += ms;
-    run_frame(&game, b, false);
+    run_frame(&game, &b, false);
     check(!game.play.metered && game.hangar.metered);
     run_begin(&game, b);
     check(!game.frames && !game.play.ticks && !game.hangar.ticks);
     b.microjoules--;
     b.tick += UINT64_C(1) << 32;
-    run_frame(&game, b, true);
+    run_frame(&game, &b, true);
     check(!game.counted && !game.play.metered &&
           game.tenths_ms[0] == INT16_MAX);
 }
@@ -144,11 +152,6 @@ static uint8_t frame[FRAME_SIZE], saved[FRAME_SIZE];
 
 uint64_t now, tick_step;
 uint32_t counters[8], registers[4];
-
-struct button_stats rd32_buttons_stats(void)
-{
-    return (struct button_stats){.peak = 37, .resyncs = 4};
-}
 
 // Compare the actual ink at the expected coordinates, independently of the
 // formatter and the code choosing each field. Zero is the background index.
@@ -355,6 +358,7 @@ static void render(struct readings *r)
 
 int main(void)
 {
+    test_devices();
     conversion();
     accounting();
     dashboard();
@@ -366,7 +370,7 @@ int main(void)
     struct boundary b = {0};
     run_begin(&r.game, b);
     b.tick = 30 * ms;
-    run_frame(&r.game, b, true);
+    run_frame(&r.game, &b, true);
     check(!r.game.play.metered);
     render(&r);
 
@@ -390,7 +394,7 @@ int main(void)
         power_observe(&r.power, &s);
         b.tick += 25 * ms;
         b.microjoules += 25 * 5 * s.input_ma;
-        run_frame(&r.game, b, true);
+        run_frame(&r.game, &b, true);
     }
     check(r.power.load.low == 3000 && r.power.load.high == 3000 + 5 * TRACE);
     check(r.power.milliwatts[0] == r.power.load.high);

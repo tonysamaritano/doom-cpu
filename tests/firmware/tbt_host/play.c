@@ -43,6 +43,12 @@ enum
 uint64_t now, tick_step;
 uint32_t registers[4], pins;
 uint8_t doom_framebuffer[SCREENWIDTH * SCREENHEIGHT];
+
+uint8_t *devices_pixels(void)
+{
+    return doom_framebuffer;
+}
+
 const uint8_t *doomgeneric_benchmark_wad;
 size_t doomgeneric_benchmark_wad_size;
 static struct console_game game;

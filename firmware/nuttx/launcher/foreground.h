@@ -20,6 +20,9 @@ bool foreground_idle(enum foreground owner);
 uint8_t *foreground_pixels(enum foreground owner);
 void foreground_palette(enum foreground owner, const uint8_t *colors);
 void foreground_color(enum foreground owner, unsigned index, uint16_t color);
+void foreground_stream(const uint8_t dest[6], const uint8_t src[6],
+                       uint32_t local, uint32_t peer, uint16_t port,
+                       uint32_t session);
 void foreground_present(enum foreground owner, bool mirror);
 enum button_result foreground_take(enum foreground owner,
                                    struct button_sample *sample);

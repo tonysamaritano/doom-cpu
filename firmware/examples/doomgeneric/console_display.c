@@ -11,7 +11,7 @@
 #ifdef ARTY_STREAM
 #include "ethernet.h"
 #include "protocol.h"
-#include "scanout.h"
+#include "rd32_display.h"
 #include <nuttx/config.h>
 #include <string.h>
 
@@ -55,14 +55,13 @@ void DG_DrawFrame(void)
 #ifdef ARTY_STREAM
     if (output == DISABLED)
         return;
-    uint32_t status = lcd[LCD_STATUS];
+    uint32_t status = rd32_panel_status();
     if (!(status & LCD_IDLE))
         return;
     if (output == CONFIGURE)
     {
-        scanout_headers(lcd + LCD_CONFIG, destination, rd32_ethernet_address(),
-                        CONFIG_NETINIT_IPADDR, STREAM_PEER, STREAM_VIDEO,
-                        session);
+        game_stream(destination, rd32_ethernet_address(), CONFIG_NETINIT_IPADDR,
+                    STREAM_PEER, STREAM_VIDEO, session);
         output = MIRROR;
     }
     // Older FPGA images always transmit, even without valid headers.

@@ -66,6 +66,8 @@ function(add_tbt_launcher)
             telemetry
             power
             meter
+            rd32_devices
+            devices
             monitor
             launcher
             foreground
@@ -75,7 +77,9 @@ function(add_tbt_launcher)
             console_session
     )
         set(source "${ui}/${unit}.c")
-        if(unit STREQUAL "console_session")
+        if(unit STREQUAL "meter" OR unit STREQUAL "rd32_devices")
+            set(source "${ui}/../boards/common/${unit}.c")
+        elseif(unit STREQUAL "console_session")
             set(source "${ui}/../apps/${unit}.c")
         endif()
         doom_cpu_compile_source(

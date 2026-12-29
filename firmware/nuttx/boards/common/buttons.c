@@ -5,6 +5,7 @@
 
 #include "buttons.h"
 #include "irq_timer.h"
+#include "rd32_devices.h"
 
 static struct button_stream stream;
 static volatile bool sampling_stopped;
@@ -53,4 +54,16 @@ struct button_stats rd32_buttons_stats(void)
     struct button_stats stats = {stream.peak, stream.resyncs};
     up_irq_restore(flags);
     return stats;
+}
+
+// Observers never flush, consume a pending transition or clear overflow.
+void rd32_buttons_observe(struct rd32_keys *keys)
+{
+    irqstate_t flags = up_irq_save();
+    keys->pins = *(volatile const uint32_t *)(uintptr_t)INPUTS_BASE;
+    keys->changed = stream.current.at;
+    keys->held = stream.current.held;
+    keys->peak = stream.peak;
+    keys->resyncs = stream.resyncs;
+    up_irq_restore(flags);
 }

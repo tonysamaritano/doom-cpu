@@ -78,7 +78,7 @@ Only ROM and DDR supply instructions. Other fetches return an illegal zero word.
 
 ## Energy meter
 
-The `arty-a7-100t-power-tft` build extends the streaming TFT configuration. The high half of INPUTS reads `0x504d` after synchronization. The [launcher](../../firmware/nuttx/launcher/meter.c) checks that signature before accessing the optional window. Other builds keep the high bits zero and fault on the meter addresses.
+The `arty-a7-100t-power-tft` build extends the streaming TFT configuration. The high half of INPUTS reads `0x504d` after synchronization. The [meter driver](../../firmware/nuttx/boards/common/meter.c) checks that signature before accessing the optional window. Other builds keep the high bits zero and fault on the meter addresses.
 
 The [board reader](../../rtl/boards/arty_xadc.v) runs the [XADC sequencer](https://docs.amd.com/r/en-US/ug480_7Series_XADC/Sequencer-Modes) in simultaneous sampling mode. VAUX1 and VAUX9 measure the 5 V bus together. VAUX2 and VAUX10 measure the external jack voltage and shared core current. The latter uses internal VCCINT from the same scan for its voltage estimate. The jack reading does not enter either product. Each completed scan supplies eight 12-bit codes through the dynamic reconfiguration port.
 

@@ -1,7 +1,9 @@
 #include "foreground.h"
+#include "devices.h"
 #include "indexed_frame.h"
 #include "irq_timer.h"
-#include "lcd.h"
+#include "rd32_display.h"
+#include "rd32_inputs.h"
 #include "session.h"
 #include <stdio.h>
 #include <string.h>
@@ -20,7 +22,7 @@ static void require_owner(enum foreground owner)
 static bool wait_idle(void)
 {
     uint64_t start = timer_ticks();
-    while (!(lcd[LCD_STATUS] & LCD_IDLE))
+    while (!rd32_panel_idle(rd32_panel_status()))
     {
         if (timer_ticks() - start >= IRQ_TIMER_HZ)
             return false;
@@ -29,17 +31,12 @@ static bool wait_idle(void)
     return true;
 }
 
-static uint16_t raw_pins(void)
-{
-    return *(volatile const uint32_t *)(uintptr_t)INPUTS_BASE;
-}
-
 static void acquire(enum foreground next)
 {
     // Mask pending presses too. A release and repress lost in a flush
     // remain masked until a confirmed release reaches this consumer.
     blocked = rd32_buttons_flush().held;
-    pending = raw_pins() & ~blocked;
+    pending = rd32_input_levels() & ~blocked;
     active = next;
 }
 
@@ -75,7 +72,7 @@ bool foreground_release(uint8_t *frame)
 
 bool foreground_menu(void)
 {
-    if (!foreground_release(NULL) || !(lcd[LCD_STATUS] & LCD_HAS_PANEL_ONLY) ||
+    if (!foreground_release(NULL) || !rd32_panel_only(rd32_panel_status()) ||
         !wait_idle())
         return false;
     acquire(DASHBOARD);
@@ -91,25 +88,35 @@ bool foreground_idle(enum foreground owner)
 uint8_t *foreground_pixels(enum foreground owner)
 {
     require_owner(owner);
-    return (uint8_t *)(uintptr_t)GRAPHICS_BASE;
+    return devices_pixels();
 }
 
 void foreground_palette(enum foreground owner, const uint8_t *colors)
 {
     require_owner(owner);
-    lcd_set_palette(colors);
+    rd32_panel_palette(colors);
 }
 
 void foreground_color(enum foreground owner, unsigned index, uint16_t color)
 {
     require_owner(owner);
-    lcd_set_color(index, color);
+    rd32_panel_color(index, color);
+}
+
+// Only a new viewer needs the two packet templates. Keep their stack
+// space and saved registers out of the steady-state draw path.
+void foreground_stream(const uint8_t dest[6], const uint8_t src[6],
+                       uint32_t local, uint32_t peer, uint16_t port,
+                       uint32_t session)
+{
+    require_owner(GAME);
+    rd32_panel_stream(dest, src, local, peer, port, session);
 }
 
 void foreground_present(enum foreground owner, bool mirror)
 {
     require_owner(owner);
-    lcd[LCD_PRESENT] = mirror ? 0 : LCD_PRESENT_PANEL_ONLY;
+    rd32_panel_present(mirror);
 }
 
 // Each bit must be observed up at least once after a transfer. Flushes
@@ -121,7 +128,7 @@ static void filter(struct button_sample *sample)
     if (pending)
     {
         blocked |= pending & sample->held;
-        pending &= raw_pins() & ~sample->held;
+        pending &= rd32_input_levels() & ~sample->held;
     }
     blocked &= sample->held;
     sample->held &= ~blocked;

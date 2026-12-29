@@ -166,6 +166,19 @@ The preloaded guest `e6e21ba765bf` launched from BTN0, paused, resumed and quit 
 
 The [preview check](../../tests/firmware/check_tbt.py) matched the same indexed pixels and palettes before and after sharing the drawing code. At `ea1f2ab` the simulator matched Home for UAC, Foundry and Classic. The [UAC reference](../../tests/firmware/tbt_uac.txt) lists expected TFT digests by frame name.
 
+#### Console drivers
+
+On 2026-12-29 the [device test](../../tests/firmware/check_tbt_devices.py) listed all four [console devices](../../firmware/nuttx/README.md#console-devices) in NSH on guest `3980a9a3b3a8` with SW2 high. Stress guest `a1370a892b2b` checked the file operations on both simulated SoCs. An occupied meter path left the original device and the shell available and unwound the new registrations.
+
+The [pace test](../../tests/firmware/check_tbt_pace.py) replayed the E1M1 opening from preloaded DDR with no viewer. Work is the sum of CPU clocks from `console_advance` entry to the display bridge accepting PRESENT on updates 2 through 36. This includes frame accounting and excludes the wait for the next tic.
+
+| Simulated TFT | Work at `c9af423` (`e6e21ba765bf`) | Work with drivers (`3980a9a3b3a8`) | Elapsed clocks for 35 tics with drivers |
+|---|---:|---:|---:|
+| Streaming | 38,742,584 | 38,700,866 | 64,999,945 |
+| Meter fixture, Ethernet clocks stopped | 38,762,672 | 38,721,353 | 65,000,097 |
+
+All 35 TFT digests matched in each replay. Both kept the 35 Hz cadence at 65 MHz. The meter fixture supplies synthetic XADC samples. These comparisons cover this simulated opening only.
+
 #### Earlier Foundry run
 
 On 2026-12-28 the Foundry launcher at `a02f83e` (guest `29fbc404ce5f`) ran four 50-tic games with preloaded DDR. The [session check](../../tests/firmware/check_tbt_sessions.py) matched the Home picture after each game and the Hangar card on the button relaunch. Free heap returned to one block of 1,174,488 bytes each time. The pause test restored TFT digest 2,450,351,451 before the next tic.

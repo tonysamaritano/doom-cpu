@@ -40,6 +40,7 @@ def exercise(root, guest, fault):
         log = run.stdout
         print(log[:320], log[-250:], flush=True)
         run.check_returncode()
+    require(log.count(b"DEVICE CHECK OK") == 1, "VFS checks did not complete")
     count = 10 if fault else 1000
     require(b"STRESS FAILED" not in log and log.count(b"TBT HOME") == count, "Lost a child")
     require(

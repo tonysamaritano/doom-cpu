@@ -16,19 +16,6 @@ enum instrument
     INSTRUMENTS
 };
 
-enum counter
-{
-    CYCLES,
-    RETIRED,
-    I_REQUESTS,
-    I_MISSES,
-    I_WAIT,
-    D_REQUESTS,
-    D_MISSES,
-    D_WAIT,
-    COUNTERS
-};
-
 struct traffic
 {
     unsigned rx, tx, dropped;

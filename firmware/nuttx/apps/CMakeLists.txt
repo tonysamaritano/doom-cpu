@@ -30,5 +30,10 @@ if(CONFIG_RD32_GAME)
 endif()
 if(CONFIG_RD32_PERF)
     target_sources(apps PRIVATE rdperf.c)
+    set_property(
+        SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/rdperf.c" TARGET_DIRECTORY apps
+        APPEND
+        PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../../boards/common"
+    )
     nuttx_add_application(NAME rdperf PRIORITY ${CONFIG_SYSTEM_NSH_PRIORITY} STACKSIZE 4096)
 endif()

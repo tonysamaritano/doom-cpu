@@ -13,39 +13,39 @@ void run_begin(struct run *r, struct boundary start)
     run_resume(r, start);
 }
 
-void integrate(struct interval *total, struct boundary start,
-               struct boundary end)
+void integrate(struct interval *total, const struct boundary *start,
+               const struct boundary *end)
 {
-    bool valid = end.epoch && start.epoch == end.epoch &&
-                 end.microjoules >= start.microjoules &&
-                 end.core_uj >= start.core_uj;
+    bool valid = end->epoch && start->epoch == end->epoch &&
+                 end->microjoules >= start->microjoules &&
+                 end->core_uj >= start->core_uj;
     total->metered = valid && (!total->ticks || total->metered);
-    total->ticks += end.tick - start.tick;
+    total->ticks += end->tick - start->tick;
     if (total->metered)
     {
-        total->microjoules += end.microjoules - start.microjoules;
-        total->core_uj += end.core_uj - start.core_uj;
-        total->samples += end.samples - start.samples;
+        total->microjoules += end->microjoules - start->microjoules;
+        total->core_uj += end->core_uj - start->core_uj;
+        total->samples += end->samples - start->samples;
     }
 }
 
-void run_frame(struct run *r, struct boundary end, bool hangar)
+void run_frame(struct run *r, const struct boundary *end, bool hangar)
 {
     const struct boundary *prev = &r->last;
-    uint64_t ticks = end.tick - prev->tick;
+    uint64_t ticks = end->tick - prev->tick;
     if (ticks > UINT32_MAX)
         r->counted = false;
-    integrate(&r->play, *prev, end);
+    integrate(&r->play, prev, end);
     if (hangar)
-        integrate(&r->hangar, *prev, end);
-    r->retired += end.retired - prev->retired;
+        integrate(&r->hangar, prev, end);
+    r->retired += end->retired - prev->retired;
     const unsigned per_tenth = 100 * TBT_CLOCK_MHZ;
     r->tenths_ms[r->frames % TRACE] =
         ticks >= (uint64_t)INT16_MAX * per_tenth
             ? INT16_MAX
             : ((uint32_t)ticks + per_tenth / 2) / per_tenth;
     ++r->frames;
-    r->last = end;
+    r->last = *end;
 }
 
 static void update(struct range *r, int value, bool first)

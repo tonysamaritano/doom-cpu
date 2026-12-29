@@ -2,13 +2,13 @@
  * supervisor can lend scratch, the private heap and graphics to a child. */
 #include "supervisor.h"
 #include "console_endpoint.h"
+#include "devices.h"
 #include "game.h"
 #include "irq_timer.h"
 #include "launcher.h"
 #include "monitor.h"
 #include "protocol.h"
 #include "session.h"
-#include "soc.h"
 #include <errno.h>
 #include <nuttx/config.h>
 #include <nuttx/sched.h>
@@ -142,11 +142,16 @@ void __real_nsh_initialize(void);
 
 void __wrap_nsh_initialize(void)
 {
-    const volatile uint32_t *pins = (const volatile uint32_t *)INPUTS_BASE;
-    bypass = (*pins & (1u << 3)) != 0;
+    if (!devices_start(&bypass))
+    {
+        puts("Console devices unavailable. Use the shell.");
+        __real_nsh_initialize();
+        return;
+    }
 #ifdef TBT_COLD
     if (!cold_load(bypass))
     {
+        devices_stop();
         puts("Game data failed verification. Reset with SW3 for recovery.");
         __real_nsh_initialize();
         return;
@@ -163,6 +168,7 @@ void __wrap_nsh_initialize(void)
                     CONFIG_SYSTEM_NSH_STACKSIZE, supervise, NULL) < 0)
     {
         session_set(OFF);
+        devices_stop();
         puts("Launcher unavailable");
     }
 }

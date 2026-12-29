@@ -1,8 +1,8 @@
 // The dashboard and the game never own the display concurrently.
-#include "buttons.h"
+#include "devices.h"
 #include "irq_timer.h"
-#include "lcd.h"
 #include "monitor.h"
+#include "rd32_perf.h"
 #include <malloc.h>
 #include <nuttx/clock.h>
 #include <nuttx/irq.h>
@@ -10,7 +10,7 @@
 #include <nuttx/sched.h>
 #include <stdio.h>
 
-_Static_assert(PERF_SIZE == COUNTERS * sizeof(uint32_t), "counter layout");
+static bool have_sample;
 static uint64_t start;
 static uint32_t previous[COUNTERS];
 static struct run game;
@@ -21,7 +21,7 @@ static struct boundary idle;
 static struct boundary energy(void)
 {
     struct boundary b = {.tick = timer_ticks()};
-    board_energy(&b);
+    rd32_energy_locked(&b);
     return b;
 }
 
@@ -29,14 +29,17 @@ static struct boundary energy(void)
 // the dashboard and never nest. An interrupted wait publishes nothing.
 void telemetry_wait(void)
 {
+    irqstate_t flags = enter_critical_section();
     idle = energy();
+    leave_critical_section(flags);
 }
 
 void telemetry_wait_done(bool pause)
 {
     struct interval span = {0};
-    integrate(&span, idle, energy());
     irqstate_t flags = enter_critical_section();
+    struct boundary end = energy();
+    integrate(&span, &idle, &end);
     if (pause)
         paused = span;
     else
@@ -46,12 +49,8 @@ void telemetry_wait_done(bool pause)
 
 static struct boundary boundary(void)
 {
-    // Use the same latch as rdperf.
-    const volatile uint32_t *regs =
-        (const volatile uint32_t *)(uintptr_t)PERF_BASE;
     struct boundary b = energy();
-    (void)regs[CYCLES];
-    b.retired = regs[RETIRED];
+    b.retired = rd32_retired_locked();
     return b;
 }
 
@@ -73,25 +72,15 @@ void telemetry_frame(bool hangar)
 {
     // A shell kill must not leave half a frame in the next report.
     irqstate_t flags = enter_critical_section();
-    run_frame(&game, boundary(), hangar);
-    leave_critical_section(flags);
-}
-
-static void snapshot(uint32_t values[COUNTERS])
-{
-    const volatile uint32_t *regs =
-        (const volatile uint32_t *)(uintptr_t)PERF_BASE;
-    // Word zero latches the entire bank. Serialize with the rdperf command.
-    irqstate_t flags = enter_critical_section();
-    for (unsigned i = 0; i < COUNTERS; ++i)
-        values[i] = regs[i];
+    struct boundary end = boundary();
+    run_frame(&game, &end, hangar);
     leave_critical_section(flags);
 }
 
 void telemetry_start(void)
 {
     start = timer_ticks();
-    snapshot(previous);
+    have_sample = devices_counters(previous);
 }
 
 static void count_task(struct tcb_s *task, void *arg)
@@ -109,13 +98,20 @@ bool telemetry_update(struct readings *r)
 
     // A delayed reader cannot recover an entire lost counter revolution.
     // At most one event per clock. One second of margin covers sampling skew.
-    if (now - start >= UINT32_MAX - IRQ_TIMER_HZ)
+    if (!have_sample || now - start >= UINT32_MAX - IRQ_TIMER_HZ)
     {
         telemetry_start();
         return false;
     }
     uint32_t counters[COUNTERS];
-    snapshot(counters);
+    struct rd32_panel panel;
+    struct rd32_keys keys;
+    if (!devices_counters(counters) || !devices_panel(&panel) ||
+        !devices_keys(&keys))
+    {
+        have_sample = false;
+        return false;
+    }
     start = now;
     for (unsigned i = 0; i < COUNTERS; ++i)
     {
@@ -143,11 +139,10 @@ bool telemetry_update(struct readings *r)
 
     // The streaming bridge counts indexed_scanout commits. Local TFT
     // presentations never advance this register, even while monitoring.
-    r->net_frames = lcd[LCD_FRAMES];
-    r->pins = *(volatile const uint32_t *)(uintptr_t)INPUTS_BASE;
-    struct button_stats stats = rd32_buttons_stats();
-    r->peak = stats.peak;
-    r->resyncs = stats.resyncs;
+    r->net_frames = panel.net_frames;
+    r->pins = keys.pins;
+    r->peak = keys.peak;
+    r->resyncs = keys.resyncs;
 
     // Read counters only. No descriptors, socket calls or assumptions about
     // carrier.
@@ -161,9 +156,10 @@ bool telemetry_update(struct readings *r)
     r->game = game;
     r->home = home;
     r->paused = paused;
-    struct sensors s = {0};
-    board_sensors(&s);
-    power_observe(&r->power, &s);
+    struct rd32_power sample;
+    const struct sensors missing = {0};
+    power_observe(&r->power,
+                  devices_power(&sample) ? &sample.sensors : &missing);
     return true;
 }
 

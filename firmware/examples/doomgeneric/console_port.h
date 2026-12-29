@@ -13,6 +13,13 @@
 #include "foreground.h"
 #include "supervisor.h"
 
+static inline void game_stream(const uint8_t dest[6], const uint8_t src[6],
+                               uint32_t local, uint32_t peer, uint16_t port,
+                               uint32_t session)
+{
+    foreground_stream(dest, src, local, peer, port, session);
+}
+
 static inline bool game_claim(bool (*drain)(void))
 {
     return foreground_game(drain);
@@ -54,6 +61,15 @@ static inline struct button_sample game_sync(void)
 }
 #else
 // Standalone games own the console until exit.
+#ifdef ARTY_STREAM
+#include "rd32_display.h"
+static inline void game_stream(const uint8_t dest[6], const uint8_t src[6],
+                               uint32_t local, uint32_t peer, uint16_t port,
+                               uint32_t session)
+{
+    rd32_panel_stream(dest, src, local, peer, port, session);
+}
+#endif
 static inline bool game_claim(bool (*drain)(void))
 {
     (void)drain;
