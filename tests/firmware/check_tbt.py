@@ -215,6 +215,12 @@ def exercise(root, guest, runner, address, pages, shell):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--preview":
+        preview = Path(sys.argv[2])
+        pages = reference(preview)
+        if len(pages) > 7:
+            require(reference(preview, cold=True)[:21:5] == pages[9:14], "Splash mismatch")
+        sys.exit(0)
     dump, root, guest, preview = map(Path, sys.argv[1:])
     runner = root / "arty-console-stream-tft-sim/app/arty_game_sim"
     pages = reference(preview)
