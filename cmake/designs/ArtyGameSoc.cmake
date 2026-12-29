@@ -50,7 +50,8 @@ function(_cached_map variant map)
     foreach(field IN ITEMS WINDOWS HEADER ABSENT INTERRUPTS)
         get_property(${field} GLOBAL PROPERTY "DOOM_CPU_MAP.${map}.${field}")
     endforeach()
-    # CACHED_POWER guards the entire meter port, including its slot index.
+    # See CACHED_POWER in cached_soc.v. Even a tied-off decoder changes
+    # the stock mapping. Omit its slot from unmetered RTL as well.
     list(REMOVE_ITEM ABSENT meter)
     foreach(port IN LISTS ABSENT)
         string(TOUPPER "${port}" id)
