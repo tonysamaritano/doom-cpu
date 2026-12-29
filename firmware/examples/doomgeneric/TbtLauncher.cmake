@@ -13,21 +13,31 @@ function(add_tbt_launcher)
         list(APPEND flags -isystem "${root}")
         list(APPEND facts LV_KCONFIG_IGNORE)
     else()
-        set(renderer foundry)
         set(instruments telemetry power meter monitor)
         set(meter_dir "${PROJECT_BINARY_DIR}/targets/power-meter")
         list(APPEND flags "-I${meter_dir}")
-        list(APPEND options -DTBT_FOUNDRY=1)
+        list(APPEND options -DTBT_DASHBOARD=1)
         set(root "${out}/art")
-        set(art "${root}/foundry.inc")
         set(mark "${root}/uac.inc")
         list(APPEND flags "-I${root}")
-        list(APPEND facts TBT_FOUNDRY=1 TBT_CLOCK_MHZ=${CACHED_CPU_MHZ})
+        list(APPEND facts TBT_DASHBOARD=1 TBT_CLOCK_MHZ=${CACHED_CPU_MHZ})
+        if(DOOM_CPU_TBT_FOUNDRY)
+            set(renderer foundry)
+            set(art "${root}/foundry.inc")
+            set(packer "${ui}/pack_art.py")
+            set(source_art "${ui}/foundry.png")
+        else()
+            set(renderer uac)
+            set(art "${root}/phobos.inc")
+            set(packer "${ui}/pack_uac.py")
+            set(source_art "${doomgeneric_wad}")
+            list(APPEND facts TBT_UAC=1)
+        endif()
         add_custom_command(
             OUTPUT "${art}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${root}"
-            COMMAND "${Python3_EXECUTABLE}" -I -B "${ui}/pack_art.py" "${ui}/foundry.png" "${art}"
-            DEPENDS "${ui}/pack_art.py" "${ui}/foundry.png"
+            COMMAND "${Python3_EXECUTABLE}" -I -B "${packer}" "${source_art}" "${art}"
+            DEPENDS "${packer}" "${ui}/pack_mark.py" doomgeneric-wad "${source_art}"
             VERBATIM
         )
         add_custom_command(

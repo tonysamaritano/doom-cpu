@@ -10,7 +10,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import PROMPT, require
 from check_stream import OPENING, symbols_for
-from check_tbt import reference
+from check_tbt import hangar, reference
 
 
 def play(root, guest, names):
@@ -141,8 +141,11 @@ def sessions(dump, root, guest, preview):
     for index, captured in enumerate(frames):
         tail = [pages[0]]
         if index == 0 and len(pages) > 7:
-            tail.append(pages[8])
-        require(captured[-len(tail) :] == tail, f"Wrong launch sequence {captured[-2:]} vs {tail}")
+            tail.extend(hangar(pages))
+        require(
+            captured[-len(tail) :] == tail,
+            f"Wrong launch sequence {captured[-len(tail) :]} vs {tail}",
+        )
     print("Home verified after all four sessions", flush=True)
 
 

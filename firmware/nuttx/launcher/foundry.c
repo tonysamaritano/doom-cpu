@@ -467,8 +467,9 @@ void menu_splash(unsigned cells)
     }
 }
 
-void menu_launch(void)
+void menu_launch(unsigned step)
 {
+    (void)step;
     memcpy(pixels, hangar, sizeof(hangar));
 }
 

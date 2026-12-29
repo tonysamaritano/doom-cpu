@@ -2,7 +2,7 @@
 #include "console_keys.h"
 #include "foreground.h"
 #include "menu.h"
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
 #include "monitor.h"
 #endif
 #include "supervisor.h"
@@ -63,7 +63,7 @@ static bool submit(void)
     return foreground_idle(DASHBOARD);
 }
 
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
 static struct readings readings;
 static enum instrument channel;
 static bool frozen;
@@ -183,7 +183,7 @@ static bool display(enum page page, bool boot)
     for (unsigned i = 0; i < 256; ++i)
         foreground_color(DASHBOARD, i, menu_color(i));
     held = 0;
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
     if (boot && !splash())
         return false;
 #else
@@ -204,7 +204,7 @@ void launcher_error(void)
 
 static unsigned wait_key(bool timed, bool pause)
 {
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
     if (timed)
         telemetry_wait();
     unsigned key = tap(&held, NULL);
@@ -256,12 +256,17 @@ void launcher_wait(bool bypass)
             return;
         if (page == PLAY && key == SELECT)
         {
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
             menu_open(foreground_pixels(DASHBOARD));
-            menu_launch();
+            for (unsigned i = 0; i < LAUNCH_FRAMES; ++i)
+            {
+                menu_launch(i);
+                if (!submit())
+                    break;
+                if (!i)
+                    usleep(LAUNCH_FRAMES == 1 ? 360000 : 120000);
+            }
             menu_close();
-            if (submit())
-                usleep(360000);
 #endif
             return;
         }
@@ -270,7 +275,7 @@ void launcher_wait(bool bypass)
         {
             if (key == BACK)
                 page = page == DETAILS ? INFO : PLAY;
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
             else if (page == DETAILS && key == SELECT)
             {
                 ready = instruments();
@@ -287,7 +292,7 @@ void launcher_wait(bool bypass)
         {
             enum page next =
                 (page + (key == NEXT ? 1 : CHOICE_COUNT - 1)) % CHOICE_COUNT;
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
             ready = pan(page, next);
 #endif
             page = next;

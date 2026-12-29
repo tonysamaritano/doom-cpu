@@ -147,7 +147,7 @@ Before switching displays, disconnect power and open JP1. Remove the old display
 
 ### TBT console
 
-Build the optional DOOM OS launcher for the parallel TFT. The RTL checks exercise both preloaded DDR and standalone boot.
+Build the optional DOOM OS launcher for the parallel TFT. The default UI is the UAC Phobos console. The RTL checks exercise both preloaded DDR and standalone boot.
 
 ```sh
 cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
@@ -162,11 +162,11 @@ The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/
 
 For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-shield) with JP1 open and only SW3 on. Leave Ethernet disconnected or use the direct cable. Run `python3 tools/arty/bringup.py nuttx-tbt --ask-panel` and lower SW3 when the menu appears. The loader checks the UART greeting. Confirm the picture separately.
 
-Tap **BTN2** for the next destination or **BTN3** for the previous one. Release **BTN0** to select **PLAY**, **INFO** or **SHELL**. Play shows the Hangar card before E1M1. **BTN1** leaves a detail page. SW2 skips the splash and initial menu. SW3 still selects ROM recovery.
+Tap **BTN2** for the next destination or **BTN3** for the previous one. Release **BTN0** to select **PLAY**, **INFO** or **SHELL**. Play opens the Hangar door before E1M1. **BTN1** leaves a detail page. SW2 skips the splash and initial menu. SW3 still selects ROM recovery.
 
 #### UAC live statistics
 
-In Foundry, open **INFO** and tap **BTN0** again for **Live Stats**. Tap **BTN2** or **BTN3** to change pages. Once the first sample arrives, **BTN0** holds it across all pages. Tap again to start a fresh interval. **BTN1** returns to Info. No viewer or Ethernet cable is required.
+Open **INFO** and tap **BTN0** again for **Live Stats**. Tap **BTN2** or **BTN3** to change pages. Once the first sample arrives, **BTN0** holds it across all pages. Tap again to start a fresh interval. **BTN1** returns to Info. No viewer or Ethernet cable is required.
 
 | Page | Reading |
 |---|---|
@@ -207,7 +207,11 @@ The [supervisor](launcher/supervisor.c) owns the stream listener and lends one c
 
 The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. The first input packet from a viewer establishes its starting keys and mouse position. Menu updates go to the panel only. Touch and SD remain unused.
 
-[Foundry](launcher/foundry.c) draws directly into the 320 × 200 indexed buffer. The TFT scales that to a 4:3 picture. Each browse step moves the sky, skyline and foreground independently behind the fixed controls. The renderer stops when the selection settles. The [sprite sheet](launcher/foundry.png) uses indices 0–222 for scenery, 223–254 for the UI and 255 for transparency. Export with PNG filter 0 for the [build-time packer](launcher/pack_art.py). Edit the [lettering](launcher/lettering.h) separately.
+The [Phobos console](launcher/uac.c) draws into the 320 × 200 indexed buffer. The TFT displays it at 320 × 240. The [packer](launcher/pack_uac.py) uses the same shareware IWAD as the game. It extracts the UAC emblem from DOOR2_1 and packs the launcher art into the first record so the splash can appear while the game data loads. The generated atlas stays in the build directory.
+
+Navigation pans WIMAP0 and its episode-one lights beneath a slower grid and a fixed instrument frame. The crosshair starts on the original Hangar node. At launch, DOOR2_1 rises between DOORTRAK rails to reveal SKY1. The jambs use W28_5 and W46_38. Animation stops when the selection settles, and the launcher does no rendering during play.
+
+Configure with `-DDOOM_CPU_TBT_FOUNDRY=ON` for the previous [Foundry](launcher/foundry.c) UI. The [sprite sheet](launcher/foundry.png) uses indices 0–222 for scenery, 223–254 for the UI and 255 for transparency. Export with PNG filter 0 for the [build-time packer](launcher/pack_art.py). Edit the [lettering](launcher/lettering.h) separately.
 
 For the original [LVGL launcher](launcher/menu.c), configure with `-DDOOM_CPU_TBT_CLASSIC=ON` and omit the cold test. To change its checked-in glyphs, run `python3 firmware/nuttx/launcher/fonts.py` with Pillow and variable WOFF2 font support.
 

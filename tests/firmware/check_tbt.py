@@ -13,24 +13,70 @@ from check_nuttx_telnet import PROMPT, require
 from check_stream import OPENING, picture, startup, symbols_for
 
 
+def check_uac(images, cold):
+    # Independently check the physical layout before using the host frames
+    # as the panel oracle. A moving HUD must not displace the metal jambs.
+    if cold:
+        cells = [165 * 320 + 69 + 9 * i + i // 2 for i in range(20)]
+        on, off = images[20][cells[0]], images[0][cells[0]]
+        require(on != off, "Invisible load indicator")
+        for n, page in enumerate(images[:21]):
+            require(
+                [page[x] for x in cells] == [on] * n + [off] * (20 - n),
+                f"Wrong boot progress at cell {n}",
+            )
+    else:
+        closed, *motion = hangar(images)
+        for page in motion:
+            for y in range(26, 170):
+                row = y * 320
+                require(
+                    closed[row : row + 64] == page[row : row + 64]
+                    and closed[row + 256 : row + 320] == page[row + 256 : row + 320],
+                    "Hangar frame moved",
+                )
+        # The original center of the door must travel upwards before
+        # disappearing. Check a wide strip through the UAC logo.
+        stripe = closed[100 * 320 + 64 : 100 * 320 + 256]
+        offsets = [image.find(stripe) for image in (closed, *motion)]
+        visible = [x for x in offsets if x >= 0]
+        require(
+            len(visible) > 2
+            and offsets[-1] == -1
+            and visible == sorted(set(visible), reverse=True),
+            "Door did not lift",
+        )
+
+
 def reference(preview, cold=False):
     frames = subprocess.check_output([preview, "--cold"] if cold else [preview])
     count = (len(frames) - 512) // 64000
     require(
-        count in ((22,) if cold else (7, 38)) and len(frames) == 512 + count * 64000,
+        count in ((22,) if cold else (7, 38, 45)) and len(frames) == 512 + count * 64000,
         "Missing launcher page",
     )
     palette = struct.unpack_from("<256H", frames)
+    images = [frames[i : i + 64000] for i in range(512, len(frames), 64000)]
     if count != 7:
-        require(
-            (palette[236], palette[242], palette[244]) == (0xEA02, 0xFE46, 0xFF99), "Foundry colors"
-        )
+        if count == 45 or (cold and palette[0] == 0x0041):
+            require((palette[0], palette[1], palette[4]) == (0x0041, 0xE7BE, 0xFDA8), "UAC colors")
+            check_uac(images, cold)
+        else:
+            require(
+                (palette[236], palette[242], palette[244]) == (0xEA02, 0xFE46, 0xFF99),
+                "Foundry colors",
+            )
         require(255 not in frames[512:], "Unpainted pixels")
     else:
         require((palette[0], *palette[-3:]) == (0x2124, 0xF77C, 0xE266, 0x9DFA), "TBT colors")
-    pages = [picture("tft", frames[i : i + 64000], palette) for i in range(512, len(frames), 64000)]
+    pages = [picture("tft", image, palette) for image in images]
     require(len(set(pages)) == count, "Repeated launcher page")
     return pages
+
+
+def hangar(pages):
+    # The moving door adds seven frames after the common navigation set.
+    return [pages[8], *pages[38:]] if len(pages) > 7 else []
 
 
 def monitor_taps(pins):
@@ -58,8 +104,8 @@ def check_monitor(frames):
 
 
 def exercise(root, guest, runner, address, pages, shell):
-    foundry = len(pages) > 7
-    monitor = foundry and not shell
+    dashboard = len(pages) > 7
+    monitor = dashboard and not shell
     # A held Select at boot and a short glitch must not launch or repeat.
     pins = ["initial 1", f"after {b'TBT 0'.hex()}", "100000 0", "2400000 64", "2410000 0"]
     # Arty BTN0..3 map to bits 0, 2, 6 and 5.
@@ -99,7 +145,7 @@ def exercise(root, guest, runner, address, pages, shell):
             if shell
             else ["--frame-pc", entry, "--stop-after-frames", "4"]
         )
-        limit = 369_000_000 if monitor else 220_000_000 if foundry else 150_000_000
+        limit = 369_000_000 if monitor else 220_000_000 if dashboard else 150_000_000
         run = subprocess.run(
             command + ["--cycles", str(limit)],
             cwd=root / "arty-console-preload-rom",
@@ -113,17 +159,17 @@ def exercise(root, guest, runner, address, pages, shell):
             rows = list(csv.DictReader(file))
 
     calls = [int(row["pc"]) for row in rows if row["event"] == "retire"]
-    before_shell = [int(close, 16)] * (2 if foundry else 1) + [int(init, 16)]
+    before_shell = [int(close, 16)] * (2 if dashboard else 1) + [int(init, 16)]
     require(calls[: len(before_shell)] == before_shell, "Shell started before display release")
     frames = [int(row["value"]) for row in rows if row["event"] == "tft_end"]
     expected = [startup("tft")]
-    if foundry:
+    if dashboard:
         # Eight static pages, Hangar, five splash frames, then four
         # intermediate frames for each ordered pair of destinations.
         expected.extend(pages[9:14])
     last = None
     for n, _ in route:
-        if foundry and last is not None and last < 3 and n < 3:
+        if dashboard and last is not None and last < 3 and n < 3:
             index = 14 + (2 * last + n - (n > last)) * 4
             expected.extend(pages[index : index + 4])
         expected.append(pages[n])
@@ -136,8 +182,8 @@ def exercise(root, guest, runner, address, pages, shell):
             expected.append(pages[n])
             frames = frames[:start] + frames[end:]
         last = n
-    if foundry and not shell:
-        expected.append(pages[8])
+    if dashboard and not shell:
+        expected.extend(hangar(pages))
     expected.append(pages[4] if shell else OPENING["tft"])
     require(frames[: len(expected)] == expected, f"Panel mismatch: {frames} vs {expected}")
     require(

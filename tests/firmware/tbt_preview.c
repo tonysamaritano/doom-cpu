@@ -13,7 +13,7 @@ int main(int argc, char **argv)
         putchar(color & 255);
         putchar(color >> 8);
     }
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
     if (argc == 2 && !strcmp(argv[1], "--cold"))
     {
         for (unsigned n = 0; n <= LOAD_CELLS; ++n)
@@ -37,10 +37,10 @@ int main(int argc, char **argv)
         if (fwrite(frame, 1, sizeof(frame), stdout) != sizeof(frame))
             return EXIT_FAILURE;
     }
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
     menu_draw(RESET_NEEDED);
     fwrite(frame, 1, sizeof(frame), stdout);
-    menu_launch();
+    menu_launch(0);
     fwrite(frame, 1, sizeof(frame), stdout);
     for (unsigned n = 0; n <= LOAD_CELLS; n += 5)
     {
@@ -55,6 +55,11 @@ int main(int argc, char **argv)
                     menu_pan(from, to, step);
                     fwrite(frame, 1, sizeof(frame), stdout);
                 }
+    for (unsigned i = 1; i < LAUNCH_FRAMES; ++i)
+    {
+        menu_launch(i);
+        fwrite(frame, 1, sizeof(frame), stdout);
+    }
 #endif
     menu_close();
     return fflush(stdout) || ferror(stdout) ? EXIT_FAILURE : EXIT_SUCCESS;

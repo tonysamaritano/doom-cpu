@@ -5,7 +5,7 @@
 #include "game.h"
 #include "irq_timer.h"
 #include "launcher.h"
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
 #include "monitor.h"
 #endif
 #include "protocol.h"
@@ -177,7 +177,7 @@ static int supervise(int argc, char **argv)
         state = ACTIVE;
         if (!run_game() || state == OFF)
             session_fault();
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
         telemetry_report();
 #endif
         show_home(false);

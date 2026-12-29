@@ -10,7 +10,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import require
 from check_stream import OPENING, startup, symbols_for
-from check_tbt import reference
+from check_tbt import hangar, reference
 
 
 def boot(root, slot, pins, *extra, cycles=900000000):
@@ -93,8 +93,10 @@ def verify(uart, trace, preview):
         and frames[1:22:5] == pages[9:14],
         "Missing boot progress",
     )
+    opening = [pages[0], *hangar(pages), OPENING["tft"]]
+    first_game = 21 + len(opening)
     require(
-        frames[22:25] == [pages[0], pages[8], OPENING["tft"]] and len(set(frames[24:])) > 1,
+        frames[22 : first_game + 1] == opening and len(set(frames[first_game:])) > 1,
         "Expected Home, Hangar and E1M1 motion",
     )
 

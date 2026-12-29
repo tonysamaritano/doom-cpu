@@ -6,7 +6,7 @@
 #include "indexed_frame.h"
 #include "irq_timer.h"
 #include "launcher.h"
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
 #include "doomstat.h"
 #include "monitor.h"
 #endif
@@ -26,7 +26,7 @@ static bool holding, requested, suppress, restart;
 static uint16_t deferred;
 static uint8_t palette[PALETTE_SIZE];
 
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
 // Deferred with the game. Ignore startup draws before the first tic.
 static bool started;
 
@@ -101,7 +101,7 @@ bool home_continue(struct console_game *game, bool (*drain)(void))
 {
     if (session_quitting())
         return false;
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
     if (!started)
     {
         telemetry_play(false);
@@ -142,7 +142,7 @@ bool home_continue(struct console_game *game, bool (*drain)(void))
     console_start(&game->input, tic_clock_start(start.at, game->hz, TICRATE),
                   start.held);
     puts("TBT RESUMED");
-#ifdef TBT_FOUNDRY
+#ifdef TBT_DASHBOARD
     telemetry_play(true);
 #endif
     return !session_quitting();

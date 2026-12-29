@@ -1,5 +1,6 @@
 include("${PROJECT_SOURCE_DIR}/tests/firmware/NuttXDoom.cmake")
 option(DOOM_CPU_TBT_LAUNCHER "Build the optional NuttX console launcher" OFF)
+option(DOOM_CPU_TBT_FOUNDRY "Use Foundry artwork instead of the UAC console" OFF)
 option(DOOM_CPU_TBT_CLASSIC "Use the original LVGL front end in the TBT launcher" OFF)
 
 # Each front end must leave the deferred game state alone until launch.
