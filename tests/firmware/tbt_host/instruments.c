@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static void verify(bool ok, const char *what)
 {
@@ -129,7 +130,7 @@ static void accounting(void)
 
 static uint8_t frame[FRAME_SIZE], saved[FRAME_SIZE];
 
-uint64_t now;
+uint64_t now, tick_step;
 uint32_t counters[8], registers[4];
 
 struct button_stats rd32_buttons_stats(void)
@@ -191,6 +192,7 @@ static void dashboard(void)
     check(r.busy_tenths == 660 && r.peak == 37 && r.resyncs == 4);
     check(r.pins == pins && r.net_frames == 483 && r.retransmits == 24);
     monitor_draw(frame, &r, CORE, false);
+    expect(12, 44, 1, "IPC");
     expect(12, 56, 2, "0.500");
     expect(116, 56, 2, "2.000");
     field(138, 111, "121");
@@ -206,8 +208,10 @@ static void dashboard(void)
     field(138, 133, "8192");
     field(222, 133, "3072");
     field(307, 133, "5120");
+    field(307, 164, "1024");
     monitor_draw(frame, &r, IO, false);
     field(138, 118, "11");
+    field(307, 118, "13");
     field(138, 133, "21");
     field(222, 133, "22");
     field(307, 133, "23");
@@ -250,6 +254,68 @@ static void dashboard(void)
     check(telemetry_update(&r) && r.delta[CYCLES] == 103 && !r.delta[RETIRED]);
 }
 
+// Whole-scale products per interval keep the expected energy exact.
+static void advance(unsigned duration, unsigned input, unsigned core,
+                    unsigned retired)
+{
+    now += duration * ms;
+    meter_words[METER_COUNT] += duration * 10;
+    meter_words[METER_BOARD_LO] += input << 24;
+    meter_words[METER_CORE_LO] += core << 24;
+    counters[1] += retired;
+}
+
+static void session(void)
+{
+    struct readings r = {0};
+    memset(meter_words, 0, sizeof(meter_words));
+    meter_words[METER_EPOCH] = 1;
+    pins = METER_SIGNATURE << 16;
+    telemetry_start();
+    telemetry_wait();
+    advance(100, 13, 2, 300);
+    telemetry_wait_done(false);
+    telemetry_play(false);
+    advance(21, 7, 3, 501);
+    telemetry_frame(true);
+    telemetry_wait();
+    advance(200, 23, 9, 800);
+    telemetry_wait_done(true);
+    telemetry_play(true);
+    advance(32, 11, 5, 601);
+    // Exercise the report above 32 bits with an oversized accumulator.
+    meter_words[METER_BOARD_HI] = 8192;
+    telemetry_frame(false);
+    check(telemetry_update(&r));
+    check(r.home.ticks == 100 * ms && r.home.microjoules == 13 * 2396);
+    check(r.paused.ticks == 200 * ms && r.paused.microjoules == 23 * 2396);
+    check(r.game.frames == 2 && r.game.retired == 1102);
+    check(r.game.hangar.ticks == 21 * ms && r.game.hangar.core_uj == 1800);
+    check(r.game.play.ticks == 53 * ms && r.game.play.samples == 530);
+
+    // After quit, consume the report exactly once, even if polled twice.
+    char line[256] = {0};
+    int fd[2], saved = dup(STDOUT_FILENO);
+    check(saved >= 0 && pipe(fd) == 0 && !fflush(stdout));
+    check(dup2(fd[1], STDOUT_FILENO) >= 0);
+    close(fd[1]);
+    telemetry_report();
+    telemetry_report();
+    check(!fflush(stdout) && dup2(saved, STDOUT_FILENO) >= 0);
+    close(saved);
+    check(read(fd[0], line, sizeof(line) - 1) > 0);
+    close(fd[0]);
+    check(!strcmp(line, "TBT POWER frames=2 samples=0000000000000212 "
+                        "ticks=0000000000349108 board_uj=000000012b80a878 "
+                        "core_uj=00000000000012c0\n"));
+    telemetry_play(false);
+    advance(300, 19, 1, 97);
+    telemetry_frame(false);
+    check(telemetry_update(&r));
+    check(r.delta[RETIRED] == 97 && r.game.retired == 97 && r.game.frames == 1);
+    check(!r.paused.metered && !r.game.hangar.ticks);
+}
+
 static void render(struct readings *r)
 {
     for (enum instrument page = CORE; page < INSTRUMENTS; ++page)
@@ -275,6 +341,7 @@ int main(void)
     conversion();
     accounting();
     dashboard();
+    session();
     struct readings r = {0};
     r.delta[CYCLES] = 1;
     check(monitor_step(&r, POWER, true) == CORE);

@@ -39,7 +39,7 @@ enum
     HOME = LEFT | RIGHT,
     PAUSE = 1 << BUTTON_PAUSE
 };
-uint64_t now;
+uint64_t now, tick_step;
 uint32_t registers[4], pins;
 uint8_t doom_framebuffer[SCREENWIDTH * SCREENHEIGHT];
 const uint8_t *doomgeneric_benchmark_wad;
@@ -47,7 +47,7 @@ size_t doomgeneric_benchmark_wad_size;
 static struct console_game game;
 static struct button_stream queue;
 static unsigned delay, sessions, presses;
-static bool detached;
+static bool detached, quit, jam;
 static uint16_t at_resume;
 static uint8_t snapshot[FRAME_SIZE];
 static bool allocated, starve;
@@ -67,6 +67,12 @@ void sample_free(void *ptr)
 {
     CHECK(ptr == snapshot && allocated);
     allocated = false;
+    if (jam)
+    {
+        // The panel stalls only after the game has reacquired it.
+        registers[LCD_STATUS] = LCD_HAS_PANEL_ONLY;
+        tick_step = IRQ_TIMER_HZ;
+    }
 }
 
 extern byte native_palette[768];
@@ -103,7 +109,7 @@ void session_fault(void)
 }
 bool session_quitting(void)
 {
-    return false;
+    return quit && detached;
 }
 void remote_pause(void)
 {
@@ -124,6 +130,7 @@ bool launcher_pause(void)
 {
     CHECK(detached && allocated && foreground_menu());
     memset(foreground_pixels(DASHBOARD), 0x5a, sizeof(doom_framebuffer));
+    foreground_color(DASHBOARD, 19, 0x1234);
     buttons(0);
     now += (uint64_t)delay * IRQ_TIMER_HZ;
     buttons(at_resume);
@@ -210,6 +217,10 @@ static void suspend(unsigned seconds, uint16_t extra)
     CHECK(home_continue(&game, drained) && sessions == before + 1);
     CHECK(state() == digest && frame_digest(doom_framebuffer) == frame);
     CHECK(!detached && game.input.clock.deadline == now);
+    const byte *rgb = native_palette + 255 * 3;
+    unsigned last =
+        ((rgb[0] >> 3) << 11) | ((rgb[1] >> 2) << 5) | (rgb[2] >> 3);
+    CHECK(registers[LCD_PALETTE] == ((255u << 16) | last));
     printf("%u s, tic %u, state %08x, picture %08x restored\n", seconds,
            game.tics, digest, frame);
     tick(at_resume);
@@ -314,6 +325,35 @@ static void exercise(void)
          "ownership");
 }
 
+static void failed_resume(void)
+{
+    starve = false;
+    for (unsigned i = 0; i < 2; i++)
+    {
+        quit = i == 0;
+        jam = i == 1;
+        home_edge((struct button_sample){now, 0}, false);
+        home_edge((struct button_sample){now, HOME}, false);
+        now += IRQ_TIMER_HZ;
+        home_controls(HOME, now, false);
+        CHECK(!home_continue(&game, drained));
+        CHECK(detached);
+        if (quit)
+        {
+            CHECK(allocated &&
+                  foreground_pixels(DASHBOARD) == doom_framebuffer);
+            // Model disposal of the private heap and the next launch.
+            allocated = detached = false;
+            CHECK(foreground_game(drained));
+        }
+        else
+        {
+            CHECK(!allocated && foreground_pixels(GAME) == doom_framebuffer);
+            CHECK(tick_step == IRQ_TIMER_HZ);
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 2);
@@ -334,4 +374,5 @@ int main(int argc, char **argv)
     doomgeneric_Create(sizeof(args) / sizeof(*args) - 1, args);
     console_buttons_start(&game, IRQ_TIMER_HZ);
     exercise();
+    failed_resume();
 }

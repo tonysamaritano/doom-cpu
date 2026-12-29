@@ -11,7 +11,7 @@
 
 uint32_t registers[4], pins;
 uint8_t doom_framebuffer[64000];
-uint64_t now;
+uint64_t now, tick_step;
 static struct button_stream queue;
 static jmp_buf rejected;
 static bool busy, testing;
@@ -153,10 +153,22 @@ static void viewer(void)
 
 int main(void)
 {
+    registers[LCD_STATUS] = LCD_IDLE;
+    check(!foreground_menu());
     registers[LCD_STATUS] = LCD_IDLE | LCD_HAS_PANEL_ONLY;
     check(foreground_menu());
     wrong_owner();
+    tick_step = IRQ_TIMER_HZ;
+    registers[LCD_STATUS] = LCD_HAS_PANEL_ONLY;
+    check(!foreground_game(drain));
+    check(foreground_pixels(DASHBOARD) == doom_framebuffer);
+    registers[LCD_STATUS] |= LCD_IDLE;
     transfer(GAME);
+    registers[LCD_STATUS] = LCD_HAS_PANEL_ONLY;
+    check(!foreground_release(NULL));
+    check(foreground_pixels(GAME) == doom_framebuffer);
+    registers[LCD_STATUS] |= LCD_IDLE;
+    tick_step = 0;
     busy = true;
     check(!foreground_menu());
     foreground_color(GAME, 42, 11);
