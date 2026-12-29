@@ -19,8 +19,6 @@ The Doom v1.9 shareware IWAD is separate game data. The [build step](firmware/ex
 
 The optional [console inputs](firmware/nuttx/Inputs.cmake) include [Apache NuttX and Apps](https://nuttx.apache.org/download/). Each release archive carries its own LICENSE and NOTICE. The configuration tools run directly from the [Kconfiglib](https://github.com/ulfalizer/Kconfiglib) wheel under the ISC license.
 
-Only the Classic [TBT launcher](firmware/nuttx/README.md#tbt-console) uses a [pinned LVGL release](firmware/nuttx/launcher/Lvgl.cmake) under the [MIT license](LICENSES/LVGL.txt). Its [glyph generator](firmware/nuttx/launcher/fonts.py) uses the same Archivo and JetBrains Mono fonts and [OFL notices as the viewer](#viewer).
-
 ## Toolchain and physical design
 
 - The [Arty flow](docs/architecture/arty-a7.md) downloads a [pinned openXC7 distribution](cmake/OpenXC7.cmake). The [distribution scripts](https://github.com/openXC7/distribution#license) use GPL-3.0. The package components retain their individual licenses, including [nextpnr](https://github.com/openXC7/nextpnr), [Project X-Ray](https://github.com/openXC7/prjxray), its [device database](https://github.com/openXC7/prjxray-db) and [FASM](https://github.com/openXC7/fasm). The board pin assignments follow [Digilent’s Arty A7-100 master XDC](https://github.com/Digilent/digilent-xdc/blob/master/Arty-A7-100-Master.xdc).

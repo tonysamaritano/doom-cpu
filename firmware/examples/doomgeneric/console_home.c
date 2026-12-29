@@ -1,15 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "console_home.h"
 #include "console_remote.h"
+#include "doomstat.h"
 #include "foreground.h"
 #include "i_timer.h"
 #include "indexed_frame.h"
 #include "irq_timer.h"
 #include "launcher.h"
-#ifdef TBT_DASHBOARD
-#include "doomstat.h"
 #include "monitor.h"
-#endif
 #include "session.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,7 +24,6 @@ static bool holding, requested, suppress, restart;
 static uint16_t deferred;
 static uint8_t palette[PALETTE_SIZE];
 
-#ifdef TBT_DASHBOARD
 // Deferred with the game. Ignore startup draws before the first tic.
 static bool started;
 
@@ -36,7 +33,6 @@ void home_drawn(void)
         telemetry_frame(gamestate == GS_LEVEL && gameepisode == 1 &&
                         gamemap == 1);
 }
-#endif
 
 void home_palette(const uint8_t *colors)
 {
@@ -101,13 +97,11 @@ bool home_continue(struct console_game *game, bool (*drain)(void))
 {
     if (session_quitting())
         return false;
-#ifdef TBT_DASHBOARD
     if (!started)
     {
         telemetry_play(false);
         started = true;
     }
-#endif
     if (!requested)
         return true;
     requested = false;
@@ -142,8 +136,6 @@ bool home_continue(struct console_game *game, bool (*drain)(void))
     console_start(&game->input, tic_clock_start(start.at, game->hz, TICRATE),
                   start.held);
     puts("TBT RESUMED");
-#ifdef TBT_DASHBOARD
     telemetry_play(true);
-#endif
     return !session_quitting();
 }

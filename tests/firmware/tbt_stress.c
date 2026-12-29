@@ -1,6 +1,6 @@
 // Link the production supervisor to a cheap, disposable game. Each pass
 // still spawns and retires a real NuttX task on the shared scratch stack.
-// No deferred data copy, renderer, LVGL, button input or viewer traffic.
+// No deferred data copy, renderer, button input or viewer traffic.
 // The normal guest replay checks those paths separately.
 #include "game.h"
 #include "launcher.h"

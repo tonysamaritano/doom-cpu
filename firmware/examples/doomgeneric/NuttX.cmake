@@ -1,13 +1,5 @@
 include("${PROJECT_SOURCE_DIR}/tests/firmware/NuttXDoom.cmake")
 option(DOOM_CPU_TBT_LAUNCHER "Build the optional NuttX console launcher" OFF)
-set(DOOM_CPU_TBT_UI "UAC" CACHE STRING "DOOM OS launcher interface")
-set_property(CACHE DOOM_CPU_TBT_UI PROPERTY STRINGS UAC FOUNDRY CLASSIC)
-if(NOT DOOM_CPU_TBT_UI MATCHES "^(UAC|FOUNDRY|CLASSIC)$")
-    message(FATAL_ERROR "DOOM_CPU_TBT_UI must be UAC, FOUNDRY or CLASSIC")
-endif()
-if(DOOM_CPU_TBT_CLASSIC OR DOOM_CPU_TBT_FOUNDRY)
-    message(FATAL_ERROR "Replace the legacy launcher switches with DOOM_CPU_TBT_UI")
-endif()
 
 # Each front end must leave the deferred game state alone until launch.
 function(nuttx_game_image target output provider heap)

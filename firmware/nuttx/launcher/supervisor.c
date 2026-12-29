@@ -5,9 +5,7 @@
 #include "game.h"
 #include "irq_timer.h"
 #include "launcher.h"
-#ifdef TBT_DASHBOARD
 #include "monitor.h"
-#endif
 #include "protocol.h"
 #include "session.h"
 #include "soc.h"
@@ -133,9 +131,7 @@ static int supervise(int argc, char **argv)
         session_set(ACTIVE);
         if (!run_game() || session_offline())
             session_fault();
-#ifdef TBT_DASHBOARD
         telemetry_report();
-#endif
         show_home(false);
         session_set(MENU);
         puts("TBT HOME");

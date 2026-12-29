@@ -16,15 +16,11 @@ function(add_tbt_tests name out ui)
     # Render the same scene on the host. The pin test drives the production guest.
     add_executable(tbt-preview EXCLUDE_FROM_ALL ${test_PREVIEW} "${tests}/tbt_preview.c")
     target_include_directories(tbt-preview PRIVATE "${ui}" "${test_ART}")
-    target_compile_definitions(
-        tbt-preview
-        PRIVATE ${test_HOST_DEFINITIONS} TBT_UI="${DOOM_CPU_TBT_UI}"
-    )
+    target_compile_definitions(tbt-preview PRIVATE ${test_HOST_DEFINITIONS})
 
-    # Give each selected UI a short pin check, even when running without a WAD tour.
-    string(TOLOWER "${DOOM_CPU_TBT_UI}" variant)
+    # Check the splash and Home at the panel pins before the longer tour.
     nuttx_game_check(
-        check-nuttx-tbt-${variant}-boot-rtl
+        check-nuttx-tbt-uac-boot-rtl
         nuttx-rtl
         360
         CI
@@ -185,7 +181,7 @@ function(add_tbt_tests name out ui)
     target_link_libraries(tbt-home-test PRIVATE doom-console-native button-stream-native)
     target_compile_definitions(
         tbt-home-test
-        PRIVATE TBT_LAUNCHER TBT_DASHBOARD malloc=sample_alloc free=sample_free
+        PRIVATE TBT_LAUNCHER malloc=sample_alloc free=sample_free
     )
     target_include_directories(
         tbt-home-test
@@ -204,51 +200,47 @@ function(add_tbt_tests name out ui)
         PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60
     )
 
-    if(test_MARK)
-        add_executable(
-            tbt-power-test
-            EXCLUDE_FROM_ALL
-            "${tests}/tbt_host/instruments.c"
-            "${ui}/telemetry.c"
-            "${ui}/meter.c"
-            "${ui}/power.c"
-            "${ui}/monitor.c"
-            "${test_MARK}"
-        )
-        target_include_directories(
-            tbt-power-test
-            PRIVATE
-                "${ui}"
-                "${test_ART}"
-                "${test_METER}"
-                "${tests}/tbt_host"
-                "${tests}/tbt_host/os"
-                "${PROJECT_SOURCE_DIR}/firmware/nuttx/boards/common"
-                "${PROJECT_SOURCE_DIR}/firmware/examples/arty-game-boot"
-        )
-        target_compile_definitions(tbt-power-test PRIVATE ${test_HOST_DEFINITIONS})
-        set_target_properties(tbt-power-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
-        add_test(NAME doom.tbt.power COMMAND tbt-power-test)
-        set_tests_properties(doom.tbt.power PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
-    endif()
+    add_executable(
+        tbt-power-test
+        EXCLUDE_FROM_ALL
+        "${tests}/tbt_host/instruments.c"
+        "${ui}/telemetry.c"
+        "${ui}/meter.c"
+        "${ui}/power.c"
+        "${ui}/monitor.c"
+        "${test_MARK}"
+    )
+    target_include_directories(
+        tbt-power-test
+        PRIVATE
+            "${ui}"
+            "${test_ART}"
+            "${test_METER}"
+            "${tests}/tbt_host"
+            "${tests}/tbt_host/os"
+            "${PROJECT_SOURCE_DIR}/firmware/nuttx/boards/common"
+            "${PROJECT_SOURCE_DIR}/firmware/examples/arty-game-boot"
+    )
+    target_compile_definitions(tbt-power-test PRIVATE ${test_HOST_DEFINITIONS})
+    set_target_properties(tbt-power-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
+    add_test(NAME doom.tbt.power COMMAND tbt-power-test)
+    set_tests_properties(doom.tbt.power PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
 
     # Local only. Serial NOR reads for the normal and two damaged slots add
     # three full offline boots. Hosted Home runs the same menu from DDR.
-    if(test_SLOT)
-        nuttx_game_check(
-            check-nuttx-tbt-cold-rtl
-            nuttx-rtl
-            2400
-            COMMAND
-                "${Python3_EXECUTABLE}"
-                -I
-                -B
-                "${tests}/check_tbt_cold.py"
-                "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
-                "${PROJECT_BINARY_DIR}/targets"
-                "${test_SLOT}"
-                "$<TARGET_FILE:tbt-preview>"
-            DEPENDS arty-tbt-slot tbt-preview arty-flash-stream-tft-sim arty-flash-rom
-        )
-    endif()
+    nuttx_game_check(
+        check-nuttx-tbt-cold-rtl
+        nuttx-rtl
+        2400
+        COMMAND
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${tests}/check_tbt_cold.py"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            "${PROJECT_BINARY_DIR}/targets"
+            "${test_SLOT}"
+            "$<TARGET_FILE:tbt-preview>"
+        DEPENDS arty-tbt-slot tbt-preview arty-flash-stream-tft-sim arty-flash-rom
+    )
 endfunction()

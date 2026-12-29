@@ -49,7 +49,7 @@ void I_SetPalette(byte *palette)
 void DG_DrawFrame(void)
 {
     tp_fence();
-#ifdef TBT_DASHBOARD
+#ifdef TBT_LAUNCHER
     home_drawn();
 #endif
 #ifdef ARTY_STREAM

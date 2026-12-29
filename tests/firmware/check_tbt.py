@@ -56,40 +56,30 @@ def hangar(pages):
 
 def render(preview):
     stream = io.BytesIO(subprocess.check_output([preview]))
-    ui = stream.readline().decode().strip()
-    require(ui in ("CLASSIC", "FOUNDRY", "UAC"), "Unknown launcher")
     palette = struct.unpack("<256H", stream.read(512))
     images = {}
     while line := stream.readline():
         name = line.decode().strip()
         image = stream.read(64000)
         require(name and name not in images and len(image) == 64000, f"Invalid frame {name}")
-        if ui != "CLASSIC":
-            require(255 not in image, f"Unpainted pixels on {name}")
+        require(255 not in image, f"Unpainted pixels on {name}")
         images[name] = image
-    if ui == "UAC":
-        require((palette[0], palette[1], palette[4]) == (0x0041, 0xE7BE, 0xFDA8), "UAC colors")
-        check_uac(images)
-    elif ui == "FOUNDRY":
-        require(
-            (palette[236], palette[242], palette[244]) == (0xEA02, 0xFE46, 0xFF99), "Foundry colors"
-        )
-    else:
-        require((palette[0], *palette[-3:]) == (0x2124, 0xF77C, 0xE266, 0x9DFA), "TBT colors")
+    require((palette[0], palette[1], palette[4]) == (0x0041, 0xE7BE, 0xFDA8), "UAC colors")
+    check_uac(images)
     pages = {name: picture("tft", image, palette) for name, image in images.items()}
     require(len(set(pages.values())) == len(pages), "Repeated launcher page")
-    return ui, pages
+    return pages
 
 
 def reference(preview):
-    ui, pages = render(preview)
-    pins = Path(__file__).with_name(f"tbt_{ui.lower()}.txt")
+    pages = render(preview)
+    pins = Path(__file__).with_name("tbt_uac.txt")
     expected = {
         name: int(value, 16) for name, value in map(str.split, pins.read_text().splitlines())
     }
     require(pages.keys() == expected.keys(), f"Changed pages: {pages.keys() ^ expected.keys()}")
     for name, digest in pages.items():
-        require(digest == expected[name], f"{ui} {name} TFT {digest:08x} != {expected[name]:08x}")
+        require(digest == expected[name], f"UAC {name} TFT {digest:08x} != {expected[name]:08x}")
     return pages
 
 
@@ -152,8 +142,6 @@ def check_monitor(frames):
 
 
 def exercise(root, guest, runner, address, pages, shell):
-    dashboard = "reset" in pages
-    monitor = dashboard and not shell
     # A held Select at boot and a short glitch must not launch or repeat.
     pins = ["initial 1", f"after {b'TBT 0'.hex()}", "100000 0", "2400000 64", "2410000 0"]
     # Arty BTN0..3 map to bits 0, 2, 6 and 5.
@@ -165,7 +153,7 @@ def exercise(root, guest, runner, address, pages, shell):
         if i:
             prompt = f"TBT {page}\r\n".encode()
             pins.append(f"after {prompt.hex()}")
-            if page == 3 and monitor:
+            if page == 3 and not shell:
                 monitor_taps(pins)
                 pins.append(f"after {prompt.hex()}")
         start = 100000 if i else 4600000
@@ -193,7 +181,7 @@ def exercise(root, guest, runner, address, pages, shell):
             if shell
             else ["--frame-pc", entry, "--stop-after-frames", "4"]
         )
-        limit = 369_000_000 if monitor else 220_000_000 if dashboard else 150_000_000
+        limit = 220_000_000 if shell else 369_000_000
         run = subprocess.run(
             command + ["--cycles", str(limit)],
             cwd=root / "arty-console-preload-rom",
@@ -207,7 +195,7 @@ def exercise(root, guest, runner, address, pages, shell):
             rows = list(csv.DictReader(file))
 
     calls = [int(row["pc"]) for row in rows if row["event"] == "retire"]
-    before_shell = [int(close, 16)] * (2 if dashboard else 1) + [int(init, 16)]
+    before_shell = [int(close, 16)] * 2 + [int(init, 16)]
     require(calls[: len(before_shell)] == before_shell, "Shell started before display release")
     frames = [int(row["value"]) for row in rows if row["event"] == "tft_end"]
     expected = [startup("tft")]
@@ -218,7 +206,7 @@ def exercise(root, guest, runner, address, pages, shell):
         if last:
             expected.extend(series(pages, f"pan.{last}.{page}"))
         expected.append(pages[page])
-        if n == 3 and monitor:
+        if n == 3 and not shell:
             # Both copies of DETAILS must match the host, including palette
             # restoration after the last live update.
             start = len(expected)
@@ -227,7 +215,7 @@ def exercise(root, guest, runner, address, pages, shell):
             expected.append(pages[page])
             frames = frames[:start] + frames[end:]
         last = page
-    if dashboard and not shell:
+    if not shell:
         expected.extend(hangar(pages))
     expected.append(pages["terminal"] if shell else OPENING["tft"])
     require(frames[: len(expected)] == expected, f"Panel mismatch: {frames} vs {expected}")

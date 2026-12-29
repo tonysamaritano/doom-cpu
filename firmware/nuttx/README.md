@@ -147,21 +147,19 @@ Before switching displays, disconnect power and open JP1. Remove the old display
 
 ### TBT console
 
-DOOM OS is the optional NuttX console that launches the game and returns to Home. TBT is its build target and serial protocol prefix. The default interface follows the Union Aerospace Corporation (UAC) theme. Phobos is its map of destinations on the parallel TFT.
-
-Choose one interface with `-DDOOM_CPU_TBT_UI=UAC` (default), `FOUNDRY` or `CLASSIC`. Each configuration registers a boot test that compares the Home picture at the panel pins. With the launcher and NuttX tests enabled, build `check-nuttx-tbt-uac-boot-rtl`, substituting `foundry` or `classic` for the other interfaces. The full commands below assume UAC.
+DOOM OS is the optional NuttX console that launches the game and returns to Home. TBT is its build target and serial protocol prefix. The Union Aerospace Corporation (UAC) interface uses the Phobos map to navigate between destinations on the parallel TFT.
 
 ```sh
 cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
 cmake --build --preset default --target tbt-home-test tbt-ownership-test tbt-deferred-inputs \
   tbt-preview tbt-power-test power-meter-test-inputs
 ctest --test-dir build -R '^(doom[.]tbt[.]|arty_power_tft[.])' --output-on-failure
-cmake --build --preset default --target check-nuttx-tbt-rtl check-nuttx-tbt-sessions-rtl \
-  check-nuttx-tbt-stress-rtl check-nuttx-tbt-home-rtl check-nuttx-tbt-viewer-rtl \
+cmake --build --preset default --target check-nuttx-tbt-uac-boot-rtl check-nuttx-tbt-rtl \
+  check-nuttx-tbt-sessions-rtl check-nuttx-tbt-stress-rtl check-nuttx-tbt-home-rtl check-nuttx-tbt-viewer-rtl \
   check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-cold-rtl
 ```
 
-The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The hosted guest suite builds the preview and native tests. The hosted NuttX suite starts a game with BTN0, pauses, resumes, quits to Home and relaunches. The workflow then builds Foundry and Classic in turn and verifies Home for each. The host preview checks every frame for unpainted pixels in both indexed dashboards. The [pin test](../../tests/firmware/check_tbt.py) compares the splash, navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
+The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The hosted guest suite builds the preview and runs the native tests. The preview checks every frame for unpainted pixels. The hosted NuttX suite checks the splash and Home at the panel pins, starts a game with BTN0, pauses, resumes, quits to Home and relaunches. The longer local [pin test](../../tests/firmware/check_tbt.py) also compares navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
 
 For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-shield) with JP1 open and only SW3 on. Leave Ethernet disconnected or use the direct cable. Run `python3 tools/arty/bringup.py nuttx-tbt --ask-panel` and lower SW3 when the menu appears. The loader checks the UART greeting. Confirm the picture separately.
 
@@ -214,13 +212,9 @@ The [foreground owner](launcher/foreground.c) controls the indexed frame, palett
 
 The [Phobos console](launcher/uac.c) draws into the 320 × 200 indexed buffer. The TFT displays it at 320 × 240. The [packer](launcher/pack_uac.py) uses the same shareware IWAD as the game. It extracts the UAC emblem from DOOR2_1 and packs the launcher art into the first record so the splash can appear while the game data loads. The generated atlas stays in the build directory.
 
-The two indexed launchers and the monitor share [drawing primitives](launcher/indexed_draw.h). The [preview](../../tests/firmware/tbt_preview.c) gives each frame a name. For an intentional visual change, verify the affected panel pictures and explain the corresponding digest changes in the same commit. The [frame check](../../tests/firmware/check_tbt.py) also verifies the progress cells and Hangar door motion independently.
+The launcher and the monitor share [drawing primitives](launcher/indexed_draw.h). The [preview](../../tests/firmware/tbt_preview.c) gives each frame a name. For an intentional visual change, verify the affected panel pictures and explain the corresponding digest changes in the same commit. The [frame check](../../tests/firmware/check_tbt.py) also verifies the progress cells and Hangar door motion independently.
 
 Navigation pans WIMAP0 and its episode-one lights beneath a slower grid and a fixed instrument frame. The crosshair starts on the original Hangar node. At launch, DOOR2_1 rises between DOORTRAK rails to reveal SKY1. The jambs use W28_5 and W46_38. Animation stops when the selection settles, and the launcher does no rendering during play.
-
-Configure with `-DDOOM_CPU_TBT_UI=FOUNDRY` for the previous [Foundry](launcher/foundry.c) UI. The [sprite sheet](launcher/foundry.png) uses indices 0–222 for scenery, 223–254 for the UI and 255 for transparency. Export with PNG filter 0 for the [build-time packer](launcher/pack_art.py). Edit the [lettering](launcher/lettering.h) separately.
-
-For the original [LVGL launcher](launcher/menu.c), configure with `-DDOOM_CPU_TBT_UI=CLASSIC` and omit the power dashboard and cold tests. To change its checked-in glyphs, run `python3 firmware/nuttx/launcher/fonts.py` with Pillow and variable WOFF2 font support.
 
 ## CTest
 

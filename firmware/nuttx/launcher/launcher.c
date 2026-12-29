@@ -2,9 +2,7 @@
 #include "console_keys.h"
 #include "foreground.h"
 #include "menu.h"
-#ifdef TBT_DASHBOARD
 #include "monitor.h"
-#endif
 #include "session.h"
 #include <sched.h>
 #include <stdio.h>
@@ -63,7 +61,6 @@ static bool submit(void)
     return foreground_idle(DASHBOARD);
 }
 
-#ifdef TBT_DASHBOARD
 static struct readings readings;
 static enum instrument channel;
 static bool frozen;
@@ -157,14 +154,13 @@ static bool pan(enum page from, enum page to)
     menu_close();
     return ok;
 }
-#endif
 
 static bool present(enum page page)
 {
     if (!foreground_idle(DASHBOARD))
         return false;
-    // Keep a shell kill out of LVGL's temporary allocations and globals.
-    // The single-threaded software draw has no waits or I/O.
+    // Keep a shell kill from interrupting a pause repaint while the
+    // renderer holds the shared frame pointer. Submit outside the lock.
     sched_lock();
     menu_open(foreground_pixels(DASHBOARD));
     menu_draw(page);
@@ -183,12 +179,8 @@ static bool display(enum page page, bool boot)
     for (unsigned i = 0; i < 256; ++i)
         foreground_color(DASHBOARD, i, menu_color(i));
     held = 0;
-#ifdef TBT_DASHBOARD
     if (boot && !splash())
         return false;
-#else
-    (void)boot;
-#endif
     return present(page);
 }
 
@@ -204,18 +196,12 @@ void launcher_error(void)
 
 static unsigned wait_key(bool timed, bool pause)
 {
-#ifdef TBT_DASHBOARD
     if (timed)
         telemetry_wait();
     unsigned key = tap(&held, NULL);
     if (timed)
         telemetry_wait_done(pause);
     return key;
-#else
-    (void)timed;
-    (void)pause;
-    return tap(&held, NULL);
-#endif
 }
 
 bool launcher_pause(void)
@@ -256,7 +242,6 @@ void launcher_wait(bool bypass)
             return;
         if (page == PLAY && key == SELECT)
         {
-#ifdef TBT_DASHBOARD
             menu_open(foreground_pixels(DASHBOARD));
             for (unsigned i = 0; i < LAUNCH_FRAMES; ++i)
             {
@@ -264,10 +249,9 @@ void launcher_wait(bool bypass)
                 if (!submit())
                     break;
                 if (!i)
-                    usleep(LAUNCH_FRAMES == 1 ? 360000 : 120000);
+                    usleep(120000);
             }
             menu_close();
-#endif
             return;
         }
         bool ready = true;
@@ -275,14 +259,12 @@ void launcher_wait(bool bypass)
         {
             if (key == BACK)
                 page = page == DETAILS ? INFO : PLAY;
-#ifdef TBT_DASHBOARD
             else if (page == DETAILS && key == SELECT)
             {
                 ready = instruments();
                 if (session_requested())
                     return;
             }
-#endif
             else
                 continue;
         }
@@ -292,9 +274,7 @@ void launcher_wait(bool bypass)
         {
             enum page next =
                 (page + (key == NEXT ? 1 : CHOICE_COUNT - 1)) % CHOICE_COUNT;
-#ifdef TBT_DASHBOARD
             ready = pan(page, next);
-#endif
             page = next;
         }
         else

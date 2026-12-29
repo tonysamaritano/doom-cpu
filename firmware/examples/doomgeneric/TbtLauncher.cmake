@@ -4,53 +4,32 @@ function(add_tbt_launcher)
     set(name nuttx-tbt)
     set(out "${PROJECT_BINARY_DIR}/targets/${name}")
     file(CONFIGURE OUTPUT "${out}/memory.ld" CONTENT "@regions@" @ONLY)
-    set(facts TBT_OS="${VERSION}" TBT_MHZ="${CACHED_CPU_MHZ}" TBT_BAUD="${CACHED_BAUD}")
-    set(flags "@${FLAGS}" "-I${ui}")
-    set(instruments "")
-    if(DOOM_CPU_TBT_UI STREQUAL "CLASSIC")
-        include("${ui}/Lvgl.cmake")
-        set(renderer menu)
-        list(APPEND flags -isystem "${root}")
-        list(APPEND facts LV_KCONFIG_IGNORE)
-    else()
-        set(instruments telemetry power meter monitor)
-        set(meter_dir "${PROJECT_BINARY_DIR}/targets/power-meter")
-        list(APPEND flags "-I${meter_dir}")
-        list(APPEND options -DTBT_DASHBOARD=1)
-        set(root "${out}/art")
-        set(mark "${root}/uac.inc")
-        list(APPEND flags "-I${root}")
-        list(APPEND facts TBT_DASHBOARD=1 TBT_CLOCK_MHZ=${CACHED_CPU_MHZ})
-        if(DOOM_CPU_TBT_UI STREQUAL "FOUNDRY")
-            set(renderer foundry)
-            set(art "${root}/foundry.inc")
-            set(packer "${ui}/pack_art.py")
-            set(source_art "${ui}/foundry.png")
-        else()
-            set(renderer uac)
-            set(art "${root}/phobos.inc")
-            set(packer "${ui}/pack_uac.py")
-            set(source_art "${doomgeneric_wad}")
-            list(APPEND facts TBT_UAC=1)
-        endif()
-        add_custom_command(
-            OUTPUT "${art}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${root}"
-            COMMAND "${Python3_EXECUTABLE}" -I -B "${packer}" "${source_art}" "${art}"
-            DEPENDS "${packer}" "${ui}/pack_mark.py" doomgeneric-wad "${source_art}"
-            VERBATIM
-        )
-        add_custom_command(
-            OUTPUT "${mark}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${root}"
-            COMMAND
-                "${Python3_EXECUTABLE}" -I -B "${ui}/pack_mark.py" "${doomgeneric_wad}" "${mark}"
-            DEPENDS "${ui}/pack_mark.py" doomgeneric-wad "${doomgeneric_wad}"
-            VERBATIM
-        )
-    endif()
-    # Only engine code allocates from the game heap. The OS, network stack
-    # and optional LVGL renderer retain their normal libc allocator.
+    set(facts
+        TBT_OS="${VERSION}"
+        TBT_MHZ="${CACHED_CPU_MHZ}"
+        TBT_BAUD="${CACHED_BAUD}"
+        TBT_CLOCK_MHZ=${CACHED_CPU_MHZ}
+    )
+    set(meter_dir "${PROJECT_BINARY_DIR}/targets/power-meter")
+    set(art_dir "${out}/art")
+    set(art "${art_dir}/phobos.inc")
+    set(mark "${art_dir}/uac.inc")
+    add_custom_command(
+        OUTPUT "${art}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${art_dir}"
+        COMMAND "${Python3_EXECUTABLE}" -I -B "${ui}/pack_uac.py" "${doomgeneric_wad}" "${art}"
+        DEPENDS "${ui}/pack_uac.py" "${ui}/pack_mark.py" doomgeneric-wad "${doomgeneric_wad}"
+        VERBATIM
+    )
+    add_custom_command(
+        OUTPUT "${mark}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${art_dir}"
+        COMMAND "${Python3_EXECUTABLE}" -I -B "${ui}/pack_mark.py" "${doomgeneric_wad}" "${mark}"
+        DEPENDS "${ui}/pack_mark.py" doomgeneric-wad "${doomgeneric_wad}"
+        VERBATIM
+    )
+
+    # Only engine code allocates from the private game heap.
     list(APPEND platform console_home.c)
     compile_nuttx_game(
         "${out}"
@@ -64,21 +43,12 @@ function(add_tbt_launcher)
     )
     set(inputs ${objects} ${ARCHIVES} "${rd32i_builtins_archive}")
     set(objects "")
-    foreach(source IN LISTS lvgl_sources)
-        cmake_path(GET source STEM unit)
-        doom_cpu_compile_source(
-            "${unit}"
-            "${source}"
-            "${out}"
-            Os
-            OPTIONS ${flags} -DLV_KCONFIG_IGNORE -Wno-unused-parameter
-            DEPENDS ${provider} "${FLAGS}"
-        )
-        list(APPEND objects "${out}/${unit}.o")
-    endforeach()
     list(TRANSFORM facts PREPEND "-D" OUTPUT_VARIABLE definitions)
     set(ui_options
-        ${flags}
+        "@${FLAGS}"
+        "-I${ui}"
+        "-I${meter_dir}"
+        "-I${art_dir}"
         "-I${output}"
         "-I${ui}/../boards/common"
         "-I${ui}/../apps"
@@ -92,8 +62,11 @@ function(add_tbt_launcher)
         unit
         IN
         ITEMS
-            ${renderer}
-            ${instruments}
+            uac
+            telemetry
+            power
+            meter
+            monitor
             launcher
             foreground
             session
@@ -127,19 +100,7 @@ function(add_tbt_launcher)
     )
     nuttx_game_image("${name}" "${out}" "${provider}" private ${objects} ${inputs})
 
-    set(dashboard "")
-    if(NOT DOOM_CPU_TBT_UI STREQUAL "CLASSIC")
-        include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/TbtCold.cmake")
-        set(dashboard
-            SLOT
-            "${cold}/slot.bin"
-            MARK
-            "${mark}"
-            METER
-            "${meter_dir}"
-        )
-    endif()
-
+    include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/TbtCold.cmake")
     if(BUILD_TESTING)
         include("${PROJECT_SOURCE_DIR}/tests/firmware/Tbt.cmake")
         add_tbt_tests(
@@ -148,13 +109,16 @@ function(add_tbt_launcher)
             "${ui}"
             WAD "${doomgeneric_wad}"
             SCRIPT "${SCRIPT}"
-            PREVIEW ${lvgl_sources} ${art} "${ui}/${renderer}.c"
-            ART "${root}"
+            SLOT "${cold}/slot.bin"
+            PREVIEW "${art}" "${ui}/uac.c"
+            ART "${art_dir}"
+            MARK "${mark}"
+            METER "${meter_dir}"
             HOST_DEFINITIONS ${facts}
             GUEST_OPTIONS ${options}
             GUEST_DEPENDS ${provider} "${FLAGS}" "${output}/soc.h"
             LINK_INPUTS ${objects} ${inputs}
-            LINK_OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize ${dashboard}
+            LINK_OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize
         )
     endif()
 endfunction()
