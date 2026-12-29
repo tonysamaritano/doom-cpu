@@ -151,8 +151,8 @@ Build the optional DOOM OS launcher for the parallel TFT. The default UI is the 
 
 ```sh
 cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
-cmake --build --preset default --target tbt-home-test tbt-ownership-test
-ctest --test-dir build -R '^doom[.]tbt[.]' --output-on-failure
+cmake --build --preset default --target tbt-home-test tbt-ownership-test tbt-power-test power-meter-test-inputs
+ctest --test-dir build -R '^(doom[.]tbt[.]|arty_power_tft[.])' --output-on-failure
 cmake --build --preset default --target check-nuttx-tbt-rtl check-nuttx-tbt-sessions-rtl \
   check-nuttx-tbt-stress-rtl check-nuttx-tbt-home-rtl check-nuttx-tbt-viewer-rtl \
   check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-cold-rtl
@@ -180,7 +180,7 @@ Open **INFO** and tap **BTN0** again for **Live Stats**. Tap **BTN2** or **BTN3*
 
 The [sampler](launcher/telemetry.c) takes a counter snapshot about every quarter second while Live Stats runs and reads the OS and device statistics in succession. Only the eight hardware counters latch together. Starting a fresh interval clears the sensor charts and extrema. A dash indicates an unavailable reading. The [UAC mark](launcher/pack_mark.py) comes from the pinned IWAD at build time.
 
-The [run meter](launcher/power.c) records each completed draw after the renderer finishes, even if the panel is busy. Startup, the launcher pause screen and the restored frame are excluded. The last complete frame ends the interval. Starting a fresh monitor interval preserves the run. The [metered TFT](../../docs/architecture/arty-a7-soc.md#energy-meter) build adds live readings. On older hardware Power shows frame timing and marks the meter offline. The other three sensor pages appear only with data from [board readers](launcher/meter.c). A missing energy sample invalidates the affected interval. Synthetic readings stay in the [native test](../../tests/firmware/tbt_host/instruments.c).
+The [run meter](launcher/power.c) records each completed draw after the renderer finishes, even if the panel is busy. Startup, the launcher pause screen and the restored frame are excluded. The last complete frame ends the interval. Starting a fresh monitor interval preserves the run. The [metered TFT](../../docs/architecture/arty-a7-soc.md#energy-meter) build adds live readings. On older hardware Power shows frame timing and marks the meter offline. The other three sensor pages appear only with data from [board readers](launcher/meter.c). A missing energy sample invalidates the affected interval. The [native test](../../tests/firmware/tbt_host/instruments.c) checks raw energy and temperature conversion. The [DRP test](../../tests/rtl/power_meter/drp.sv) checks XADC channel order and recovery from interrupted reads.
 
 Build `arty-a7-100t-power-tft` with `nuttx-tbt` or its standalone slot for energy measurements. After playing, quit to Home, enter **INFO → Live Stats** and tap **BTN2** three times for **POWER**. The amber number is mean 5 V bus energy in millijoules per completed draw. The smaller green number is the shared core and block RAM contribution in the same units. The bus already includes that load. These readings include time between draws and use no idle subtraction.
 

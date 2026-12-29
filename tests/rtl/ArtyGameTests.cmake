@@ -569,11 +569,22 @@ block()
         DEPENDS iverilog ${source} "${test}" "${dir}/meter_regs.vh"
         VERBATIM
     )
-    add_custom_target(power-meter-test-inputs DEPENDS "${dir}/check.vvp")
+    get_property(reader GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.arty_xadc.SOURCES)
+    set(drp "${CMAKE_CURRENT_LIST_DIR}/power_meter/drp.sv")
+    add_custom_command(
+        OUTPUT "${dir}/drp.vvp"
+        COMMAND
+            "${INSTALL_DIR}/bin/iverilog" -g2012 -s drp_check -o "${dir}/drp.vvp" ${reader} "${drp}"
+        DEPENDS iverilog ${reader} "${drp}"
+        VERBATIM
+    )
+    add_custom_target(power-meter-test-inputs DEPENDS "${dir}/check.vvp" "${dir}/drp.vvp")
     add_dependencies(rtl-firmware-test-inputs power-meter-test-inputs)
     add_test(NAME arty_power_tft.meter COMMAND "${INSTALL_DIR}/bin/vvp" "${dir}/check.vvp")
+    add_test(NAME arty_power_tft.drp COMMAND "${INSTALL_DIR}/bin/vvp" "${dir}/drp.vvp")
     set_tests_properties(
         arty_power_tft.meter
+        arty_power_tft.drp
         PROPERTIES LABELS "rtl-firmware;local-only" TIMEOUT 10
     )
 endblock()

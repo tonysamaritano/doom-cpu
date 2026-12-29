@@ -141,11 +141,15 @@ if(NOT DOOM_CPU_TBT_CLASSIC)
         tbt-power-test
         EXCLUDE_FROM_ALL
         "${CMAKE_CURRENT_LIST_DIR}/tbt_host/instruments.c"
+        "${ui}/meter.c"
         "${ui}/power.c"
         "${ui}/monitor.c"
         "${mark}"
     )
-    target_include_directories(tbt-power-test PRIVATE "${ui}" "${root}")
+    target_include_directories(
+        tbt-power-test
+        PRIVATE "${ui}" "${root}" "${meter_dir}" "${CMAKE_CURRENT_LIST_DIR}/tbt_host"
+    )
     target_compile_definitions(tbt-power-test PRIVATE ${facts})
     set_target_properties(tbt-power-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
     add_test(NAME doom.tbt.power COMMAND tbt-power-test)

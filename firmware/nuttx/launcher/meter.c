@@ -57,7 +57,12 @@ void board_sensors(struct sensors *s)
     s->core_mv = scale(core, 3000);
     s->bram_mv = scale(core >> 12, 3000);
     s->aux_mv = scale(die, 3000);
-    s->die_tenths = ((int)scale(die >> 12, 503975) - 273150 + 50) / 100;
+    // Offset in the same fixed-point units before rounding once. C
+    // integer division truncates toward zero on both sides of freezing.
+    int temperature = (int)((die >> 12) & 4095) * 503975 - 273150 * 4096;
+    int half = 50 * 4096;
+    s->die_tenths =
+        (temperature + (temperature < 0 ? -half : half)) / (100 * 4096);
     s->input = s->internal = s->core = true;
     // Leave the disconnected jack's small residual voltage blank.
     s->external = s->external_mv >= 1000;

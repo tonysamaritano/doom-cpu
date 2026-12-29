@@ -1,6 +1,8 @@
 // Synthetic sensor fixtures for the native renderer only.
 #include "indexed_frame.h"
+#include "meter_regs.h"
 #include "monitor.h"
+#include "soc.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +18,57 @@ static void verify(bool ok, const char *what)
 #define check(ok) verify((ok), #ok)
 
 static const unsigned ms = TBT_CLOCK_MHZ * 1000;
+
+uint32_t pins, meter_words[16];
+
+static void conversion(void)
+{
+    struct boundary b = {0};
+    struct sensors s = {0};
+    meter_words[METER_EPOCH] = 42;
+    board_energy(&b);
+    board_sensors(&s);
+    check(!b.epoch && !s.input);
+    pins = METER_SIGNATURE << 16;
+    meter_words[METER_INPUT] = (512 << 12) | 3500;
+    meter_words[METER_EXTERNAL] = 1024 << 12;
+    meter_words[METER_CORE] = (1360 << 12) | 1365;
+    meter_words[METER_DIE] = (2480 << 12) | 2457;
+    board_sensors(&s);
+    check(s.input && s.internal && s.core && !s.external);
+    check(s.input_mv == 5118 && s.input_ma == 500);
+    check(s.core_ma == 500 && s.core_mv == 1000);
+    check(s.bram_mv == 996 && s.aux_mv == 1800);
+    // Independently round the transfer function on both sides of zero.
+    for (int raw = 0; raw < 4096; ++raw)
+    {
+        meter_words[METER_DIE] = raw << 12;
+        board_sensors(&s);
+        double tenths = raw * 5039.75 / 4096 - 2731.5;
+        int expected = (int)(tenths + (tenths < 0 ? -0.5 : 0.5));
+        if (s.die_tenths != expected)
+            fprintf(stderr, "Die code %d gave %d, expected %d tenths C\n", raw,
+                    s.die_tenths, expected);
+        check(s.die_tenths == expected);
+    }
+    // A wide host product is an independent oracle for split guest math.
+    uint64_t raw = UINT64_MAX;
+    for (unsigned i = 0; i < 100000; ++i)
+    {
+        meter_words[METER_COUNT] = i;
+        meter_words[METER_BOARD_LO] = meter_words[METER_CORE_LO] = raw;
+        meter_words[METER_BOARD_HI] = meter_words[METER_CORE_HI] = raw >> 32;
+        board_energy(&b);
+        check(b.epoch == 42 && b.samples == i);
+        check(b.microjoules == ((__uint128_t)raw * 2396 + 8388608) / 16777216);
+        check(b.core_uj == ((__uint128_t)raw * 600 + 8388608) / 16777216);
+        raw = raw * UINT64_C(6364136223846793005) + 1;
+    }
+    meter_words[METER_EPOCH] = 0;
+    s = (struct sensors){0};
+    board_sensors(&s);
+    check(!s.input && !s.internal);
+}
 
 static void accounting(void)
 {
@@ -92,6 +145,7 @@ static void render(struct readings *r)
 
 int main(void)
 {
+    conversion();
     accounting();
     struct readings r = {0};
     r.delta[CYCLES] = 1;
