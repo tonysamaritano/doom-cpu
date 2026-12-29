@@ -160,6 +160,14 @@ The [native game test](../../tests/firmware/tbt_host/play.c) used a virtual cloc
 
 ### DOOM OS launcher
 
+On 2026-12-29 the [UAC launcher](../../firmware/nuttx/README.md#tbt-console) at `ea1f2ab` reached Home in the TFT simulator. The [standalone slot](../../tests/firmware/check_tbt_cold.py) `d397336e624f` contained cold guest `97ffd1ef88ad`. With both Ethernet clocks stopped, the first splash frame completed at CPU clock 77,642,224 (1.19 s at 65 MHz) and Home at 460,669,095 (7.09 s). These times start at simulator reset and exclude FPGA configuration. The first and last Hangar frames were 410 ms apart. The [physical panel and SPI readback](arty.md#uac-phobos-standalone-boot) were verified on an earlier revision.
+
+The preloaded guest `e6e21ba765bf` launched from BTN0, paused, resumed and quit to Home. The [pause test](../../tests/firmware/check_tbt_home.py) read TFT digest `2450351451` both before the pause and after restoring the picture and palette. After relaunch, it matched the original E1M1 opening. The [stress image](../../tests/firmware/tbt_stress.c) `4c36d287a9a9` exercised 1,000 task exits with a simulated game. It checked task teardown and heap reuse separately from rendering.
+
+The [preview check](../../tests/firmware/check_tbt.py) matched the same indexed pixels and palettes before and after sharing the drawing code. The simulator also matched Home for [UAC](../../tests/firmware/tbt_uac.txt), [Foundry](../../tests/firmware/tbt_foundry.txt) and [Classic](../../tests/firmware/tbt_classic.txt). The files list expected TFT digests by frame name.
+
+#### Earlier Foundry run
+
 On 2026-12-28 the [Foundry launcher](../../firmware/nuttx/README.md#tbt-console) `29fbc404ce5f` ran four 50-tic games with preloaded DDR. The [session check](../../tests/firmware/check_tbt_sessions.py) matched the Home picture after each game and the Hangar card on the button relaunch. Free heap returned to one block of 1,174,488 bytes each time. The pause test restored TFT digest 2,450,351,451 before the next tic.
 
 The [cold test](../../tests/firmware/check_tbt_cold.py) ran slot `62f680cf5e93` with both Ethernet clocks stopped. At 65 MHz the first splash completed at CPU clock 82,778,615 (1.27 s) and Home at 492,752,208 (7.58 s). These times start in the simulator and exclude FPGA configuration. SW3 entered recovery without reading flash. A changed IWAD word failed readback with SW2 high. A missing data header produced the recovery screen.

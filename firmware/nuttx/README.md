@@ -161,7 +161,7 @@ cmake --build --preset default --target check-nuttx-tbt-rtl check-nuttx-tbt-sess
   check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-cold-rtl
 ```
 
-The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The hosted guest suite builds the preview and native tests. The hosted NuttX suite starts a game with BTN0, pauses, resumes, quits to Home and relaunches. The host preview checks every frame for unpainted pixels in both indexed dashboards. The [pin test](../../tests/firmware/check_tbt.py) compares the splash, navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
+The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The hosted guest suite builds the preview and native tests. The hosted NuttX suite starts a game with BTN0, pauses, resumes, quits to Home and relaunches. The workflow then builds Foundry and Classic in turn and verifies Home for each. The host preview checks every frame for unpainted pixels in both indexed dashboards. The [pin test](../../tests/firmware/check_tbt.py) compares the splash, navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
 
 For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-shield) with JP1 open and only SW3 on. Leave Ethernet disconnected or use the direct cable. Run `python3 tools/arty/bringup.py nuttx-tbt --ask-panel` and lower SW3 when the menu appears. The loader checks the UART greeting. Confirm the picture separately.
 

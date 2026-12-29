@@ -27,7 +27,7 @@ Three E1M1 runs on `e86c6b5` averaged **87.23 mJ per completed draw** at the 5 V
 
 The CPU timer measured 45.225 seconds at 65 MHz, giving 34.96 FPS and mean powers of 3.049 W and 0.288 W. The hardware integration count agreed with the timer to within one sample in each run. Startup and the return to Home were outside the measured intervals.
 
-The entire 16 MiB flash readback `89589df34c74` matched the expected configuration `0ac94c87920b`, two-record slot `62c7f955dd14` and unchanged remaining bytes. Both records also passed an independent on-board read through the CPU. JPROGRAM reloaded the FPGA from SPI. SW3 was high, so the ROM entered recovery. For these three runs, USB supplied the verified executable from the first record and the launcher read the second record from flash. The cold guest digest was `70d781c1a1da`. UART confirmed Home, launch, quit and shell echo each time. The panel and a physical power cycle with SW3 off remain unconfirmed.
+The entire 16 MiB flash readback `89589df34c74` matched the expected configuration `0ac94c87920b`, two-record slot `62c7f955dd14` and unchanged remaining bytes. Both records also passed an independent on-board read through the CPU. JPROGRAM reloaded the FPGA from SPI. SW3 was high, so the ROM entered recovery. For these three runs, USB supplied the verified executable from the first record and the launcher read the second record from flash. The cold guest digest was `70d781c1a1da`. UART confirmed Home, launch, quit and shell echo each time. The operator later confirmed the panel on the [UAC build](#uac-phobos-standalone-boot). A physical power cycle with SW3 off remains unconfirmed for that build.
 
 ### Placement and volatile test
 

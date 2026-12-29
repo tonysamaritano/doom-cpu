@@ -149,3 +149,11 @@ jobs:
         run: |
           cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON -DDOOM_CPU_NUTTX_TESTS=ON -DDOOM_CPU_TBT_LAUNCHER=ON
           cmake --build --preset default --target check-nuttx-ci
+      - name: Verify Home in the other two launcher configurations
+        if: *guest-ready
+        run: |
+          for ui in foundry classic; do
+            choice=$(printf %s "$ui" | tr '[:lower:]' '[:upper:]')
+            cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON -DDOOM_CPU_NUTTX_TESTS=ON -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_TBT_UI="$choice"
+            cmake --build --preset default --target "check-nuttx-tbt-${ui}-boot-rtl"
+          done
