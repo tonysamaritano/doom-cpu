@@ -13,3 +13,7 @@ extern uint32_t meter_words[16];
 #undef METER_BASE
 #define METER_BASE meter_words
 #endif
+
+extern uint32_t counters[8];
+#define PERF_BASE counters
+#define PERF_SIZE sizeof(counters)

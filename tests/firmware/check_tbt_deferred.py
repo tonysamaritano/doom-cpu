@@ -41,15 +41,27 @@ def exercise(checker, tools, work):
     entry = ".globl doom_run, doom_release, game_state\ndoom_run:\ndoom_release:\ngame_state:\n"
     imports = ".long doom_run, doom_release\n"
     assemble("game_heap.o", imports)
-    assemble("game.deferred.o", entry + ".long malloc\n")
-    check("system", "game_heap.o")
-    for obj in ("game_heap.o", work / "game_heap.o"):
-        check("private", obj, "Game bypasses private heap: malloc")
+    for name in (
+        "malloc",
+        "free",
+        "realloc",
+        "calloc",
+        "strdup",
+        "memalign",
+        "aligned_alloc",
+        "strndup",
+    ):
+        assemble("game.deferred.o", entry + f".long {name}\n")
+        check("system", "game_heap.o")
+        for obj in ("game_heap.o", work / "game_heap.o"):
+            check("private", obj, f"Game bypasses private heap: {name}")
     assemble("game.deferred.o", entry + ".long game_malloc\n")
     check("private", "game_heap.o")
     assemble("supervisor.o", imports + ".long game_state\n")
     for heap in ("private", "system"):
-        check(heap, "supervisor.o", "Early reference to deferred application: game_state")
+        check(
+            heap, "supervisor.o", "Early reference to deferred application: game_state"
+        )
 
 
 if __name__ == "__main__":

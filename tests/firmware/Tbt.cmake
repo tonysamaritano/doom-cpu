@@ -171,6 +171,7 @@ if(NOT DOOM_CPU_TBT_CLASSIC)
         tbt-power-test
         EXCLUDE_FROM_ALL
         "${CMAKE_CURRENT_LIST_DIR}/tbt_host/instruments.c"
+        "${ui}/telemetry.c"
         "${ui}/meter.c"
         "${ui}/power.c"
         "${ui}/monitor.c"
@@ -178,7 +179,14 @@ if(NOT DOOM_CPU_TBT_CLASSIC)
     )
     target_include_directories(
         tbt-power-test
-        PRIVATE "${ui}" "${root}" "${meter_dir}" "${CMAKE_CURRENT_LIST_DIR}/tbt_host"
+        PRIVATE
+            "${ui}"
+            "${root}"
+            "${meter_dir}"
+            "${CMAKE_CURRENT_LIST_DIR}/tbt_host"
+            "${CMAKE_CURRENT_LIST_DIR}/tbt_host/os"
+            "${PROJECT_SOURCE_DIR}/firmware/nuttx/boards/common"
+            "${PROJECT_SOURCE_DIR}/firmware/examples/arty-game-boot"
     )
     target_compile_definitions(tbt-power-test PRIVATE ${facts})
     set_target_properties(tbt-power-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")

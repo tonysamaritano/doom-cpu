@@ -1,5 +1,8 @@
 // Synthetic sensor fixtures for the native renderer only.
+#include "buttons.h"
 #include "indexed_frame.h"
+#include "irq_timer.h"
+#include "lettering.h"
 #include "meter_regs.h"
 #include "monitor.h"
 #include "soc.h"
@@ -39,6 +42,9 @@ static void conversion(void)
     check(s.input_mv == 5118 && s.input_ma == 500);
     check(s.core_ma == 500 && s.core_mv == 1000);
     check(s.bram_mv == 996 && s.aux_mv == 1800);
+    meter_words[METER_EXTERNAL] = (3072 << 12) | 2048;
+    board_sensors(&s);
+    check(s.external && s.external_mv == 8000 && s.core_ma == 1500);
     // Independently round the transfer function on both sides of zero.
     for (int raw = 0; raw < 4096; ++raw)
     {
@@ -123,6 +129,127 @@ static void accounting(void)
 
 static uint8_t frame[FRAME_SIZE], saved[FRAME_SIZE];
 
+uint64_t now;
+uint32_t counters[8], registers[4];
+
+struct button_stats rd32_buttons_stats(void)
+{
+    return (struct button_stats){.peak = 37, .resyncs = 4};
+}
+
+// Compare the actual ink at the expected coordinates, independently of the
+// formatter and the code choosing each field. Zero is the background index.
+static void expect(unsigned x, unsigned y, unsigned scale, const char *text)
+{
+    const unsigned height = scale == 3 ? 28 : scale == 2 ? 10 : 7;
+    for (const char *s = text; *s; ++s)
+    {
+        bool point = scale == 3 && *s == '.';
+        unsigned width = point ? 7 : 6 * scale;
+        for (unsigned i = 0; i < height; i++)
+            for (unsigned j = 0; j < width; j++)
+            {
+                unsigned bits = small[(unsigned char)*s][7 * i / height];
+                bool ink = point ? j < 3 && i >= 23 && i < 26
+                                 : (bits & (16 >> (j / scale))) != 0;
+                if ((frame[(y + i) * FRAME_WIDTH + x + j] != 0) != ink)
+                {
+                    fprintf(stderr,
+                            "Expected %s at row %u, mismatch at %u,%u\n", text,
+                            y, x + j, y + i);
+                    exit(EXIT_FAILURE);
+                }
+            }
+        x += width;
+    }
+}
+
+static void field(unsigned end, unsigned y, const char *text)
+{
+    // Include a leading space to catch an extra digit.
+    expect(end + 1 - 6 * (strlen(text) + 1), y, 1, " ");
+    expect(end + 1 - 6 * strlen(text), y, 1, text);
+}
+
+static void dashboard(void)
+{
+    struct readings r = {0};
+    for (unsigned i = 0; i < 8; i++)
+        counters[i] = UINT32_MAX - i;
+    pins = (METER_SIGNATURE << 16) | 257;
+    registers[3] = 483;
+    telemetry_start();
+    // The physical PERF bank order, independent of the renderer's enum.
+    const uint32_t delta[] = {20000000, 10000000, 121, 17, 319, 564, 41, 923};
+    for (unsigned i = 0; i < 8; i++)
+        counters[i] += delta[i];
+    now = IRQ_TIMER_HZ / 4 - 1;
+    check(!telemetry_update(&r));
+    now++;
+    check(telemetry_update(&r));
+    check(!memcmp(r.delta, delta, sizeof(delta)));
+    check(r.busy_tenths == 660 && r.peak == 37 && r.resyncs == 4);
+    check(r.pins == pins && r.net_frames == 483 && r.retransmits == 24);
+    monitor_draw(frame, &r, CORE, false);
+    expect(12, 56, 2, "0.500");
+    expect(116, 56, 2, "2.000");
+    field(138, 111, "121");
+    field(222, 111, "17");
+    field(307, 111, "319");
+    field(138, 126, "564");
+    field(222, 126, "41");
+    field(307, 126, "923");
+    monitor_draw(frame, &r, KERNEL, false);
+    field(138, 98, "745");
+    field(222, 98, "2");
+    field(307, 98, "5120");
+    field(138, 133, "8192");
+    field(222, 133, "3072");
+    field(307, 133, "5120");
+    monitor_draw(frame, &r, IO, false);
+    field(138, 118, "11");
+    field(138, 133, "21");
+    field(222, 133, "22");
+    field(307, 133, "23");
+    field(138, 148, "31");
+
+    r.game.frames = 10;
+    r.game.play = (struct interval){.ticks = 250 * ms,
+                                    .microjoules = 872000,
+                                    .core_uj = 143000,
+                                    .metered = true};
+    monitor_draw(frame, &r, POWER, false);
+    expect(12, 55, 3, "87.2 ");
+    expect(67, 89, 1, "14.3 ");
+    field(222, 162, "3.488");
+    power_observe(&r.power, &(struct sensors){.internal = true,
+                                              .input = true,
+                                              .die_tenths = 321,
+                                              .input_mv = 5100,
+                                              .input_ma = 660});
+    check(r.power.load.now == 3366);
+    monitor_draw(frame, &r, RAILS, false);
+    field(138, 125, "5.100");
+    field(222, 125, "0.660");
+    field(307, 125, "3.366");
+    monitor_draw(frame, &r, SILICON, false);
+    field(222, 124, "32.1");
+    r.home = (struct interval){
+        .ticks = 100 * ms, .microjoules = 234500, .metered = true};
+    monitor_draw(frame, &r, PROFILE, false);
+    field(307, 121, "2.345");
+    field(307, 136, "3.488");
+    field(307, 151, "--");
+
+    // A missed revolution invalidates the window and takes a new baseline.
+    now += UINT32_MAX - IRQ_TIMER_HZ;
+    counters[0] = 900;
+    check(!telemetry_update(&r));
+    counters[0] += 103;
+    now += IRQ_TIMER_HZ / 4;
+    check(telemetry_update(&r) && r.delta[CYCLES] == 103 && !r.delta[RETIRED]);
+}
+
 static void render(struct readings *r)
 {
     for (enum instrument page = CORE; page < INSTRUMENTS; ++page)
@@ -147,6 +274,7 @@ int main(void)
 {
     conversion();
     accounting();
+    dashboard();
     struct readings r = {0};
     r.delta[CYCLES] = 1;
     check(monitor_step(&r, POWER, true) == CORE);

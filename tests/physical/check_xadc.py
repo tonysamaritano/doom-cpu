@@ -31,7 +31,9 @@ class Pads(unittest.TestCase):
             ("A15", "A16", 10, 133, 67),
         ):
             tile = f"LIOB33_X0Y{y}"
-            pins.extend([f"{p},{tile},IO_AD{channel}P_15", f"{n},{tile},IO_AD{channel}N_15"])
+            pins.extend(
+                [f"{p},{tile},IO_AD{channel}P_15", f"{n},{tile},IO_AD{channel}N_15"]
+            )
             region = dict(baseaddr="0x00000000", frames=42, words=4, offset=offset)
             tiles[tile] = {"bits": {"CLB_IO_CLK": region}}
         self.grid.write_text(json.dumps(tiles))
@@ -55,13 +57,21 @@ class Pads(unittest.TestCase):
             ("simultaneous VAUX", FEATURES - {ADC + "IN_USE"}),
             ("Digital pin conflict", FEATURES | {"LIOB33_X0Y133.IOB_Y0.PULLTYPE.NONE"}),
         ):
-            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+            with (
+                self.subTest(reason=reason),
+                self.assertRaisesRegex(ValueError, reason),
+            ):
                 configure(self.root, features, self.blank())
 
     def test_wrong_package(self):
-        self.pins.write_text(self.pins.read_text().replace("AD1P", "AD1N"))
-        with self.assertRaisesRegex(ValueError, "pin function"):
-            configure(self.root, FEATURES, self.blank())
+        pins = self.pins.read_text()
+        for old, new in (("AD1P", "AD1N"), ("X0Y143", "X0Y139")):
+            self.pins.write_text(pins.replace(old, new))
+            with (
+                self.subTest(old=old),
+                self.assertRaisesRegex(ValueError, "pin function"),
+            ):
+                configure(self.root, FEATURES, self.blank())
 
     def test_unexpected_geometry(self):
         self.grid.write_text(self.grid.read_text().replace('"words": 4', '"words": 5'))
@@ -70,7 +80,10 @@ class Pads(unittest.TestCase):
 
     def test_occupied_or_short_frame(self):
         for row in ([0] * 100, [0] * 67 + [1] + [0] * 33):
-            with self.subTest(size=len(row)), self.assertRaisesRegex(ValueError, "IOB frame"):
+            with (
+                self.subTest(size=len(row)),
+                self.assertRaisesRegex(ValueError, "IOB frame"),
+            ):
                 configure(self.root, FEATURES, {**self.blank(), 39: row})
 
 
