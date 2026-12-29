@@ -1259,6 +1259,15 @@ try
         std::puts(MODEL_CONFIG);
         return 0;
     }
+#ifdef CACHED_POWER
+    const bool meter_fixture =
+        argc > 1 && std::string_view(argv[1]) == "--meter-fixture";
+    if (meter_fixture)
+    {
+        ++argv;
+        --argc;
+    }
+#endif
 #ifdef CACHED_FLASH
     if (argc < 4 || std::string_view(argv[1]) != "--flash")
         throw std::runtime_error(
@@ -1533,6 +1542,15 @@ try
             return 1;
         }
     }
+#endif
+#ifdef CACHED_POWER
+    // Explicit test stimulus only. Without it the simulated ADC stays offline.
+    // Input 3500/512, external 0, core I/V 256/1360, BRAM 1360, aux 2457, die
+    // 2480.
+    soc.sample_valid = meter_fixture;
+    soc.sample_data[0] = 0x00200dacu;
+    soc.sample_data[1] = 0x05501000u;
+    soc.sample_data[2] = 0x9b099955u;
 #endif
     Board board(soc, limit, pins ? &*pins : nullptr);
 #ifdef CACHED_FLASH

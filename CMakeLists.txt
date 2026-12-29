@@ -182,6 +182,13 @@ doom_cpu_add_simulation(
     APP sim/arty_game
     ROM arty-flash-net-rom
 )
+doom_cpu_add_simulation(
+    arty-power-tft-sim
+    DESIGN cached_soc
+    CONFIG console-power-tft
+    APP sim/arty_game
+    ROM arty-flash-rom
+)
 foreach(variant IN ITEMS stream stream-tft)
     doom_cpu_add_simulation(
         arty-flash-${variant}-sim

@@ -101,6 +101,8 @@ Sensor pairs occupy bits 11–0 and 23–12 in order. The [register manifest](..
 
 ### Analog pads in openXC7
 
+The [meter probe](../../tests/firmware/arty_console_meter.S) runs under both the metered and ordinary console maps. Only the `--meter-fixture` simulation option supplies synthetic scans. The probe checks accumulation, latching and faulting accesses. The [pad test](../../tests/physical/check_xadc.py) checks the complete digital-to-analog frame delta and the rejection paths against a small package fixture.
+
 The pinned router cannot route the dedicated VAUX paths as ordinary nets. Only the metered build runs the [pad configurator](../../cmake/platforms/arty-a7/xadc_pads.py) between digital frame generation and bitstream assembly. It checks the package pins, tile geometry, simultaneous channel selection and absence of digital users before enabling four input pairs in bank 15. The input-only bit pattern is common to all nine auxiliary pairs in [Digilent’s reference bitstream](https://github.com/Digilent/Arty-A7/releases/tag/100%2FXADC%2F2022.1-2), including AD0 in bank 15. Two switch bits lack names in the pinned database. The normal decoder checks the assembled frames. Recheck this mapping and the [physical readings](../results/arty.md#xadc-energy-per-frame) before porting it to another board or database.
 
 ## Ethernet

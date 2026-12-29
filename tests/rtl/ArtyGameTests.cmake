@@ -76,6 +76,31 @@ block()
     get_target_property(ddr_image arty-console-ddr DOOM_CPU_FIRMWARE_ROM)
     get_target_property(frame_image arty-console-frame DOOM_CPU_FIRMWARE_ROM)
     doom_cpu_add_fpga_rom(arty-console-preload-rom arty-console-preload rd32imd-arty-boot)
+    # Both profiles execute the same probe from preloaded DDR. The flash
+    # model needs a backing file but the preload ROM never reads the slot.
+    get_target_property(meter_image arty-console-meter DOOM_CPU_FIRMWARE_ROM)
+    add_test(
+        NAME arty_power_tft.guest
+        COMMAND
+            "${sim_dir}/arty-power-tft-sim/app/arty_game_sim" --meter-fixture --flash
+            "${meter_image}" --mii-off --console "${meter_image}" --preload --stop-on-line OK
+            --cycles 2000000
+    )
+    add_test(
+        NAME arty_console.no_meter
+        COMMAND
+            "${sim_dir}/arty-console-sim/app/arty_game_sim" --console "${meter_image}" --preload
+            --stop-on-line NA --cycles 2000000
+    )
+    set_tests_properties(
+        arty_power_tft.guest
+        arty_console.no_meter
+        PROPERTIES
+            WORKING_DIRECTORY "${sim_dir}/arty-console-preload-rom"
+            LABELS "rtl-firmware;arty-ci"
+            TIMEOUT 60
+    )
+    add_dependencies(rtl-firmware-test-inputs arty-console-meter arty-power-tft-sim)
     foreach(config IN ITEMS console console-lcd)
         string(REPLACE "-" "_" suite "${config}")
         add_test(
@@ -585,6 +610,6 @@ block()
     set_tests_properties(
         arty_power_tft.meter
         arty_power_tft.drp
-        PROPERTIES LABELS "rtl-firmware;local-only" TIMEOUT 10
+        PROPERTIES LABELS "rtl-firmware;arty-ci" TIMEOUT 10
     )
 endblock()

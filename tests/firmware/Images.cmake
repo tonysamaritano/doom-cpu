@@ -144,6 +144,17 @@ doom_cpu_add_firmware_image(
     SOURCES arty_data.S
     ASM_INCLUDES report_ok.inc
 )
+doom_cpu_add_firmware_image(
+    arty-console-meter
+    PROFILE rd32imd-console
+    STARTUP OWN
+    CONSOLE UART_TX
+    SOURCES arty_console_meter.S
+    ASM_INCLUDES
+        access_fault.inc
+        report_ok.inc
+        "${PROJECT_BINARY_DIR}/targets/power-meter/meter_regs.inc"
+)
 foreach(device IN ITEMS timer inputs)
     doom_cpu_add_firmware_image(
         arty-console-${device}

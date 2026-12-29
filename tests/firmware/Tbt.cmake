@@ -9,6 +9,8 @@ add_executable(
 )
 target_include_directories(tbt-preview PRIVATE "${ui}" "${root}")
 target_compile_definitions(tbt-preview PRIVATE ${facts})
+# Local only. This longer tour exercises the monitor, both interactive
+# shell waits and all destination transitions beyond the hosted Home path.
 nuttx_game_check(
     check-nuttx-tbt-rtl
     nuttx-rtl
@@ -85,6 +87,14 @@ foreach(
     set(extra "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump")
     set(input ${name})
     set(preview "")
+    set(lane 1800)
+    if(check STREQUAL "home")
+        set(lane 3600 CI)
+    endif()
+    # Local extensions to the hosted pause, quit, kill and relaunch run.
+    # sessions checks four full games and heap history. stress links a second
+    # executable with 1000 simulated exits. viewer and rejoin run additional
+    # interactive MII clients to check disconnects during those transitions.
     if(check STREQUAL "home" OR check STREQUAL "sessions")
         list(APPEND input tbt-preview)
         set(preview "$<TARGET_FILE:tbt-preview>")
@@ -97,7 +107,7 @@ foreach(
     nuttx_game_check(
         check-nuttx-tbt-${check}-rtl
         nuttx-rtl
-        1800
+        ${lane}
         COMMAND
             "${Python3_EXECUTABLE}"
             -I
@@ -176,6 +186,8 @@ if(NOT DOOM_CPU_TBT_CLASSIC)
     set_tests_properties(doom.tbt.power PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
 endif()
 
+# Local only. Serial NOR reads for the normal and two damaged slots add
+# three full offline boots. Hosted Home runs the same menu from DDR.
 if(TARGET arty-tbt-slot)
     nuttx_game_check(
         check-nuttx-tbt-cold-rtl

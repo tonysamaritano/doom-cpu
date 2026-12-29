@@ -134,7 +134,7 @@ jobs:
       - name: Test board logic, firmware, Doom frames and cached SoC timing
         if: *guest-ready
         run: |
-          cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON
+          cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON -DDOOM_CPU_TBT_LAUNCHER=ON
           cmake --build --preset default --target check-guest-ci
       - name: Cache the pinned NuttX, Apps and Kconfiglib downloads
         if: *guest-ready
@@ -147,5 +147,5 @@ jobs:
       - name: Check NuttX, Ethernet, offline TFT boot and interactive streaming
         if: *guest-ready
         run: |
-          cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON -DDOOM_CPU_NUTTX_TESTS=ON
+          cmake --preset default -DDOOM_CPU_MEDIA=OFF -DDOOM_CPU_CACHED_GUEST_TOOLS=ON -DDOOM_CPU_NUTTX_TESTS=ON -DDOOM_CPU_TBT_LAUNCHER=ON
           cmake --build --preset default --target check-nuttx-ci

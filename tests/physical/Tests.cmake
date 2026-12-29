@@ -10,6 +10,10 @@ add_test(
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_arty.py"
 )
 add_test(
+    NAME arty_a7.xadc_pads
+    COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_LIST_DIR}/check_xadc.py"
+)
+add_test(
     NAME arty_a7.pixels_host
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/check_pixels.py"
 )

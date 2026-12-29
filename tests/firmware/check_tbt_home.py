@@ -9,7 +9,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import PROMPT, require
 from check_stream import OPENING, symbols_for
-from check_tbt import reference
+from check_tbt import hangar, reference
 
 
 def exercise(dump, root, guest, pages, mode):
@@ -31,6 +31,10 @@ def exercise(dump, root, guest, pages, mode):
     dialog = [(PROMPT, b"doom"), (paused, b"doom")]
     pins = ["initial 0", f"after {start.hex()}", "8500000 96", f"after {paused.hex()}", "100000 0"]
     if mode == "resume":
+        # Launch the first session from the panel. Wait for the splash,
+        # Home and the shell to settle before pressing and releasing BTN0.
+        pins[1:1] = [f"after {PROMPT.hex()}", "1000000 1", "3900000 0"]
+        dialog = [(paused, b"doom")]
         # Inspect Quit, then Back. A second Home selects Quit explicitly.
         pins += [
             "4000000 64",
@@ -115,6 +119,10 @@ def exercise(dump, root, guest, pages, mode):
             len(pauses) == 2 and len(entries) == 3 and run.stdout.count(resume) == 1,
             "Bad suspend count",
         )
+        start_frames = [v for t, v in frames if t < entries[0]]
+        launch = [pages[0], *hangar(pages)]
+        require(start_frames[-len(launch) :] == launch, "Missing Home or Hangar")
+        require(frames[-1][1] == pages[0], "Did not return to Home")
         before = [v for t, v in frames if t < pauses[0]][-1]
         after = next(v for t, v in frames if t > entries[1])
         print("Restored TFT", before, after, flush=True)
