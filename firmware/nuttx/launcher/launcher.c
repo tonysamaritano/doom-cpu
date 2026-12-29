@@ -5,7 +5,7 @@
 #ifdef TBT_DASHBOARD
 #include "monitor.h"
 #endif
-#include "supervisor.h"
+#include "session.h"
 #include <sched.h>
 #include <stdio.h>
 #include <unistd.h>

@@ -16,7 +16,7 @@
 #include "lcd.h"
 #include "m_menu.h"
 #include "monitor.h"
-#include "supervisor.h"
+#include "session.h"
 #include <stdlib.h>
 #include <string.h>
 

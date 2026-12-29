@@ -1,6 +1,6 @@
 // Phobos operations console. The renderer borrows one indexed framebuffer.
 // All motion is finite and triggered by a launch or a change of destination.
-#include "lettering.h"
+#include "indexed_draw.h"
 #include "menu.h"
 #include "phobos.inc"
 #include <stdbool.h>
@@ -41,8 +41,7 @@ static uint8_t *at(int x, int y)
 
 static void box(int x, int y, int w, int h, int ink)
 {
-    for (int i = 0; i < h; i++)
-        memset(at(x, y + i), ink, w);
+    fill_rect(pixels, x, y, w, h, ink);
 }
 
 static void corners(int x, int y, int w, int h, int n, int ink)
@@ -71,29 +70,9 @@ static void beam(int x, int y, int n, int ink)
         *at(x + i, y - i) = ink;
 }
 
-// Both sizes share the 5x7 alphabet. Stretch large type to 10 rows
-// before the panel expands the 200-line game raster to 240 lines.
 static void type(int x, int y, const char *s, int ink, int scale)
 {
-    int h = scale == 1 ? 7 : 10;
-    for (; *s; ++s, x += 5 * scale + 2)
-    {
-        unsigned c = (unsigned char)*s;
-        if (c == ' ' || c >= sizeof(small) / sizeof(small[0]))
-            continue;
-        for (int row = 0; row < h; row++)
-        {
-            int bits = small[c][row * 7 / h];
-            for (int i = 0; i < 5; i++)
-                if (bits & (16 >> i))
-                {
-                    uint8_t *p = at(x + i * scale, y + row);
-                    *p = ink;
-                    if (scale == 2)
-                        p[1] = ink;
-                }
-        }
-    }
+    draw_text(pixels, x, y, s, ink, scale, CONSOLE_TEXT);
 }
 
 static void center(int x, int y, const char *s, int ink, int scale)

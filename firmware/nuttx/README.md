@@ -206,11 +206,15 @@ The serial and Telnet shells stay live. While paused, `doom` reports that the co
 
 The [pause path](../examples/doomgeneric/console_home.c) runs in the game task between frames. It saves the indexed picture in the private game heap, keeps a copy of the current palette and restores both before restarting the tic clock. If the snapshot does not fit, play continues. See the [simulation results](../../docs/results/nuttx.md#tbt-home-and-relaunch).
 
+The [session state](launcher/session.c) records requests from the shell. The [foreground owner](launcher/foreground.c) controls the display, palette and button queue together. It masks held buttons on transfer and waits for outstanding panel work before handing the screen over. A stalled panel cancels the transfer. An operation by the wrong owner takes the session offline until reset.
+
 The [supervisor](launcher/supervisor.c) owns the stream listener and lends one child the scratch stack. After the child disappears it drains TP1, checks the guard and resets the [game heap](launcher/game_heap.c), keeping its backing memory reserved for relaunch. A failed check blocks relaunch until reset. Leave the supervisor running. Use `doom quit` for normal shutdown. NuttX installs signal handlers on first dispatch, so a kill sent before the child runs can be ignored. Killing the supervisor requires reset.
 
 The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. The first input packet from a viewer establishes its starting keys and mouse position. Menu updates go to the panel only. Touch and SD remain unused.
 
 The [Phobos console](launcher/uac.c) draws into the 320 × 200 indexed buffer. The TFT displays it at 320 × 240. The [packer](launcher/pack_uac.py) uses the same shareware IWAD as the game. It extracts the UAC emblem from DOOR2_1 and packs the launcher art into the first record so the splash can appear while the game data loads. The generated atlas stays in the build directory.
+
+The two indexed launchers and the monitor share [drawing primitives](launcher/indexed_draw.h). The [preview](../../tests/firmware/tbt_preview.c) gives each frame a name. For an intentional visual change, verify the affected panel pictures and explain the corresponding digest changes in the same commit. The [frame check](../../tests/firmware/check_tbt.py) also verifies the progress cells and Hangar door motion independently.
 
 Navigation pans WIMAP0 and its episode-one lights beneath a slower grid and a fixed instrument frame. The crosshair starts on the original Hangar node. At launch, DOOR2_1 rises between DOORTRAK rails to reveal SKY1. The jambs use W28_5 and W46_38. Animation stops when the selection settles, and the launcher does no rendering during play.
 

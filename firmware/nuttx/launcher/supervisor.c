@@ -9,6 +9,7 @@
 #include "monitor.h"
 #endif
 #include "protocol.h"
+#include "session.h"
 #include "soc.h"
 #include <errno.h>
 #include <nuttx/config.h>
@@ -16,18 +17,9 @@
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-static volatile enum
-{
-    OFF,
-    MENU,
-    REQUESTED,
-    ACTIVE,
-    STOPPING
-} state;
 static volatile enum
 {
     STARTING,
@@ -35,42 +27,6 @@ static volatile enum
     READY,
     BAD_STACK
 } child;
-
-void session_fault(void)
-{
-    state = OFF;
-    puts("Console unavailable. Reset required.");
-    exit(EXIT_FAILURE);
-}
-
-bool session_requested(void)
-{
-    return state == REQUESTED;
-}
-
-bool session_quitting(void)
-{
-    return state == STOPPING;
-}
-
-int doom_main(int argc, char **argv)
-{
-    bool stop = argc == 2 && !strcmp(argv[1], "quit");
-    if (argc != 1 && !stop)
-    {
-        puts("Usage: doom [quit]");
-        return EXIT_FAILURE;
-    }
-    sched_lock();
-    bool offline = state == OFF;
-    bool available = state == (stop ? ACTIVE : MENU);
-    if (available)
-        state = stop ? STOPPING : REQUESTED;
-    sched_unlock();
-    if (!available)
-        puts(offline ? "Console unavailable. Reset required." : "Console busy");
-    return available ? EXIT_SUCCESS : EXIT_FAILURE;
-}
 
 static int session_game(int argc, char **argv)
 {
@@ -174,14 +130,14 @@ static int supervise(int argc, char **argv)
     for (;;)
     {
         launcher_wait(bypass);
-        state = ACTIVE;
-        if (!run_game() || state == OFF)
+        session_set(ACTIVE);
+        if (!run_game() || session_offline())
             session_fault();
 #ifdef TBT_DASHBOARD
         telemetry_report();
 #endif
         show_home(false);
-        state = MENU;
+        session_set(MENU);
         puts("TBT HOME");
     }
 }
@@ -206,11 +162,11 @@ void __wrap_nsh_initialize(void)
         show_home(true);
 #endif
     __real_nsh_initialize();
-    state = MENU;
+    session_set(MENU);
     if (task_create("launcher", CONFIG_SYSTEM_NSH_PRIORITY,
                     CONFIG_SYSTEM_NSH_STACKSIZE, supervise, NULL) < 0)
     {
-        state = OFF;
+        session_set(OFF);
         puts("Launcher unavailable");
     }
 }

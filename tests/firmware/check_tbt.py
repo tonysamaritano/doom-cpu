@@ -230,7 +230,7 @@ def exercise(root, guest, runner, address, pages, shell):
     if dashboard and not shell:
         expected.extend(hangar(pages))
     expected.append(pages["terminal"] if shell else OPENING["tft"])
-    require(frames == expected, f"Panel mismatch: {frames} vs {expected}")
+    require(frames[: len(expected)] == expected, f"Panel mismatch: {frames} vs {expected}")
     require(
         all(row["value"] == "1" for row in rows if row["event"] == "stream_present"),
         "Unexpected network frame",

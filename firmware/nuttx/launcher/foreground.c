@@ -2,7 +2,7 @@
 #include "indexed_frame.h"
 #include "irq_timer.h"
 #include "lcd.h"
-#include "supervisor.h"
+#include "session.h"
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>

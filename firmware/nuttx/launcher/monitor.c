@@ -1,6 +1,5 @@
 #include "monitor.h"
-#include "indexed_frame.h"
-#include "lettering.h"
+#include "indexed_draw.h"
 #include "uac.inc"
 #include <stdio.h>
 #include <string.h>
@@ -32,38 +31,19 @@ unsigned monitor_colors(void)
 uint16_t monitor_color(unsigned index)
 {
     uint32_t c = palette[index];
-    return ((c >> 8) & 0xf800) | ((c >> 5) & 0x07e0) | ((c >> 3) & 31);
+    return rgb565(c);
 }
 
 static uint8_t *pixels;
 static void bar(unsigned x, unsigned y, unsigned w, unsigned h, enum ink c)
 {
-    for (unsigned i = 0; i < h; ++i)
-        memset(pixels + (y + i) * FRAME_WIDTH + x, c, w);
+    fill_rect(pixels, x, y, w, h, c);
 }
 
 static void label(unsigned x, unsigned y, const char *s, enum ink ink,
                   unsigned scale)
 {
-    static const uint8_t lower_m[7] = {0, 0, 26, 21, 21, 21, 21};
-    static const uint8_t lower_s[7] = {0, 0, 15, 16, 14, 1, 30};
-    static const uint8_t percent[7] = {25, 25, 2, 4, 8, 19, 19};
-    for (; *s && x + 5 * scale <= FRAME_WIDTH; ++s, x += 6 * scale)
-    {
-        unsigned ch = (unsigned char)*s;
-        const uint8_t *bits = ch == 'm'                             ? lower_m
-                              : ch == 's'                           ? lower_s
-                              : ch == '%'                           ? percent
-                              : ch < sizeof(small) / sizeof(*small) ? small[ch]
-                                                                    : NULL;
-        if (!bits)
-            continue;
-        unsigned h = scale == 2 ? 10 : 7;
-        for (unsigned i = 0; i < h; ++i)
-            for (unsigned j = 0; j < 5; ++j)
-                if (bits[i * 7 / h] & (16 >> j))
-                    bar(x + j * scale, y + i, scale, 1, ink);
-    }
+    draw_text(pixels, x, y, s, ink, scale, METER_TEXT);
 }
 
 static void right(unsigned end, unsigned y, const char *s, enum ink ink)

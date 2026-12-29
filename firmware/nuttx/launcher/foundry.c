@@ -1,6 +1,6 @@
 // DOOM OS. The panel stretches 320 x 200 indexed pixels to a 4:3 picture.
 #include "foundry.inc"
-#include "lettering.h"
+#include "indexed_draw.h"
 #include "menu.h"
 #include <stdbool.h>
 #include <string.h>
@@ -56,7 +56,7 @@ uint16_t menu_color(unsigned index)
     const uint8_t *rgb = colors + (index < BLACK ? index * 3 : 0);
     uint32_t c = index < BLACK ? ((uint32_t)rgb[0] << 16 | rgb[1] << 8 | rgb[2])
                                : inks[index - BLACK];
-    return ((c >> 8) & 0xf800) | ((c >> 5) & 0x7e0) | ((c >> 3) & 31);
+    return rgb565(c);
 }
 
 static uint8_t *pixels;
@@ -77,8 +77,7 @@ static uint8_t *at(int x, int y)
 
 static void rect(int x, int y, int w, int h, unsigned color)
 {
-    for (int r = 0; r < h; ++r)
-        memset(at(x, y + r), color, w);
+    fill_rect(pixels, x, y, w, h, color);
 }
 
 // Only the scenery moves. Clip before forming pointers into either row.
@@ -99,19 +98,7 @@ static void sprite(int x, int y, int w, int h, const uint8_t *src, int left)
 
 static void text(int x, int y, const char *s, unsigned color)
 {
-    for (; *s; ++s, x += 8)
-    {
-        unsigned c = (unsigned char)*s;
-        if (c >= sizeof(small) / sizeof(small[0]))
-            continue;
-        for (int r = 0; r < 7; ++r)
-            for (int i = 0; i < 5; ++i)
-                if (small[c][r] & (16 >> i))
-                {
-                    uint8_t *p = at(x + i, y + r);
-                    p[0] = p[1] = color;
-                }
-    }
+    draw_text(pixels, x, y, s, color, 1, FOUNDRY_TEXT);
 }
 
 static void heading(int x, int y, const char *s, bool selected)

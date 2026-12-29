@@ -4,7 +4,7 @@
 #include "foreground.h"
 #include "irq_timer.h"
 #include "lcd.h"
-#include "supervisor.h"
+#include "session.h"
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
