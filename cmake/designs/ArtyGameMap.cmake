@@ -5,6 +5,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/CachedWindows.cmake")
 
 # Two link views share one hardware map. The bootloader programs the DDR
 # image through GAME. The application executes it as its read-only segment.
+include("${CMAKE_CURRENT_LIST_DIR}/PowerMeter.cmake")
 set(ARTY_GAME_CPU rd32imd-arty-ddr-btb64-skid)
 doom_cpu_add_mmio_instance(ddr line_cache 0x20000000 268435456)
 get_property(ARTY_GAME_DDR_BASE GLOBAL PROPERTY DOOM_CPU_MMIO.ddr.FIRST)
@@ -91,6 +92,15 @@ doom_cpu_cached_windows(
     flash
     ethernet
 )
+doom_cpu_cached_windows(
+    arty_power
+    ${base_windows}
+    irq_timer
+    inputs
+    flash
+    ethernet
+    meter
+)
 block()
     set(header "")
     # Keep the interrupt-driven driver interface local to the console view.
@@ -158,5 +168,5 @@ block()
         arty_flash_net
     )
     list(APPEND sources ETHERNET_RX)
-    _arty_interrupts(stream_timer arty_stream arty_flash_stream)
+    _arty_interrupts(stream_timer arty_stream arty_flash_stream arty_power)
 endblock()

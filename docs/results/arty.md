@@ -6,6 +6,39 @@ The board measurements below belong to the image and guest versions listed in ea
 
 See the [indexed video results](arty-stream.md) for routed timing, board playback, input response and the simulated CPU cost of streaming.
 
+## XADC energy per frame
+
+The [metered TFT](../architecture/arty-a7-soc.md#energy-meter) uses the same clock requirements as the streaming TFT. Routed estimates are in MHz. Default denotes weight 40. Ripup uses weight 30 and timing-driven ripup. Both use criticality exponent 4 and alternate routing weights. Netlist `fcd9d93f4ff3` predates the core current clipping check. Seeds 4, 5 and 9 stopped before timing analysis when `6718f168e18c` superseded it. Mapping the meter separately produced `00f25f672353`, with seeds 6 and 12 stopped during placement. Mapping the CPU separately produced `75275425cd1c`. Seeds 3, 8 and 14 stopped when seed 2 passed. The selected route also passed all nine crossing checks and the frame decoder verified 9,448 configuration frames.
+
+| Netlist | Placement | CPU | DDR | Graphics | MII RX | MII TX | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| `fcd9d93f4ff3` | ripup 1 | 63.97 | 85.52 | 42.82 | 149.05 | 73.35 | miss |
+| `fcd9d93f4ff3` | ripup 2 | 63.99 | 91.58 | 36.36 | 153.61 | 83.56 | miss |
+| `fcd9d93f4ff3` | ripup 3 | 63.58 | 86.04 | 37.15 | 155.62 | 90.50 | miss |
+| `fcd9d93f4ff3` | ripup 6 | 63.22 | 93.33 | 40.13 | 174.70 | 90.43 | miss |
+| `fcd9d93f4ff3` | ripup 12 | 62.32 | 97.80 | 36.90 | 166.61 | 94.42 | miss |
+| `75275425cd1c` | ripup 1 | 62.25 | 86.32 | 39.86 | 136.86 | 100.24 | miss |
+| `75275425cd1c` | ripup 2 | 65.70 | 99.83 | 37.63 | 142.03 | 99.41 | pass |
+| `75275425cd1c` | ripup 6 | 64.01 | 89.78 | 40.63 | 156.05 | 110.06 | miss |
+| `75275425cd1c` | ripup 7 | 63.30 | 86.33 | 39.05 | 154.23 | 106.66 | miss |
+| `75275425cd1c` | ripup 12 | 63.30 | 90.65 | 39.35 | 159.82 | 112.03 | miss |
+| `6718f168e18c` | ripup 1 | 62.57 | 92.82 | 38.54 | 158.63 | 93.84 | miss |
+| `6718f168e18c` | ripup 2 | 63.36 | 97.29 | 38.89 | 158.88 | 100.44 | miss |
+| `6718f168e18c` | ripup 3 | 62.83 | 87.48 | 41.53 | 165.81 | 97.77 | miss |
+| `6718f168e18c` | default 4 | 58.06 | 83.86 | 40.97 | 170.88 | 99.25 | miss |
+| `6718f168e18c` | default 5 | 60.66 | 99.02 | 42.57 | 152.23 | 90.46 | miss |
+| `6718f168e18c` | ripup 6 | 63.04 | 98.03 | 43.24 | 175.93 | 94.02 | miss |
+| `6718f168e18c` | ripup 7 | 62.28 | 91.16 | 40.41 | 179.82 | 92.28 | miss |
+| `6718f168e18c` | ripup 8 | 63.02 | 95.17 | 40.86 | 182.82 | 78.98 | miss |
+| `6718f168e18c` | ripup 10 | 63.08 | 89.94 | 37.40 | 168.44 | 102.23 | miss |
+| `6718f168e18c` | ripup 11 | 63.28 | 92.31 | 41.21 | 148.37 | 101.20 | miss |
+| `6718f168e18c` | ripup 12 | 61.53 | 91.07 | 35.40 | 151.88 | 85.30 | miss |
+| `6718f168e18c` | ripup 13 | 62.17 | 97.42 | 39.61 | 163.61 | 85.16 | miss |
+| `6718f168e18c` | ripup 14 | 63.94 | 98.14 | 38.82 | 167.20 | 95.90 | miss |
+| `00f25f672353` | ripup 1 | 64.26 | 98.57 | 40.69 | 143.39 | 95.21 | miss |
+
+The physical test used configuration `0ac94c87920b` and volatile guest `401f8f1c0ad2`. E1M1 completed 889 draws in 1,652,107,245 CPU clocks. The 254,171 integration ticks differ from the CPU timer by 4,255 clocks, less than one sample. The readings were 77,642,944 µJ at the 5 V input and 7,442,927 µJ on the shared FPGA core and block RAM supply. That gives 87.34 and 8.37 mJ per draw at 34.98 FPS. These are whole active intervals with no idle subtraction. The rail readings overlap.
+
 ## Cached game and console timing
 
 These are routed estimates in MHz for the RTL at `5be9a28`. Netlists use SHA-256 prefixes. We tried the registered seed at timing weight 40 first. After a miss (\*) we used timing weight 30 with timing-driven ripup, trying seeds 6, 1, 2 and 3 in order until the first pass or the cutoff. The build selects the passing settings where available. CPU, DDR and graphics still require 65, 83⅓ and 25 MHz. Each MII clock requires 25 MHz.

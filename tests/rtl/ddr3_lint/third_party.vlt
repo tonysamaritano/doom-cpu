@@ -44,6 +44,11 @@ lint_off -rule UNDRIVEN     `XC7_XTRA -lines 8931-8938
 lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 8939-8942
 lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 9620-9621
 
+// XADC hard macro, including the configuration register defaults.
+lint_off -rule UNUSEDPARAM  `XC7_XTRA -lines 10097-10132
+lint_off -rule UNDRIVEN     `XC7_XTRA -lines 10133-10144
+lint_off -rule UNUSEDSIGNAL `XC7_XTRA -lines 10145-10158
+
 // FPGA register power-up values precede synchronous procedural updates.
 lint_off -rule PROCASSINIT `DDR_CTRL -lines 441-663
 lint_off -rule PROCASSINIT `DDR_PHY  -lines 139

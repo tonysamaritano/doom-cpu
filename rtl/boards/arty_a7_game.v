@@ -250,6 +250,14 @@ module arty_a7_game
     assign eth_rstn = running;
     assign eth_mdc = 0;
 `endif
+`ifdef CACHED_POWER
+    wire sample_valid;
+    wire [95 : 0] sample_data;
+    arty_xadc sensor(.clk(cpu_clk),
+                     .reset(soc_reset[0]),
+                     .valid(sample_valid),
+                     .sample(sample_data));
+`endif
     wire halted, executing;
 `ifdef VERILATOR
     wire unused_retire, unused_draw, unused_load_wait;
@@ -273,6 +281,10 @@ module arty_a7_game
                  .D_INDEX_BITS(D_INDEX_BITS))
         system_on_chip(.clk(cpu_clk),
                        .reset(soc_reset),
+`ifdef CACHED_POWER
+                       .sample_valid(sample_valid),
+                       .sample_data(sample_data),
+`endif
 `ifdef CACHED_ETHERNET
                        .eth_rx_clk(mii_rx),
                        .eth_tx_clk(mii_tx),

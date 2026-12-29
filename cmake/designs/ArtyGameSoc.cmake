@@ -50,6 +50,8 @@ function(_cached_map variant map)
     foreach(field IN ITEMS WINDOWS HEADER ABSENT INTERRUPTS)
         get_property(${field} GLOBAL PROPERTY "DOOM_CPU_MAP.${map}.${field}")
     endforeach()
+    # CACHED_POWER guards the entire meter port, including its slot index.
+    list(REMOVE_ITEM ABSENT meter)
     foreach(port IN LISTS ABSENT)
         string(TOUPPER "${port}" id)
         string(APPEND HEADER "localparam integer ${id}_SLOT = -1;\n")
@@ -71,6 +73,10 @@ function(_cached_map variant map)
     if(ethernet IN_LIST WINDOWS)
         list(APPEND defines CACHED_ETHERNET)
         list(APPEND devices mii_mac)
+    endif()
+    if(meter IN_LIST WINDOWS)
+        list(APPEND defines CACHED_POWER)
+        list(APPEND devices power_meter)
     endif()
     if(option_STREAM)
         if(NOT ethernet IN_LIST WINDOWS)
@@ -99,6 +105,7 @@ _cached_map(net arty_net)
 _cached_map(flash_net arty_flash_net)
 _cached_map(stream arty_stream STREAM)
 _cached_map(flash_stream arty_flash_stream STREAM)
+_cached_map(power arty_power STREAM)
 doom_cpu_add_rtl_block(NAME cached_boot_rom SOURCES "../../rtl/memory/cached_boot_rom.v")
 doom_cpu_add_memory_macro(cached_boot_rom BLOCK cached_boot_rom)
 doom_cpu_add_rtl_block(
@@ -264,6 +271,14 @@ function(_arty_tft_mirror base)
 endfunction()
 _arty_tft_mirror(console-stream)
 _arty_tft_mirror(console-flash-stream)
+_doom_cpu_console_hardware(
+    console-power
+    power
+    rd32imd-flash-boot
+    ${CACHED_STREAM_RX_DEPTH}
+    ENABLE_LCD=1
+)
+_arty_tft_mirror(console-power)
 
 # Negative control only. Run the same LCD guest with half the receive capacity.
 math(EXPR shallow_depth "${CACHED_CONSOLE_RX_DEPTH} / 2")

@@ -555,3 +555,25 @@ block()
         )
     endif()
 endblock()
+
+block()
+    ExternalProject_Get_Property(iverilog INSTALL_DIR)
+    get_property(source GLOBAL PROPERTY DOOM_CPU_RTL_BLOCK.power_meter.SOURCES)
+    set(dir "${PROJECT_BINARY_DIR}/targets/power-meter")
+    set(test "${CMAKE_CURRENT_LIST_DIR}/power_meter/check.sv")
+    add_custom_command(
+        OUTPUT "${dir}/check.vvp"
+        COMMAND
+            "${INSTALL_DIR}/bin/iverilog" -g2012 -s meter_check -I "${dir}" -o "${dir}/check.vvp"
+            ${source} "${test}"
+        DEPENDS iverilog ${source} "${test}" "${dir}/meter_regs.vh"
+        VERBATIM
+    )
+    add_custom_target(power-meter-test-inputs DEPENDS "${dir}/check.vvp")
+    add_dependencies(rtl-firmware-test-inputs power-meter-test-inputs)
+    add_test(NAME arty_power_tft.meter COMMAND "${INSTALL_DIR}/bin/vvp" "${dir}/check.vvp")
+    set_tests_properties(
+        arty_power_tft.meter
+        PROPERTIES LABELS "rtl-firmware;local-only" TIMEOUT 10
+    )
+endblock()

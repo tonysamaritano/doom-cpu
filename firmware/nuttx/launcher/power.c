@@ -1,18 +1,5 @@
 #include "power.h"
 
-// The stock console exposes no sensor registers. Preserve the zeroed
-// "unavailable" fields unless a board supplies a reader at link time.
-__attribute__((weak)) void board_energy(uint64_t *microjoules, uint32_t *epoch)
-{
-    (void)microjoules;
-    (void)epoch;
-}
-
-__attribute__((weak)) void board_sensors(struct sensors *sample)
-{
-    (void)sample;
-}
-
 void run_resume(struct run *r, struct boundary start)
 {
     // Rebase all three counters together. Exclude the pause overlay,
@@ -30,11 +17,16 @@ void integrate(struct interval *total, struct boundary start,
                struct boundary end)
 {
     bool valid = end.epoch && start.epoch == end.epoch &&
-                 end.microjoules >= start.microjoules;
+                 end.microjoules >= start.microjoules &&
+                 end.core_uj >= start.core_uj;
     total->metered = valid && (!total->ticks || total->metered);
     total->ticks += end.tick - start.tick;
     if (total->metered)
+    {
         total->microjoules += end.microjoules - start.microjoules;
+        total->core_uj += end.core_uj - start.core_uj;
+        total->samples += end.samples - start.samples;
+    }
 }
 
 void run_frame(struct run *r, struct boundary end, bool hangar)

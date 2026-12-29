@@ -426,8 +426,20 @@ static void report(const struct run *r, bool input)
             snprintf(text, sizeof(text), "%u.%u", (unsigned)(tenths / 10),
                      (unsigned)(tenths % 10));
     }
-    if (energy || !r->frames)
-        headline("BOARD ENERGY", text, "mJ / FRAME", energy ? AMBER : DIM);
+    if (energy)
+    {
+        headline("5V / mJ PER FRAME", text, "", AMBER);
+        uint64_t core = (r->play.core_uj / r->frames + 50) / 100;
+        if (core < 1000000)
+            snprintf(text, sizeof(text), "%u.%u", (unsigned)(core / 10),
+                     (unsigned)(core % 10));
+        else
+            strcpy(text, ">99999");
+        label(12, 89, "CORE+RAM", ICE, 1);
+        label(67, 89, text, MINT, 1);
+    }
+    else if (!r->frames)
+        headline("BOARD ENERGY", text, "mJ / FRAME", DIM);
     else
         headline("MEAN TIME", text, "ms / FRAME", AMBER);
     chart("FRAME TIME / ms", r->tenths_ms, r->frames, ICE, true);

@@ -51,6 +51,7 @@ struct readings
 void telemetry_start(void);
 bool telemetry_update(struct readings *out);
 void telemetry_play(bool resume);
+void telemetry_report(void);
 void telemetry_frame(bool hangar);
 void telemetry_wait(void);
 void telemetry_wait_done(bool paused);

@@ -107,7 +107,7 @@ function(
         PARSE_ARGV 5
         ROUTE
         "ALT_ROUTER_WEIGHTS;TIMING_RIPUP"
-        "VERIFY_IO;SEED;TIMING_WEIGHT;CRITICALITY_EXPONENT"
+        "CONFIGURE_PADS;VERIFY_IO;SEED;TIMING_WEIGHT;CRITICALITY_EXPONENT"
         "CLOCKS;EXTRA_XDC"
     )
     if(ROUTE_UNPARSED_ARGUMENTS OR ROUTE_KEYWORDS_MISSING_VALUES)
@@ -177,10 +177,25 @@ function(
             "${SOURCE_DIR}/BUILD-INFO.json"
         VERBATIM
     )
+    set(frames design.frames)
+    if(ROUTE_CONFIGURE_PADS)
+        cmake_path(ABSOLUTE_PATH ROUTE_CONFIGURE_PADS)
+        set(frames digital.frames)
+        set(pad_frames "${out}/digital.frames")
+        set(configure_pads
+            COMMAND
+            "${Python3_EXECUTABLE}"
+            -B
+            "${ROUTE_CONFIGURE_PADS}"
+            "${db}"
+        )
+    endif()
     add_custom_command(
         OUTPUT "${out}/${target}.bit" "${out}/image.json"
-        BYPRODUCTS "${out}/design.frames" "${out}/decoded.frames" ${verify_io}
-        COMMAND "${bin}/fasm2frames" --part "${part}" --db-root "${db}" design.fasm design.frames
+        BYPRODUCTS "${out}/design.frames" "${out}/decoded.frames" ${pad_frames} ${verify_io}
+        COMMAND
+            "${bin}/fasm2frames" --part "${part}" --db-root "${db}" design.fasm "${frames}"
+            ${configure_pads}
         COMMAND
             "${bin}/xc7frames2bit" --part_file "${db}/${part}/part.yaml" --part_name "${part}"
             --frm_file design.frames --output_file "${target}.tmp.bit"
@@ -200,6 +215,7 @@ function(
             "${verify}"
             "${package}"
             ${ROUTE_VERIFY_IO}
+            ${ROUTE_CONFIGURE_PADS}
             "${SOURCE_DIR}/BUILD-INFO.json"
         VERBATIM
     )

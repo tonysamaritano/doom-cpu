@@ -20,11 +20,14 @@ static const unsigned ms = TBT_CLOCK_MHZ * 1000;
 static void accounting(void)
 {
     struct run game;
-    struct boundary b = {.retired = UINT32_MAX - 20, .epoch = 1};
+    struct boundary b = {
+        .retired = UINT32_MAX - 20, .epoch = 1, .samples = UINT32_MAX - 20};
     run_begin(&game, b);
     b.tick += 25 * ms;
     b.retired += 42;
     b.microjoules += 100000;
+    b.core_uj += 12000;
+    b.samples += 250;
     run_frame(&game, b, true);
     check(game.frames == 1 && game.retired == 42 && game.tenths_ms[0] == 250);
     check(game.hangar.metered && game.hangar.microjoules == 100000);
@@ -33,14 +36,20 @@ static void accounting(void)
     b.tick += UINT64_C(1) << 35;
     b.epoch++;
     b.microjoules = 0;
+    b.core_uj = 0;
+    b.samples = 0;
     b.retired = 0;
     run_resume(&game, b);
     b.tick += 35 * ms;
     b.retired += 101;
     b.microjoules += 120000;
+    b.core_uj += 15000;
+    b.samples += 350;
     run_frame(&game, b, false);
     check(game.frames == 2 && game.retired == 143 && game.counted);
     check(game.play.metered && game.play.microjoules == 220000);
+    check(game.hangar.samples == 250 && game.hangar.core_uj == 12000);
+    check(game.play.samples == 600 && game.play.core_uj == 27000);
     check(game.play.ticks == 60 * ms && game.hangar.ticks == 25 * ms);
 
     // Neither a good later frame nor a partial total repairs a missing sample.

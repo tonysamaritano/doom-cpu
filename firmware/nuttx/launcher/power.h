@@ -11,13 +11,14 @@ enum
 // epoch across a reset or lost sample. Zero means no energy meter.
 struct boundary
 {
-    uint64_t tick, microjoules;
-    uint32_t retired, epoch;
+    uint64_t tick, microjoules, core_uj;
+    uint32_t retired, epoch, samples;
 };
 
 struct interval
 {
-    uint64_t ticks, microjoules;
+    uint64_t ticks, microjoules, core_uj;
+    uint64_t samples;
     bool metered;
 };
 
@@ -56,7 +57,7 @@ struct sensors
 // Optional board providers. Energy reads run in a critical section at
 // frame boundaries. They must only copy a hardware accumulator snapshot.
 // The dashboard polls sensors independently, once per refresh.
-void board_energy(uint64_t *microjoules, uint32_t *epoch);
+void board_energy(struct boundary *b);
 void board_sensors(struct sensors *sample);
 
 struct power

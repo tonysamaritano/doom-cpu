@@ -66,14 +66,42 @@ The [decode proof](../../tests/rtl/arty_decode/decode_properties.svh) checks eve
 | `0x40000080` | `0x4000009f` | 32 B | [Performance counters](arty-a7-e1m1.md). Reading word zero snapshots all eight read-only words. Counting continues. |
 | `0x400000a0` | `0x400000af` | 16 B | [LCD](arty-a7-lcd.md#register-contract) or [indexed Ethernet](#indexed-ethernet-video). Configuration, palette, PRESENT and completed transfers. |
 | `0x400000c0` | `0x400000df` | 32 B | [Console only](../../firmware/nuttx/README.md#arty-bring-up). [Cycle timer and interrupt levels](memory.md#cycle-timer-and-interrupt-levels). |
-| `0x400000f0` | `0x400000f3` | 4 B | Console only. [Input levels](memory.md#input-levels) in bits 0 through 8. Upper bits read as zero. |
+| `0x400000f0` | `0x400000f3` | 4 B | Console only. [Input levels](memory.md#input-levels) in bits 0 through 8. Only the [metered TFT](#energy-meter) returns a signature in the upper half. |
 | `0x40000100` | `0x4000010f` | 16 B | Network and streaming consoles. [Ethernet](#ethernet) packet queues. |
+| `0x40000140` | `0x4000017f` | 64 B | Metered TFT only. [Energy and sensor snapshots](#energy-meter). |
 
 The `console` and `console-lcd` configurations add two decoder slots and a [64-byte receive queue](../../cmake/designs/CachedTiming.cmake). Interrupt bits 0 through 3 are timer due, RX service, TX service and UART error. The streaming build adds Ethernet RX on bit 4 and grows the UART RX queue to 256 bytes to cover the combined guest’s startup interval. The [UART](../../rtl/peripherals/uart/README.md) raises service interrupts at the configured queue thresholds or on RX timeout. The status register still reports data and space availability. A timer acknowledgment leaves enabled UART interrupts active. The bare-metal game profiles keep eight slots, a one-byte receiver and the CPU interrupt input tied low.
 
 Console software gets the timer frequency and receive depth from `IRQ_TIMER_HZ` and `IRQ_UART_RX_DEPTH` in the generated map. With continuous 8N1 traffic, a FIFO of depth D fills on byte D and overflows on byte D + 1 if nothing drains it. The [load regression](../guides/simulate.md#cached-console) reserves one character of margin. A single display owner must check LCD idle before reading PRESENT. The snapshot still delays interrupts, so include that delay in the receive budget.
 
 Only ROM and DDR supply instructions. Other fetches return an illegal zero word. Unmapped data accesses fault. The LSU checks alignment. Only legal scratch, graphics SRAM and DDR data requests carry the [no-fault guarantee](memory.md#data-reads-and-writes). That guarantee lets the CPU issue younger work and requires the decoder to keep all potentially faulting devices outside these ranges.
+
+## Energy meter
+
+The `arty-a7-100t-power-tft` build extends the streaming TFT configuration. The high half of INPUTS reads `0x504d` after synchronization. The [launcher](../../firmware/nuttx/launcher/meter.c) checks that signature before accessing the optional window. Other builds keep the high bits zero and fault on the meter addresses.
+
+The [board reader](../../rtl/boards/arty_xadc.v) runs the [XADC sequencer](https://docs.amd.com/r/en-US/ug480_7Series_XADC/Sequencer-Modes) in simultaneous sampling mode. VAUX1 and VAUX9 measure the 5 V bus together. VAUX2 and VAUX10 measure the external jack voltage and shared core current. The latter uses internal VCCINT from the same scan for its voltage estimate. The jack reading does not enter either product. Each completed scan supplies eight 12-bit codes through the dynamic reconfiguration port.
+
+The [Arty manual, sections 3.1–3.3](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=15) gives the divider and current-sense gains. Multiply the normalized input pair by 5.99 V and 4 A and the core pair by 3 V and 2 A. Both codes in each product use a denominator of 4096. The 5 V input includes regulator losses and downstream loads. The core rail feeds logic and block RAM, including the processor and other FPGA logic. Neither channel isolates CPU power. These are nominal conversions with no shunt or amplifier calibration.
+
+The [accumulator](../../rtl/peripherals/power_meter/power_meter.v) integrates the latest pair of raw products every 100 µs. A tick needs a fresh scan with plausible bus and core voltages and unclipped current readings. A gap makes the epoch zero until the next valid tick and advances the epoch for subsequent snapshots. Reads require aligned full words. Writes fault. Reading word zero latches all other words together while accumulation continues. There is one foreground reader.
+
+| Word | Snapshot |
+|---|---|
+| 0 | Validity epoch |
+| 1–2 | 64-bit sum of bus products, low word first |
+| 3–4 | 64-bit sum of core products, low word first |
+| 5 | Bus voltage and current |
+| 6 | External voltage and core current |
+| 7 | VCCINT and VCCBRAM |
+| 8 | VCCAUX and die temperature |
+| 9 | Number of integrated ticks modulo 2³² |
+
+Sensor pairs occupy bits 11–0 and 23–12 in order. The [register manifest](../../cmake/designs/PowerMeter.cmake) generates both interfaces. For the energy in microjoules, scale the bus sum by 2396 / 2²⁴ and the core sum by 600 / 2²⁴. See [Live Stats](../../firmware/nuttx/README.md#uac-live-statistics) for the measurement boundaries.
+
+### Analog pads in openXC7
+
+The pinned router cannot route the dedicated VAUX paths as ordinary nets. Only the metered build runs the [pad configurator](../../cmake/platforms/arty-a7/xadc_pads.py) between digital frame generation and bitstream assembly. It checks the package pins, tile geometry, simultaneous channel selection and absence of digital users before enabling four input pairs in bank 15. The input-only bit pattern is common to all nine auxiliary pairs in [Digilent’s reference bitstream](https://github.com/Digilent/Arty-A7/releases/tag/100%2FXADC%2F2022.1-2), including AD0 in bank 15. Two switch bits lack names in the pinned database. The normal decoder checks the assembled frames. Recheck this mapping and the [physical readings](../results/arty.md#xadc-energy-per-frame) before porting it to another board or database.
 
 ## Ethernet
 

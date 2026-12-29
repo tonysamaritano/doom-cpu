@@ -8,18 +8,20 @@
 #include <nuttx/irq.h>
 #include <nuttx/net/netstats.h>
 #include <nuttx/sched.h>
+#include <stdio.h>
 
 _Static_assert(PERF_SIZE == COUNTERS * sizeof(uint32_t), "counter layout");
 static uint64_t start;
 static uint32_t previous[COUNTERS];
 static struct run game;
+static bool pending;
 static struct interval home, paused;
 static struct boundary idle;
 
 static struct boundary energy(void)
 {
     struct boundary b = {.tick = timer_ticks()};
-    board_energy(&b.microjoules, &b.epoch);
+    board_energy(&b);
     return b;
 }
 
@@ -44,7 +46,7 @@ void telemetry_wait_done(bool pause)
 
 static struct boundary boundary(void)
 {
-    // Use the same latch as rdperf. No energy counter on the current SoC.
+    // Use the same latch as rdperf.
     const volatile uint32_t *regs =
         (const volatile uint32_t *)(uintptr_t)PERF_BASE;
     struct boundary b = energy();
@@ -62,6 +64,7 @@ void telemetry_play(bool resume)
     {
         paused = (struct interval){0};
         run_begin(&game, boundary());
+        pending = true;
     }
     leave_critical_section(flags);
 }
@@ -162,4 +165,22 @@ bool telemetry_update(struct readings *r)
     board_sensors(&s);
     power_observe(&r->power, &s);
     return true;
+}
+
+// Publish only after the game task has exited. UART transmission never
+// enters a measured interval. Split wide totals for the small printf.
+void telemetry_report(void)
+{
+    if (!pending)
+        return;
+    pending = false;
+    const struct interval *p = &game.play;
+    if (!game.frames || !p->metered)
+        return;
+    printf("TBT POWER frames=%u samples=%08x%08x ticks=%08x%08x "
+           "board_uj=%08x%08x core_uj=%08x%08x\n",
+           game.frames, (unsigned)(p->samples >> 32), (unsigned)p->samples,
+           (unsigned)(p->ticks >> 32), (unsigned)p->ticks,
+           (unsigned)(p->microjoules >> 32), (unsigned)p->microjoules,
+           (unsigned)(p->core_uj >> 32), (unsigned)p->core_uj);
 }

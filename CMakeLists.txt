@@ -246,7 +246,7 @@ function(arty_cached_synthesis name config rom)
         CONFIG ${config}
         ROM ${rom}
         ABC9
-        PARTITIONS cached_graphics xc7_ddr3
+        PARTITIONS cached_graphics xc7_ddr3 ${ARGN}
     )
     add_dependencies(arty-${name}-synth uberddr3)
 endfunction()
@@ -259,6 +259,8 @@ arty_cached_synthesis(flash flash arty-flash-rom)
 arty_cached_synthesis(flash-net flash-net arty-flash-net-rom)
 arty_cached_synthesis(stream stream arty-flash-rom)
 arty_cached_synthesis(stream-tft stream-tft arty-flash-rom)
+# Keep the metering logic out of the CPU's ABC9 mapping pass.
+arty_cached_synthesis(power-tft power-tft arty-flash-rom risc_doom_core)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
 doom_cpu_add_simulation(arty-a7-tp1-sim DESIGN arty_a7 CONFIG rd32imd-arty-tp1 ROM arty-a7-tp1-rom)
 doom_cpu_add_xc7_synthesis(
@@ -306,7 +308,10 @@ block()
         ${placement}
     )
     function(arty_cached_bitstream name seed)
-        cmake_parse_arguments(PARSE_ARGV 2 profile "RIPUP" "" "")
+        cmake_parse_arguments(PARSE_ARGV 2 profile "RIPUP" "CONFIGURE_PADS" "")
+        if(profile_CONFIGURE_PADS)
+            set(pads CONFIGURE_PADS "${profile_CONFIGURE_PADS}")
+        endif()
         if(profile_RIPUP)
             set(placement TIMING_WEIGHT 30 ${router_options} TIMING_RIPUP)
         endif()
@@ -320,6 +325,7 @@ block()
             VERIFY_IO ${ddr_verify}
             SEED ${seed}
             ${placement}
+            ${pads}
         )
     endfunction()
     set(lcd_xdc cmake/platforms/arty-a7/arty-a7-100t-lcd.xdc)
@@ -338,6 +344,16 @@ block()
             stream-tft
             6
             RIPUP
+            ${console_xdc}
+            ${net_xdc}
+            ${flash_xdc}
+            cmake/platforms/arty-a7/arty-a7-100t-tft.xdc
+        )
+        arty_cached_bitstream(
+            power-tft
+            2
+            RIPUP
+            CONFIGURE_PADS cmake/platforms/arty-a7/xadc_pads.py
             ${console_xdc}
             ${net_xdc}
             ${flash_xdc}
