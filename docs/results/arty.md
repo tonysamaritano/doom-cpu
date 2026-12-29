@@ -44,7 +44,31 @@ All nine crossing delays passed on each successful route. At 66.600 MHz, configu
 
 In RTL simulation the meter accumulated 150 samples in 999,000 clocks at 66.600 MHz and 1,000,000 clocks at 66⅔ MHz. Both energy sums matched on both runs after reset. At both CPU rates the UART exchanged all 256 byte values in each direction with a 500,000 baud peer.
 
-Neither trial ran on the board. The 65 MHz guest assumes an integer number of cycles per microsecond in [NuttX load accounting](../../firmware/nuttx/boards/common/tick.c) and [UAC telemetry](../../firmware/nuttx/launcher/monitor.c). A board trial needs a matching timer rate and fractional time conversions.
+The dedicated MMCM configuration later ran on the [physical board](#e1m1-at-66600-mhz). The 66⅔ MHz alternative remains a routing and simulation result.
+
+### E1M1 at 66.600 MHz
+
+On 2026-12-29 the Arty A7-100T booted the exact 66.600 MHz configuration in FPGA SRAM and ran three E1M1 sessions. Firmware `d673438` carries fractional [load ticks](../../firmware/nuttx/boards/common/timer_scale.h) and uses the generated timer frequency for [UAC telemetry](../../firmware/nuttx/launcher/monitor.c). The isolated guest used a 66,600,000 Hz timer, a UART divider of 133 and a handoff budget of 339,150 clocks. The default 65 MHz launcher and five stock game images rebuilt byte for byte.
+
+The table gives independent observations for each configuration and guest. Each row pools three runs of the same pair in SRAM mode. The [game loop](../../firmware/examples/doomgeneric/console_platform.c) waits for 35 Hz game ticks. FPS counts completed draws over the active interval, including waits between draws. It does not measure uncapped rendering speed. The input includes the shared core and block RAM supply. The measurements use nominal sensor gains without idle subtraction. The two builds differ in FPGA placement, clock generation and firmware, so these readings cannot isolate the effect of clock frequency alone.
+
+| CPU (MHz) | Configuration | UART guest | Draws | Active (s) | FPS | Input (W) | Input (mJ/draw) | Core + BRAM (mJ/draw) |
+|---:|---|---|---:|---:|---:|---:|---:|---:|
+| 65 | `0ac94c87920b` | `3980a9a3b3a8` | 1,582 | 45.253 | 34.959 | 3.066 | 87.702 | 8.563 |
+| 66.6 | `073b3c64bf5c` | `46a5502bf323` | 1,584 | 45.308 | 34.961 | 3.073 | 87.908 | 8.552 |
+
+The 65 MHz sessions ran first. Each launch used `doom` followed by `doom quit` after 15 seconds from status bar initialization. SW3 selected UART recovery. The ROM verified the DDR copies with digests `2b82d6c6` at 65 MHz and `c3ba21ae` at 66.600 MHz. Flash was unchanged.
+
+| CPU (MHz) | Run | Draws | CPU clocks | Samples | 5 V (µJ) | Core + BRAM (µJ) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 65 | 1 | 527 | 979,869,905 | 150,749 | 46,215,598 | 4,510,336 |
+| 65 | 2 | 528 | 981,685,591 | 151,029 | 46,299,248 | 4,520,843 |
+| 65 | 3 | 527 | 979,869,859 | 150,750 | 46,229,671 | 4,515,041 |
+| 66.6 | 1 | 528 | 1,005,830,965 | 151,026 | 46,423,639 | 4,511,960 |
+| 66.6 | 2 | 528 | 1,005,830,957 | 151,025 | 46,410,603 | 4,515,466 |
+| 66.6 | 3 | 528 | 1,005,831,330 | 151,025 | 46,412,185 | 4,518,937 |
+
+Every sample count agreed with the CPU timer to within one 100 µs sample. Across the three launches at 66.600 MHz, NuttX uptime advanced 55.130 s while the host measured 55.134 s. At 65 MHz the corresponding intervals were 55.060 s and 55.064 s. The [four devices](../../firmware/nuttx/README.md#console-devices) registered once each and `rdperf` returned live counters before and after each group. All six sessions returned to Home, answered a shell echo and left 1,173,064 bytes free in one block. JTAG status passed. The physical panel was unconfirmed for these runs.
 
 ## UAC console drivers on the metered TFT
 
