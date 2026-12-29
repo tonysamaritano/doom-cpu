@@ -1,5 +1,7 @@
 #include "monitor.h"
 #include "indexed_draw.h"
+#include "irq_timer.h"
+#include "timer_scale.h"
 #include "uac.inc"
 #include <stdio.h>
 #include <string.h>
@@ -204,12 +206,12 @@ static void meter(unsigned y, const char *name, unsigned n, unsigned d,
 
 static void core(const uint32_t *c)
 {
-    unsigned ms = c[CYCLES] / (1000 * TBT_CLOCK_MHZ);
+    unsigned ms = c[CYCLES] / (IRQ_TIMER_HZ / 1000);
     number(226, 21, ms, ICE);
     label(232, 21, "MS", ICE, 1);
     ratio(12, "IPC", c[RETIRED], c[CYCLES], 1000);
     ratio(116, "CPI", c[CYCLES], c[RETIRED], 1000);
-    ratio(222, "MIPS", c[RETIRED], c[CYCLES], 1000 * TBT_CLOCK_MHZ);
+    ratio(222, "MIPS", c[RETIRED], c[CYCLES], IRQ_TIMER_HZ / 1000);
     label(12, 76, "CYCLES", ICE, 1);
     number(139, 76, c[CYCLES], WHITE);
     label(165, 76, "RETIRED", ICE, 1);
@@ -382,12 +384,12 @@ static void chart(const char *title, const int16_t *values, unsigned count,
 
 static uint64_t elapsed_ms(const struct interval *span)
 {
-    return span->ticks / (1000 * TBT_CLOCK_MHZ);
+    return span->ticks / (IRQ_TIMER_HZ / 1000);
 }
 
 static unsigned mean_mw(const struct interval *span)
 {
-    uint64_t us = span->ticks / TBT_CLOCK_MHZ;
+    uint64_t us = rd32_timer_us(span->ticks, IRQ_TIMER_HZ);
     return us ? span->microjoules * 1000 / us : 0;
 }
 
@@ -397,8 +399,8 @@ static void report(const struct run *r, bool input)
     char text[16] = "--";
     if (r->frames)
     {
-        uint64_t total =
-            energy ? r->play.microjoules : r->play.ticks / TBT_CLOCK_MHZ;
+        uint64_t total = energy ? r->play.microjoules
+                                : rd32_timer_us(r->play.ticks, IRQ_TIMER_HZ);
         uint64_t tenths = (total / r->frames + 50) / 100;
         if (tenths >= 1000000)
             strcpy(text, ">99999");
@@ -424,7 +426,7 @@ static void report(const struct run *r, bool input)
         headline("MEAN TIME", text, "ms / FRAME", AMBER);
     chart("FRAME TIME / ms", r->tenths_ms, r->frames, ICE, true);
     columns(109, "RENDER", "FRAMES", "ACTIVE s", "FPS");
-    uint64_t us = r->play.ticks / TBT_CLOCK_MHZ;
+    uint64_t us = rd32_timer_us(r->play.ticks, IRQ_TIMER_HZ);
     uint64_t ms = us / 1000;
     label(12, 125, "DOOM", WHITE, 1);
     if (r->frames)

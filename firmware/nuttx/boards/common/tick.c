@@ -4,6 +4,7 @@
 #include <nuttx/irq.h>
 
 #include "irq_timer.h"
+#include "timer_scale.h"
 
 #define TICK_UNITS ((uint64_t)IRQ_TIMER_HZ * CONFIG_USEC_PER_TICK)
 _Static_assert(TICK_UNITS >= USEC_PER_SEC, "tick shorter than one timer count");
@@ -15,21 +16,20 @@ static uint32_t remainder;
 // The existing free-running counter supplies the external load clock.
 // No extra interrupt. Each timer IRQ bounds the unsigned delta to far less
 // than one wrap, including across the low word rolling over.
-#define COUNTS_PER_LOAD_TICK (IRQ_TIMER_HZ / CONFIG_SCHED_CPULOAD_TICKSPERSEC)
-_Static_assert(IRQ_TIMER_HZ % CONFIG_SCHED_CPULOAD_TICKSPERSEC == 0,
-               "Load clock must divide the board timer");
+_Static_assert(CONFIG_SCHED_CPULOAD_TICKSPERSEC > 0 &&
+                   CONFIG_SCHED_CPULOAD_TICKSPERSEC <= IRQ_TIMER_HZ,
+               "Load clock must fit the board timer");
 #define LOAD_WINDOW                                                            \
     (CONFIG_SCHED_CPULOAD_TICKSPERSEC * 1ULL *                                 \
      CONFIG_SCHED_CPULOAD_TIMECONSTANT)
 _Static_assert(LOAD_WINDOW * 1000 <= UINT32_MAX, "procfs scales load by 1000");
-static uint32_t load_base;
+static uint32_t load_base, load_fraction;
 
 uint32_t rd32_elapsed_load_ticks(void)
 {
-    uint32_t elapsed = timer_word(IRQ_TIMER_COUNT_LO) - load_base;
-    uint32_t ticks = elapsed / COUNTS_PER_LOAD_TICK;
-    load_base += ticks * COUNTS_PER_LOAD_TICK;
-    return ticks;
+    return rd32_load_delta(timer_word(IRQ_TIMER_COUNT_LO), &load_base,
+                           &load_fraction, IRQ_TIMER_HZ,
+                           CONFIG_SCHED_CPULOAD_TICKSPERSEC);
 }
 #endif
 
@@ -73,6 +73,7 @@ void up_timer_initialize(void)
     deadline = timer_ticks();
 #ifdef CONFIG_SCHED_CPULOAD_EXTCLK
     load_base = (uint32_t)deadline;
+    load_fraction = 0;
 #endif
     remainder = 0;
     advance();

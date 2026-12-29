@@ -6,6 +6,7 @@
 #include "meter_regs.h"
 #include "monitor.h"
 #include "soc.h"
+#include "timer_scale.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +22,23 @@ static void verify(bool ok, const char *what)
 }
 #define check(ok) verify((ok), #ok)
 
-static const unsigned ms = TBT_CLOCK_MHZ * 1000;
+static const unsigned ms = IRQ_TIMER_HZ / 1000;
+
+static void clocks(uint32_t hz)
+{
+    uint32_t start = UINT32_MAX - 17, base = start, fraction = 0;
+    uint64_t ticks = 0, us = 0;
+    for (unsigned i = 0; i < 20000; i++)
+    {
+        ticks += i < 1000 ? 1 : (i * 317u) % 1000000;
+        us += rd32_load_delta(start + (uint32_t)ticks, &base, &fraction, hz,
+                              1000000);
+        check(us == ticks * 1000000 / hz);
+        check(rd32_timer_us(ticks, hz) == us);
+    }
+    check(rd32_timer_us(UINT64_MAX, hz) ==
+          (uint64_t)((__uint128_t)UINT64_MAX * 1000000 / hz));
+}
 
 uint32_t pins, meter_words[16];
 
@@ -358,6 +375,8 @@ static void render(struct readings *r)
 
 int main(void)
 {
+    clocks(65000000);
+    clocks(66600000);
     test_devices();
     conversion();
     accounting();

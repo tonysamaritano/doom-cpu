@@ -8,7 +8,6 @@ function(add_tbt_launcher)
         TBT_OS="${VERSION}"
         TBT_MHZ="${CACHED_CPU_MHZ}"
         TBT_BAUD="${CACHED_BAUD}"
-        TBT_CLOCK_MHZ=${CACHED_CPU_MHZ}
     )
     set(meter_dir "${PROJECT_BINARY_DIR}/targets/power-meter")
     set(art_dir "${out}/art")

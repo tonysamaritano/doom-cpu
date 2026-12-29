@@ -1,4 +1,8 @@
 #include "power.h"
+#include "irq_timer.h"
+
+_Static_assert(IRQ_TIMER_HZ % 10000 == 0,
+               "Frame timing requires whole 100 us intervals");
 
 void run_resume(struct run *r, struct boundary start)
 {
@@ -39,7 +43,7 @@ void run_frame(struct run *r, const struct boundary *end, bool hangar)
     if (hangar)
         integrate(&r->hangar, prev, end);
     r->retired += end->retired - prev->retired;
-    const unsigned per_tenth = 100 * TBT_CLOCK_MHZ;
+    const unsigned per_tenth = IRQ_TIMER_HZ / 10000;
     r->tenths_ms[r->frames % TRACE] =
         ticks >= (uint64_t)INT16_MAX * per_tenth
             ? INT16_MAX
