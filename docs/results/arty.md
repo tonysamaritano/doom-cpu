@@ -8,6 +8,21 @@ See the [indexed video results](arty-stream.md) for routed timing, board playbac
 
 ## XADC energy per frame
 
+Three E1M1 runs on `e86c6b5` averaged **87.23 mJ per completed draw** at the 5 V input and **8.23 mJ per draw** on the shared FPGA core and block RAM supply. The 5 V measurement includes that rail. These measurements cover the game loop, including work and waits between draws. They cannot isolate the CPU or the renderer alone. The table shows repeatability with nominal sensor gains. It does not establish absolute accuracy.
+
+| Run | Draws | CPU clocks | Samples | 5 V (µJ) | Core + BRAM (µJ) |
+|---|---:|---:|---:|---:|---:|
+| 1 | 527 | 979,869,608 | 150,749 | 45,969,564 | 4,329,946 |
+| 2 | 527 | 979,869,888 | 150,749 | 45,974,738 | 4,339,070 |
+| 3 | 527 | 979,870,076 | 150,750 | 45,961,652 | 4,343,786 |
+| Total | 1,581 | 2,939,609,572 | 452,248 | 137,905,954 | 13,012,802 |
+
+The CPU timer measured 45.225 seconds at 65 MHz, giving 34.96 FPS and mean powers of 3.049 W and 0.288 W. The hardware integration count agreed with the timer to within one sample in each run. Startup and the return to Home were outside the measured intervals.
+
+The entire 16 MiB flash readback `89589df34c74` matched the expected configuration `0ac94c87920b`, two-record slot `62c7f955dd14` and unchanged remaining bytes. Both records also passed an independent on-board read through the CPU. JPROGRAM reloaded the FPGA from SPI. SW3 was high, so the ROM entered recovery. For these three runs, USB supplied the verified executable from the first record and the launcher read the second record from flash. The cold guest digest was `70d781c1a1da`. UART confirmed Home, launch, quit and shell echo each time. The panel and a physical power cycle with SW3 off remain unconfirmed.
+
+### Placement and volatile test
+
 The [metered TFT](../architecture/arty-a7-soc.md#energy-meter) uses the same clock requirements as the streaming TFT. Routed estimates are in MHz. Default denotes weight 40. Ripup uses weight 30 and timing-driven ripup. Both use criticality exponent 4 and alternate routing weights. Netlist `fcd9d93f4ff3` predates the core current clipping check. Seeds 4, 5 and 9 stopped before timing analysis when `6718f168e18c` superseded it. Mapping the meter separately produced `00f25f672353`, with seeds 6 and 12 stopped during placement. Mapping the CPU separately produced `75275425cd1c`. Seeds 3, 8 and 14 stopped when seed 2 passed. The selected route also passed all nine crossing checks and the frame decoder verified 9,448 configuration frames.
 
 | Netlist | Placement | CPU | DDR | Graphics | MII RX | MII TX | Result |
