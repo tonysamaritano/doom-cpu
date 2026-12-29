@@ -6,6 +6,46 @@ The board measurements below belong to the image and guest versions listed in ea
 
 See the [indexed video results](arty-stream.md) for routed timing, board playback, input response and the simulated CPU cost of streaming.
 
+## CPU clock trials on the metered TFT
+
+**The full console met timing at 66.600 MHz.** With six-input LUT mapping and seed 6, the longest CPU path took 14.777 ns, leaving 0.238 ns of slack. The router estimated a maximum of 67.673 MHz. The existing [65 MHz board image](#uac-console-drivers-on-the-metered-tft) has a 15.221 ns CPU path. A 66.600 MHz cycle lasts 15.015 ns, so the existing route falls short by 0.206 ns.
+
+These are isolated openXC7 builds of `arty-a7-100t-power-tft` at `e447f56` on 2026-12-29. Both experiments kept the CPU pipeline, 64-entry branch target buffer, caches, boot ROM, XADC, display and Ethernet. Only the CPU clock domain changed rate. DDR still required 83⅓ MHz. Graphics and both MII clocks each required 25 MHz.
+
+- **66.600 MHz** used a dedicated [MMCM](https://docs.amd.com/r/en-US/pg065-clk-wiz/Configuring-Output-Clocks) in place of the CPU PLL. The buffered 100 MHz reference fed `MMCME2_BASE` with `DIVCLK_DIVIDE=5`, `CLKFBOUT_MULT_F=41.625` and `CLKOUT0_DIVIDE_F=12.5`. The SoC received 66,600,000 Hz. Netlist `39a23f11012f` used the standard mapping. Netlist `10e51434b76f` added `-nowidelut` to limit mapping to six-input LUTs.
+- **66⅔ MHz** used output 4 of the existing 1 GHz PLL divided by 15, with no second generator. Netlist `92e51ccb4ef2` used 66,666,667 Hz for integer parameters. The meter counted 6,667, 6,667 and 6,666 clocks in each group of three samples to keep the 10 kHz average.
+
+Routed estimates are in MHz. CPU slack is the required period minus the routed delay. Each run used timing weight 30, criticality exponent 4, alternate routing weights and timing-driven ripup. Rows marked “slack” also used `--router2-slack-order`.
+
+| Clock and mapping | Seed | CPU | DDR | Graphics | MII RX | MII TX | CPU slack (ns) | Result |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| MMCM | 1 | 63.211 | 88.044 | 38.537 | 160.051 | 102.249 | -0.805 | CPU miss |
+| MMCM | 2 | 64.872 | 82.298 | 41.589 | 149.745 | 114.194 | -0.400 | DDR, CPU miss |
+| MMCM | 3 | 64.296 | 95.329 | 40.367 | 129.719 | 103.135 | -0.538 | CPU miss |
+| MMCM | 6 | 64.185 | 93.205 | 39.701 | 160.308 | 101.071 | -0.565 | CPU miss |
+| MMCM | 7 | 64.371 | 100.291 | 39.095 | 126.151 | 100.604 | -0.520 | CPU miss |
+| MMCM | 12 | 65.355 | 96.339 | 38.776 | 153.988 | 107.458 | -0.286 | CPU miss |
+| MMCM | 12 (slack) | 65.539 | 91.458 | 39.850 | 149.098 | 104.877 | -0.243 | CPU miss |
+| MMCM, LUT6 | 1 | — | — | — | — | — | — | stopped |
+| MMCM, LUT6 | 2 | 64.062 | 96.693 | 38.248 | 156.544 | 108.909 | -0.595 | CPU miss |
+| MMCM, LUT6 | 3 | 65.811 | 91.777 | 39.826 | 133.387 | 112.587 | -0.180 | CPU miss |
+| MMCM, LUT6 | 6 | 67.673 | 95.740 | 38.528 | 169.924 | 111.719 | +0.238 | pass |
+| MMCM, LUT6 | 7 | 65.313 | 95.557 | 39.509 | 160.256 | 81.486 | -0.296 | CPU miss |
+| MMCM, LUT6 | 12 | 65.617 | 95.914 | 43.163 | 147.973 | 99.059 | -0.225 | CPU miss |
+| MMCM, LUT6 | 12 (slack) | 65.894 | 92.601 | 42.332 | 146.349 | 96.061 | -0.161 | CPU miss |
+| PLL /15 | 2 | 68.634 | 96.219 | 40.363 | 143.493 | 100.796 | +0.430 | pass |
+| PLL /15 | 3 | 63.163 | 99.840 | 38.117 | 135.355 | 99.771 | -0.832 | CPU miss |
+| PLL /15 | 6 | 65.454 | 94.554 | 41.913 | 158.831 | 106.022 | -0.278 | CPU miss |
+| PLL /15 | 12 | 66.751 | 95.538 | 43.731 | 160.591 | 105.910 | +0.019 | pass |
+
+We stopped LUT6 seed 1 after 650 router iterations with timing violations still present.
+
+All nine crossing delays passed on each successful route. At 66.600 MHz, configuration `073b3c64bf5c` had a minimum crossing margin of 5.765 ns from MII RX into the CPU. At 66⅔ MHz, seed 2 produced configuration `24e9a628e4da` with a 14.570 ns CPU path and 6.561 ns minimum crossing margin. Both configurations passed the DDR and flash wiring checks. Each decoded to 9,012 matching source frames and 436 zero-filled frames.
+
+In RTL simulation the meter accumulated 150 samples in 999,000 clocks at 66.600 MHz and 1,000,000 clocks at 66⅔ MHz. Both energy sums matched on both runs after reset. At both CPU rates the UART exchanged all 256 byte values in each direction with a 500,000 baud peer.
+
+Neither trial ran on the board. The 65 MHz guest assumes an integer number of cycles per microsecond in [NuttX load accounting](../../firmware/nuttx/boards/common/tick.c) and [UAC telemetry](../../firmware/nuttx/launcher/monitor.c). A board trial needs a matching timer rate and fractional time conversions.
+
 ## UAC console drivers on the metered TFT
 
 On 2026-12-29 the Arty A7-100T ran the [four console drivers](../../firmware/nuttx/README.md#console-devices) at `02ddf4e`. JTAG loaded configuration `0ac94c87920b` into FPGA SRAM. With SW3 high the recovery ROM received UART guest `3980a9a3b3a8` and verified the DDR copy before execution. Flash was unchanged.
