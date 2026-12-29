@@ -127,11 +127,34 @@ function(add_tbt_launcher)
     )
     nuttx_game_image("${name}" "${out}" "${provider}" private ${objects} ${inputs})
 
+    set(dashboard "")
     if(NOT DOOM_CPU_TBT_UI STREQUAL "CLASSIC")
         include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/TbtCold.cmake")
+        set(dashboard
+            SLOT
+            "${cold}/slot.bin"
+            MARK
+            "${mark}"
+            METER
+            "${meter_dir}"
+        )
     endif()
 
     if(BUILD_TESTING)
         include("${PROJECT_SOURCE_DIR}/tests/firmware/Tbt.cmake")
+        add_tbt_tests(
+            "${name}"
+            "${out}"
+            "${ui}"
+            WAD "${doomgeneric_wad}"
+            SCRIPT "${SCRIPT}"
+            PREVIEW ${lvgl_sources} ${art} "${ui}/${renderer}.c"
+            ART "${root}"
+            HOST_DEFINITIONS ${facts}
+            GUEST_OPTIONS ${options}
+            GUEST_DEPENDS ${provider} "${FLAGS}" "${output}/soc.h"
+            LINK_INPUTS ${objects} ${inputs}
+            LINK_OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize ${dashboard}
+        )
     endif()
 endfunction()
