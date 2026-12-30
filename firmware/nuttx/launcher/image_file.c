@@ -6,7 +6,7 @@
 
 static int consume(const char *path, uint8_t *buffer, size_t capacity,
                    const uint8_t *expected, size_t size,
-                   image_progress progress)
+                   image_progress progress, bool exact)
 {
     if (!size || !capacity || (!expected && size > capacity))
         return -EFBIG;
@@ -42,7 +42,7 @@ static int consume(const char *path, uint8_t *buffer, size_t capacity,
         done += n;
     }
     uint8_t extra;
-    if (!result && read(fd, &extra, 1) != 0)
+    if (!result && exact && read(fd, &extra, 1) != 0)
         result = -EIO;
     if (close(fd) && !result)
         result = -errno;
@@ -54,7 +54,12 @@ static int consume(const char *path, uint8_t *buffer, size_t capacity,
 int image_read(const char *path, uint8_t *buffer, size_t capacity, size_t size,
                image_progress progress)
 {
-    return consume(path, buffer, capacity, NULL, size, progress);
+    return consume(path, buffer, capacity, NULL, size, progress, true);
+}
+
+int image_prefix(const char *path, uint8_t *buffer, size_t bytes)
+{
+    return consume(path, buffer, bytes, NULL, bytes, NULL, false);
 }
 
 int image_compare(const char *path, uint8_t *scratch, size_t capacity,
@@ -62,5 +67,5 @@ int image_compare(const char *path, uint8_t *scratch, size_t capacity,
 {
     if (!expected)
         return -EINVAL;
-    return consume(path, scratch, capacity, expected, size, progress);
+    return consume(path, scratch, capacity, expected, size, progress, true);
 }

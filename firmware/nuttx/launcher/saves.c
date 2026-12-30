@@ -87,24 +87,36 @@ static uint32_t checksum(const struct record *r, size_t bytes)
 
 struct copy
 {
-    char path[sizeof(SD_SAVES "/DOOM2_1A.SAV")];
+    char path[sizeof(SD_SAVES "/SHR_1A.SAV")];
     bool occupied, owned;
-    uint32_t generation;
+    uint32_t generation, checksum;
 };
 
 static int inspect(struct copy *copy, enum edition id, unsigned slot,
                    unsigned bank, struct record *r)
 {
-    static const char *const names[EDITIONS] = {"DOOM1", "DOOM", "DOOM2"};
+    // Keep even the dotted name below eleven characters. The pinned
+    // NuttX VFAT lookup counts the dot when deciding to try a short name.
+    static const char *const names[EDITIONS] = {"SHR", "ULT", "D2"};
     snprintf(copy->path, sizeof(copy->path), SD_SAVES "/%s_%u%c.SAV", names[id],
              slot + 1, 'A' + bank);
     struct stat st;
     if (stat(copy->path, &st) < 0)
         return errno == ENOENT ? 0 : -errno;
     copy->occupied = true;
-    if (!S_ISREG(st.st_mode) || st.st_size < HEADER || st.st_size > sizeof(*r))
+    if (!S_ISREG(st.st_mode))
         return 0;
-    int rc = image_read(copy->path, (uint8_t *)r, sizeof(*r), st.st_size, NULL);
+    // FAT publishes a zero length at create/truncate, before syncing
+    // the new size. Reuse an interrupted file at this reserved name.
+    if (!st.st_size)
+        copy->owned = true;
+    if (st.st_size < HEADER || st.st_size > sizeof(*r))
+        return 0;
+    bool listing = request.slot == SAVE_SLOTS;
+    int rc = listing
+                 ? image_prefix(copy->path, (uint8_t *)r, HEADER + SAVE_TITLE)
+                 : image_read(copy->path, (uint8_t *)r, sizeof(*r), st.st_size,
+                              NULL);
     if (rc)
         return rc;
     if (memcmp(r->magic, MAGIC, sizeof(r->magic)) ||
@@ -113,11 +125,13 @@ static int inspect(struct copy *copy, enum edition id, unsigned slot,
     copy->owned = true;
     unsigned size = st.st_size - HEADER;
     // The native header is 50 bytes, followed by game state and EOF.
-    if (!r->generation || size < 51 || r->data[size - 1] != 0x1d ||
-        !memchr(r->data, 0, SAVE_TITLE) ||
-        r->checksum != checksum(r, st.st_size))
+    if (!r->generation || size < 51 || !memchr(r->data, 0, SAVE_TITLE))
+        return 0;
+    if (!listing &&
+        (r->data[size - 1] != 0x1d || r->checksum != checksum(r, st.st_size)))
         return 0;
     copy->generation = r->generation;
+    copy->checksum = r->checksum;
     return size;
 }
 
@@ -154,12 +168,24 @@ static int visit(enum edition id, unsigned slot, struct record *r)
     struct copy copies[2] = {0};
     bool listing = request.slot == SAVE_SLOTS;
     unsigned newest = 0;
-    int size = 0;
+    int size = 0, missing = -ENOENT;
     for (unsigned i = 0; i < 2; ++i)
     {
         int n = inspect(&copies[i], id, slot, i, r);
         if (n < 0)
-            return n;
+        {
+            // Don't overwrite a copy we couldn't inspect. A read or menu
+            // can still use its partner and unrelated slots.
+            if (request.size)
+                return n;
+            missing = n;
+            // The block driver fences the entire mount on a short I/O.
+            // Reprobe read-only before looking at any other file.
+            int rc = volume_saves(false);
+            if (rc)
+                return rc;
+            continue;
+        }
         if (!n || (size && copies[i].generation <= copies[newest].generation))
             continue;
         newest = i;
@@ -170,7 +196,8 @@ static int visit(enum edition id, unsigned slot, struct record *r)
         else if (!request.size)
             memcpy(request.buffer, r->data, n);
     }
-    if (size && copies[0].generation == copies[1].generation)
+    if (size && copies[0].generation == copies[1].generation &&
+        copies[0].checksum != copies[1].checksum)
     {
         if (!listing)
             return -EILSEQ;
@@ -179,7 +206,7 @@ static int visit(enum edition id, unsigned slot, struct record *r)
     if (listing)
         return 0;
     if (!request.size)
-        return size ? size : -ENOENT;
+        return size ? size : missing;
     unsigned next = size ? 1 - newest : copies[0].occupied;
     return store(&copies[next], id, slot, copies[newest].generation + 1, r);
 }

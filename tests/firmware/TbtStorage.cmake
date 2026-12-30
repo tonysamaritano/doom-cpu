@@ -338,7 +338,7 @@ nuttx_game_check(
     DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
 )
 
-# This fixture injects short writes only on a synthetic card.
+# This fixture exercises card removal and short writes on synthetic FAT media.
 set(slot_test "${name}-slots")
 doom_cpu_compile_source(
     "${slot_test}"
@@ -375,6 +375,22 @@ nuttx_game_check(
         "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
         "${PROJECT_BINARY_DIR}/targets"
         "${out}/${slot_test}.bin"
+    DEPENDS ${slot_test} arty-storage-tft-sim arty-console-preload-rom
+)
+
+nuttx_game_check(
+    check-nuttx-library-save-cuts-rtl
+    nuttx-rtl
+    3600
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_saves.py"
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${slot_test}.bin"
+        --cuts
     DEPENDS ${slot_test} arty-storage-tft-sim arty-console-preload-rom
 )
 
