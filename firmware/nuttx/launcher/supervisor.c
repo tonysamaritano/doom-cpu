@@ -11,6 +11,7 @@
 #include "session.h"
 #ifdef TBT_STORAGE
 #include "storage.h"
+#include "volume.h"
 #endif
 #include <errno.h>
 #include <nuttx/config.h>
@@ -140,6 +141,9 @@ static int supervise(int argc, char **argv)
             telemetry_report();
         }
         show_home(false);
+#ifdef TBT_STORAGE
+        volume_home();
+#endif
         session_menu();
         puts("TBT HOME");
     }
@@ -168,6 +172,11 @@ void __wrap_nsh_initialize(void)
 #else
     if (!bypass)
         show_home(true);
+#endif
+#ifdef TBT_STORAGE
+    // Draw the splash before probing removable media. NSH must also
+    // have a mount when SW2 bypasses the dashboard.
+    volume_home();
 #endif
     __real_nsh_initialize();
     session_open(builtin_image());

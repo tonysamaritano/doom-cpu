@@ -30,6 +30,24 @@ ASSERT(__iwad_start >= ORIGIN(ROM) + LENGTH(ROM), \"IWAD overlaps ROM\")
 ASSERT(__iwad_end <= ORIGIN(SRAM), \"IWAD overlaps SRAM\")
 "
     )
+    # Render work includes libc copies and clears. Keep them immediately after
+    # the engine so launcher and kernel growth cannot change their cache sets.
+    set(engine_sections "")
+    if(storage_units)
+        set(engine_sections .engine)
+        string(
+            APPEND regions
+            "
+SECTIONS {
+    .engine : {
+        KEEP(*(.text.start))
+        *.deferred.o(.text .text.*)
+        *(.text.memcpy .text.memset .text.memmove)
+    } > ROM
+} INSERT BEFORE .text;
+"
+        )
+    endif()
     file(CONFIGURE OUTPUT "${out}/memory.ld" CONTENT "@regions@" @ONLY)
     set(facts TBT_OS="${VERSION}" TBT_MHZ="${CACHED_CPU_MHZ}" TBT_BAUD="${CACHED_BAUD}")
     set(meter_dir "${PROJECT_BINARY_DIR}/targets/power-meter")
@@ -131,6 +149,7 @@ ASSERT(__iwad_end <= ORIGIN(SRAM), \"IWAD overlaps SRAM\")
         "${SCRIPT}"
         INPUTS ${objects} ${inputs}
         OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize
+        SECTIONS ${engine_sections}
     )
     nuttx_game_image("${name}" "${out}" "${provider}" private ${objects} ${inputs})
 

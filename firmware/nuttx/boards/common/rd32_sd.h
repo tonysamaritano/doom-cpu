@@ -4,4 +4,6 @@
 #include <stdbool.h>
 #define RD32_CARD "/dev/sd0"
 int rd32_card_probe(bool writable);
+// Revoke write access even when an open reader prevents detaching.
+void rd32_card_readonly(void);
 void rd32_card_detach(void);

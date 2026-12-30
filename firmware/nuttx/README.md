@@ -176,11 +176,33 @@ The [switch test](../../tests/firmware/check_tbt_switch.py) uses a separate gues
 
 #### Display shield storage
 
-The separate storage kernel uses the [parallel shield socket](../../docs/architecture/arty-a7-soc.md#display-shield-sd-socket). Its [SPI driver](boards/common/rd32_sd.c) registers the NuttX MMC/SD slot on first use. The launcher mounts FAT32 on demand at `/mnt/sd`. Use 512-byte sectors with a FAT32 volume starting at sector zero or in the first MBR primary partition. The console never formats or repairs a card. Leave the card inserted during access. There is no card-detect pin.
+The separate storage kernel uses the [parallel shield socket](../../docs/architecture/arty-a7-soc.md#display-shield-sd-socket). Its [SPI driver](boards/common/rd32_sd.c) registers the NuttX MMC/SD slot on first use. The launcher probes FAT32 at boot and leaves the card mounted read-only at `/mnt/sd` while Home is idle. Use 512-byte sectors with a FAT32 volume starting at sector zero or in the first MBR primary partition. The console never formats or repairs a card. Leave the card inserted during access. There is no card-detect pin.
 
 The [volume code](launcher/volume.c) reads through `/dev/sd0`, a block driver over `/dev/mmcsd0`. The driver refuses writes on read-only probes and stops I/O after a failed sector until the next probe. A save uses exclusive creation in `DOOMOS`. The four reserved names are `DOOM1.WAD`, `DOOM1A.WAD`, `DOOM1B.WAD` and `DOOM1C.WAD`. Short files stay in place and take a slot. Manage unwanted files on a computer. A power failure during a FAT update can still damage the volume. Back up important data first.
 
 The [simulated card fixture](../../tests/firmware/check_tbt_storage.py) uses disposable sector images and a [test-only writer](../../tests/firmware/tbt_volume.c). Never load the writer onto a board.
+
+#### Browsing the card
+
+The storage build needs `genromfs` and `xxd` on the build host. NuttX mounts the firmware’s read-only ROMFS at `/etc` and runs [rcS](boards/arty-a7-100t/etc/init.d/rcS) once after network setup. It starts Telnet in the background. The serial shell still works without Ethernet or a card. No startup commands come from removable media.
+
+From either shell at Home, try
+
+```sh
+cat /etc/init.d/rcS
+ls /mnt
+cd /mnt/sd
+pwd
+ls -l
+df -h
+cd DOOMOS
+ls -l
+cd ..
+```
+
+A new card may have no `DOOMOS` directory. To rescan after inserting a card, run `cd /` and `doom card`, then wait for `TBT HOME` on serial before browsing. Library operations temporarily unmount the card and an open file can block a rescan or transfer. Leave the card in place until all activity ends.
+
+Use an ANSI terminal for the cyan UAC prompt and current directory. Up and Down recall commands, Left and Right edit the line, and Tab completes command names. NuttX keeps 16 history entries in RAM shared by serial and Telnet sessions. Keep secrets out of the shell.
 
 #### Playing from the library
 
@@ -229,7 +251,7 @@ Each read returns one [complete record](boards/common/rd32_devices.h). A short b
 
 The panel writer draws into the 320 × 200 buffer, writes a complete RGB888 palette when needed and submits [`RD32_PANEL_PRESENT`](boards/common/rd32_io.h) for local display. Palette writes and submissions return `EAGAIN` while busy. A second writer gets `EBUSY`. This ownership rule coordinates cooperating tasks in a shared address space.
 
-Live Stats reads through the file handles. During play the foreground owner uses the same board routines directly for display, input and frame accounting. The [pace test](../../tests/firmware/check_tbt_pace.py) checks for device file operations during play and compares render work and TFT output with the [pre-driver baseline](../../docs/results/nuttx.md#console-drivers).
+Live Stats reads through the file handles. During play the foreground owner uses the same board routines directly for display, input and frame accounting. The storage build keeps the engine and its libc copy and clear routines together so changes to shell code cannot shift them into different instruction cache sets. The [pace test](../../tests/firmware/check_tbt_pace.py) checks for device file operations during play and compares render work and TFT output with the [pre-driver baseline](../../docs/results/nuttx.md#console-drivers).
 
 #### UAC live statistics
 

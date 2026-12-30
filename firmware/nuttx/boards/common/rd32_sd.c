@@ -147,6 +147,11 @@ static ssize_t write_blocks(struct inode *node, const unsigned char *src,
 static const struct block_operations slot = {
     .geometry = geometry, .read = read_blocks, .write = write_blocks};
 
+void rd32_card_readonly(void)
+{
+    writable = false;
+}
+
 void rd32_card_detach(void)
 {
     if (media)

@@ -15,6 +15,7 @@ doom_cpu_link_rom(
     "${SCRIPT}"
     INPUTS "${out}/${check}.o" ${objects} ${inputs}
     OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize --wrap=launcher_wait
+    SECTIONS ${engine_sections}
 )
 add_custom_target(${check} DEPENDS ${name} "${out}/${check}.bin")
 nuttx_game_check(
@@ -28,6 +29,7 @@ nuttx_game_check(
         "${tests}/check_tbt_storage.py"
         "${PROJECT_BINARY_DIR}/targets"
         "${out}/${name}.bin"
+        shell
         valid
         invalid
         missing
@@ -144,6 +146,7 @@ doom_cpu_link_rom(
         --wrap=transfer_receive
         --wrap=__doom_wad_end
         --defsym=__wrap___doom_wad_end=__doom_wad_start+17921
+    SECTIONS ${engine_sections}
 )
 add_custom_target(${install_test} DEPENDS ${name} "${out}/${install_test}.bin")
 nuttx_game_check(
@@ -172,6 +175,7 @@ doom_cpu_link_rom(
     "${SCRIPT}"
     INPUTS "${out}/${install_test}.o" ${objects} ${inputs}
     OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize --wrap=launcher_wait --wrap=transfer_receive
+    SECTIONS ${engine_sections}
 )
 add_custom_target(${whole} DEPENDS ${name} "${out}/${whole}.bin")
 nuttx_game_check(

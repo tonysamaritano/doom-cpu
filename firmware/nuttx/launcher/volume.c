@@ -11,7 +11,14 @@
 #include <sys/statfs.h>
 #include <unistd.h>
 
-static bool mounted;
+// Only the supervisor changes mounts. After a failed probe, wait for an
+// explicit scan instead of delaying every trip back to Home.
+static enum
+{
+    IDLE,
+    MOUNTED,
+    UNAVAILABLE
+} state;
 // Fixed 8.3 slots. A torn or conflicting file occupies its name forever.
 // The operator can manage the card on a PC. Never rename or truncate it.
 const char *const sd_games[SD_SLOTS] = {
@@ -75,18 +82,25 @@ static int inspect(struct inode *disk, struct volume *info)
 
 int volume_close(void)
 {
-    if (mounted && umount(SD_ROOT) < 0)
+    if (state != MOUNTED)
+        return 0;
+    if (umount(SD_ROOT) < 0)
+    {
+        // A reader can keep a transfer mount busy after the writer exits.
+        rd32_card_readonly();
         return -errno;
-    mounted = false;
+    }
+    state = IDLE;
     rd32_card_detach();
     return 0;
 }
 
-int volume_mount(struct volume *info, bool writable)
+static int attach(struct volume *info, bool writable)
 {
     *info = (struct volume){0};
-    if (mounted && volume_close() < 0)
+    if (volume_close() < 0)
         return -EBUSY;
+    state = UNAVAILABLE;
     int rc = rd32_card_probe(writable);
     if (rc < 0)
         return rc;
@@ -100,40 +114,57 @@ int volume_mount(struct volume *info, bool writable)
     if (rc >= 0 &&
         mount(RD32_CARD, SD_ROOT, "vfat", writable ? 0 : MS_RDONLY, NULL) < 0)
         rc = -errno;
-    if (rc >= 0)
+    if (rc < 0)
+        rd32_card_detach();
+    else
+        state = MOUNTED;
+    return rc;
+}
+
+// Leave the root available to NSH even when DOOMOS is absent or invalid.
+// A later library operation must unmount and reprobe the card first.
+void volume_home(void)
+{
+    struct volume info;
+    if (state == IDLE)
+        attach(&info, false);
+}
+
+int volume_mount(struct volume *info, bool writable)
+{
+    int rc = attach(info, writable);
+    if (rc < 0)
+        return rc;
+    struct statfs fs;
+    if (statfs(SD_ROOT, &fs) < 0)
+        rc = -errno;
+    else
     {
-        mounted = true;
-        struct statfs fs;
-        if (statfs(SD_ROOT, &fs) < 0)
+        info->cluster_size = fs.f_bsize;
+        info->free_bytes = (uint64_t)fs.f_bsize * fs.f_bavail;
+    }
+    struct stat st;
+    if (stat(SD_LIBRARY, &st) < 0)
+    {
+        if (errno != ENOENT)
             rc = -errno;
-        else
+    }
+    else if (!S_ISDIR(st.st_mode))
+        rc = -ENOTDIR;
+    else
+    {
+        info->folder = true;
+        for (unsigned i = 0; !rc && i < SD_SLOTS; ++i)
         {
-            info->cluster_size = fs.f_bsize;
-            info->free_bytes = (uint64_t)fs.f_bsize * fs.f_bavail;
-        }
-        struct stat st;
-        if (stat(SD_LIBRARY, &st) < 0)
-        {
-            if (errno != ENOENT)
-                rc = -errno;
-        }
-        else if (!S_ISDIR(st.st_mode))
-            rc = -ENOTDIR;
-        else
-        {
-            info->folder = true;
-            for (unsigned i = 0; !rc && i < SD_SLOTS; ++i)
+            if (stat(sd_games[i], &st) == 0)
             {
-                if (stat(sd_games[i], &st) == 0)
-                {
-                    info->occupied |= 1u << i;
-                    if (S_ISREG(st.st_mode) &&
-                        (size_t)st.st_size == builtin_image().size)
-                        info->candidates |= 1u << i;
-                }
-                else if (errno != ENOENT)
-                    rc = -errno;
+                info->occupied |= 1u << i;
+                if (S_ISREG(st.st_mode) &&
+                    (size_t)st.st_size == builtin_image().size)
+                    info->candidates |= 1u << i;
             }
+            else if (errno != ENOENT)
+                rc = -errno;
         }
     }
     if (rc < 0)

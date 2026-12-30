@@ -1,5 +1,20 @@
 if(CONFIG_NSH_READLINE)
     target_sources(apps PRIVATE console_line.c)
+    if(CONFIG_READLINE_EDIT AND CONFIG_READLINE_TABCOMPLETION)
+        # With editing and completion, O3 inlining exceeds the RD32I
+        # conditional branch range inside readline_common.
+        get_target_property(apps_dir apps SOURCE_DIR)
+        set_property(
+            SOURCE "${apps_dir}/system/readline/readline_common.c" TARGET_DIRECTORY apps
+            APPEND
+            PROPERTY COMPILE_OPTIONS -Os
+        )
+        set_property(
+            SOURCE "${apps_dir}/nshlib/nsh_prompt.c" TARGET_DIRECTORY apps
+            APPEND
+            PROPERTY COMPILE_OPTIONS "-include${CMAKE_CURRENT_SOURCE_DIR}/console_prompt.h"
+        )
+    endif()
 endif()
 if(CONFIG_SYSTEM_NSH AND CONFIG_RD32_CONSOLE_SERIAL AND CONFIG_SIG_DEFAULT)
     target_sources(apps PRIVATE console_session.c)

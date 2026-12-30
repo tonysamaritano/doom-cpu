@@ -41,7 +41,7 @@ doom_cpu_link_rom(
     "${SCRIPT}"
     INPUTS ${cold_objects} ${inputs}
     OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize
-    SECTIONS .wad
+    SECTIONS .wad ${engine_sections}
 )
 nuttx_game_image("${cold_guest}" "${cold}" "${provider}" private ${cold_objects} ${inputs})
 set(arty_tools "${PROJECT_SOURCE_DIR}/tools/arty")

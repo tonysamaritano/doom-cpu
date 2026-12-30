@@ -1,10 +1,10 @@
 """Exercise the real NuttX MMC/SD and FAT stack through the shield pins."""
 
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import PROMPT, require
@@ -46,6 +46,62 @@ def fat32(path, wad=None):
             card.write(wad.read_bytes())
 
 
+def add_long_name(path):
+    # One full VFAT name entry and its empty 8.3 alias, after DOOMOS.
+    name = "Read This.txt".encode("utf-16-le")
+    alias = b"READTH~1TXT"
+    checksum = 0
+    for byte in alias:
+        checksum = (((checksum & 1) << 7) + (checksum >> 1) + byte) & 0xFF
+    with path.open("r+b") as card:
+        card.seek(512 * 2080 + 32)
+        card.write(
+            struct.pack("<B10sBxB12s2x4s", 0x41, name[:10], 15, checksum, name[10:22], name[22:])
+        )
+        card.write(struct.pack("<11sB20x", alias, 32))
+
+
+def shell_dialog(path):
+    commands = (
+        b"cat /etc/init.d/rcS",
+        b"ls /mnt",
+        b"cd /mnt/sd",
+        b"pwd",
+        b"ls",
+        b"cd DOOMOS",
+        b"pwd",
+        b"ls -l",
+        b"cd ..",
+        b"pwd",
+        b"df -h",
+        b"echo HISTORY",
+        b"\x1b[A",  # Up repeats the previous command.
+        b"ec\t EDIT",
+        b"doom card",
+    )
+    # The scan runs on the supervisor after NSH has already prompted.
+    steps = [(PROMPT, command) for command in commands]
+    steps += [(b"TBT HOME\r\n", b"ls"), (PROMPT, b"echo DONE")]
+    path.write_text("".join(f"{marker.hex()} {command.hex()}0d\n" for marker, command in steps))
+
+
+def check_shell(output):
+    require(b"command not found" not in output, "missing shell command")
+    require(b"\r\ntelnetd &\r\n" in output, "no firmware startup script")
+    require(b"\r\n sd/\r\n" in output, "missing card at boot")
+    require(output.count(b"\r\n/mnt/sd\r\n") == 2, "wrong working directory after cd ..")
+    require(b"\r\n/mnt/sd/DOOMOS\r\n" in output, "relative cd failed")
+    require(b"/mnt/sd/DOOMOS \x1b[1;36mUAC\x1b[0m " + PROMPT in output, "wrong prompt")
+    require(b"Read This.txt" in output, "lost long filename")
+    require(b"4196020 DOOM1.WAD" in output, "missing game in long listing")
+    usage = output.partition(b"df -h\r\n")[2].partition(b"\x1b")[0]
+    require(b"vfat" in usage and b"/mnt/sd\r\n" in usage, "no disk usage")
+    require(output.count(b"\r\nHISTORY\r\n") == 2, "history did not recall last command")
+    require(b"\r\nEDIT\r\n" in output, "command completion failed")
+    require(b"game candidate" in output, "library scan failed")
+    require(b"DOOMOS/" in output.partition(b"TBT HOME\r\n")[2], "card not restored after scan")
+
+
 def probe(root, guest, case):
     install = case.startswith("install") or case in ("duplicate", "conflict", "whole")
     fixture = (
@@ -63,7 +119,10 @@ def probe(root, guest, case):
         pins, dialog, card = (Path(tmp) / name for name in ("pins", "dialog", "sd"))
         pins.write_text("initial 8\n")
         cmd = b"doom sd" if case == "load" else b"doom card"
-        dialog.write_text(f"{PROMPT.hex()} {cmd.hex()}0d\n")
+        if case == "shell":
+            shell_dialog(dialog)
+        else:
+            dialog.write_text(f"{PROMPT.hex()} {cmd.hex()}0d\n")
         options = []
         if case != "missing":
             wad = root.parent / "downloads/doom-shareware/doom1.wad"
@@ -73,7 +132,9 @@ def probe(root, guest, case):
                     sample[-1] ^= 1
                 wad = Path(tmp) / "sample"
                 wad.write_bytes(sample)
-            fat32(card, wad if case in ("load", "list", "duplicate", "conflict") else None)
+            fat32(card, wad if case in ("load", "list", "shell", "duplicate", "conflict") else None)
+            if case == "shell":
+                add_long_name(card)
             if case == "invalid":
                 with card.open("r+b") as out:
                     out.seek(510)
@@ -95,9 +156,15 @@ def probe(root, guest, case):
                     out.seek(512 + 488)
                     out.write(struct.pack("<I", 0))
         stop = "SD verified" if case == "load" else "SD done"
+        if case == "shell":
+            stop = "DONE"
         if fixture or install:
             stop = "TBT HOME"
-        limit = {"whole": 3_500_000_000, "load": 1_000_000_000, "low": 210_000_000}
+        # Stuck MISO now exercises two distinct probes, boot and an explicit
+        # rescan. A third automatic retry at Home would exceed this window.
+        if case == "low":
+            stop = "TBT HOME"
+        limit = {"whole": 3_500_000_000, "load": 1_000_000_000, "low": 320_000_000}
         run = subprocess.run(
             [
                 root / "arty-storage-tft-sim/app/arty_game_sim",
@@ -118,6 +185,7 @@ def probe(root, guest, case):
                 str(limit.get(case, 150_000_000)),
             ],
             cwd=root / "arty-console-preload-rom",
+            check=False,
             capture_output=True,
         )
         print(
@@ -127,6 +195,9 @@ def probe(root, guest, case):
         )
         run.check_returncode()
         expected = b"SD FAT32 64 MiB" if case == "valid" else b"SD unavailable"
+        if case == "shell":
+            check_shell(run.stdout)
+            expected = b"DONE\r\n"
         if case == "list":
             expected = b"game candidate"
         if case == "load":
