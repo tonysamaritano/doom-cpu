@@ -1,7 +1,8 @@
 # Keep the UART guest and the ROM unchanged. Put the IWAD after the .data
 # load image, so the ROM only has to load the first record before the splash.
-set(cold "${PROJECT_BINARY_DIR}/targets/arty-tbt-slot")
-set(cold_guest nuttx-tbt-cold)
+string(REPLACE "nuttx-" "arty-" slot "${name}-slot")
+set(cold "${PROJECT_BINARY_DIR}/targets/${slot}")
+set(cold_guest "${name}-cold")
 file(
     CONFIGURE
     OUTPUT "${cold}/memory.ld"
@@ -57,4 +58,4 @@ add_custom_command(
         "${arty_tools}/pixels.py"
     VERBATIM
 )
-add_custom_target(arty-tbt-slot DEPENDS "${cold}/slot.bin" ${cold_guest})
+add_custom_target(${slot} DEPENDS "${cold}/slot.bin" ${cold_guest})

@@ -9,6 +9,9 @@
 #include "monitor.h"
 #include "protocol.h"
 #include "session.h"
+#ifdef TBT_STORAGE
+#include "storage.h"
+#endif
 #include <errno.h>
 #include <nuttx/config.h>
 #include <nuttx/sched.h>
@@ -128,11 +131,14 @@ static int supervise(int argc, char **argv)
     for (;;)
     {
         launcher_wait(bypass);
-        if (!session_begin())
-            session_fault();
-        if (!run_game() || session_offline())
-            session_fault();
-        telemetry_report();
+#ifdef TBT_STORAGE
+        if (session_action() == REQUESTED || storage_run(session_action()))
+#endif
+        {
+            if (!session_begin() || !run_game() || session_offline())
+                session_fault();
+            telemetry_report();
+        }
         show_home(false);
         session_menu();
         puts("TBT HOME");

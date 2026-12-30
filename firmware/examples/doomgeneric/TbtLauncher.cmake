@@ -1,7 +1,16 @@
-# The optional image shares the console's kernel, game objects and memory map.
-function(add_tbt_launcher)
+# Build the conventional and SD launchers against their own kernels.
+function(add_tbt_launcher name)
     set(ui "${PROJECT_SOURCE_DIR}/firmware/nuttx/launcher")
-    set(name nuttx-tbt)
+    if(name STREQUAL "nuttx-library")
+        set(provider nuttx-libraries-storage)
+        list(REMOVE_ITEM options "@${FLAGS}")
+        foreach(key IN ITEMS FLAGS ARCHIVES)
+            get_target_property(${key} ${provider} NUTTX_${key})
+        endforeach()
+        list(PREPEND options "@${FLAGS}")
+        list(APPEND options -DTBT_STORAGE=1)
+        set(storage_units image_file storage volume)
+    endif()
     set(out "${PROJECT_BINARY_DIR}/targets/${name}")
     # The data-only slot is outside both boot records and all OS allocations.
     get_property(rom GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.WINDOW.ROM0.BASE")
@@ -54,7 +63,10 @@ ASSERT(__iwad_end <= ORIGIN(SRAM), \"IWAD overlaps SRAM\")
         -Dfree=game_free
         -Dstrdup=game_strdup
     )
-    set(inputs ${objects} ${ARCHIVES} "${rd32i_builtins_archive}")
+    # Keep the hot renderer ahead of the menu. Adding a page or a storage
+    # driver must not move the inner loops to different instruction cache sets.
+    set(game_objects ${objects})
+    set(inputs ${ARCHIVES} "${rd32i_builtins_archive}")
     set(objects "")
     list(TRANSFORM facts PREPEND "-D" OUTPUT_VARIABLE definitions)
     set(ui_options
@@ -71,6 +83,9 @@ ASSERT(__iwad_end <= ORIGIN(SRAM), \"IWAD overlaps SRAM\")
         -DTBT_LAUNCHER=1
         ${definitions}
     )
+    if(storage_units)
+        list(APPEND ui_options -DTBT_STORAGE=1)
+    endif()
     foreach(
         unit
         IN
@@ -88,6 +103,7 @@ ASSERT(__iwad_end <= ORIGIN(SRAM), \"IWAD overlaps SRAM\")
             supervisor
             game_heap
             console_session
+            ${storage_units}
     )
         set(source "${ui}/${unit}.c")
         if(unit STREQUAL "meter" OR unit STREQUAL "rd32_devices")
@@ -105,6 +121,7 @@ ASSERT(__iwad_end <= ORIGIN(SRAM), \"IWAD overlaps SRAM\")
         )
         list(APPEND objects "${out}/${unit}.o")
     endforeach()
+    list(PREPEND objects ${game_objects})
     # Only the supervisor can spawn a game on scratch. Shell commands
     # run on standard NuttX task stacks, even when invoked in background.
     list(REMOVE_ITEM LINK_OPTIONS --wrap=task_spawn)
@@ -118,7 +135,9 @@ ASSERT(__iwad_end <= ORIGIN(SRAM), \"IWAD overlaps SRAM\")
     nuttx_game_image("${name}" "${out}" "${provider}" private ${objects} ${inputs})
 
     include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/TbtCold.cmake")
-    if(BUILD_TESTING)
+    if(BUILD_TESTING AND storage_units)
+        include("${PROJECT_SOURCE_DIR}/tests/firmware/TbtStorage.cmake")
+    elseif(BUILD_TESTING)
         include("${PROJECT_SOURCE_DIR}/tests/firmware/Tbt.cmake")
         add_tbt_tests(
             "${name}"

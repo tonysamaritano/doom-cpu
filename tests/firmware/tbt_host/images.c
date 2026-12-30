@@ -78,9 +78,12 @@ int main(int argc, char **argv)
     CHECK(!session_choose(LIBRARY));
     CHECK(session_offline() && !session_claim(LIBRARY));
     session_open((struct game_image){stock, size, "doom1.wad"});
+    CHECK(!session_choose(LIBRARY));
     CHECK(!doom_main(1, NULL) && !session_claim(LIBRARY));
     launch(stock, "doom1.wad");
     CHECK(session_claim(BROWSE) && !session_claim(TRANSFER));
+    char *quit[] = {"doom", "quit"};
+    CHECK(doom_main(2, quit) == EXIT_FAILURE && session_action() == BROWSE);
     CHECK(!session_choose(MENU) && session_choose(REQUESTED));
     launch(stock, "doom1.wad");
     for (int i = 0; i < 2; ++i)

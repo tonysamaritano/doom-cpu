@@ -29,7 +29,8 @@ static unsigned tap(unsigned *held, bool (*refresh)(void))
     unsigned candidate = 0;
     for (;;)
     {
-        if (session_requested() || session_quitting())
+        if (session_quitting() ||
+            (session_requested() && session_action() != BROWSE))
             return 0;
         struct button_sample sample;
         enum button_result result = foreground_take(DASHBOARD, &sample);
@@ -225,6 +226,29 @@ bool launcher_pause(void)
     }
 }
 
+#ifdef TBT_STORAGE
+enum library_key launcher_library_key(void)
+{
+    unsigned key = tap(&held, NULL);
+    return key == SELECT     ? LIB_OPEN
+           : key == NEXT     ? LIB_NEXT
+           : key == PREVIOUS ? LIB_PREV
+                             : LIB_HOME;
+}
+
+bool launcher_cancel(void)
+{
+    struct button_sample sample;
+    while (foreground_take(DASHBOARD, &sample) != BUTTON_EMPTY)
+    {
+        held = sample.held & KEYS;
+        if (held & BACK)
+            return true;
+    }
+    return false;
+}
+#endif
+
 void launcher_wait(bool bypass)
 {
     enum page page = PLAY;
@@ -240,6 +264,10 @@ void launcher_wait(bool bypass)
         unsigned key = wait_key(page == PLAY, false);
         if (!key)
             return;
+#ifdef TBT_STORAGE
+        if (page == PLAY && key == BACK && session_claim(BROWSE))
+            return;
+#endif
         if (page == PLAY && key == SELECT)
         {
             if (!session_claim(REQUESTED))

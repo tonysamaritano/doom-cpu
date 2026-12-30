@@ -208,6 +208,8 @@ int volume_store(const uint8_t *bytes, size_t size, unsigned *slot,
                 }
                 done += n;
             }
+            // NuttX fat_close can lose the status of its own flush.
+            // Even a successful sync still needs remount and readback.
             if (!rc && fsync(fd) < 0)
                 rc = -errno;
             if (close(fd) < 0 && !rc)

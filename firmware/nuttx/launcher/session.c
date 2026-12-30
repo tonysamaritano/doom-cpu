@@ -1,4 +1,7 @@
 #include "session.h"
+#ifdef TBT_STORAGE
+#include "storage.h"
+#endif
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,6 +123,10 @@ static bool request_stop(void)
 int doom_main(int argc, char **argv)
 {
     bool stop = argc == 2 && !strcmp(argv[1], "quit");
+#ifdef TBT_STORAGE
+    if (argc == 2 && !stop)
+        return storage_request(argv[1]);
+#endif
     if (argc != 1 && !stop)
     {
         puts("Usage: doom [quit]");

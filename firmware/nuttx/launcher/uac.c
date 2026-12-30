@@ -219,6 +219,19 @@ void menu_pan(enum page from, enum page to, unsigned step)
             b->code, b->name);
     for (enum page i = PLAY; i < CHOICE_COUNT; i++)
         button(i * 107, 106, destinations[i].tab, i == to);
+#ifdef TBT_STORAGE
+    if (to == PLAY)
+    {
+        key(18, "2");
+        key(35, "3");
+        type(55, 186, "MOVE", ICE, 1);
+        key(121, "1");
+        type(142, 186, "LIBRARY", MINT, 1);
+        key(234, "0");
+        type(255, 186, "PLAY", ICE, 1);
+        return;
+    }
+#endif
     controls();
 }
 
@@ -236,6 +249,41 @@ static void field(int y, const char *name, const char *value)
     type(52, y, name, ICE, 1);
     right(268, y, value, WHITE);
 }
+
+#ifdef TBT_STORAGE
+void menu_library(enum library_item item, const char *space, const char *status,
+                  const char *activity, unsigned cells)
+{
+    static const char *const names[] = {"PLAY BUILT-IN", "PLAY SD CARD",
+                                        "RESCAN CARD"};
+    chart(destinations[PLAY].crop, 0);
+    panel(activity ? activity : "GAME LIBRARY", activity ? AMBER : WHITE);
+    field(82, "DOOM", "SHAREWARE 1.9");
+    field(97, "SD", space);
+    center(160, 114, status, MINT, 1);
+    if (activity)
+    {
+        for (unsigned i = 0; i < LOAD_CELLS; ++i)
+            box(51 + 11 * i, 128, 9, 4, i < cells ? MINT : RAIL);
+        button(0, 320, "DOOM1.WAD", true);
+        key(127, "1");
+        type(150, 186, "CANCEL", ICE, 1);
+    }
+    else
+    {
+        for (int i = 0; i < LIB_ITEMS; ++i)
+            box(132 + i * 15, 129, 12, 3, i == (int)item ? MINT : RAIL);
+        button(0, 320, names[item], true);
+        key(18, "2");
+        key(35, "3");
+        type(55, 186, "MOVE", ICE, 1);
+        key(121, "1");
+        type(142, 186, "HOME", ICE, 1);
+        key(222, "0");
+        type(243, 186, "SELECT", ICE, 1);
+    }
+}
+#endif
 
 void menu_draw(enum page page)
 {

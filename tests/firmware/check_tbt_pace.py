@@ -85,6 +85,10 @@ def exercise(dump, root, game, runner, options, budget):
 
 if __name__ == "__main__":
     dump, root, game = map(Path, sys.argv[1:])
-    exercise(dump, root, game, "arty-console-stream-tft-sim", [], 38_742_584)
     meter = ["--meter-fixture", "--flash", game, "--mii-off"]
+    if game.stem == "nuttx-library":
+        # Worst of five menu sizes on the storage kernel plus 0.11%.
+        exercise(dump, root, game, "arty-storage-tft-sim", meter, 38_960_000)
+        sys.exit(0)
+    exercise(dump, root, game, "arty-console-stream-tft-sim", [], 38_742_584)
     exercise(dump, root, game, "arty-power-tft-sim", meter, 38_762_672)

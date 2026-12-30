@@ -48,9 +48,12 @@ def start_game(port):
 
 
 def check_startup(port, version, mode):
-    if mode == "nuttx-tbt":
+    if mode in ("nuttx-tbt", "nuttx-library"):
         # The boot page is drawn before NSH announces its prompt.
         game.expect(port, b"TBT 0" + EOL, "TBT launcher")
+        if mode == "nuttx-library":
+            print("Storage launcher ready. Check the TFT.", flush=True)
+            return dict(checks=["launcher_ready"])
         print("Launcher ready. Turn SW3 off and check the TFT.", flush=True)
         return dict(checks=["launcher_ready"])
     if mode == "nuttx-telnet" or mode in bringup.STREAMS:

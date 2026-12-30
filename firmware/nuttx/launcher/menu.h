@@ -30,3 +30,15 @@ void menu_pan(enum page from, enum page to, unsigned step);
 void menu_splash(unsigned cells);
 void menu_launch(unsigned step);
 void menu_bad_data(void);
+
+#ifdef TBT_STORAGE
+enum library_item
+{
+    INTERNAL,
+    CARD,
+    RESCAN,
+    LIB_ITEMS
+};
+void menu_library(enum library_item item, const char *space, const char *status,
+                  const char *activity, unsigned cells);
+#endif

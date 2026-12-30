@@ -182,6 +182,14 @@ The [volume code](launcher/volume.c) reads through `/dev/sd0`, a block driver ov
 
 The [simulated card fixture](../../tests/firmware/check_tbt_storage.py) uses disposable sector images and a [test-only writer](../../tests/firmware/tbt_volume.c). Never load the writer onto a board.
 
+#### Playing from the library
+
+With the [launcher enabled](#tbt-console), build `nuttx-library` and pair it with `arty-a7-100t-storage-tft`. Use only a dedicated Ethernet cable to a trusted host or leave it unplugged. The kernel starts an unauthenticated Telnet shell. With operator approval and SW3 on, `python3 tools/arty/bringup.py nuttx-library --ask-panel` loads the volatile FPGA and guest images. After startup SW3 can go off. The installed flash image is unchanged.
+
+On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choose with **BTN0**, or go back with **BTN1**. Select the built-in game, a card entry or Rescan. A matching length earns a listing. The [full byte check](#game-image-ownership) runs on every launch. A different edition, including DOOM II, will fail. Once play begins, the engine reads from DDR. Quit to return to Home.
+
+From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd` to try the first candidate, `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns.
+
 #### Console devices
 
 The launcher [registers four NuttX character drivers](boards/common/rd32_devices.c) before the splash, including when SW2 skips Home. These are board-specific interfaces for the flat build. The stock games keep their existing startup. The [supervisor](launcher/devices.c) opens the devices once and keeps the handles across game exits. If startup fails it releases its own handles and registrations and leaves NSH available.

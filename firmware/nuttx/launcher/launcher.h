@@ -7,6 +7,18 @@ void launcher_error(void);
 void launcher_wait(bool bypass);
 bool launcher_pause(void);
 
+#ifdef TBT_STORAGE
+enum library_key
+{
+    LIB_OPEN,
+    LIB_HOME,
+    LIB_PREV,
+    LIB_NEXT
+};
+enum library_key launcher_library_key(void);
+bool launcher_cancel(void);
+#endif
+
 #ifdef TBT_COLD
 bool cold_load(bool bypass);
 #endif
