@@ -68,8 +68,10 @@ def shell_dialog(path):
         b"ls /mnt",
         b"cd /mnt/sd",
         b"pwd",
+        b"echo TEST > NOFILE.TXT",
         b"ls",
         b"cd DOOMOS",
+        b"echo TEST > DOOM1.WAD",
         b"pwd",
         b"ls -l",
         b"cd ..",
@@ -94,6 +96,11 @@ def check_shell(output):
     require(output.count(b"\r\n/mnt/sd\r\n") == 2, "wrong working directory after cd ..")
     require(b"\r\n/mnt/sd/DOOMOS\r\n" in output, "relative cd failed")
     require(b"/mnt/sd/DOOMOS \x1b[1;36mUAC\x1b[0m " + PROMPT in output, "wrong prompt")
+    require(b" NOFILE.TXT\r\n" not in output.partition(b"ls\r\n")[2], "cached a forbidden create")
+    require(
+        output.count(b"nsh: echo: open failed: 30\r\n") == 2,
+        "expected EROFS on create and truncate",
+    )
     require(b"Read This.txt" in output, "lost long filename")
     require(b"4196020 DOOM1.WAD" in output, "missing game in long listing")
     usage = output.partition(b"df -h\r\n")[2].partition(b"\x1b")[0]

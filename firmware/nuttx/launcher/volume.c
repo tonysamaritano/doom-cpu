@@ -19,6 +19,46 @@ static enum
     MOUNTED,
     UNAVAILABLE
 } state;
+
+// In NuttX 13.1.1 MS_RDONLY only affects block driver lookup. Refusing
+// writes there is too late to protect the FAT directory cache. Keep the
+// storage kernel's single FAT mount readable by NSH, but reserve creation
+// for the task performing the verified upload, even during its write mount.
+extern const struct mountpt_operations __real_g_fat_operations;
+struct mountpt_operations __wrap_g_fat_operations;
+static pid_t writer = -1;
+
+static int card_open(struct file *file, const char *path, int flags,
+                     mode_t mode)
+{
+    if ((flags & (O_ACCMODE | O_CREAT | O_TRUNC | O_APPEND)) &&
+        getpid() != writer)
+        return -EROFS;
+    return __real_g_fat_operations.open(file, path, flags, mode);
+}
+
+static int card_mkdir(struct inode *mountpoint, const char *path, mode_t mode)
+{
+    if (getpid() != writer)
+        return -EROFS;
+    return __real_g_fat_operations.mkdir(mountpoint, path, mode);
+}
+
+static void card_operations(void)
+{
+    struct mountpt_operations *ops = &__wrap_g_fat_operations;
+    if (ops->open)
+        return;
+    *ops = __real_g_fat_operations;
+    ops->open = card_open;
+    ops->mkdir = card_mkdir;
+    ops->unlink = NULL;
+    ops->rename = NULL;
+    ops->rmdir = NULL;
+    ops->chstat = NULL;
+    ops->fchstat = NULL;
+}
+
 // Fixed 8.3 slots. A torn or conflicting file occupies its name forever.
 // The operator can manage the card on a PC. Never rename or truncate it.
 const char *const sd_games[SD_SLOTS] = {
@@ -101,6 +141,7 @@ static int attach(struct volume *info, bool writable)
     if (volume_close() < 0 && state == MOUNTED)
         return -EBUSY;
     state = UNAVAILABLE;
+    card_operations();
     int rc = rd32_card_probe(writable);
     if (rc < 0)
         return rc;
@@ -210,6 +251,7 @@ int volume_store(const uint8_t *bytes, size_t size, unsigned *slot,
     unsigned i = 0;
     while (i < SD_SLOTS && (info.occupied & (1u << i)))
         ++i;
+    writer = getpid();
     rc = volume_space(&info, size);
     if (!rc && !info.folder && mkdir(SD_LIBRARY, 0755) < 0)
         rc = -errno;
@@ -247,6 +289,7 @@ int volume_store(const uint8_t *bytes, size_t size, unsigned *slot,
                 rc = -errno;
         }
     }
+    writer = -1;
     if (volume_close() < 0)
         rc = -EBUSY;
     if (!rc)

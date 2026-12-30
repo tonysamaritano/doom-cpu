@@ -103,7 +103,9 @@ def check(root, guest, wad):
         # A separate echo gives the runner an exact UART line to stop on.
         ready = b"FTP ready 2121 DOOM1.WAD\r\n"
         dialog.write_text(
-            f"{PROMPT.hex()} {b'doom transfer'.hex()}0d\n{ready.hex()} {b'echo ONLINE'.hex()}0d\n"
+            f"{PROMPT.hex()} {b'cd /mnt/sd'.hex()}0d\n"
+            f"{PROMPT.hex()} {b'doom transfer'.hex()}0d\n"
+            f"{ready.hex()} {b'echo ONLINE'.hex()}0d\n"
         )
         cmd = [
             root / "arty-storage-tft-sim/app/arty_game_sim",
@@ -128,11 +130,15 @@ def check(root, guest, wad):
         rom = root / "arty-console-preload-rom"
         with subprocess.Popen(cmd, cwd=rom, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             try:
+                in_card = False
                 for line in proc.stdout:
+                    if line.startswith(b"/mnt/sd ") and b"doom transfer" in line:
+                        in_card = True
                     if line == b"MII ready\n":
                         break
                 else:
                     raise RuntimeError("No FTP listener")
+                require(in_card, "serial shell was not in the card directory during transfer")
                 Inbox(proc).upload(wad.read_bytes()[:17921])
                 peer = Peer(proc)
                 peer.port += 2
