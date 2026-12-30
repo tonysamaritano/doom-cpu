@@ -12,7 +12,7 @@ Build `doom-stream` first. Use Python with `websockets` installed (tested with P
 python3.11 src/doom-stream/viewer.py
 ```
 
-For the [UAC launchers](../../firmware/nuttx/README.md#watching-the-console), one connection follows the display from Home through launch, pause and return.
+For the [UAC launchers](../../firmware/nuttx/README.md#watching-the-console), one connection follows the display from Home through launch, pause and return. The active page also sends its current controls when a complete picture arrives and the regular timer is overdue. This keeps a background tab connected while it can still process video.
 
 For a recorded simulation, append `--replay build/targets/nuttx-doom-stream/demo1/short.mii` after [building the recording](../../firmware/nuttx/README.md#ethernet-game). Replay loops at 35 FPS with input disabled.
 
