@@ -317,7 +317,7 @@ cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
 cmake --build --preset default --target check-nuttx-ci
 ```
 
-CI runs the interpreter and port checks (`nuttx`) and selected pin tests (`nuttx-pins-ci`). The latter boot the Ethernet shell over UART and flash, start the TFT game without a viewer and exercise control, mirrored frames, loss of the transmit clock and reconnection. The TFT cases share one simulator build for each boot path.
+CI runs the interpreter and port checks (`nuttx`) and selected pin tests (`nuttx-pins-ci`). The latter boot the Ethernet shell over UART and flash, start the TFT game without a viewer and exercise control, mirrored frames, loss of the transmit clock and reconnection. With the launcher enabled, the same lane runs the loopback FTP client and receiver, simulated SD installation and the Ethernet transfer through MII. These use shareware and synthetic data. The TFT cases share one simulator build for each boot path.
 
 After a core or cached SoC change, rebuild both streaming simulators before testing. With the option above enabled, run the short replay, both live panels, network startup faults, a stalled transmitter and the slow link alongside the base suites.
 

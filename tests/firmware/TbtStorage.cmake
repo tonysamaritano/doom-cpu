@@ -1,3 +1,10 @@
+# The pinned NuttX ROMFS rule invokes both tools by name. Check the same
+# PATH as the build, only for the opt-in NuttX launcher test lane.
+if(TARGET nuttx-test-inputs)
+    find_program(NUTTX_GENROMFS genromfs PATHS ENV PATH NO_DEFAULT_PATH NO_CACHE REQUIRED)
+    find_program(NUTTX_XXD xxd PATHS ENV PATH NO_DEFAULT_PATH NO_CACHE REQUIRED)
+endif()
+
 # Keep the write fixture out of the board guest.
 set(tests "${PROJECT_SOURCE_DIR}/tests/firmware")
 set(check "${name}-volume")
@@ -88,6 +95,7 @@ if(UNIX)
         check-nuttx-library-ftp
         nuttx-rtl
         160
+        CI
         COMMAND
             "${Python3_EXECUTABLE}"
             -I
@@ -162,6 +170,7 @@ nuttx_game_check(
     check-nuttx-library-install-rtl
     nuttx-rtl
     600
+    CI
     COMMAND
         "${Python3_EXECUTABLE}"
         -I
@@ -196,6 +205,7 @@ nuttx_game_check(
     check-nuttx-library-network-rtl
     nuttx-rtl
     600
+    CI
     COMMAND
         "${Python3_EXECUTABLE}"
         -I
