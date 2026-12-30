@@ -21,13 +21,6 @@ The first `arty-a7-100t-storage-tft` build on top of `c88d8a2` used the same 65 
 
 Rebuilding seed 7 reproduced its FASM byte for byte. The DDR checks, nine crossing checks and frame verification passed. The tightest crossing ran from MII RX to CPU at 8.838 ns against a 15.384 ns limit. The CPU margin is very small. These checks do not measure the shield's external data setup or hold time.
 
-A separate storage trial at 66.600 MHz based on `67327c9` (netlist SHA-256 prefix `050cb2441680e92b`) missed CPU timing on both routes. The other clock requirements stayed unchanged. Neither placement was used on the board.
-
-| Seed | CPU | Memory | Graphics | MII RX | MII TX | Outcome |
-|---:|---:|---:|---:|---:|---:|---|
-| 6 | 59.73 | 91.71 | 41.70 | 153.28 | 109.63 | CPU missed |
-| 2 | 55.72 | 102.35 | 41.85 | 136.95 | 79.67 | CPU missed |
-
 The intermediate `67327c9` metered TFT without storage also routed at its registered seed 2. The CPU, memory, graphics, MII RX and MII TX estimates in MHz were 66.10, 88.00, 36.49, 165.70 and 88.87 respectively. This was a route-only check. The subsequent isolation of the optional ports restored the pre-storage metered design's synthesized cell types, parameters, connections and ports.
 
 ### Volatile storage trial
@@ -42,6 +35,38 @@ On 2026-12-30 the 65 MHz seed 7 image ran with in-progress software based on `67
 The first read-only probe reported FAT32, 15,193 MiB capacity and 15,121 MiB free. The 4,196,020-byte shareware upload took 27.93 seconds to send. The client received FTP 226 after about 49.8 seconds including the save and readback. All 18 original root names remained and `DOOMOS` appeared. The final probe reported 15,116 MiB free. Existing file contents were not compared.
 
 Shell commands launched the card, built-in and card copies in order. Each run reported 276 frames and returned to Home. These are serial observations. This trial predates the revised login, duplicate check and save timeout. It did not test cold power-up, confirm the physical panel or write flash.
+
+### Storage at 66.600 MHz
+
+The full storage TFT design met timing at exactly 66.600 MHz on 2026-12-30. These trials used the [dedicated CPU MMCM](#cpu-clock-trials-on-the-metered-tft), the display shield SD controller, XADC and Ethernet. The first two routes used the six-input LUT limit on `67327c9`. The remaining three used normal wide LUT mapping on `304aad9`. All kept the DDR, graphics and Ethernet clocks, timing weight 30, criticality exponent 4, alternate router weights and timing rip-up. Values are routed estimates in MHz.
+
+| Mapping | Netlist SHA-256 prefix | Seed | CPU | Memory | Graphics | MII RX | MII TX | CPU slack (ns) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| LUT6 | `050cb2441680` | 6 | 59.730 | 91.709 | 41.696 | 153.280 | 109.625 | −1.727 |
+| LUT6 | `050cb2441680` | 2 | 55.723 | 102.354 | 41.852 | 136.949 | 79.675 | −2.931 |
+| Wide | `bb33c823ab50` | 7 | 64.927 | 99.602 | 39.882 | 154.059 | 105.175 | −0.387 |
+| Wide | `bb33c823ab50` | 12 | 64.284 | 92.251 | 42.854 | 135.740 | 87.982 | −0.541 |
+| Wide, 850 ps | `63b44e075dbe` | 6 | **66.716** | 86.520 | 49.400 | 152.346 | 101.760 | **+0.026** |
+
+For the passing experiment, `scratchpad -set synth_xilinx.abc9.W 850` before `synth_xilinx -family xc7 -abc9` raised the estimated wire cost used for LUT mapping from 300 to 850 ps. The CPU RTL and timing requirements stayed unchanged. All nine crossings passed. The smallest crossing margin was 8.094 ns from CPU to MII TX. Decoding the packed image reproduced all 9,012 source frames and 436 zero-filled frames. The CPU timing margin is only 26 ps. A new placement needs its own checks.
+
+The isolated NuttX build used a 66,600,000 Hz timer and 133 clocks per UART bit. The matching RTL simulation scheduled 999 CPU, 375 graphics and 1,250 memory edges per repeat. It rendered the same 35-frame sequence in 66,599,855 clocks, including pacing. Selecting the card copy through the button pins with Ethernet off produced the expected opening frame, 8,285 sector reads and zero writes. The registered build still uses 65 MHz.
+
+The Arty then ran this pair in volatile SRAM and DDR with SW3 selecting recovery. The ROM verified the DDR image before launching. The shell read the existing FAT32 file twice with a built-in launch between them. Each run returned to Home after `doom quit` eight seconds after status bar initialization. The final JTAG status passed. The card was only read during this trial. The serial trace does not establish physical panel visibility or a cold restart.
+
+| SHA-256 | Value |
+|---|---|
+| FPGA configuration | `dfacfaa49f151e04868430f33aeff97c1030608598d807109fa3c95b4907a6b8` |
+| Packed bitstream | `35acd587e12f02ca44fbae04499a3340ab9675bd78c13870f09942fec5316386` |
+| NuttX guest | `6f1d822305f57994ab8f6c2744cb1332aafd47aa0ff24503d7608c3a98da5265` |
+
+| Source in order | Draws | Timer ticks | Samples | FPS | Input (mJ/draw) | Core + BRAM (mJ/draw) |
+|---|---:|---:|---:|---:|---:|---:|
+| Card | 276 | 526,299,519 | 79,024 | 34.926 | 87.889 | 8.518 |
+| Built-in | 276 | 526,301,430 | 79,025 | 34.926 | 87.876 | 8.524 |
+| Card | 276 | 526,299,463 | 79,024 | 34.926 | 87.867 | 8.526 |
+
+Across 828 draws the [run meter](../../firmware/nuttx/README.md#console-devices) recorded 87.877 mJ per draw at the board input and 8.523 mJ per draw on the combined FPGA core and BRAM rail. The interval covers paced gameplay. It excludes file loading, and the shared rail powers more than the CPU.
 
 ## CPU clock trials on the metered TFT
 
