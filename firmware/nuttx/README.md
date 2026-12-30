@@ -210,7 +210,7 @@ With the [launcher enabled](#tbt-console), build `nuttx-library` and pair it wit
 
 On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choose with **BTN0**, or go back with **BTN1**. Select the built-in game, a card entry or Rescan. A matching name and length earn a listing. The [content check](#game-image-ownership) runs on every launch. Once play begins, the engine reads from DDR. Quit to return to Home.
 
-From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. Use the actual filename if a slot has a suffix. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns.
+From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. These names select the first candidate for an edition. Use the on-screen library to choose an individual slot. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns.
 
 #### Uploading a game
 
