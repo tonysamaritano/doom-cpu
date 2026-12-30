@@ -62,8 +62,25 @@ def add_long_name(path, offset, filename, alias):
         card.write(alias)
 
 
+# Exercise the storage profile's read-only shell on synthetic cards only.
+DEVICE_REDIRECTS = tuple(
+    b"echo TEST " + op + b" /dev/" + device
+    for device in (b"mmcsd0", b"sd0")
+    for op in (b">", b">>")
+)
+BACKGROUND_ERRORS = (
+    b"echo TEST > /mnt/sd/x &",
+    b"echo TEST > /nope/x &",
+    b"echo TEST > /dev/null &",
+    b"cat < /nope/input &",
+)
+
+
 def shell_dialog(path):
     commands = (
+        b"\x1b[A",  # Startup commands must not enter interactive history.
+        *DEVICE_REDIRECTS,
+        *BACKGROUND_ERRORS,
         b"cat /etc/init.d/rcS",
         b"ls /mnt",
         b"cd /mnt/sd",
@@ -90,6 +107,15 @@ def shell_dialog(path):
 
 
 def check_shell(output):
+    require(output.count(b"telnetd [") == 1, "Up repeated the startup script")
+    require(
+        output.count(b"nsh: echo: open failed: 6\r\n") == len(DEVICE_REDIRECTS),
+        "raw devices must not be shell files",
+    )
+    require(
+        output.count(b"nsh: sh: launch failed: ") == len(BACKGROUND_ERRORS),
+        "missing background command failure",
+    )
     require(b"command not found" not in output, "missing shell command")
     require(b"\r\ntelnetd &\r\n" in output, "no firmware startup script")
     require(b"\r\n sd/\r\n" in output, "missing card at boot")
@@ -117,7 +143,7 @@ def check_shell(output):
 def probe(root, guest, case):
     install = case.startswith("install") or case in ("duplicate", "conflict", "whole")
     fixture = (
-        case in ("write", "slow")
+        case in ("write", "slow", "fence")
         or case.startswith("cut-")
         or case in ("bad-read", "bad-write", "full")
     )
@@ -129,7 +155,9 @@ def probe(root, guest, case):
         )
     with tempfile.TemporaryDirectory(dir=guest.parent) as tmp:
         pins, dialog, card = (Path(tmp) / name for name in ("pins", "dialog", "sd"))
-        pins.write_text("initial 8\n")
+        # The simulated volume fixture uses normal Home for the block guard,
+        # dashboard bypass for its existing file and removal checks.
+        pins.write_text("initial 0\n" if case == "fence" else "initial 8\n")
         cmd = b"doom sd" if case == "load" else b"doom card"
         if case == "shell":
             shell_dialog(dialog)
@@ -139,6 +167,7 @@ def probe(root, guest, case):
         if case != "missing":
             wad = root.parent / "downloads/doom-shareware/doom1.wad"
             existing = case in (
+                "fence",
                 "duplicate",
                 "conflict",
                 "install-broken",
@@ -171,6 +200,8 @@ def probe(root, guest, case):
             options = ["--sd", card]
             if case in ("low", "slow", "install-slow"):
                 options += ["--sd-fault", "low" if case == "low" else "slow:2048"]
+            if case == "fence":
+                options += ["--sd-fault", "0"]  # Remove at the first permitted write.
             if case.startswith("cut-"):
                 options += ["--sd-fault", case[4:]]
             if case in ("bad-read", "bad-write"):
@@ -253,6 +284,12 @@ def probe(root, guest, case):
         if fixture:
             require(b"TBT HOME" in run.stdout, "did not recover to Home")
             require(b"SD remounted clean" in run.stdout, "could not remount safely")
+        if case == "fence":
+            require(
+                b"SD test 0" in run.stdout and b"SD removed" in run.stderr, "block guard failed"
+            )
+            require(b"writes 0 changed 0" in run.stderr, "unexpected media write")
+            return
         if case == "full":
             expected = b"SD test -28"
         if case.startswith("cut-"):

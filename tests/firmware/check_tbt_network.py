@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import PROMPT, Peer, require, wire
-from check_tbt_storage import fat32
+from check_tbt_storage import BACKGROUND_ERRORS, DEVICE_REDIRECTS, fat32
 
 
 class Inbox:
@@ -84,6 +84,13 @@ class Inbox:
         for start in range(0, len(blob), 512):
             self.pending.append(self.data.tcp(24, blob[start : start + 512]))
             self.until(lambda peer: peer is self.data)
+            if start == 0:
+                # Pause between data segments, with STOR in progress. NSH must
+                # reject all redirects and return a usable prompt each time.
+                peer = Peer(self.control.proc)
+                peer.port += 3
+                peer.shell(b"", iter(shell_errors()))
+                peer.close()
         self.pending.append(self.data.tcp(17, b""))
         self.expect(b"226")
         self.expect(b"221", b"QUIT")
@@ -92,6 +99,14 @@ class Inbox:
         # remount. Run the link idle for 32 full MII polling intervals.
         for _ in range(32):
             self.step()
+
+
+def shell_errors():
+    for command in DEVICE_REDIRECTS:
+        yield command, (b"nsh: echo: open failed: 6\r\n",)
+    for command in BACKGROUND_ERRORS:
+        yield command, (b"nsh: sh: launch failed: ",)
+    yield b"echo READY", (b"READY\r\n",)
 
 
 def check(root, guest, wad):
@@ -146,6 +161,7 @@ def check(root, guest, wad):
                     b"",
                     iter(
                         [
+                            *shell_errors(),
                             (b"cat /etc/init.d/rcS", (b"telnetd &",)),
                             (b"cd /mnt/sd", (b"/mnt/sd \x1b[1;36mUAC",)),
                             (b"cd DOOMOS", (b"/mnt/sd/DOOMOS \x1b",)),

@@ -30,6 +30,7 @@ nuttx_game_check(
         "${PROJECT_BINARY_DIR}/targets"
         "${out}/${name}.bin"
         shell
+        fence
         valid
         invalid
         missing

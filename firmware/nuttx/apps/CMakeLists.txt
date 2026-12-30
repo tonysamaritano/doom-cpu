@@ -1,5 +1,8 @@
 if(CONFIG_NSH_READLINE)
     target_sources(apps PRIVATE console_line.c)
+    if(CONFIG_MMCSD)
+        target_sources(apps PRIVATE console_builtin.c)
+    endif()
     if(CONFIG_READLINE_EDIT AND CONFIG_READLINE_TABCOMPLETION)
         # With editing and completion, O3 inlining exceeds the RD32I
         # conditional branch range inside readline_common.

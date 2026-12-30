@@ -19,7 +19,13 @@ bool game_heap_open(void)
     // Reserve once. A long-lived network allocation between sessions
     // must not fragment the only block large enough for another zone.
     if (!arena)
+#ifdef TBT_STORAGE
+        // The card mount and shell allocate before the game. Keep their
+        // allocation sizes from shifting the zone within a 4 KiB page.
+        arena = memalign(4096, ARENA_SIZE);
+#else
         arena = malloc(ARENA_SIZE);
+#endif
     if (!arena)
         return false;
     heap = mm_initialize("game", arena, ARENA_SIZE);
