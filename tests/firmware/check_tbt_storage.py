@@ -154,6 +154,9 @@ def probe(root, guest, case):
         or case.startswith("cut-")
         or case in ("bad-read", "bad-write", "full")
     )
+    edition = case.startswith("edition")
+    if edition:
+        guest = guest.with_name("nuttx-library-edition.bin")
     if fixture:
         guest = guest.with_name("nuttx-library-volume.bin")
     if install:
@@ -166,7 +169,20 @@ def probe(root, guest, case):
         # dashboard bypass for its existing file and removal checks.
         pins.write_text("initial 0\n" if case == "fence" else "initial 8\n")
         cmd = b"doom sd" if case == "load" else b"doom card"
-        if case == "shell":
+        if edition:
+            # The shell must select the second edition even with shareware first.
+            steps = [b"doom transfer", b"doom sd DOOM.WAD"]
+            if case == "edition-bad":
+                steps = steps[1:]
+            elif case == "edition-full":
+                steps = steps[:1]
+            dialog.write_text(
+                "".join(
+                    f"{mark.hex()} {line.hex()}0d\n"
+                    for mark, line in zip((PROMPT, b"TBT HOME\r\n"), steps)
+                )
+            )
+        elif case == "shell":
             shell_dialog(dialog)
         elif case == "large":
             dialog.write_text(
@@ -179,6 +195,8 @@ def probe(root, guest, case):
             wad = root.parent / "downloads/doom-shareware/doom1.wad"
             existing = case in (
                 "fence",
+                "edition",
+                "edition-bad",
                 "duplicate",
                 "conflict",
                 "install-broken",
@@ -187,6 +205,8 @@ def probe(root, guest, case):
             )
             if existing:
                 sample = bytearray(wad.read_bytes()[:17921])
+                if case == "edition-bad":
+                    sample = b"\xa5" * 20480 + b"\xa4"
                 if case == "conflict":
                     sample[-1] ^= 1
                 wad = Path(tmp) / "sample"
@@ -199,6 +219,10 @@ def probe(root, guest, case):
             if case == "shell":
                 alias = struct.pack("<11sB20x", b"READTH~1TXT", 32)
                 add_long_name(card, 512 * 2080 + 32, "Read This.txt", alias)
+            if case == "edition-bad":
+                with card.open("r+b") as out:
+                    out.seek(512 * 2081 + 64)
+                    out.write(b"DOOM    WAD")
             if case == "install-lower":
                 alias = struct.pack("<11sB14xHI", b"DOOM1   WAD", 32, 4, wad.stat().st_size)
                 add_long_name(card, 512 * 2081 + 64, "doom1.wad", alias)
@@ -228,14 +252,16 @@ def probe(root, guest, case):
             if case == "install-corrupt":
                 # Inside the file body, beyond the directory cluster.
                 options += ["--sd-fault", "read:2096"]
-            if case == "full":
+            if case in ("full", "edition-full"):
                 with card.open("r+b") as out:
                     out.seek(512 + 488)
                     out.write(struct.pack("<I", 0))
         stop = "SD verified doom1.wad" if case == "load" else "SD done"
         if case in ("shell", "large"):
             stop = "DONE"
-        if fixture or install:
+        if case == "edition":
+            stop = "SD edition ready"
+        if fixture or install or case in ("edition-bad", "edition-full"):
             stop = "TBT HOME"
         # Stuck MISO now exercises two distinct probes, boot and an explicit
         # rescan. A third automatic retry at Home would exceed this window.
@@ -272,6 +298,15 @@ def probe(root, guest, case):
         )
         run.check_returncode()
         expected = b"SD FAT32 64 MiB" if case == "valid" else b"SD unavailable"
+        if case == "edition":
+            require(b"SD saved /mnt/sd/DOOMOS/DOOM.WAD" in run.stdout, "wrong edition slot")
+            require(b"SD verified doom.wad" in run.stdout, "wrong edition selected")
+            require(b"writes 0 changed 0" not in run.stderr, "no edition save")
+            require(b"SD edition ready" in run.stdout, "wrong handoff")
+            return
+        if case in ("edition-bad", "edition-full"):
+            require(b"SD verified" not in run.stdout, "published wrong edition")
+            expected = b"SD unavailable -8" if case == "edition-bad" else b"SD selected -28"
         if case == "large":
             row = next(row for row in run.stdout.splitlines() if row.endswith(b" /mnt/sd"))
             require(row.split()[1:4] == [b"11G", b"32K", b"11G"], "incorrect large volume totals")

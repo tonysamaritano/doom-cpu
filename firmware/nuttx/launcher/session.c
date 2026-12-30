@@ -63,14 +63,6 @@ bool session_publish(struct game_image image)
     return true;
 }
 
-bool session_select(const uint8_t *bytes, size_t size)
-{
-    if (state != LIBRARY || !bytes || !size || size != builtin.size ||
-        memcmp(bytes, builtin.bytes, size) != 0)
-        return false;
-    return session_publish((struct game_image){bytes, size, builtin.name});
-}
-
 bool session_begin(void)
 {
     if (state != REQUESTED)

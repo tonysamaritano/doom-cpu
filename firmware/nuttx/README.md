@@ -230,12 +230,12 @@ Keep the card inserted. Saving a large file can take several minutes after trans
 
 **BTN1** cancels an on-screen transfer. A timeout or a failure can leave a partial file, or a complete file whose verification was interrupted. Rescan and verify the entry on launch. Transfer is unavailable while playing or paused.
 
-The [socket tests](../../tests/firmware/check_tbt_transfer.py) use loopback. The [card tests](../../tests/firmware/check_tbt_storage.py) use an in-memory producer for short and full-size saves. The [network test](../../tests/firmware/check_tbt_network.py) sends a short reference through the simulated Ethernet pins and checks the saved file over Telnet. The button test drives the production guest with Ethernet disabled.
+The [socket tests](../../tests/firmware/check_tbt_transfer.py) use loopback. The [edition fixture](../../tests/firmware/tbt_edition.c) substitutes a generated file and digest, then follows a named shell launch through the handoff to the game. The simulation stops before the engine can read the fixture. The [card tests](../../tests/firmware/check_tbt_storage.py) use an in-memory producer for short and full-size saves. The [network test](../../tests/firmware/check_tbt_network.py) sends a short reference through the simulated Ethernet pins and checks the saved file over Telnet. The button test drives the production guest with Ethernet disabled.
 
 ```sh
 cmake --build --preset default --target check-nuttx-library-ftp \
   check-nuttx-library-network-rtl check-nuttx-library-volume-rtl \
-  check-nuttx-library-install-rtl check-nuttx-library-whole-rtl \
+  check-nuttx-library-install-rtl check-nuttx-library-edition-rtl check-nuttx-library-whole-rtl \
   check-nuttx-library-load-rtl check-nuttx-library-buttons-rtl check-nuttx-library-pace-rtl \
   check-nuttx-library-cuts-rtl
 ```
@@ -317,7 +317,7 @@ cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
 cmake --build --preset default --target check-nuttx-ci
 ```
 
-CI runs the interpreter and port checks (`nuttx`) and selected pin tests (`nuttx-pins-ci`). The latter boot the Ethernet shell over UART and flash, start the TFT game without a viewer and exercise control, mirrored frames, loss of the transmit clock and reconnection. With the launcher enabled, the same lane runs the loopback FTP client and receiver, simulated SD installation and the Ethernet transfer through MII. These use shareware and synthetic data. The TFT cases share one simulator build for each boot path.
+CI runs the interpreter and port checks (`nuttx`) and selected pin tests (`nuttx-pins-ci`). The latter boot the Ethernet shell over UART and flash, start the TFT game without a viewer and exercise control, mirrored frames, loss of the transmit clock and reconnection. With the launcher enabled, the same lane runs the loopback FTP client and receiver, simulated SD installation, edition selection and the Ethernet transfer through MII. These use shareware and synthetic data. The TFT cases share one simulator build for each boot path.
 
 After a core or cached SoC change, rebuild both streaming simulators before testing. With the option above enabled, run the short replay, both live panels, network startup faults, a stalled transmitter and the slow link alongside the base suites.
 

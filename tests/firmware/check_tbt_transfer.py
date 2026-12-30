@@ -19,7 +19,7 @@ def reject(ftp, command, code):
     try:
         ftp.sendcmd(command)
     except ftplib.error_perm as error:
-        if str(error).startswith(code + " "):
+        if str(error) == code or str(error).startswith(code + " "):
             return
         raise
     raise RuntimeError(f"Accepted {command}")
@@ -40,8 +40,9 @@ def upload(ftp, blob, mode):
         reject(ftp, "TYPE A", "504")
         reject(ftp, "STOR DOOM1.WAD", "503")
         ftp.voidcmd("TYPE I")
-        for name in ("DOOM2.WAD", "folder/DOOM1.WAD"):
-            reject(ftp, "STOR " + name, "502")
+        reject(ftp, "STOR folder/DOOM1.WAD", "502")
+        reject(ftp, "STOR DOOM.WAD", "550 Card full")
+        reject(ftp, "STOR DOOM2.WAD", "550 No free slot")
         ftp.quit()
         return
     try:

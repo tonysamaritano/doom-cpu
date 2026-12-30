@@ -58,6 +58,7 @@ void __wrap_launcher_wait(bool bypass)
     if (!session_claim(LIBRARY))
         session_fault();
     memcpy(window, image.bytes, image.size);
-    if (!session_select(window, image.size))
+    image.bytes = window;
+    if (!session_publish(image))
         session_fault();
 }

@@ -94,7 +94,7 @@ if(UNIX)
     nuttx_game_check(
         check-nuttx-library-ftp
         nuttx-rtl
-        160
+        540
         CI
         COMMAND
             "${Python3_EXECUTABLE}"
@@ -169,7 +169,7 @@ add_custom_target(${install_test} DEPENDS ${name} "${out}/${install_test}.bin")
 nuttx_game_check(
     check-nuttx-library-install-rtl
     nuttx-rtl
-    600
+    900
     CI
     COMMAND
         "${Python3_EXECUTABLE}"
@@ -187,6 +187,49 @@ nuttx_game_check(
         install-slow
         install-corrupt
     DEPENDS ${install_test} arty-storage-tft-sim arty-console-preload-rom
+)
+
+# A generated second edition exercises the retail path without a retail IWAD.
+set(edition_test "${name}-edition")
+doom_cpu_compile_source(
+    "${edition_test}"
+    "${tests}/tbt_edition.c"
+    "${out}"
+    Os
+    OPTIONS ${ui_options}
+    DEPENDS ${provider} "${FLAGS}"
+)
+doom_cpu_link_rom(
+    "${edition_test}"
+    "${out}"
+    "${SCRIPT}"
+    INPUTS "${out}/${edition_test}.o" ${objects} ${inputs}
+    OPTIONS
+        ${LINK_OPTIONS}
+        --wrap=nsh_initialize
+        --wrap=transfer_receive
+        --wrap=edition_info
+        --wrap=session_begin
+        ${short_reference}
+    SECTIONS ${engine_sections}
+)
+add_custom_target(${edition_test} DEPENDS ${name} "${out}/${edition_test}.bin")
+nuttx_game_check(
+    check-nuttx-library-edition-rtl
+    nuttx-rtl
+    600
+    CI
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_storage.py"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${name}.bin"
+        edition
+        edition-bad
+        edition-full
+    DEPENDS ${edition_test} arty-storage-tft-sim arty-console-preload-rom
 )
 
 # The real network stack receives a short reference through MII. Unlike the

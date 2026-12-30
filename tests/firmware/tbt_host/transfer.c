@@ -22,12 +22,17 @@ static bool progress(size_t offset, size_t total)
 {
     if (!strcmp(mode, "cancel") && offset)
         return false;
-    return offset <= total && total == length;
+    return offset <= total &&
+           (total == length || (!offset && total == sizeof(bytes)));
 }
 
 static int select_game(const char *name)
 {
-    return !strcasecmp(name, "DOOM1.WAD") ? length : 0;
+    if (!strcasecmp(name, "DOOM.WAD"))
+        return -ENOSPC;
+    if (!strcasecmp(name, "DOOM2.WAD"))
+        return -EEXIST;
+    return !strcasecmp(name, "DOOM1.WAD") ? (int)length : 0;
 }
 
 static int commit(void)
@@ -74,7 +79,8 @@ int main(int argc, char **argv)
     length = fread(expected, 1, sizeof(expected), file);
     if (!length || !feof(file) || fclose(file))
         return 2;
-    struct upload job = {bytes, length, ready, progress, commit, select_game};
+    struct upload job = {bytes,    sizeof(bytes), ready,
+                         progress, commit,        select_game};
     int rc = receive(&job);
     if (!strcmp(mode, "repeat"))
     {

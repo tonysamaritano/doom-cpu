@@ -98,7 +98,8 @@ int main(int argc, char **argv)
     CHECK(stock && data && fread(stock, 1, size, f) == size && !fclose(f));
     CHECK(!session_choose(LIBRARY));
     CHECK(session_offline() && !session_claim(LIBRARY));
-    session_open((struct game_image){stock, size, "doom1.wad"});
+    struct game_image game = {stock, size, "doom1.wad"};
+    session_open(game);
     CHECK(!session_choose(LIBRARY));
     CHECK(!doom_main(1, NULL) && !session_claim(LIBRARY));
     launch(stock, "doom1.wad");
@@ -116,7 +117,7 @@ int main(int argc, char **argv)
         CHECK(!session_claim(REQUESTED) && !session_claim(TRANSFER));
         if (!i)
         {
-            CHECK(!session_select(stock, size));
+            CHECK(!session_publish(game));
             session_menu();
         }
     }
@@ -132,23 +133,25 @@ int main(int argc, char **argv)
     CHECK(!image_read(argv[1], data + 1, size, size, NULL));
     int after = open(argv[1], O_RDONLY);
     CHECK(after == next && !close(after));
-    CHECK(!session_select(data + 1, size - 1));
+    uint8_t scratch[16384];
+    CHECK(image_compare(argv[1], scratch, sizeof(scratch), data + 1, size - 1,
+                        NULL) == -EIO);
     data[size] ^= 1;
-    CHECK(!session_select(data + 1, size) && !session_image().bytes);
+    CHECK(image_compare(argv[1], scratch, sizeof(scratch), data + 1, size,
+                        NULL) == -EILSEQ);
     data[size] ^= 1;
-    for (size_t i = 0; i < size; i += 7919)
-    {
-        data[i + 1] ^= 1;
-        CHECK(!session_select(data + 1, size) && !session_image().bytes);
-        data[i + 1] ^= 1;
-    }
-    CHECK(session_select(data + 1, size));
+    CHECK(!image_compare(argv[1], scratch, sizeof(scratch), data + 1, size,
+                         NULL));
+    CHECK(!session_publish((struct game_image){0}));
+    CHECK(!session_image().bytes);
+    game.bytes = data + 1;
+    CHECK(session_publish(game));
     launch(data + 1, "doom1.wad");
     CHECK(!doom_main(1, NULL));
     launch(stock, "doom1.wad");
     // A test-only release checks that canonical identity follows content.
-    session_open((struct game_image){stock, size, "doom2.wad"});
-    CHECK(session_claim(LIBRARY) && session_select(data + 1, size));
+    game.name = "doom2.wad";
+    CHECK(session_claim(LIBRARY) && session_publish(game));
     launch(data + 1, "doom2.wad");
     free(data);
     free(stock);
