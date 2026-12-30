@@ -68,6 +68,26 @@ The Arty then ran this pair in volatile SRAM and DDR with SW3 selecting recovery
 
 Across 828 draws the [run meter](../../firmware/nuttx/README.md#console-devices) recorded 87.877 mJ per draw at the board input and 8.523 mJ per draw on the combined FPGA core and BRAM rail. The interval covers paced gameplay. It excludes file loading, and the shared rail powers more than the CPU.
 
+### Retail games over FTP
+
+On 2026-12-30 the Arty ran the same 66.600 MHz FPGA configuration as the [storage trial](#storage-at-66600-mhz) with a different guest. The guest at `c32bf9f` had SHA-256 `7b1d3da5847b006b406dec1378938524b2ebd305c16850b550b0e8ff12090094`. SW3 selected UART recovery and the ROM verified the DDR copy. This was a volatile test. The console used the display shield’s existing FAT32 volume with 15,193 MiB capacity and 15,116 MiB initially free.
+
+The [sender](../../tools/arty/send_wad.py) uploaded two local IWADs over the direct Ethernet cable. Each new file passed the [edition check](../../firmware/nuttx/launcher/edition.c) before creation. FTP returned `226 Verified on card` after a fresh mount and byte comparison. Send time runs from opening the client to its final data callback. The next interval ends at the server’s reply. Startup runs from the shell launch request to status bar initialization, including a separate SD read and SHA-256 check.
+
+| Game | File in `/mnt/sd/DOOMOS` | Bytes | Send (s) | Verify and save (s) | Startup (s) |
+|---|---|---:|---:|---:|---:|
+| The Ultimate DOOM | `DOOM.WAD` | 12,408,292 | 83.25 | 80.88 | 40.59 |
+| DOOM II | `DOOM2.WAD` | 14,604,584 | 98.47 | 95.25 | 47.96 |
+
+Both games reported the expected edition and first map. The shell sent `doom quit` eight seconds after status bar initialization. The [meter](../../firmware/nuttx/README.md#console-devices) covers paced gameplay only. The FPGA core and BRAM share a rail.
+
+| Game | Draws | Timer ticks | Samples | FPS | Input (mJ/draw) | Core + BRAM (mJ/draw) |
+|---|---:|---:|---:|---:|---:|---:|
+| The Ultimate DOOM | 277 | 528,264,156 | 79,319 | 34.922 | 87.894 | 8.569 |
+| DOOM II | 277 | 528,266,155 | 79,320 | 34.922 | 88.302 | 8.656 |
+
+Each quit returned to Home and restored browsing. After the second quit, ping succeeded and two new Telnet sessions read `/etc/init.d/rcS`, listed `sd/` from `/mnt`, and confirmed both file sizes and the existing 4,196,020-byte `DOOM1.WAD`. These checks do not establish physical panel visibility or a cold boot.
+
 ## CPU clock trials on the metered TFT
 
 **The full console met timing at 66.600 MHz.** With six-input LUT mapping and seed 6, the longest CPU path took 14.777 ns, leaving 0.238 ns of slack. The router estimated a maximum of 67.673 MHz. The existing [65 MHz board image](#uac-console-drivers-on-the-metered-tft) has a 15.221 ns CPU path. A 66.600 MHz cycle lasts 15.015 ns, so the existing route falls short by 0.206 ns.

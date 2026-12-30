@@ -200,7 +200,7 @@ ls -l
 cd ..
 ```
 
-A new card may have no `DOOMOS` directory. To rescan after inserting a card, run `cd /` and `doom card`, then wait for `TBT HOME` on serial before browsing. Library operations temporarily unmount the card and an open file can block a rescan or transfer. Leave the card in place until all activity ends.
+A new card may have no `DOOMOS` directory. To rescan after inserting a card, run `cd /` and `doom card`, then wait for `TBT HOME` on serial before browsing. The launcher unmounts the card while FTP receives bytes in DDR. During this time `ls /mnt` can be empty. It mounts the card for saving, remounts it for verification and restores read-only browsing at Home. Launching a card game also releases the mount after loading and restores it on quit. Close open files before a transfer or rescan and leave the card inserted until all activity ends.
 
 Use an ANSI terminal for the cyan UAC prompt and current directory. Up and Down recall commands, Left and Right edit the line, and Tab completes command names. NuttX keeps 16 interactive history entries in RAM shared by serial and Telnet sessions. Startup scripts stay out of history. A background command that cannot open its input or output reports a launch error and returns to the prompt. Keep secrets out of the shell.
 
@@ -210,7 +210,7 @@ With the [launcher enabled](#tbt-console), build `nuttx-library` and pair it wit
 
 On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choose with **BTN0**, or go back with **BTN1**. Select the built-in game, a card entry or Rescan. A matching name and length earn a listing. The [content check](#game-image-ownership) runs on every launch. Once play begins, the engine reads from DDR. Quit to return to Home.
 
-From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. These names select the first candidate for an edition. Use the on-screen library to choose an individual slot. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns.
+From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. These names select the first candidate for an edition. Use the on-screen library to choose an individual slot. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns. The on-screen library shows loading progress. A shell launch leaves the screen still while the console reads and checks the file.
 
 #### Uploading a game
 
