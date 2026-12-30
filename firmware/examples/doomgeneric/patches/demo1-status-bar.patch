@@ -1,0 +1,13 @@
+--- a/st_lib.c
++++ b/st_lib.c
+@@ -97,2 +97,10 @@
+ 
++#ifdef DOOMGENERIC_LIVE
++    // Help covered the digits on the previous frame. M_Drawer clears
++    // this flag after the status bar draws on the first frame back.
++    extern boolean inhelpscreens;
++    refresh = refresh || inhelpscreens;
++#endif
++    if (!refresh && n->oldnum == num)
++	return;
+     n->oldnum = *n->num;

@@ -18,8 +18,8 @@ import tp1_profile
 
 # UART clocks, retired instructions, cadence clocks over the 255 opening intervals.
 OPENING = {
-    "headless": (235021106, 85733825, 235021106),
-    "lcd": (385057994, 85771223, 386527524),
+    "headless": (221074987, 79463597, 221074987),
+    "lcd": (384839113, 79502063, 386308643),
 }
 
 

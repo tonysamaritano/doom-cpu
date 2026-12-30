@@ -55,6 +55,21 @@ On the 26 remaining late intervals TP1 was 19.34% busy. Even subtracting both wa
 
 The revised LCD guest waited 6.121 ms per frame to submit PRESENT and another 0.640 ms for the snapshot. The SPI link set the pace for most frames. Of 5,025 intervals, 4,471 took exactly 1,511,135 or 1,511,136 CPU clocks (23.248 ms), up from 3,602 on main. Faster rendering helped the slow scenes more than the average FPS suggests. The 856 intervals that got longer each grew by one CPU clock, about 15 ns.
 
+## Unchanged status bar numbers
+
+Doom redrew all eleven status bar numbers on every frame. The [status bar patch](../../firmware/examples/doomgeneric/patches/demo1-status-bar.patch) skips a number when its value is unchanged and the bar needs no full refresh, as Doom already does for the icons and percent signs. **Every headless interval got faster, none became newly late and all 5,026 digests matched native Doom.** These are simulations of `ed4ddbf` with the original and patched guests. We did no board runs.
+
+| Output and guest | Guest SHA-256 prefix | FPS | Mean ms | p95 ms | p99 ms | Worst ms (frame) | Late |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Headless, original | `6b784b46ce7b` | 59.94 | 16.682 | 24.403 | 27.561 | 33.172 (4,054) | 26 |
+| Headless, patched | `b335b502ff21` | **63.08** | 15.853 | 23.602 | 26.700 | 32.540 (4,054) | **16** |
+| LCD, [original](arty.md#replay-and-timing-in-simulation) | `11bf401ee8eb` | 42.57 | 23.492 | 25.079 | 28.315 | 35.046 (2) | 45 |
+| LCD, patched | `e129e2fe7328` | **42.69** | 23.423 | 24.353 | 27.570 | 34.211 (2) | **28** |
+
+Headless UART clocks fell from 5,448,799,803 to 5,178,088,823 (4.97%) and retired instructions from 2,089,883,529 to 1,968,663,379 (5.80%). The original LCD row is the archived run. The patched LCD run took 7,650,388,890 clocks between SPI completions and retired 1,970,070,161 instructions. The SPI link still limits its average rate.
+
+The native reference keeps redrawing every number, so the digests check the patch independently. The CPU-only guest shares it and is now `266b61bed4b4`. NuttX play uses the same patched source.
+
 ## Why keep TP1
 
 The separate TP2 simulation packed vertical writes using banked SRAM. With the original headless guest at 25 MHz, it cut engine SRAM grants from 550,786,710 to 405,381,701 (26.4%). It still needed one texture read per pixel. This tree excludes the experimental TP2 RTL.

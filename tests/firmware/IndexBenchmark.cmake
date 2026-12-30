@@ -275,6 +275,7 @@ if(BUILD_TESTING)
         IN
         ITEMS
             doom-tp1-zone-test
+            doom-status-number-test
             doom-command-test
             doom-level-test
             tbt-preview

@@ -68,6 +68,8 @@ The TP1 [wall loop](../../firmware/examples/doomgeneric/patches/demo1-short-wall
 
 The CPU draws [fuzz columns](../../firmware/examples/doomgeneric/arty_fuzz.h) in place. After clipping the borders and waiting for TP1, it reads the first upper neighbor. Each new output becomes the upper neighbor for the next pixel. Lower neighbors still come from the live framebuffer. Every load of `COLORMAP` refreshes the CPU copy of row six, including reloads at the same address.
 
+The DEMO1 guests draw a status bar number only when it changes or the bar needs a [full refresh](../results/arty-demo1-software.md#unchanged-status-bar-numbers). Live NuttX play also redraws numbers when the previous frame showed help, since the help page covers the bar. The native reference still redraws every number on every frame.
+
 ### Graphics SRAM layout
 
 The headless TP1 and LCD guests share this layout. The [staging code](../../firmware/examples/doomgeneric/arty_tp1.c) reserves the first 64 KiB and places `struct graphics` immediately after it. Offsets below are relative to `0x10040000`. They describe the current 32-bit firmware layout. Only the framebuffer location and dimensions are fixed by the [snapshot reader](../../rtl/soc/lcd_controller.v).

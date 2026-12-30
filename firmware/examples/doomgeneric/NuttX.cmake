@@ -97,6 +97,7 @@ function(add_nuttx_doom target PROFILE variant)
         ${doomgeneric_paths}
         ${doomgeneric_compile_options}
         -DARTY_DEMO1=1
+        -DDOOMGENERIC_LIVE
     )
     foreach(define IN LISTS doomgeneric_defines)
         list(APPEND options "-D${define}")

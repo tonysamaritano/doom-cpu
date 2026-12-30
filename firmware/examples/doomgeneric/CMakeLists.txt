@@ -204,6 +204,7 @@ function(add_doomgeneric_image profile image)
                 "${engine}/r_plane.c"
                 "${engine}/r_things.c"
             )
+            list(TRANSFORM sources REPLACE "^.*/st_lib[.]c$" "${demo1_dir}/st_lib.c")
             list(APPEND sources ${demo1_cpu_sources})
             list(APPEND options "-I${CMAKE_CURRENT_SOURCE_DIR}")
             list(APPEND source_headers "${CMAKE_CURRENT_SOURCE_DIR}/demo1_cpu.h")
@@ -352,6 +353,25 @@ if(BUILD_TESTING)
     )
     add_test(NAME doom.tp1.zone-pressure COMMAND doom-tp1-zone-test)
     set_tests_properties(doom.tp1.zone-pressure PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
+
+    add_executable(
+        doom-status-number-test
+        EXCLUDE_FROM_ALL
+        "${PROJECT_SOURCE_DIR}/tests/software/doom_status_number.c"
+        "${demo1_dir}/st_lib.c"
+    )
+    target_include_directories(doom-status-number-test PRIVATE "${engine}")
+    target_compile_definitions(
+        doom-status-number-test
+        PRIVATE ${doomgeneric_defines} DOOMGENERIC_LIVE
+    )
+    target_compile_features(doom-status-number-test PRIVATE c_std_17)
+    set_target_properties(
+        doom-status-number-test
+        PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/doom-status-number-test"
+    )
+    add_test(NAME doom.status.numbers COMMAND doom-status-number-test)
+    set_tests_properties(doom.status.numbers PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
 endif()
 
 foreach(tp IN ITEMS tp tp1)

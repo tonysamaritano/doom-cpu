@@ -241,6 +241,13 @@ doomgeneric_patch_source(
     "${patches}/demo1-composite.patch"
     "${demo1_dir}/r_data.c"
 )
+# The native reference redraws every status bar number on every frame. The
+# guests skip numbers that have not changed.
+doomgeneric_patch_source(
+    "${engine}/st_lib.c"
+    "${patches}/demo1-status-bar.patch"
+    "${demo1_dir}/st_lib.c"
+)
 # Keep the software guest's IWAD fast path out of the native reference.
 doomgeneric_patch_renderer(
     demo1_cpu_sources
@@ -278,6 +285,7 @@ doomgeneric_patch_source(
 # object order stable for the pinned bare-metal guests.
 set(demo1_tp1_sources ${doomgeneric_arty_game_sources})
 list(TRANSFORM demo1_tp1_sources REPLACE "^.*/r_draw[.]c$" "${demo1_dir}/tp1/r_draw.c")
+list(TRANSFORM demo1_tp1_sources REPLACE "^.*/st_lib[.]c$" "${demo1_dir}/st_lib.c")
 list(
     REMOVE_ITEM demo1_tp1_sources
     "${engine}/r_things.c"
