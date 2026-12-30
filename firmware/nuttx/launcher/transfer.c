@@ -15,6 +15,13 @@
 #define TRANSFER_PEER (CONFIG_NETINIT_IPADDR + 1)
 #endif
 
+#ifndef TRANSFER_PORT
+#define TRANSFER_PORT 2121
+#endif
+#ifndef TRANSFER_SECONDS
+#define TRANSFER_SECONDS 300
+#endif
+
 struct connection
 {
     const struct upload *job;
@@ -32,15 +39,21 @@ static time_t now(void)
 
 static int listen_port(unsigned first, unsigned *port)
 {
-    for (unsigned i = first; i < first + 8; ++i)
+    for (unsigned i = first; i < first + (first ? 8 : 1); ++i)
     {
         int fd = console_endpoint(SOCK_STREAM, i);
         if (fd < 0)
             continue; // NuttX also excludes sockets in TIME_WAIT.
         if (listen(fd, 1) == 0)
         {
-            *port = i;
-            return fd;
+            // A zero base lets the host OS choose a fresh port for tests.
+            struct sockaddr_in local;
+            socklen_t len = sizeof(local);
+            if (i || !getsockname(fd, (struct sockaddr *)&local, &len))
+            {
+                *port = i ? i : ntohs(local.sin_port);
+                return fd;
+            }
         }
         close(fd);
     }
@@ -215,7 +228,7 @@ static int serve(struct connection *c)
             if (c->passive >= 0)
                 close(c->passive);
             unsigned port;
-            c->passive = listen_port(49152, &port);
+            c->passive = listen_port(TRANSFER_PORT ? 49152 : 0, &port);
             if (c->passive < 0)
                 answer = "425 No data port\r\n";
             else
@@ -247,10 +260,11 @@ static int serve(struct connection *c)
 int transfer_receive(const struct upload *job)
 {
     unsigned port;
-    int listener = listen_port(2121, &port);
+    int listener = listen_port(TRANSFER_PORT, &port);
     if (listener < 0)
         return -EADDRINUSE;
-    struct connection c = {.job = job, .deadline = now() + 300, .passive = -1};
+    struct connection c = {
+        .job = job, .deadline = now() + TRANSFER_SECONDS, .passive = -1};
     c.control = job->ready(port) ? peer(&c, listener, 120) : -ECANCELED;
     close(listener);
     if (c.control < 0)

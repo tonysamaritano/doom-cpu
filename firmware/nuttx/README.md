@@ -223,15 +223,16 @@ curl -q --noproxy '*' --ftp-pasv -T build/downloads/doom-shareware/doom1.wad \
   ftp://10.0.0.1:2121/DOOM1.WAD
 ```
 
-Wait for completion before disconnecting. Each session accepts one binary upload with the name `DOOM1.WAD` over EPSV or PASV. It offers no directory listing, download or delete commands. The receiver stages the entire file in DDR and compares it with the built-in game before writing. It reuses a verified duplicate without writing. Otherwise it takes the first free slot and refuses to overwrite an occupied one. Success requires a fresh mount, readback, close, unmount and full comparison. Return to the library to play.
+Wait for completion before disconnecting. Each session accepts one binary upload with the name `DOOM1.WAD` over EPSV or PASV. It offers no directory listing, download or delete commands. The receiver stages the entire file in DDR and compares it with the built-in game before writing. It reuses a verified duplicate without writing. A file with a broken cluster chain still occupies its slot. The receiver skips it and can use the next free slot. A failed sector read stops the transfer. Occupied names are never overwritten. Success requires a fresh mount, readback, close, unmount and full comparison. Return to the library to play.
 
 **BTN1** cancels an on-screen transfer. A timeout or a failure can leave a partial file, or a complete file whose verification was interrupted. Rescan and verify the entry on launch. Transfer is unavailable while playing or paused.
 
-Run the [socket tests](../../tests/firmware/check_tbt_transfer.py) and the [card tests](../../tests/firmware/check_tbt_storage.py) separately. The latter replace the network input with an in-memory producer for short and full-size saves. The button test drives the production guest with Ethernet disabled.
+The [socket tests](../../tests/firmware/check_tbt_transfer.py) use loopback. The [card tests](../../tests/firmware/check_tbt_storage.py) use an in-memory producer for short and full-size saves. The [network test](../../tests/firmware/check_tbt_network.py) sends a short reference through the simulated Ethernet pins and checks the saved file over Telnet. The button test drives the production guest with Ethernet disabled.
 
 ```sh
 cmake --build --preset default --target check-nuttx-library-ftp \
-  check-nuttx-library-volume-rtl check-nuttx-library-install-rtl check-nuttx-library-whole-rtl \
+  check-nuttx-library-network-rtl check-nuttx-library-volume-rtl \
+  check-nuttx-library-install-rtl check-nuttx-library-whole-rtl \
   check-nuttx-library-load-rtl check-nuttx-library-buttons-rtl check-nuttx-library-pace-rtl \
   check-nuttx-library-cuts-rtl
 ```

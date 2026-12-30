@@ -2,40 +2,49 @@
 
 import ftplib
 import io
-from pathlib import Path
 import shutil
 import socket
 import struct
 import subprocess
 import sys
+import time
+from pathlib import Path
+
+
+def reject(ftp, command, code):
+    try:
+        ftp.sendcmd(command)
+    except ftplib.error_perm as error:
+        if str(error).startswith(code + " "):
+            return
+        raise
+    raise RuntimeError(f"Accepted {command}")
 
 
 def upload(ftp, blob, mode):
+    reject(ftp, "PWD", "530")
     # Split USER at an arbitrary byte boundary. The console must never ask
     # the dedicated host for a password.
     ftp.sock.sendall(b"US")
     ftp.sock.sendall(b"ER anonymous\r\n")
     if not ftp.getresp().startswith("230"):
         raise RuntimeError("Expected anonymous login")
-    for command in (
-        "TYPE A",
-        "LIST",
-        "RETR DOOM1.WAD",
-        "DELE DOOM1.WAD",
-        "REST 512",
-        "STOR DOOM2.WAD",
-    ):
-        try:
-            ftp.sendcmd(command)
-        except ftplib.error_perm:
-            continue
-        raise RuntimeError(f"Accepted {command}")
     if mode == "quit":
+        for command in ("LIST", "RETR DOOM1.WAD", "DELE DOOM1.WAD", "REST 512"):
+            reject(ftp, command, "502")
+        ftp.sendcmd("EPSV")
+        reject(ftp, "TYPE A", "504")
+        reject(ftp, "STOR DOOM1.WAD", "503")
+        ftp.voidcmd("TYPE I")
+        for name in ("DOOM2.WAD", "folder/DOOM1.WAD"):
+            reject(ftp, "STOR " + name, "502")
         ftp.quit()
         return
     try:
         if mode in ("reset", "stall", "cancel"):
             ftp.voidcmd("TYPE I")
+            if mode == "cancel":
+                ftp.sock.settimeout(3)
             with ftp.transfercmd("STOR DOOM1.WAD") as data:
                 data.sendall(blob[:256] if mode == "cancel" else blob[: len(blob) // 2])
                 if mode != "reset":
@@ -71,7 +80,24 @@ def check(program, path, mode):
     with subprocess.Popen([program, path, mode], stdout=subprocess.PIPE) as process:
         try:
             port = int(process.stdout.readline())
-            if mode == "curl":
+            if mode == "deadline":
+                start = time.monotonic()
+                if process.wait(timeout=5) != 1 or time.monotonic() - start < 0.8:
+                    raise RuntimeError("Incorrect overall deadline")
+            elif mode == "peer":
+                with socket.create_connection(("127.0.0.1", port), 4) as client:
+                    if client.recv(1):
+                        raise RuntimeError("Unexpected greeting on wrong peer")
+            elif mode == "line":
+                with ftplib.FTP(timeout=4) as ftp:
+                    ftp.connect("127.0.0.1", port)
+                    try:
+                        ftp.sendcmd("NOOP " + "x" * 195)
+                    except (EOFError, ConnectionResetError):
+                        pass
+                    else:
+                        raise RuntimeError("Expected line length error")
+            elif mode == "curl":
                 subprocess.run(
                     [
                         "curl",
@@ -111,7 +137,7 @@ def check(program, path, mode):
                     upload(ftp, path.read_bytes(), mode)
             output = process.communicate(timeout=5)[0]
             accepted = mode in ("complete", "curl", "duplicate")
-            if (process.returncode == 0) != accepted or (b"verified" in output) != accepted:
+            if process.returncode != (0 if accepted else 1) or (b"verified" in output) != accepted:
                 raise RuntimeError(f"Bad result for {mode}")
             print(mode, "OK", flush=True)
         finally:
@@ -122,6 +148,7 @@ def check(program, path, mode):
 if __name__ == "__main__":
     for mode in (
         "quit",
+        "line",
         "complete",
         "duplicate",
         "repeat",
@@ -136,5 +163,7 @@ if __name__ == "__main__":
         "stall",
     ):
         check(sys.argv[1], Path(sys.argv[2]), mode)
+    for case in ("deadline", "peer"):
+        check(sys.argv[3], Path(sys.argv[2]), case)
     if shutil.which("curl"):
         check(sys.argv[1], Path(sys.argv[2]), "curl")

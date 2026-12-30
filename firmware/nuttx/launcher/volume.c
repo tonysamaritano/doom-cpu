@@ -91,14 +91,14 @@ int volume_close(void)
         return -errno;
     }
     state = IDLE;
-    rd32_card_detach();
-    return 0;
+    return rd32_card_detach() ? 0 : -ENODEV;
 }
 
 static int attach(struct volume *info, bool writable)
 {
     *info = (struct volume){0};
-    if (volume_close() < 0)
+    // A failed previous card can be replaced after a successful unmount.
+    if (volume_close() < 0 && state == MOUNTED)
         return -EBUSY;
     state = UNAVAILABLE;
     int rc = rd32_card_probe(writable);

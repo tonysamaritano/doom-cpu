@@ -180,7 +180,10 @@ static int load(unsigned slot, uint8_t *buffer)
                         (uintptr_t)__iwad_end - (uintptr_t)buffer,
                         builtin_image().size, progress);
     }
-    return volume_close() < 0 ? -EBUSY : rc;
+    int closed = volume_close();
+    if (closed < 0)
+        return closed;
+    return rc == -EIO ? -ENODATA : rc;
 }
 
 static bool ready(unsigned port)
@@ -211,6 +214,10 @@ static int install(void)
             continue;
         uint8_t *prior = __iwad_start + game.size;
         rc = load(i, prior);
+        // A broken chain occupies its name but cannot match. A failed
+        // sector is different: volume_close reports a lost device.
+        if (rc == -ENODATA)
+            continue;
         if (rc)
             return rc;
         if (!memcmp(prior, game.bytes, game.size))

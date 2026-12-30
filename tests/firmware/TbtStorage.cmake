@@ -58,25 +58,30 @@ nuttx_game_check(
     DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
 )
 if(UNIX)
-    add_executable(
-        tbt-transfer-test
-        EXCLUDE_FROM_ALL
-        "${ui}/transfer.c"
-        "${tests}/tbt_host/transfer.c"
-    )
-    target_include_directories(
-        tbt-transfer-test
-        PRIVATE "${ui}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/doom-stream"
-    )
-    target_compile_definitions(
-        tbt-transfer-test
-        PRIVATE CONFIG_NETINIT_IPADDR=0x7f000001 TRANSFER_PEER=0x7f000001
-    )
-    if(APPLE)
-        target_compile_definitions(tbt-transfer-test PRIVATE SOCK_NONBLOCK=0)
-    endif()
-    set_target_properties(tbt-transfer-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
-    add_dependencies(tbt-transfer-test doomgeneric-wad)
+    foreach(program IN ITEMS tbt-transfer-test tbt-transfer-limits)
+        add_executable(
+            ${program}
+            EXCLUDE_FROM_ALL
+            "${ui}/transfer.c"
+            "${tests}/tbt_host/transfer.c"
+        )
+        target_include_directories(
+            ${program}
+            PRIVATE "${ui}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/doom-stream"
+        )
+        target_compile_definitions(
+            ${program}
+            PRIVATE CONFIG_NETINIT_IPADDR=0x7f000001 TRANSFER_PORT=0
+        )
+        if(APPLE)
+            target_compile_definitions(${program} PRIVATE SOCK_NONBLOCK=0)
+        endif()
+        set_target_properties(${program} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
+        add_dependencies(${program} doomgeneric-wad)
+    endforeach()
+    target_compile_definitions(tbt-transfer-test PRIVATE TRANSFER_PEER=0x7f000001)
+    # The other address on the simulated /30 is intentionally not the client.
+    target_compile_definitions(tbt-transfer-limits PRIVATE TRANSFER_SECONDS=2)
     nuttx_game_check(
         check-nuttx-library-ftp
         nuttx-rtl
@@ -88,7 +93,8 @@ if(UNIX)
             "${tests}/check_tbt_transfer.py"
             "$<TARGET_FILE:tbt-transfer-test>"
             "${doomgeneric_wad}"
-        DEPENDS tbt-transfer-test
+            "$<TARGET_FILE:tbt-transfer-limits>"
+        DEPENDS tbt-transfer-test tbt-transfer-limits
     )
 endif()
 
@@ -123,8 +129,9 @@ nuttx_game_check(
     DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
 )
 
-# Exercise the real install and readback on a short reference. Only this
-# fixture sees a shortened WAD and an in-memory producer in place of FTP.
+# Both simulated producers use one full file chunk plus a tail.
+set(short_reference --wrap=__doom_wad_end --defsym=__wrap___doom_wad_end=__doom_wad_start+17921)
+# This fixture replaces the network with an in-memory producer.
 set(install_test "${name}-install")
 doom_cpu_compile_source(
     "${install_test}"
@@ -144,8 +151,7 @@ doom_cpu_link_rom(
         --wrap=nsh_initialize
         --wrap=launcher_wait
         --wrap=transfer_receive
-        --wrap=__doom_wad_end
-        --defsym=__wrap___doom_wad_end=__doom_wad_start+17921
+        ${short_reference}
     SECTIONS ${engine_sections}
 )
 add_custom_target(${install_test} DEPENDS ${name} "${out}/${install_test}.bin")
@@ -163,9 +169,39 @@ nuttx_game_check(
         install
         duplicate
         conflict
+        install-lower
+        install-broken
+        install-read
         install-slow
         install-corrupt
     DEPENDS ${install_test} arty-storage-tft-sim arty-console-preload-rom
+)
+
+# The real network stack receives a short reference through MII. Unlike the
+# install fixture, no receiver or supervisor function is replaced.
+set(network "${name}-network")
+doom_cpu_link_rom(
+    "${network}"
+    "${out}"
+    "${SCRIPT}"
+    INPUTS ${objects} ${inputs}
+    OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize ${short_reference}
+    SECTIONS ${engine_sections}
+)
+add_custom_target(${network} DEPENDS ${name} "${out}/${network}.bin")
+nuttx_game_check(
+    check-nuttx-library-network-rtl
+    nuttx-rtl
+    600
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_network.py"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${network}.bin"
+        "${doomgeneric_wad}"
+    DEPENDS ${network} arty-storage-tft-sim arty-console-preload-rom
 )
 
 set(whole "${name}-whole")

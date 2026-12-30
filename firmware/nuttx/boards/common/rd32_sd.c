@@ -152,7 +152,7 @@ void rd32_card_readonly(void)
     writable = false;
 }
 
-void rd32_card_detach(void)
+bool rd32_card_detach(void)
 {
     if (media)
     {
@@ -163,6 +163,7 @@ void rd32_card_detach(void)
     if (change)
         change(context);
     select_card(&socket_bus, SPIDEV_MMCSD(0), false);
+    return !failed;
 }
 
 int rd32_card_probe(bool writing)

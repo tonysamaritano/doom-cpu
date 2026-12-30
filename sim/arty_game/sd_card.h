@@ -23,6 +23,7 @@ class SdCard
     unsigned bits = 0, request = 0, remaining = 0, write_pos = 0;
     uint64_t remove_at = UINT64_MAX;
     uint64_t corrupt_read = UINT64_MAX, corrupt_write = UINT64_MAX;
+    uint64_t read_error = UINT64_MAX;
     unsigned read_delay = 0, write_busy = 1;
     bool removed = false, unplugged = false, stuck = false;
     bool high = false, ready = false, multi = false, writing = false;
@@ -41,6 +42,13 @@ class SdCard
     {
         if (sector >= sectors)
             throw std::runtime_error("SD read beyond card");
+        if (sector == read_error)
+        {
+            // A card can signal a read error in place of the data token.
+            output.push_back(0x01);
+            multi = false;
+            return;
+        }
         Sector data;
         if (auto it = changed.find(sector); it != changed.end())
         {
@@ -201,6 +209,8 @@ class SdCard
         // Flip one data bit at a selected LBA or unplug after N writes.
         if (fault.substr(0, 5) == "read:")
             corrupt_read = std::stoull(std::string(fault.substr(5)));
+        else if (fault.substr(0, 6) == "error:")
+            read_error = std::stoull(std::string(fault.substr(6)));
         else if (fault.substr(0, 6) == "write:")
             corrupt_write = std::stoull(std::string(fault.substr(6)));
         else if (fault == "low")

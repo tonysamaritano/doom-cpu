@@ -46,19 +46,20 @@ def fat32(path, wad=None):
             card.write(wad.read_bytes())
 
 
-def add_long_name(path):
-    # One full VFAT name entry and its empty 8.3 alias, after DOOMOS.
-    name = "Read This.txt".encode("utf-16-le")
-    alias = b"READTH~1TXT"
+def add_long_name(path, offset, filename, alias):
+    # Insert a single VFAT entry before the corresponding 8.3 record.
+    name = filename.encode("utf-16-le")
+    if len(name) < 26:
+        name = (name + b"\0\0").ljust(26, b"\xff")
     checksum = 0
-    for byte in alias:
+    for byte in alias[:11]:
         checksum = (((checksum & 1) << 7) + (checksum >> 1) + byte) & 0xFF
     with path.open("r+b") as card:
-        card.seek(512 * 2080 + 32)
+        card.seek(offset)
         card.write(
             struct.pack("<B10sBxB12s2x4s", 0x41, name[:10], 15, checksum, name[10:22], name[22:])
         )
-        card.write(struct.pack("<11sB20x", alias, 32))
+        card.write(alias)
 
 
 def shell_dialog(path):
@@ -77,6 +78,7 @@ def shell_dialog(path):
         b"echo HISTORY",
         b"\x1b[A",  # Up repeats the previous command.
         b"ec\t EDIT",
+        b"echo " + b"x" * 122 + b"echo FRAGMENT",
         b"doom card",
     )
     # The scan runs on the supervisor after NSH has already prompted.
@@ -98,6 +100,9 @@ def check_shell(output):
     require(b"vfat" in usage and b"/mnt/sd\r\n" in usage, "no disk usage")
     require(output.count(b"\r\nHISTORY\r\n") == 2, "history did not recall last command")
     require(b"\r\nEDIT\r\n" in output, "command completion failed")
+    require(
+        b"Line too long" in output and b"\r\nFRAGMENT\r\n" not in output, "split overlong command"
+    )
     require(b"game candidate" in output, "library scan failed")
     require(b"DOOMOS/" in output.partition(b"TBT HOME\r\n")[2], "card not restored after scan")
 
@@ -126,15 +131,32 @@ def probe(root, guest, case):
         options = []
         if case != "missing":
             wad = root.parent / "downloads/doom-shareware/doom1.wad"
-            if case in ("duplicate", "conflict"):
+            existing = case in (
+                "duplicate",
+                "conflict",
+                "install-broken",
+                "install-read",
+                "install-lower",
+            )
+            if existing:
                 sample = bytearray(wad.read_bytes()[:17921])
                 if case == "conflict":
                     sample[-1] ^= 1
                 wad = Path(tmp) / "sample"
                 wad.write_bytes(sample)
-            fat32(card, wad if case in ("load", "list", "shell", "duplicate", "conflict") else None)
+            fat32(card, wad if existing or case in ("load", "list", "shell") else None)
             if case == "shell":
-                add_long_name(card)
+                alias = struct.pack("<11sB20x", b"READTH~1TXT", 32)
+                add_long_name(card, 512 * 2080 + 32, "Read This.txt", alias)
+            if case == "install-lower":
+                alias = struct.pack("<11sB14xHI", b"DOOM1   WAD", 32, 4, wad.stat().st_size)
+                add_long_name(card, 512 * 2081 + 64, "doom1.wad", alias)
+            if case == "install-broken":
+                # Valid length in the directory, but only one readable cluster.
+                with card.open("r+b") as out:
+                    for first in (32, 1056):
+                        out.seek(512 * first + 4 * 4)
+                        out.write(struct.pack("<I", 0x0FFFFFFF))
             if case == "invalid":
                 with card.open("r+b") as out:
                     out.seek(510)
@@ -148,6 +170,8 @@ def probe(root, guest, case):
                 # Cluster 4 starts the 16 KiB prefix. The second file
                 # follows 32 sectors later in the synthetic volume.
                 options += ["--sd-fault", case[4:] + ":2115"]
+            if case == "install-read":
+                options += ["--sd-fault", "error:2082"]
             if case == "install-corrupt":
                 # Inside the file body, beyond the directory cluster.
                 options += ["--sd-fault", "read:2096"]
@@ -204,14 +228,17 @@ def probe(root, guest, case):
             expected = b"SD verified"
         if install:
             require(b"TBT HOME" in run.stdout, "did not recover after installation")
-            if case == "install-corrupt":
+            if case == "install-read":
+                require(b"SD commit -19" in run.stdout, "saved to a failing device")
+                require(b"writes 0 changed 0" in run.stderr, "unexpected media write")
+            elif case == "install-corrupt":
                 require(b"SD commit -5" in run.stdout, "corrupt readback accepted")
                 require(b"SD saved" not in run.stdout, "reported corrupt save")
-            elif case == "duplicate":
+            elif case in ("duplicate", "install-lower"):
                 require(b"SD commit 1" in run.stdout, "did not detect duplicate")
                 require(b"writes 0 changed 0" in run.stderr, "rewrote a duplicate")
             else:
-                name = b"DOOM1A.WAD" if case == "conflict" else b"DOOM1.WAD"
+                name = b"DOOM1A.WAD" if case in ("conflict", "install-broken") else b"DOOM1.WAD"
                 require(b"SD saved /mnt/sd/DOOMOS/" + name in run.stdout, "wrong slot")
                 require(b"SD commit 0" in run.stdout, "failed to verify installation")
                 require(b"writes 0 changed 0" not in run.stderr, "missing save")
