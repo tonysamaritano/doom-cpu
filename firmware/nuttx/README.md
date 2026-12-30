@@ -190,6 +190,30 @@ On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choo
 
 From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd` to try the first candidate, `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns.
 
+#### Uploading shareware
+
+Connect a trusted host directly to the console. Configure the host interface as `10.0.0.2/30`. The storage guest uses `10.0.0.1`. Both anonymous FTP and the existing shell use cleartext. Keep the console off shared networks.
+
+Open **Library → FTP Transfer** or run `doom transfer`. Use the port shown on screen or printed after `FTP ready`. The receiver tries ports 2121 through 2128 so that a new transfer can start while earlier connections finish closing. For port 2121, run this from the repository root.
+
+```sh
+curl -q --noproxy '*' --ftp-pasv -T build/downloads/doom-shareware/doom1.wad \
+  ftp://10.0.0.1:2121/DOOM1.WAD
+```
+
+Wait for completion before disconnecting. Each session accepts one binary upload with the name `DOOM1.WAD` over EPSV or PASV. It offers no directory listing, download or delete commands. The receiver stages the entire file in DDR and compares it with the built-in game before writing. It reuses a verified duplicate without writing. Otherwise it takes the first free slot and refuses to overwrite an occupied one. Success requires a fresh mount, readback, close, unmount and full comparison. Return to the library to play.
+
+**BTN1** cancels an on-screen transfer. A timeout or a failure can leave a partial file, or a complete file whose verification was interrupted. Rescan and verify the entry on launch. Transfer is unavailable while playing or paused.
+
+Run the [socket tests](../../tests/firmware/check_tbt_transfer.py) and the [card tests](../../tests/firmware/check_tbt_storage.py) separately. The latter replace the network input with an in-memory producer for short and full-size saves. The button test drives the production guest with Ethernet disabled.
+
+```sh
+cmake --build --preset default --target check-nuttx-library-ftp \
+  check-nuttx-library-volume-rtl check-nuttx-library-install-rtl check-nuttx-library-whole-rtl \
+  check-nuttx-library-load-rtl check-nuttx-library-buttons-rtl check-nuttx-library-pace-rtl \
+  check-nuttx-library-cuts-rtl
+```
+
 #### Console devices
 
 The launcher [registers four NuttX character drivers](boards/common/rd32_devices.c) before the splash, including when SW2 skips Home. These are board-specific interfaces for the flat build. The stock games keep their existing startup. The [supervisor](launcher/devices.c) opens the devices once and keeps the handles across game exits. If startup fails it releases its own handles and registrations and leaves NSH available.

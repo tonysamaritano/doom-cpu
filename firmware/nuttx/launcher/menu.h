@@ -36,6 +36,7 @@ enum library_item
 {
     INTERNAL,
     CARD,
+    RECEIVE,
     RESCAN,
     LIB_ITEMS
 };

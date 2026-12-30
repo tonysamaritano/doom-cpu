@@ -47,6 +47,7 @@ def fat32(path, wad=None):
 
 
 def probe(root, guest, case):
+    install = case.startswith("install") or case in ("duplicate", "conflict", "whole")
     fixture = (
         case in ("write", "slow")
         or case.startswith("cut-")
@@ -54,6 +55,10 @@ def probe(root, guest, case):
     )
     if fixture:
         guest = guest.with_name("nuttx-library-volume.bin")
+    if install:
+        guest = guest.with_name(
+            "nuttx-library-whole.bin" if case == "whole" else "nuttx-library-install.bin"
+        )
     with tempfile.TemporaryDirectory(dir=guest.parent) as tmp:
         pins, dialog, card = (Path(tmp) / name for name in ("pins", "dialog", "sd"))
         pins.write_text("initial 8\n")
@@ -61,18 +66,20 @@ def probe(root, guest, case):
         dialog.write_text(f"{PROMPT.hex()} {cmd.hex()}0d\n")
         options = []
         if case != "missing":
-            fat32(
-                card,
-                root.parent / "downloads/doom-shareware/doom1.wad"
-                if case in ("load", "list")
-                else None,
-            )
+            wad = root.parent / "downloads/doom-shareware/doom1.wad"
+            if case in ("duplicate", "conflict"):
+                sample = bytearray(wad.read_bytes()[:17921])
+                if case == "conflict":
+                    sample[-1] ^= 1
+                wad = Path(tmp) / "sample"
+                wad.write_bytes(sample)
+            fat32(card, wad if case in ("load", "list", "duplicate", "conflict") else None)
             if case == "invalid":
                 with card.open("r+b") as out:
                     out.seek(510)
                     out.write(b"\0\0")
             options = ["--sd", card]
-            if case in ("low", "slow"):
+            if case in ("low", "slow", "install-slow"):
                 options += ["--sd-fault", "low" if case == "low" else "slow:2048"]
             if case.startswith("cut-"):
                 options += ["--sd-fault", case[4:]]
@@ -80,10 +87,17 @@ def probe(root, guest, case):
                 # Cluster 4 starts the 16 KiB prefix. The second file
                 # follows 32 sectors later in the synthetic volume.
                 options += ["--sd-fault", case[4:] + ":2115"]
+            if case == "install-corrupt":
+                # Inside the file body, beyond the directory cluster.
+                options += ["--sd-fault", "read:2096"]
             if case == "full":
                 with card.open("r+b") as out:
                     out.seek(512 + 488)
                     out.write(struct.pack("<I", 0))
+        stop = "SD verified" if case == "load" else "SD done"
+        if fixture or install:
+            stop = "TBT HOME"
+        limit = {"whole": 3_500_000_000, "load": 1_000_000_000, "low": 210_000_000}
         run = subprocess.run(
             [
                 root / "arty-storage-tft-sim/app/arty_game_sim",
@@ -97,11 +111,11 @@ def probe(root, guest, case):
                 "--preload",
                 "--pins",
                 pins,
-                *([] if fixture else ["--dialog", dialog]),
+                *([] if fixture or install else ["--dialog", dialog]),
                 "--stop-on-line",
-                "TBT HOME\r" if fixture else "SD verified\r" if case == "load" else "SD done\r",
+                stop + "\r",
                 "--cycles",
-                "1000000000" if case == "load" else "210000000" if case == "low" else "150000000",
+                str(limit.get(case, 150_000_000)),
             ],
             cwd=root / "arty-console-preload-rom",
             capture_output=True,
@@ -117,6 +131,20 @@ def probe(root, guest, case):
             expected = b"game candidate"
         if case == "load":
             expected = b"SD verified"
+        if install:
+            require(b"TBT HOME" in run.stdout, "did not recover after installation")
+            if case == "install-corrupt":
+                require(b"SD commit -5" in run.stdout, "corrupt readback accepted")
+                require(b"SD saved" not in run.stdout, "reported corrupt save")
+            elif case == "duplicate":
+                require(b"SD commit 1" in run.stdout, "did not detect duplicate")
+                require(b"writes 0 changed 0" in run.stderr, "rewrote a duplicate")
+            else:
+                name = b"DOOM1A.WAD" if case == "conflict" else b"DOOM1.WAD"
+                require(b"SD saved /mnt/sd/DOOMOS/" + name in run.stdout, "wrong slot")
+                require(b"SD commit 0" in run.stdout, "failed to verify installation")
+                require(b"writes 0 changed 0" not in run.stderr, "missing save")
+            return
         if fixture:
             require(b"TBT HOME" in run.stdout, "did not recover to Home")
             require(b"SD remounted clean" in run.stdout, "could not remount safely")
@@ -137,4 +165,7 @@ def probe(root, guest, case):
 
 if __name__ == "__main__":
     for case in sys.argv[3:] or ("valid", "invalid", "missing"):
-        probe(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), case)
+        cases = (f"cut-{i}" for i in range(51)) if case == "cuts" else [case]
+        for name in cases:
+            print("Testing", name, flush=True)
+            probe(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), name)

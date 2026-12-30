@@ -4,6 +4,10 @@
 #include "menu.h"
 #include "phobos.inc"
 #include <stdbool.h>
+#ifdef TBT_STORAGE
+#include <nuttx/config.h>
+#include <stdio.h>
+#endif
 #include <string.h>
 
 enum
@@ -255,10 +259,19 @@ void menu_library(enum library_item item, const char *space, const char *status,
                   const char *activity, unsigned cells)
 {
     static const char *const names[] = {"PLAY BUILT-IN", "PLAY SD CARD",
-                                        "RESCAN CARD"};
+                                        "FTP TRANSFER", "RESCAN CARD"};
     chart(destinations[PLAY].crop, 0);
     panel(activity ? activity : "GAME LIBRARY", activity ? AMBER : WHITE);
-    field(82, "DOOM", "SHAREWARE 1.9");
+    if (item == RECEIVE)
+    {
+        uint32_t ip = CONFIG_NETINIT_IPADDR;
+        char address[16];
+        snprintf(address, sizeof(address), "%u.%u.%u.%u", ip >> 24,
+                 (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
+        field(82, "DIRECT FTP", address);
+    }
+    else
+        field(82, "DOOM", "SHAREWARE 1.9");
     field(97, "SD", space);
     center(160, 114, status, MINT, 1);
     if (activity)

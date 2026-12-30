@@ -28,6 +28,21 @@ A separate storage trial at 66.600 MHz based on `67327c9` (netlist SHA-256 prefi
 | 6 | 59.73 | 91.71 | 41.70 | 153.28 | 109.63 | CPU missed |
 | 2 | 55.72 | 102.35 | 41.85 | 136.95 | 79.67 | CPU missed |
 
+The intermediate `67327c9` metered TFT without storage also routed at its registered seed 2. The CPU, memory, graphics, MII RX and MII TX estimates in MHz were 66.10, 88.00, 36.49, 165.70 and 88.87 respectively. This was a route-only check. The subsequent isolation of the optional ports restored the pre-storage metered design's synthesized cell types, parameters, connections and ports.
+
+### Volatile storage trial
+
+On 2026-12-30 the 65 MHz seed 7 image ran with in-progress software based on `67327c9`. This test used a dedicated link-local Ethernet pair and the Python standard FTP client. The following SHA-256 values identify the two artifacts.
+
+| Artifact | SHA-256 |
+|---|---|
+| SRAM configuration | `a01ff7b33815fb0ece594de59a9e2f3c88e8da1062f8ace6161d240805246ee7` |
+| DDR guest | `f98a80cadee7c872d33577f4dfbf6bf91807713e6e67fdd7732b653d879bdd4a` |
+
+The first read-only probe reported FAT32, 15,193 MiB capacity and 15,121 MiB free. The 4,196,020-byte shareware upload took 27.93 seconds to send. The client received FTP 226 after about 49.8 seconds including the save and readback. All 18 original root names remained and `DOOMOS` appeared. The final probe reported 15,116 MiB free. Existing file contents were not compared.
+
+Shell commands launched the card, built-in and card copies in order. Each run reported 276 frames and returned to Home. These are serial observations. This trial predates the revised login, duplicate check and save timeout. It did not test cold power-up, confirm the physical panel or write flash.
+
 ## CPU clock trials on the metered TFT
 
 **The full console met timing at 66.600 MHz.** With six-input LUT mapping and seed 6, the longest CPU path took 14.777 ns, leaving 0.238 ns of slack. The router estimated a maximum of 67.673 MHz. The existing [65 MHz board image](#uac-console-drivers-on-the-metered-tft) has a 15.221 ns CPU path. A 66.600 MHz cycle lasts 15.015 ns, so the existing route falls short by 0.206 ns.

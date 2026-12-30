@@ -55,7 +55,40 @@ nuttx_game_check(
         load
     DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
 )
-
+if(UNIX)
+    add_executable(
+        tbt-transfer-test
+        EXCLUDE_FROM_ALL
+        "${ui}/transfer.c"
+        "${tests}/tbt_host/transfer.c"
+    )
+    target_include_directories(
+        tbt-transfer-test
+        PRIVATE "${ui}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/doom-stream"
+    )
+    target_compile_definitions(
+        tbt-transfer-test
+        PRIVATE CONFIG_NETINIT_IPADDR=0x7f000001 TRANSFER_PEER=0x7f000001
+    )
+    if(APPLE)
+        target_compile_definitions(tbt-transfer-test PRIVATE SOCK_NONBLOCK=0)
+    endif()
+    set_target_properties(tbt-transfer-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
+    add_dependencies(tbt-transfer-test doomgeneric-wad)
+    nuttx_game_check(
+        check-nuttx-library-ftp
+        nuttx-rtl
+        90
+        COMMAND
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${tests}/check_tbt_transfer.py"
+            "$<TARGET_FILE:tbt-transfer-test>"
+            "${doomgeneric_wad}"
+        DEPENDS tbt-transfer-test
+    )
+endif()
 
 nuttx_game_check(
     check-nuttx-library-buttons-rtl
@@ -86,4 +119,87 @@ nuttx_game_check(
         "${PROJECT_BINARY_DIR}/targets"
         "${out}/${name}.bin"
     DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
+)
+
+# Exercise the real install and readback on a short reference. Only this
+# fixture sees a shortened WAD and an in-memory producer in place of FTP.
+set(install_test "${name}-install")
+doom_cpu_compile_source(
+    "${install_test}"
+    "${tests}/tbt_install.c"
+    "${out}"
+    Os
+    OPTIONS ${ui_options}
+    DEPENDS ${provider} "${FLAGS}"
+)
+doom_cpu_link_rom(
+    "${install_test}"
+    "${out}"
+    "${SCRIPT}"
+    INPUTS "${out}/${install_test}.o" ${objects} ${inputs}
+    OPTIONS
+        ${LINK_OPTIONS}
+        --wrap=nsh_initialize
+        --wrap=launcher_wait
+        --wrap=transfer_receive
+        --wrap=__doom_wad_end
+        --defsym=__wrap___doom_wad_end=__doom_wad_start+17921
+)
+add_custom_target(${install_test} DEPENDS ${name} "${out}/${install_test}.bin")
+nuttx_game_check(
+    check-nuttx-library-install-rtl
+    nuttx-rtl
+    600
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_storage.py"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${name}.bin"
+        install
+        duplicate
+        conflict
+        install-slow
+        install-corrupt
+    DEPENDS ${install_test} arty-storage-tft-sim arty-console-preload-rom
+)
+
+set(whole "${name}-whole")
+doom_cpu_link_rom(
+    "${whole}"
+    "${out}"
+    "${SCRIPT}"
+    INPUTS "${out}/${install_test}.o" ${objects} ${inputs}
+    OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize --wrap=launcher_wait --wrap=transfer_receive
+)
+add_custom_target(${whole} DEPENDS ${name} "${out}/${whole}.bin")
+nuttx_game_check(
+    check-nuttx-library-whole-rtl
+    nuttx-rtl
+    4200
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_storage.py"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${name}.bin"
+        whole
+    DEPENDS ${whole} arty-storage-tft-sim arty-console-preload-rom
+)
+
+nuttx_game_check(
+    check-nuttx-library-cuts-rtl
+    nuttx-rtl
+    3600
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_storage.py"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${name}.bin"
+        cuts
+    DEPENDS ${check} arty-storage-tft-sim arty-console-preload-rom
 )

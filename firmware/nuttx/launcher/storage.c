@@ -2,11 +2,13 @@
 #include "foreground.h"
 #include "launcher.h"
 #include "menu.h"
+#include "transfer.h"
 #include "volume.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 extern uint8_t __iwad_start[], __iwad_end[];
@@ -16,11 +18,13 @@ int storage_request(const char *command)
     enum session_state next;
     if (!strcmp(command, "card"))
         next = INSPECT;
+    else if (!strcmp(command, "transfer"))
+        next = TRANSFER;
     else if (!strcmp(command, "sd"))
         next = LIBRARY;
     else
     {
-        puts("Usage: doom [quit|card|sd]");
+        puts("Usage: doom [quit|card|sd|transfer]");
         return EXIT_FAILURE;
     }
     if (session_claim(next))
@@ -35,6 +39,7 @@ static bool visible;
 static enum library_item item;
 static char space[24];
 static unsigned cells;
+static time_t save_until;
 static const char *activity, *status;
 static char label[32];
 
@@ -53,6 +58,13 @@ static bool draw(void)
 
 static bool progress(size_t done, size_t total)
 {
+    if (save_until)
+    {
+        struct timespec time;
+        clock_gettime(CLOCK_MONOTONIC, &time);
+        if (time.tv_sec >= save_until)
+            return false;
+    }
     if (visible && launcher_cancel())
         return false;
     unsigned n = done * LOAD_CELLS / total;
@@ -101,6 +113,7 @@ static bool browse(unsigned *slot)
             status = item == INTERNAL   ? "ALWAYS AVAILABLE"
                      : item == RESCAN   ? "INSERT CARD AND SELECT"
                      : rc               ? "CHECK CARD AND RESCAN"
+                     : item == RECEIVE  ? "UPLOAD DOOM1.WAD"
                      : *slot < SD_SLOTS ? "VERIFY ON LAUNCH"
                      : info.occupied    ? "UNSUPPORTED FILE"
                                         : "NO GAME INSTALLED";
@@ -124,6 +137,8 @@ static bool browse(unsigned *slot)
                     break;
                 if (!rc && item == CARD && *slot < SD_SLOTS)
                     return session_choose(LIBRARY);
+                if (!rc && item == RECEIVE)
+                    return session_choose(TRANSFER);
                 continue;
             }
             if (item == CARD && *slot < SD_SLOTS)
@@ -168,6 +183,87 @@ static int load(unsigned slot, uint8_t *buffer)
     return volume_close() < 0 ? -EBUSY : rc;
 }
 
+static bool ready(unsigned port)
+{
+    printf("FTP ready %u DOOM1.WAD\n", port);
+    snprintf(label, sizeof(label), "PORT %u  ANONYMOUS", port);
+    status = label;
+    activity = "RECEIVING";
+    cells = 0;
+    return draw();
+}
+
+static int install(void)
+{
+    struct game_image game = builtin_image();
+    if (memcmp(__iwad_start, game.bytes, game.size))
+        return -ENOEXEC;
+    // Keep the uploaded bytes intact while checking any existing slots.
+    struct volume info;
+    int rc = scan(&info, false);
+    if (rc)
+        return rc;
+    activity = "CHECKING";
+    status = "LOOKING FOR A MATCH";
+    for (unsigned i = 0; i < SD_SLOTS; ++i)
+    {
+        if (!(info.candidates & (1u << i)))
+            continue;
+        uint8_t *prior = __iwad_start + game.size;
+        rc = load(i, prior);
+        if (rc)
+            return rc;
+        if (!memcmp(prior, game.bytes, game.size))
+        {
+            puts("SD already installed");
+            return 1;
+        }
+    }
+    unsigned slot;
+    activity = "SAVING";
+    status = "KEEP CARD INSERTED";
+    cells = LOAD_CELLS + 1;
+    rc = volume_store(__iwad_start, game.size, &slot, progress);
+    if (rc)
+        return rc;
+    activity = "VERIFYING";
+    rc = load(slot, __iwad_start);
+    if (!rc && memcmp(__iwad_start, game.bytes, game.size))
+        rc = -EIO;
+    if (!rc)
+        printf("SD saved %s\n", sd_games[slot]);
+    return rc;
+}
+
+static int commit_upload(void)
+{
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    save_until = time.tv_sec + 45;
+    int rc = install();
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    if (time.tv_sec >= save_until)
+        rc = -ETIMEDOUT;
+    save_until = 0;
+    return rc;
+}
+
+static int receive(void)
+{
+    struct volume info;
+    int rc = scan(&info, false);
+    if (rc)
+        return rc;
+    size_t size = builtin_image().size;
+    if (size > ((uintptr_t)__iwad_end - (uintptr_t)__iwad_start) / 2)
+        return -EFBIG;
+    rc = volume_space(&info, size);
+    if (rc && !info.candidates)
+        return rc;
+    struct upload job = {__iwad_start, size, ready, progress, commit_upload};
+    return transfer_receive(&job);
+}
+
 bool storage_run(enum session_state action)
 {
     struct volume info;
@@ -195,15 +291,31 @@ bool storage_run(enum session_state action)
         if (!rc)
             rc = -ENOEXEC;
     }
+    else if (action == TRANSFER)
+    {
+        rc = receive();
+        if (rc >= 0 && visible)
+        {
+            status = rc ? "ALREADY INSTALLED" : "VERIFIED ON CARD";
+            cells = LOAD_CELLS;
+            activity = "INSTALLED";
+            draw();
+            usleep(1600000);
+        }
+    }
     if (rc < 0)
     {
         printf("SD unavailable %d\n", rc);
         if (visible && rc != -ECANCELED)
         {
             activity = NULL;
-            status = rc == -ENOEXEC ? "UNSUPPORTED GAME"
-                     : rc == -EBUSY ? "CARD BUSY CLOSE FILES"
-                                    : "CHECK SD CARD";
+            status = rc == -ENOEXEC      ? "UNSUPPORTED GAME"
+                     : rc == -EBUSY      ? "CARD BUSY CLOSE FILES"
+                     : rc == -ENOSPC     ? "CARD FULL"
+                     : rc == -EEXIST     ? "NO FREE SLOT"
+                     : rc == -ETIMEDOUT  ? "TRANSFER TIMED OUT"
+                     : rc == -ECONNRESET ? "CLIENT DISCONNECTED"
+                                         : "CHECK SD CARD";
             draw();
             usleep(1600000);
         }

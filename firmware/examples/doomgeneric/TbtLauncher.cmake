@@ -9,7 +9,7 @@ function(add_tbt_launcher name)
         endforeach()
         list(PREPEND options "@${FLAGS}")
         list(APPEND options -DTBT_STORAGE=1)
-        set(storage_units image_file storage volume)
+        set(storage_units image_file storage volume transfer)
     endif()
     set(out "${PROJECT_BINARY_DIR}/targets/${name}")
     # The data-only slot is outside both boot records and all OS allocations.

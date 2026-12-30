@@ -1,0 +1,140 @@
+"""Use standard passive FTP clients on a private loopback pair."""
+
+import ftplib
+import io
+from pathlib import Path
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+
+
+def upload(ftp, blob, mode):
+    # Split USER at an arbitrary byte boundary. The console must never ask
+    # the dedicated host for a password.
+    ftp.sock.sendall(b"US")
+    ftp.sock.sendall(b"ER anonymous\r\n")
+    if not ftp.getresp().startswith("230"):
+        raise RuntimeError("Expected anonymous login")
+    for command in (
+        "TYPE A",
+        "LIST",
+        "RETR DOOM1.WAD",
+        "DELE DOOM1.WAD",
+        "REST 512",
+        "STOR DOOM2.WAD",
+    ):
+        try:
+            ftp.sendcmd(command)
+        except ftplib.error_perm:
+            continue
+        raise RuntimeError(f"Accepted {command}")
+    if mode == "quit":
+        ftp.quit()
+        return
+    try:
+        if mode in ("reset", "stall", "cancel"):
+            ftp.voidcmd("TYPE I")
+            with ftp.transfercmd("STOR DOOM1.WAD") as data:
+                data.sendall(blob[:256] if mode == "cancel" else blob[: len(blob) // 2])
+                if mode != "reset":
+                    ftp.voidresp()
+                else:
+                    data.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            ftp.voidresp()
+            raise RuntimeError("Accepted interruption")
+        if mode == "half":
+            blob = blob[: len(blob) // 2]
+        if mode == "short":
+            blob = blob[:-1]
+        if mode == "long":
+            blob += b"!"
+        if mode == "wrong":
+            blob = blob[:-1] + bytes([blob[-1] ^ 1])
+        reply = ftp.storbinary("stor doom1.wad", io.BytesIO(blob))
+    except ftplib.error_perm as error:
+        if not str(error).startswith("550") or mode in ("complete", "duplicate"):
+            raise
+        if mode == "busy" and "Card busy" not in str(error):
+            raise
+        if mode == "timeout" and "timed out" not in str(error):
+            raise
+    else:
+        expected = "226 Already verified" if mode == "duplicate" else "226 Verified on card"
+        if reply != expected or mode not in ("complete", "duplicate"):
+            raise RuntimeError(f"Unexpected success {mode}")
+        ftp.quit()
+
+
+def check(program, path, mode):
+    with subprocess.Popen([program, path, mode], stdout=subprocess.PIPE) as process:
+        try:
+            port = int(process.stdout.readline())
+            if mode == "curl":
+                subprocess.run(
+                    [
+                        "curl",
+                        "-q",
+                        "--noproxy",
+                        "*",
+                        "--silent",
+                        "--show-error",
+                        "--max-time",
+                        "20",
+                        "--upload-file",
+                        path,
+                        f"ftp://127.0.0.1:{port}/DOOM1.WAD",
+                    ],
+                    check=True,
+                )
+            elif mode == "repeat":
+                for step in ("quit", "complete", "complete"):
+                    with ftplib.FTP(timeout=16) as ftp:
+                        ftp.connect("127.0.0.1", port)
+                        upload(ftp, path.read_bytes(), step)
+                    if step == "quit":
+                        port = int(process.stdout.readline())
+                    elif process.stdout.readline().strip() != b"verified":
+                        raise RuntimeError("Transfer did not complete")
+                    else:
+                        line = process.stdout.readline()
+                        if line:
+                            port = int(line)
+                if process.wait(timeout=5):
+                    raise RuntimeError("Could not reuse receiver")
+                print(mode, "OK", flush=True)
+                return
+            else:
+                with ftplib.FTP(timeout=16) as ftp:
+                    ftp.connect("127.0.0.1", port)
+                    upload(ftp, path.read_bytes(), mode)
+            output = process.communicate(timeout=5)[0]
+            accepted = mode in ("complete", "curl", "duplicate")
+            if (process.returncode == 0) != accepted or (b"verified" in output) != accepted:
+                raise RuntimeError(f"Bad result for {mode}")
+            print(mode, "OK", flush=True)
+        finally:
+            if process.poll() is None:
+                process.terminate()
+
+
+if __name__ == "__main__":
+    for mode in (
+        "quit",
+        "complete",
+        "duplicate",
+        "repeat",
+        "cancel",
+        "busy",
+        "timeout",
+        "half",
+        "short",
+        "long",
+        "wrong",
+        "reset",
+        "stall",
+    ):
+        check(sys.argv[1], Path(sys.argv[2]), mode)
+    if shutil.which("curl"):
+        check(sys.argv[1], Path(sys.argv[2]), "curl")
