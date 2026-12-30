@@ -2,6 +2,9 @@
 #include "Vcached_soc___024root.h"
 #include "console_events.h"
 #include "ddr_fill.h"
+#ifdef CACHED_SD
+#include "sd_card.h"
+#endif
 #ifdef CACHED_FLASH
 #include "flash_pins.h"
 #endif
@@ -185,6 +188,9 @@ std::vector<unsigned> clock_schedule()
 class Board
 {
     Soc &soc;
+#ifdef CACHED_SD
+    SdCard card;
+#endif
 #ifdef CACHED_FLASH
     FlashPins flash;
 #endif
@@ -311,6 +317,11 @@ class Board
             mii.drive(soc, rising & graphics);
 #endif
             soc.eval();
+#ifdef CACHED_SD
+            if (rising & cpu)
+                soc.sd_miso = card.sample(soc.reset, soc.sd_cs_n, soc.sd_clk,
+                                          soc.sd_mosi, soc.flash_cs_n);
+#endif
 #ifdef CACHED_FLASH
             if (rising & cpu)
                 soc.flash_miso = flash.sample(soc.reset, soc.flash_cs_n,
@@ -566,6 +577,13 @@ class Board
     }
 
 #ifdef CACHED_FLASH
+#ifdef CACHED_SD
+    void load_card(const char *path)
+    {
+        if (path)
+            card.load(path);
+    }
+#endif
     void load_slot(const char *path)
     {
         flash.load(path);
@@ -573,6 +591,9 @@ class Board
 
     void finish_flash(bool wait_panel)
     {
+#ifdef CACHED_SD
+        card.report();
+#endif
 #ifdef CACHED_TFT
         const auto &mirror = tft;
 #else
@@ -1260,6 +1281,15 @@ try
         return 0;
     }
 #ifdef CACHED_POWER
+#ifdef CACHED_SD
+    const char *sd_path = nullptr;
+    if (argc > 2 && std::string_view(argv[1]) == "--sd")
+    {
+        sd_path = argv[2];
+        argv += 2;
+        argc -= 2;
+    }
+#endif
     const bool meter_fixture =
         argc > 1 && std::string_view(argv[1]) == "--meter-fixture";
     if (meter_fixture)
@@ -1555,6 +1585,9 @@ try
     Board board(soc, limit, pins ? &*pins : nullptr);
 #ifdef CACHED_FLASH
     board.load_slot(slot);
+#ifdef CACHED_SD
+    board.load_card(sd_path);
+#endif
 #endif
 #ifdef CACHED_ETHERNET
     board.mii_divider(link == "--mii-off" ? 0 : link == "--mii-10" ? 10 : 1);

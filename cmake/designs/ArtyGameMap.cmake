@@ -101,6 +101,12 @@ doom_cpu_cached_windows(
     ethernet
     meter
 )
+doom_cpu_add_mmio_instance(sd sd_spi 0x40000110 16)
+set_property(
+    GLOBAL APPEND PROPERTY DOOM_CPU_MMIO.sd.SYMBOLS "SD_DATA=0" "SD_CONTROL=8" "SD_DIVIDER=12"
+)
+get_property(power_windows GLOBAL PROPERTY DOOM_CPU_MAP.arty_power.WINDOWS)
+doom_cpu_cached_windows(arty_storage ${power_windows} sd)
 block()
     set(header "")
     # Keep the interrupt-driven driver interface local to the console view.
@@ -168,5 +174,5 @@ block()
         arty_flash_net
     )
     list(APPEND sources ETHERNET_RX)
-    _arty_interrupts(stream_timer arty_stream arty_flash_stream arty_power)
+    _arty_interrupts(stream_timer arty_stream arty_flash_stream arty_power arty_storage)
 endblock()

@@ -68,6 +68,7 @@ The [decode proof](../../tests/rtl/arty_decode/decode_properties.svh) checks eve
 | `0x400000c0` | `0x400000df` | 32 B | [Console only](../../firmware/nuttx/README.md#arty-bring-up). [Cycle timer and interrupt levels](memory.md#cycle-timer-and-interrupt-levels). |
 | `0x400000f0` | `0x400000f3` | 4 B | Console only. [Input levels](memory.md#input-levels) in bits 0 through 8. Only the [metered TFT](#energy-meter) returns a signature in the upper half. |
 | `0x40000100` | `0x4000010f` | 16 B | Network and streaming consoles. [Ethernet](#ethernet) packet queues. |
+| `0x40000110` | `0x4000011f` | 16 B | Storage TFT only. [Display shield SD socket](#display-shield-sd-socket). |
 | `0x40000140` | `0x4000017f` | 64 B | Metered TFT only. [Energy and sensor snapshots](#energy-meter). |
 
 The `console` and `console-lcd` configurations add two decoder slots and a [64-byte receive queue](../../cmake/designs/CachedTiming.cmake). Interrupt bits 0 through 3 are timer due, RX service, TX service and UART error. The streaming build adds Ethernet RX on bit 4 and grows the UART RX queue to 256 bytes to cover the combined guest’s startup interval. The [UART](../../rtl/peripherals/uart/README.md) raises service interrupts at the configured queue thresholds or on RX timeout. The status register still reports data and space availability. A timer acknowledgment leaves enabled UART interrupts active. The bare-metal game profiles keep eight slots, a one-byte receiver and the CPU interrupt input tied low.
@@ -207,3 +208,15 @@ Change `SEED` in the image’s `doom_cpu_add_xc7_bitstream` call in
 [CMakeLists.txt](../../CMakeLists.txt). Keep the netlist and constraints
 fixed. Rebuild that image and compare the final clock lines in
 `build/targets/<image>/route.log` with [the recorded sweep](../results/arty.md#routed-game-images-on-2026-12-25).
+
+## Display shield SD socket
+
+The optional `console-storage-tft` profile keeps the metered display, Ethernet and boot flash. Its [mode 0 port](../../rtl/peripherals/spi/sd_spi.v) drives the [Hosyond shield](https://manuals.plus/asin/B0B5ML6R5L) with the [Arty header](https://github.com/Digilent/digilent-xdc/blob/master/Arty-A7-100-Master.xdc) at 3.3 V. IO10 selects the card. IO11 carries MOSI, IO12 is MISO with a pull-up, and IO13 carries SCK. No pins are shared with the boot flash. The Pico LCD uses the same header as this socket and must remain disconnected.
+
+| Offset | Low byte | Reset |
+|---|---|---|
+| 0 | Write starts eight clocks, MSB first. Read returns the last byte. | No transfer |
+| 8 | Bit 0 asserts active-low select. Software controls it across bytes. | Deselected |
+| 12 | Half-period in CPU cycles minus one, clamped to a minimum of 1. | 255 |
+
+Only accesses with byte lane zero enabled affect the device. Offset 4 reads zero. The peripheral stalls new requests until the final falling edge, independently of MISO. A CPU can safely issue a read after a data store without polling. A disconnected card cannot hold the bus. The software driver is responsible for card timeouts and sending the initial clocks with select high. See [timing](../results/arty.md#display-shield-storage).

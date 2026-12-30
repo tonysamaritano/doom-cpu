@@ -18,6 +18,10 @@ module arty_a7_game
 `endif
 `ifdef ARTY_LCD_PINS
 `ifdef CACHED_TFT
+`ifdef CACHED_SD
+     input wire sd_miso,
+     output wire sd_mosi, sd_clk,
+`endif
      output wire [7 : 0] tft_data,
      output wire tft_wr_n, tft_rd_n, sd_cs_n, lcd_cs_n, lcd_dc, lcd_reset_n,
 `else
@@ -47,7 +51,9 @@ module arty_a7_game
 `ifdef CACHED_TFT
     wire unused_initialized;
     assign tft_rd_n = 1;
+`ifndef CACHED_SD
     assign sd_cs_n = 1;
+`endif
 `endif
 `else
     localparam ENABLE_LCD = 0;
@@ -312,6 +318,17 @@ module arty_a7_game
                        .flash_cs_n(),
                        .flash_mosi(),
                        .flash_miso(1'b0),
+`endif
+`ifdef CACHED_SD
+                       .sd_clk(sd_clk),
+                       .sd_cs_n(sd_cs_n),
+                       .sd_mosi(sd_mosi),
+                       .sd_miso(sd_miso),
+`else
+                       .sd_clk(),
+                       .sd_cs_n(),
+                       .sd_mosi(),
+                       .sd_miso(1'b1),
 `endif
                        .gfx_clk(gfx_clk),
                        .gfx_reset(!gfx_ok),

@@ -189,6 +189,13 @@ doom_cpu_add_simulation(
     APP sim/arty_game
     ROM arty-flash-rom
 )
+doom_cpu_add_simulation(
+    arty-storage-tft-sim
+    DESIGN cached_soc
+    CONFIG console-storage-tft
+    APP sim/arty_game
+    ROM arty-flash-rom
+)
 foreach(variant IN ITEMS stream stream-tft)
     doom_cpu_add_simulation(
         arty-flash-${variant}-sim
@@ -268,6 +275,7 @@ arty_cached_synthesis(stream stream arty-flash-rom)
 arty_cached_synthesis(stream-tft stream-tft arty-flash-rom)
 # Keep the metering logic out of the CPU's ABC9 mapping pass.
 arty_cached_synthesis(power-tft power-tft arty-flash-rom risc_doom_core)
+arty_cached_synthesis(storage-tft storage-tft arty-flash-rom risc_doom_core)
 doom_cpu_add_fpga_rom(arty-a7-tp1-rom arty-tp1 rd32imd-arty-tp1)
 doom_cpu_add_simulation(arty-a7-tp1-sim DESIGN arty_a7 CONFIG rd32imd-arty-tp1 ROM arty-a7-tp1-rom)
 doom_cpu_add_xc7_synthesis(
@@ -357,6 +365,17 @@ block()
             cmake/platforms/arty-a7/arty-a7-100t-tft.xdc
         )
         arty_cached_bitstream(
+            storage-tft
+            7
+            RIPUP
+            CONFIGURE_PADS cmake/platforms/arty-a7/xadc_pads.py
+            ${console_xdc}
+            ${net_xdc}
+            ${flash_xdc}
+            cmake/platforms/arty-a7/arty-a7-100t-tft.xdc
+            cmake/platforms/arty-a7/arty-a7-100t-sd.xdc
+        )
+        arty_cached_bitstream(
             power-tft
             2
             RIPUP
@@ -397,6 +416,7 @@ if(BUILD_TESTING)
 endif()
 
 doom_cpu_add_simulation(spi-sim DESIGN spi CONFIG default)
+doom_cpu_add_simulation(sd-spi-sim DESIGN sd_spi CONFIG default)
 doom_cpu_add_simulation(flash-reader-sim DESIGN flash_reader CONFIG default)
 doom_cpu_add_simulation(tx-dma-sim DESIGN tx_dma CONFIG default)
 doom_cpu_add_simulation(tx-mmio-arbiter-sim DESIGN tx_mmio_arbiter CONFIG default)

@@ -40,6 +40,7 @@ _doom_cpu_cached_port(inputs input_levels 2 OPTIONAL)
 _doom_cpu_cached_port(ethernet mii_mac 4 OPTIONAL)
 _doom_cpu_cached_port(flash flash_reader 24 OPTIONAL)
 _doom_cpu_cached_port(meter power_meter 6 OPTIONAL)
+_doom_cpu_cached_port(sd sd_spi 4 OPTIONAL)
 
 # The LCD slot decodes as a hole when disabled. Optional ports can be
 # omitted entirely from a layout, preserving existing slot numbers.

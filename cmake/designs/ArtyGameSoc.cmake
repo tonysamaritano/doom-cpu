@@ -75,6 +75,10 @@ function(_cached_map variant map)
         list(APPEND defines CACHED_ETHERNET)
         list(APPEND devices mii_mac)
     endif()
+    if(sd IN_LIST WINDOWS)
+        list(APPEND defines CACHED_SD)
+        list(APPEND devices sd_spi)
+    endif()
     if(meter IN_LIST WINDOWS)
         list(APPEND defines CACHED_POWER)
         list(APPEND devices power_meter)
@@ -107,6 +111,7 @@ _cached_map(flash_net arty_flash_net)
 _cached_map(stream arty_stream STREAM)
 _cached_map(flash_stream arty_flash_stream STREAM)
 _cached_map(power arty_power STREAM)
+_cached_map(storage arty_storage STREAM)
 doom_cpu_add_rtl_block(NAME cached_boot_rom SOURCES "../../rtl/memory/cached_boot_rom.v")
 doom_cpu_add_memory_macro(cached_boot_rom BLOCK cached_boot_rom)
 doom_cpu_add_rtl_block(
@@ -280,6 +285,14 @@ _doom_cpu_console_hardware(
     ENABLE_LCD=1
 )
 _arty_tft_mirror(console-power)
+_doom_cpu_console_hardware(
+    console-storage
+    storage
+    rd32imd-flash-boot
+    ${CACHED_STREAM_RX_DEPTH}
+    ENABLE_LCD=1
+)
+_arty_tft_mirror(console-storage)
 
 # Negative control only. Run the same LCD guest with half the receive capacity.
 math(EXPR shallow_depth "${CACHED_CONSOLE_RX_DEPTH} / 2")
@@ -293,7 +306,7 @@ _doom_cpu_console_hardware(
 function(_doom_cpu_console_view config)
     set(timer irq_timer)
     set(uart console_uart)
-    if(config STREQUAL "console-stream")
+    if(config STREQUAL "console-stream" OR config STREQUAL "console-storage")
         set(uart stream_uart)
         set(timer stream_timer)
     endif()
@@ -312,6 +325,7 @@ _doom_cpu_console_view(console)
 _doom_cpu_console_view(console-lcd lcd)
 _doom_cpu_console_view(console-net ethernet)
 _doom_cpu_console_view(console-stream ethernet lcd)
+_doom_cpu_console_view(console-storage ethernet lcd sd)
 # The functional runner enters the headless application after boot.
 set_property(
     GLOBAL

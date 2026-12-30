@@ -6,6 +6,21 @@ The board measurements below belong to the image and guest versions listed in ea
 
 See the [indexed video results](arty-stream.md) for routed timing, board playback, input response and the simulated CPU cost of streaming.
 
+## Display shield storage
+
+The first `arty-a7-100t-storage-tft` build on top of `c88d8a2` used the same 65 MHz CPU, 83⅓ MHz memory and 25 MHz display and Ethernet targets. The synthesized netlist SHA-256 starts with `4ecedf342d0dd194`. All six placements used the same clocks and timing rip-up. Frequencies are routed estimates in MHz.
+
+| Seed | CPU | Memory | Graphics | MII RX | MII TX | Outcome |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 63.82 | 96.16 | 39.88 | 154.63 | 102.54 | CPU missed |
+| 2 | 64.93 | 92.85 | 39.53 | 162.89 | 108.42 | CPU missed |
+| 4 | 62.54 | 88.79 | 40.37 | 154.23 | 104.76 | CPU missed |
+| 6 | 62.27 | 79.55 | 42.15 | 158.83 | 91.75 | CPU and memory missed |
+| 7 | 65.08 | 88.07 | 42.50 | 161.34 | 107.49 | Passed |
+| 12 | 64.23 | 91.09 | 40.86 | 152.09 | 96.95 | CPU missed |
+
+Rebuilding seed 7 reproduced its FASM byte for byte. The DDR checks, nine crossing checks and frame verification passed. The tightest crossing ran from MII RX to CPU at 8.838 ns against a 15.384 ns limit. The CPU margin is very small. These checks do not measure the shield's external data setup or hold time.
+
 ## CPU clock trials on the metered TFT
 
 **The full console met timing at 66.600 MHz.** With six-input LUT mapping and seed 6, the longest CPU path took 14.777 ns, leaving 0.238 ns of slack. The router estimated a maximum of 67.673 MHz. The existing [65 MHz board image](#uac-console-drivers-on-the-metered-tft) has a 15.221 ns CPU path. A 66.600 MHz cycle lasts 15.015 ns, so the existing route falls short by 0.206 ns.
