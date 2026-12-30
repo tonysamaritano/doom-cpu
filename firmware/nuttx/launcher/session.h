@@ -8,6 +8,8 @@ enum session_state
 {
     OFF,
     MENU,
+    INSPECT,
+    BROWSE,
     LIBRARY,
     TRANSFER,
     REQUESTED,
@@ -19,8 +21,10 @@ void session_open(struct game_image builtin);
 void session_menu(void);
 void session_close(void);
 bool session_claim(enum session_state next);
+bool session_choose(enum session_state next);
 bool session_select(const uint8_t *bytes, size_t size);
 bool session_begin(void);
+enum session_state session_action(void);
 bool session_offline(void);
 bool session_requested(void);
 bool session_quitting(void);

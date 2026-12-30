@@ -22,11 +22,10 @@ void session_open(struct game_image image)
     session_menu();
 }
 
-bool session_claim(enum session_state next)
+static bool claim(enum session_state owner, enum session_state next)
 {
     sched_lock();
-    bool available = state == MENU &&
-                     (next == REQUESTED || next == LIBRARY || next == TRANSFER);
+    bool available = state == owner;
     if (available)
     {
         if (next == REQUESTED)
@@ -35,6 +34,19 @@ bool session_claim(enum session_state next)
     }
     sched_unlock();
     return available;
+}
+
+bool session_claim(enum session_state next)
+{
+    return (next == REQUESTED || next == LIBRARY || next == TRANSFER ||
+            next == BROWSE || next == INSPECT) &&
+           claim(MENU, next);
+}
+
+bool session_choose(enum session_state next)
+{
+    return (next == REQUESTED || next == LIBRARY || next == TRANSFER) &&
+           claim(BROWSE, next);
 }
 
 // Library is synchronous and owned by the supervisor. Compare the closed
@@ -79,9 +91,15 @@ void session_fault(void)
     exit(EXIT_FAILURE);
 }
 
+enum session_state session_action(void)
+{
+    return state;
+}
+
 bool session_requested(void)
 {
-    return state == REQUESTED;
+    enum session_state action = state;
+    return action >= INSPECT && action <= REQUESTED;
 }
 
 bool session_quitting(void)

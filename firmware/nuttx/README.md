@@ -170,6 +170,8 @@ Tap **BTN2** for the next destination or **BTN3** for the previous one. Release 
 
 The launcher supports DOOM 1.9 shareware. A shell `doom` or Home PLAY request takes the built-in copy. The supervisor serializes game, library and transfer requests. A selected file must fit the dedicated DDR window and match the verified built-in release byte for byte. A partial read, an extra byte, a failed close or a cancelled load cannot publish an image. Game initialization binds the selected bytes after resetting deferred memory. No file remains open during play. Only successful teardown releases the image.
 
+Opening the library reserves the console until the player goes back or chooses an action. A shell command cannot interrupt a selection or a load. Quit applies only to an active game. The [image test](../../tests/firmware/tbt_host/images.c) checks these transitions, cancellation on the last read, descriptor cleanup and rejection of a change in the last byte.
+
 The [switch test](../../tests/firmware/check_tbt_switch.py) uses a separate guest link to compare built-in, unaligned external, intentionally altered and built-in launches at the panel pins. Alternate test identities stay in the fixtures.
 
 #### Console devices

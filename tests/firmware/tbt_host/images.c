@@ -2,9 +2,11 @@
 #include "image_file.h"
 #include "session.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define CHECK(test)                                                            \
     do                                                                         \
@@ -42,14 +44,20 @@ static bool cancel(size_t done, size_t total)
     return done == 0;
 }
 
+static bool cancel_last(size_t done, size_t total)
+{
+    return done != total;
+}
+
 static void launch(const uint8_t *expected, const char *name)
 {
+    char *args[] = {"doom", "quit"};
+    CHECK(session_requested() && doom_main(2, args) == EXIT_FAILURE);
     CHECK(session_requested() && session_begin());
     CHECK(!session_claim(TRANSFER) && !session_claim(LIBRARY));
     CHECK(!session_begin() && !session_requested());
     struct game_image image = session_image();
     CHECK(image.bytes == expected && !strcmp(image.name, name));
-    char *args[] = {"doom", "quit"};
     CHECK(!doom_main(2, args) && session_quitting());
     CHECK(!session_claim(REQUESTED));
     CHECK(session_image().bytes == expected);
@@ -67,9 +75,13 @@ int main(int argc, char **argv)
     size_t size = (size_t)len;
     uint8_t *stock = malloc(size), *data = malloc(size + 2);
     CHECK(stock && data && fread(stock, 1, size, f) == size && !fclose(f));
+    CHECK(!session_choose(LIBRARY));
     CHECK(session_offline() && !session_claim(LIBRARY));
     session_open((struct game_image){stock, size, "doom1.wad"});
     CHECK(!doom_main(1, NULL) && !session_claim(LIBRARY));
+    launch(stock, "doom1.wad");
+    CHECK(session_claim(BROWSE) && !session_claim(TRANSFER));
+    CHECK(!session_choose(MENU) && session_choose(REQUESTED));
     launch(stock, "doom1.wad");
     for (int i = 0; i < 2; ++i)
     {
@@ -84,13 +96,22 @@ int main(int argc, char **argv)
             session_menu();
         }
     }
+    // In this single-threaded test open always takes the lowest free fd.
+    int next = open(argv[1], O_RDONLY);
+    CHECK(next >= 0 && !close(next));
+    CHECK(image_read(argv[1], data, size, size, cancel_last) == -ECANCELED);
     CHECK(image_read(argv[1], data, size - 1, size, NULL) == -EFBIG);
     CHECK(image_read(argv[1], data, size, size - 1, NULL) == -EIO);
     CHECK(image_read(argv[1], data, size + 1, size + 1, NULL) == -EIO);
     CHECK(image_read(argv[1], data, size, size, cancel) == -ECANCELED);
-    CHECK(!session_requested() && !session_image().bytes);
+    CHECK(session_action() == LIBRARY && !session_image().bytes);
     CHECK(!image_read(argv[1], data + 1, size, size, NULL));
+    int after = open(argv[1], O_RDONLY);
+    CHECK(after == next && !close(after));
     CHECK(!session_select(data + 1, size - 1));
+    data[size] ^= 1;
+    CHECK(!session_select(data + 1, size) && !session_image().bytes);
+    data[size] ^= 1;
     for (size_t i = 0; i < size; i += 7919)
     {
         data[i + 1] ^= 1;
