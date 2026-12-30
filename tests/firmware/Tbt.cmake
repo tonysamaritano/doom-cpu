@@ -156,8 +156,8 @@ function(add_tbt_tests name out ui)
         DEPENDS ${switch} arty-console-stream-tft-sim arty-console-preload-rom
     )
 
-    # Local comparison against the pre-driver cycle budgets. Replays a full
-    # second of the production game on each of the two TFT configurations.
+    # Replay one second on both TFT configurations with the same work
+    # limit as the storage launcher.
     nuttx_game_check(
         check-nuttx-tbt-pace-rtl
         nuttx-rtl

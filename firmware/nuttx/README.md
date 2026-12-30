@@ -223,6 +223,17 @@ cmake --build build/targets/arty-666 --target check-nuttx-library-pace-rtl
 cmake --build build/targets/arty-666 --target arty-a7-100t-storage-tft nuttx-library
 ```
 
+To reuse the compiler, downloads and FPGA tools from a completed default build, set up the fresh directory **before** the first configure. Use this instead of the configure line above, then run the same two build commands.
+
+```sh
+mkdir -p build/targets/arty-666/toolchain
+ln -s "$PWD/build/toolchain/llvm" build/targets/arty-666/toolchain/llvm
+ln -s "$PWD/build/downloads" build/targets/arty-666/downloads
+cmake --preset default -B build/targets/arty-666 -DCACHED_CPU_HZ=66600000 \
+  -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON \
+  -DDOOM_CPU_CACHED_GUEST_TOOLS=ON -DDOOM_CPU_CACHED_RTL_TOOLS="$PWD/build/toolchain"
+```
+
 Use the default preset directory for the full regression suites and other cached Arty images. Only the storage TFT has a qualified route at the higher clock. Building the targets above leaves the board untouched.
 
 #### Uploading a game
@@ -313,7 +324,7 @@ The [session state](launcher/session.c) records requests from the shell. The [fo
 
 The [supervisor](launcher/supervisor.c) owns the stream listener and lends one child the scratch stack. After the child disappears it drains TP1, checks the guard and resets the [game heap](launcher/game_heap.c), keeping its backing memory reserved for relaunch. A failed check blocks relaunch until reset. Leave the supervisor running. Use `doom quit` for normal shutdown. NuttX installs signal handlers on first dispatch, so a kill sent before the child runs can be ignored. Killing the supervisor requires reset.
 
-The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. The first input packet from a viewer establishes its starting keys and mouse position. Menu updates go to the panel only. Touch and SD remain unused.
+The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. The first input packet from a viewer establishes its starting keys and mouse position. Menu updates go to the panel only. Only the storage launcher uses the SD slot. Touch remains unused.
 
 The [Phobos console](launcher/uac.c) draws into the 320 × 200 indexed buffer. The TFT displays it at 320 × 240. The [packer](launcher/pack_uac.py) uses the same shareware IWAD as the game. It extracts the UAC emblem from DOOR2_1 and packs the launcher art into the first record so the splash can appear while the game data loads. The generated atlas stays in the build directory.
 

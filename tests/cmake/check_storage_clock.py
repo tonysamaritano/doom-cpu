@@ -58,6 +58,10 @@ def main(build, cmake, cc, cxx):
         "-chparam CPU_HZ 66600000",
         "scratchpad -set synth_xilinx.abc9.W 850",
     )
+    check(targets / "arty-storage-tft-synth/config-defines.v", "`define ARTY_CPU_MMCM 1")
+    commands = (build / "build.ninja").read_text().splitlines()
+    if not any("arty-a7-100t-storage-tft" in line and "--seed 6 " in line for line in commands):
+        raise AssertionError("Storage route must use the qualified seed")
     check(
         build / "build.ninja",
         "cpu_clk=66.6 gfx_clk=25 mii_rx=25 mii_tx=25",
