@@ -66,8 +66,13 @@ def main(build, cmake, cc, cxx):
         build / "build.ninja",
         "cpu_clk=66.6 gfx_clk=25 mii_rx=25 mii_tx=25",
         "-DCACHED_CPU_HZ:STRING=66600000",
-        r"TBT_MHZ=\"66.6\"",
     )
+    # A host-only checkout provides setup instructions in place of the
+    # launcher build rules. Both configurations check the clock above.
+    if (source / "third_party/doomgeneric/doomgeneric/doomgeneric.c").is_file():
+        check(build / "build.ninja", r"TBT_MHZ=\"66.6\"")
+    else:
+        check(build / "build.ninja", "git submodule update --init third_party/doomgeneric")
     reject(
         [cmake, "--build", build, "--target", "arty-a7-100t-power-tft"],
         "Only storage-tft supports 66.6 MHz",
