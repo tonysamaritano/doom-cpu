@@ -52,7 +52,7 @@ Run each with `cmake --build --preset default --target <name>`. None needs a boa
 | `check-host` | Tools, interpreter, fixtures and viewer | Node.js 20 for media |
 | `check-rtl-ci` | Standalone RTL suites, lint, coverage and registered proofs | Pinned tools built on first use |
 | `check-mapped-cores` | Directed and randomized programs on RD32I and RD32IMD cell netlists | Nangate45 files fetched on demand |
-| `check-guest-ci` | Firmware and board regressions, full interpreted DEMO1, E1M1, cached timing and BTN0 | Both submodules, PyYAML and the game inputs |
+| `check-guest-ci` | Firmware and board regressions, full interpreted DEMO1, E1M1, cached timing and BTN0 | Both submodules, PyYAML, the game inputs and `libatomic` on Linux |
 | `check-project` | Integration tests including the compiler suites | Both submodules, PyYAML and the game inputs |
 | `check-rd32i-{mc,link,codegen,clang}` | One LLVM suite | LLVM submodule |
 | `check-doom-index[-<profile>]` | Indexed game regression for a [local SRAM profile](docs/guides/simulate.md#doom) | Both submodules and the game inputs |

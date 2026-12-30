@@ -593,6 +593,9 @@ block()
             -LDFLAGS
             "-isysroot ${CMAKE_OSX_SYSROOT}"
         )
+    elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        # Verilator's queue assertion calls __atomic_is_lock_free with Clang and libstdc++.
+        list(APPEND flags -LDFLAGS -latomic)
     endif()
     add_custom_target(power-meter-test-inputs)
     add_dependencies(rtl-firmware-test-inputs power-meter-test-inputs)
