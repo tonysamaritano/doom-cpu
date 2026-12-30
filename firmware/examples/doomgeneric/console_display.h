@@ -6,7 +6,7 @@
 
 #include "texel_pipeline_v1_regs.h"
 
-#ifdef ARTY_STREAM
+#if defined(ARTY_STREAM) || defined(TBT_LAUNCHER)
 void stream_attach(const uint8_t peer[6], uint32_t session);
 void stream_detach(bool keep_panel);
 #endif

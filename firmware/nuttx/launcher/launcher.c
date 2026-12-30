@@ -36,7 +36,7 @@ static unsigned tap(unsigned *held, bool (*refresh)(void))
         enum button_result result = foreground_take(DASHBOARD, &sample);
         if (result == BUTTON_EMPTY)
         {
-            if (refresh && !refresh())
+            if ((refresh && !refresh()) || !foreground_refresh())
                 return DISPLAY_ERROR;
             usleep(10000);
             continue;
@@ -58,7 +58,7 @@ static unsigned held;
 
 static bool submit(void)
 {
-    foreground_present(DASHBOARD, false);
+    foreground_present(DASHBOARD);
     return foreground_idle(DASHBOARD);
 }
 

@@ -1,14 +1,13 @@
 /* NuttShell is always available. Its built-in posts a request. Only the
  * supervisor can lend scratch, the private heap and graphics to a child. */
 #include "supervisor.h"
-#include "console_endpoint.h"
 #include "devices.h"
 #include "game.h"
 #include "irq_timer.h"
 #include "launcher.h"
 #include "monitor.h"
-#include "protocol.h"
 #include "session.h"
+#include "viewer.h"
 #ifdef TBT_STORAGE
 #include "storage.h"
 #include "volume.h"
@@ -65,27 +64,6 @@ static bool retired(int pid)
     return true;
 }
 
-// NuttX also checks sockets in TIME_WAIT when binding. A fresh listener
-// would exclude the next game for two minutes. Spawn inherits this descriptor.
-static int listener = -1;
-
-int session_listener(void)
-{
-    return listener;
-}
-
-static void start_listener(void)
-{
-    if (listener >= 0)
-        return;
-    listener = console_endpoint(SOCK_STREAM, STREAM_SESSION);
-    if (listener >= 0 && listen(listener, 1) < 0)
-    {
-        close(listener);
-        listener = -1;
-    }
-}
-
 static bool run_game(void)
 {
     child = STARTING;
@@ -94,7 +72,6 @@ static bool run_game(void)
         puts("Game heap unavailable");
         return true;
     }
-    start_listener();
     int pid = doom_spawn(session_game);
     if (pid > 0)
     {
@@ -129,6 +106,7 @@ static int supervise(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
+    viewer_start();
     for (;;)
     {
         launcher_wait(bypass);

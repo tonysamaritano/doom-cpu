@@ -10,7 +10,13 @@ function(add_tbt_launcher name)
         list(PREPEND options "@${FLAGS}")
         list(APPEND options -DTBT_STORAGE=1)
         list(APPEND LINK_OPTIONS --wrap=g_fat_operations --wrap=nsh_builtin)
-        set(storage_units edition image_file storage volume transfer)
+        set(storage_units
+            edition
+            image_file
+            storage
+            volume
+            transfer
+        )
     endif()
     set(out "${PROJECT_BINARY_DIR}/targets/${name}")
     # The data-only slot is outside both boot records and all OS allocations.
@@ -71,6 +77,8 @@ SECTIONS {
     )
 
     # Only engine code allocates from the private game heap.
+    # The network service owns its sockets and state across game lifetimes.
+    list(REMOVE_ITEM platform console_remote.c)
     list(APPEND platform console_home.c)
     compile_nuttx_game(
         "${out}"
@@ -92,6 +100,7 @@ SECTIONS {
         "@${FLAGS}"
         "-I${ui}"
         "-I${meter_dir}"
+        "-I${DOOM_CPU_TEXEL_PIPELINE_V1_REG_DIR}"
         "-I${art_dir}"
         "-I${output}"
         "-I${ui}/../boards/common"
@@ -118,6 +127,8 @@ SECTIONS {
             monitor
             launcher
             foreground
+            viewer
+            console_remote
             session
             supervisor
             game_heap
@@ -127,6 +138,8 @@ SECTIONS {
         set(source "${ui}/${unit}.c")
         if(unit STREQUAL "meter" OR unit STREQUAL "rd32_devices")
             set(source "${ui}/../boards/common/${unit}.c")
+        elseif(unit STREQUAL "console_remote")
+            set(source "${CMAKE_CURRENT_SOURCE_DIR}/console_remote.c")
         elseif(unit STREQUAL "console_session")
             set(source "${ui}/../apps/${unit}.c")
         endif()

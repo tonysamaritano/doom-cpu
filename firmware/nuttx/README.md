@@ -260,7 +260,7 @@ The [socket tests](../../tests/firmware/check_tbt_transfer.py) use loopback. The
 cmake --build --preset default --target check-nuttx-library-ftp \
   check-nuttx-library-network-rtl check-nuttx-library-volume-rtl \
   check-nuttx-library-install-rtl check-nuttx-library-edition-rtl check-nuttx-library-whole-rtl \
-  check-nuttx-library-load-rtl check-nuttx-library-buttons-rtl check-nuttx-library-pace-rtl \
+  check-nuttx-library-load-rtl check-nuttx-library-buttons-rtl check-nuttx-library-viewer-rtl check-nuttx-library-pace-rtl \
   check-nuttx-library-cuts-rtl
 ```
 
@@ -316,15 +316,21 @@ Hold **BTN2 + BTN3** together on the board for 600 ms. Release both when the pau
 | Resume | Tap **BTN0** on Resume, or **BTN1** from either page. |
 | Quit to the launcher | Tap **BTN2** or **BTN3** to switch to Quit, then tap **BTN0** to confirm. |
 
-The serial and Telnet shells stay live. While paused, `doom` reports that the console is busy and `doom quit` ends the game. Use `doom` at the launcher to start a fresh E1M1. The viewer disconnects at Home and can rejoin after resume or relaunch. The launcher polls the viewer queue before accepting or rejecting connections so empty checks leave `dmesg` available for network errors. Release held controls before using them again. Turn a slide switch off and back on to repeat its action.
+The serial and Telnet shells stay live. While paused, `doom` reports that the console is busy and `doom quit` ends the game. Use `doom` at the launcher to start a fresh E1M1. Release held controls before using them again. Turn a slide switch off and back on to repeat its action.
 
 The [pause path](../examples/doomgeneric/console_home.c) runs in the game task between frames. It saves the indexed picture in the private game heap, keeps a copy of the current palette and restores both before restarting the tic clock. If the snapshot does not fit, play continues. See the [simulation results](../../docs/results/nuttx.md#tbt-home-and-relaunch).
 
 The [session state](launcher/session.c) records requests from the shell. The [foreground owner](launcher/foreground.c) controls the display, palette and button queue together. It masks held buttons on transfer and waits for outstanding panel work before handing the screen over. A stalled panel cancels the transfer. An operation by the wrong owner takes the session offline until reset.
 
-The [supervisor](launcher/supervisor.c) owns the stream listener and lends one child the scratch stack. After the child disappears it drains TP1, checks the guard and resets the [game heap](launcher/game_heap.c), keeping its backing memory reserved for relaunch. A failed check blocks relaunch until reset. Leave the supervisor running. Use `doom quit` for normal shutdown. NuttX installs signal handlers on first dispatch, so a kill sent before the child runs can be ignored. Killing the supervisor requires reset.
+The [supervisor](launcher/supervisor.c) lends one child the scratch stack. After the child disappears it drains TP1, checks the guard and resets the [game heap](launcher/game_heap.c), keeping its backing memory reserved for relaunch. A failed check blocks relaunch until reset. Leave the supervisor running. Use `doom quit` for normal shutdown. NuttX installs signal handlers on first dispatch, so a kill sent before the child runs can be ignored. Killing the supervisor requires reset.
 
-The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. The first input packet from a viewer establishes its starting keys and mouse position. Menu updates go to the panel only. Only the storage launcher uses the SD slot. Touch remains unused.
+The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. Only this owner submits a picture. The hardware reads the same 320 × 200 indices and palette for the TFT and the Ethernet stream. Only the storage launcher uses the SD slot. Touch remains unused.
+
+#### Watching the console
+
+Open the [browser viewer](../../src/doom-stream/README.md#browser-viewer) at Home or during play. Both launchers keep one session through menus, progress screens, play, pause and relaunch. The early splash runs before networking starts. SW2 skips the dashboard, so that mode has no menu picture. Menu navigation still uses the board buttons. At launch and resume the game drops accumulated movement and taps, and a held key needs a release before it acts again.
+
+A [resident task](../examples/doomgeneric/console_remote.c) owns both sockets. It sleeps in `poll` when idle, checks for a pending connection before accepting and expires a silent viewer after two seconds. No game task owns a viewer descriptor. The [viewer adapter](launcher/viewer.c) supplies the next destination when the foreground presents an idle panel. Static pages repeat while a viewer is attached so a late join sees the current page. Without a viewer the panel works locally.
 
 The [Phobos console](launcher/uac.c) draws into the 320 × 200 indexed buffer. The TFT displays it at 320 × 240. The [packer](launcher/pack_uac.py) uses the same shareware IWAD as the game. It extracts the UAC emblem from DOOR2_1 and packs the launcher art into the first record so the splash can appear while the game data loads. The generated atlas stays in the build directory.
 

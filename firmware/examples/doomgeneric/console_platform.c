@@ -107,7 +107,9 @@ int doom_run(void)
 
     /* Give a waiting shell a chance to cancel startup before the first
      * input cutoff. A slow frame can require more than one command. */
-#ifdef ARTY_STREAM
+#ifdef TBT_LAUNCHER
+    remote_resume();
+#elif defined(ARTY_STREAM)
     if (!remote_start())
         puts("Remote play unavailable, continuing locally");
 #endif

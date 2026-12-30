@@ -79,7 +79,7 @@ static bool draw(void)
         active < EDITIONS ? edition_info(active).title : "GAME LIBRARY";
     menu_library(item, title, space, status, activity, cells);
     menu_close();
-    foreground_present(DASHBOARD, false);
+    foreground_present(DASHBOARD);
     return foreground_idle(DASHBOARD);
 }
 
@@ -96,7 +96,7 @@ static bool progress(size_t done, size_t total)
         return false;
     unsigned n = done * LOAD_CELLS / total;
     if (n == cells)
-        return true;
+        return !visible || foreground_refresh();
     cells = n;
     return draw();
 }

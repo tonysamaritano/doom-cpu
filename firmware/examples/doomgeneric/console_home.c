@@ -117,7 +117,6 @@ bool home_continue(struct console_game *game, bool (*drain)(void))
     // The snapshot belongs to the disposable game heap even on a kill.
     if (!foreground_release(frame))
         return false;
-    remote_pause();
     if (!launcher_pause() || session_quitting())
         return false;
     if (!foreground_game(drain))
@@ -125,7 +124,7 @@ bool home_continue(struct console_game *game, bool (*drain)(void))
     memcpy(foreground_pixels(GAME), frame, FRAME_SIZE);
     free(frame);
     foreground_palette(GAME, palette);
-    foreground_present(GAME, false);
+    foreground_present(GAME);
     if (!foreground_idle(GAME))
         return false;
     remote_resume();

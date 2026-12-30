@@ -2,7 +2,6 @@
 
 import csv
 from pathlib import Path
-import struct
 import subprocess
 import sys
 import tempfile
@@ -41,8 +40,12 @@ def close_viewers(main):
     other.port += 1
     other.session += 1
     other.check_segment(reply(other, other.tcp(2, b"")), syn=True)
-    step(other.tcp(24, b"DCS1" + struct.pack("!I", other.session)))
-    step(other.tcp(20, b""))  # Abrupt secondary exit.
+    # Finish the handshake and require the resident listener to close the
+    # extra socket itself. A reset from the client would mask a leaked peer.
+    refused = reply(other, other.tcp(16, b""), closing=True)
+    _, data = other.check_segment(refused)
+    require(not data, "Second viewer received session data")
+    step(other.tcp(20, b""))
     for _ in range(100):
         step()
     main.check_segment(reply(main, main.tcp(17, b""), closing=True))

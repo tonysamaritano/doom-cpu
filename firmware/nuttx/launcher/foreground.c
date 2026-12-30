@@ -5,6 +5,7 @@
 #include "rd32_display.h"
 #include "rd32_inputs.h"
 #include "session.h"
+#include "viewer.h"
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -103,20 +104,29 @@ void foreground_color(enum foreground owner, unsigned index, uint16_t color)
     rd32_panel_color(index, color);
 }
 
-// Only a new viewer needs the two packet templates. Keep their stack
-// space and saved registers out of the steady-state draw path.
-void foreground_stream(const uint8_t dest[6], const uint8_t src[6],
-                       uint32_t local, uint32_t peer, uint16_t port,
-                       uint32_t session)
-{
-    require_owner(GAME);
-    rd32_panel_stream(dest, src, local, peer, port, session);
-}
+static uint64_t last_page;
 
-void foreground_present(enum foreground owner, bool mirror)
+void foreground_present(enum foreground owner)
 {
     require_owner(owner);
-    rd32_panel_present(mirror);
+    rd32_panel_present(viewer_mirror());
+    if (owner == DASHBOARD)
+        last_page = timer_ticks();
+}
+
+// The panel retains a static page. Reissue that same page for a late
+// viewer and for the client's picture timeout. Finish before editing it.
+bool foreground_refresh(void)
+{
+    require_owner(DASHBOARD);
+    if (viewer_connected() && timer_ticks() - last_page >= IRQ_TIMER_HZ / 2)
+    {
+        if (!wait_idle())
+            return false;
+        foreground_present(DASHBOARD);
+        return wait_idle();
+    }
+    return true;
 }
 
 // Each bit must be observed up at least once after a transfer. Flushes

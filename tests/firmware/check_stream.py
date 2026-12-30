@@ -170,10 +170,24 @@ class Viewer(Peer):
 
 
 @contextmanager
-def network(game, simulator, rom, trace, pcs, mirror, link="--mii", dialog=None, pins=None):
+def network(
+    game,
+    simulator,
+    rom,
+    trace,
+    pcs,
+    mirror,
+    link="--mii",
+    dialog=None,
+    pins=None,
+    *,
+    options=(),
+    cycles=None,
+):
     entry, *_ = pcs
     cmd = [
         simulator,
+        *options,
         link,
         "--console",
         game,
@@ -188,14 +202,15 @@ def network(game, simulator, rom, trace, pcs, mirror, link="--mii", dialog=None,
         "--stop-after-frames",
         "1",
         "--cycles",
-        "440000000" if pins else "260000000",
+        str(cycles or (440000000 if pins else 260000000)),
     ]
     with subprocess.Popen(cmd, cwd=rom, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             while True:
                 line = proc.stdout.readline()
                 require(line, "MII did not start")
-                if line == b"MII ready\n":
+                # A launcher can stop at the prompt, before UART sends a newline.
+                if line.endswith(b"MII ready\n"):
                     break
             viewer = Viewer(proc, mirror)
             yield viewer

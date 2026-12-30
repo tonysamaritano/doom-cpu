@@ -125,6 +125,23 @@ nuttx_game_check(
 )
 
 nuttx_game_check(
+    check-nuttx-library-viewer-rtl
+    nuttx-rtl
+    2400
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_rejoin.py"
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${name}.bin"
+        "${doomgeneric_wad}"
+        "${CACHED_CPU_HZ}"
+    DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
+)
+
+nuttx_game_check(
     check-nuttx-library-pace-rtl
     nuttx-rtl
     720

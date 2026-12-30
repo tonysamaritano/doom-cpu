@@ -12,6 +12,8 @@ Build `doom-stream` first. Use Python with `websockets` installed (tested with P
 python3.11 src/doom-stream/viewer.py
 ```
 
+For the [UAC launchers](../../firmware/nuttx/README.md#watching-the-console), one connection follows the display from Home through launch, pause and return.
+
 For a recorded simulation, append `--replay build/targets/nuttx-doom-stream/demo1/short.mii` after [building the recording](../../firmware/nuttx/README.md#ethernet-game). Replay loops at 35 FPS with input disabled.
 
 The bridge uses the SDL client's native decoder. Each WebSocket picture carries the frame number, RGB565 palette and 64,000 indices. The return message carries the last three input fields [below](#protocol-version-1). Closing the last tab releases the game connection. Stop the bridge with Ctrl+C before running the SDL client.
