@@ -135,7 +135,7 @@ cmake --build --preset default --target check-nuttx-flash-stream-tft check-nuttx
 cmake --build --preset default --target arty-a7-100t-stream-tft
 ```
 
-1. **Power off and disconnect the Pico wiring.** Verify the controller, header labels, jack clearance and supply connections before fitting the shield. The [Arty reference manual](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=23) rules out 5 V signals. Check that the shield cannot feed a regulator output back into the Arty’s 3.3 V rail. Leave the SD socket empty. Touch and SD are unused.
+1. **Power off and disconnect the Pico wiring.** Verify the controller, header labels, jack clearance and supply connections before fitting the shield. The [Arty reference manual](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=23) rules out 5 V signals. Check that the shield cannot feed a regulator output back into the Arty’s 3.3 V rail. For the regular TFT image leave the SD socket empty. Only the [storage variant](#display-shield-storage) drives it. Touch is unused.
 2. Match the [pin map](../../cmake/platforms/arty-a7/arty-a7-100t-tft.xdc). DB0–7 use IO8, IO9, IO2–7. A0–4 carry RD, WR, RS, CS and RESET. RD and SD select (IO10) stay high.
 3. With power still off, [open MODE jumper JP1](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=17) to prevent automatic configuration from the old Pico image. Fit the verified shield and leave all switches off. Connect power. Ethernet is optional.
 4. With operator approval and the streaming game already installed, run `python3 tools/arty/bringup.py nuttx-stream-tft --boot-installed --ask-panel`. This checks JTAG configuration only. The ROM loads the existing game from flash. With no compatible slot, use SW3 and the [UART procedure](#ethernet-game) with mode `nuttx-stream-tft`, omitting `--boot-installed`.
@@ -173,6 +173,14 @@ The launcher supports DOOM 1.9 shareware. A shell `doom` or Home PLAY request ta
 Opening the library reserves the console until the player goes back or chooses an action. A shell command cannot interrupt a selection or a load. Quit applies only to an active game. The [image test](../../tests/firmware/tbt_host/images.c) checks these transitions, cancellation on the last read, descriptor cleanup and rejection of a change in the last byte.
 
 The [switch test](../../tests/firmware/check_tbt_switch.py) uses a separate guest link to compare built-in, unaligned external, intentionally altered and built-in launches at the panel pins. Alternate test identities stay in the fixtures.
+
+#### Display shield storage
+
+The separate storage kernel uses the [parallel shield socket](../../docs/architecture/arty-a7-soc.md#display-shield-sd-socket). Its [SPI driver](boards/common/rd32_sd.c) registers the NuttX MMC/SD slot on first use. The launcher mounts FAT32 on demand at `/mnt/sd`. Use 512-byte sectors with a FAT32 volume starting at sector zero or in the first MBR primary partition. The console never formats or repairs a card. Leave the card inserted during access. There is no card-detect pin.
+
+The [volume code](launcher/volume.c) reads through `/dev/sd0`, a block driver over `/dev/mmcsd0`. The driver refuses writes on read-only probes and stops I/O after a failed sector until the next probe. A save uses exclusive creation in `DOOMOS`. The four reserved names are `DOOM1.WAD`, `DOOM1A.WAD`, `DOOM1B.WAD` and `DOOM1C.WAD`. Short files stay in place and take a slot. Manage unwanted files on a computer. A power failure during a FAT update can still damage the volume. Back up important data first.
+
+The [simulated card fixture](../../tests/firmware/check_tbt_storage.py) uses disposable sector images and a [test-only writer](../../tests/firmware/tbt_volume.c). Never load the writer onto a board.
 
 #### Console devices
 

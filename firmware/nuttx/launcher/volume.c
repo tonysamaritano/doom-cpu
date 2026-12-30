@@ -1,0 +1,222 @@
+#include "volume.h"
+#include "console_image.h"
+#include "rd32_sd.h"
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <nuttx/fs/fs.h>
+#include <stdio.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+#include <unistd.h>
+
+static bool mounted;
+// Fixed 8.3 slots. A torn or conflicting file occupies its name forever.
+// The operator can manage the card on a PC. Never rename or truncate it.
+const char *const sd_games[SD_SLOTS] = {
+    SD_LIBRARY "/DOOM1.WAD", SD_LIBRARY "/DOOM1A.WAD", SD_LIBRARY "/DOOM1B.WAD",
+    SD_LIBRARY "/DOOM1C.WAD"};
+
+static uint32_t le32(const uint8_t *p)
+{
+    return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+// The NuttX vfat driver also accepts FAT12/16. Limit the console to a
+// FAT32 volume at sector zero or a single FAT32 primary partition.
+static bool fat32(const uint8_t *p)
+{
+    return p[510] == 0x55 && p[511] == 0xaa && p[11] == 0 && p[12] == 2 &&
+           p[13] && !(p[13] & (p[13] - 1)) && p[16] && !p[17] && !p[18] &&
+           !p[19] && !p[20] && !p[22] && !p[23] && le32(p + 36) &&
+           le32(p + 44) >= 2;
+}
+
+static int inspect(struct inode *disk, struct volume *info)
+{
+    const struct block_operations *ops = disk->u.i_bops;
+    struct geometry geo;
+    if (ops->geometry(disk, &geo) < 0 || !geo.geo_available ||
+        geo.geo_sectorsize != 512)
+        return -ENODEV;
+    info->capacity_mb = geo.geo_nsectors / 2048;
+    uint8_t sector[512];
+    if (ops->read(disk, sector, 0, 1) != 1)
+        return -EIO;
+    uint32_t count = geo.geo_nsectors;
+    if (!fat32(sector))
+    {
+        if (sector[510] != 0x55 || sector[511] != 0xaa ||
+            (sector[450] != 11 && sector[450] != 12))
+            return -EINVAL;
+        uint32_t start = le32(sector + 454);
+        count = le32(sector + 458);
+        if (!start || start >= geo.geo_nsectors || !count ||
+            count > geo.geo_nsectors - start)
+            return -EINVAL;
+        if (ops->read(disk, sector, start, 1) != 1)
+            return -EIO;
+        if (!fat32(sector))
+            return -EINVAL;
+    }
+    uint32_t length = le32(sector + 32);
+    uint32_t reserve = sector[14] | sector[15] << 8;
+    uint32_t table = le32(sector + 36);
+    if (!reserve || length > count || length <= reserve ||
+        table > (length - reserve) / sector[16])
+        return -EINVAL;
+    uint32_t clusters = (length - reserve - table * sector[16]) / sector[13];
+    return clusters >= 65525 && table >= (clusters + 129) / 128 &&
+                   le32(sector + 44) < clusters + 2
+               ? 0
+               : -EINVAL;
+}
+
+int volume_close(void)
+{
+    if (mounted && umount(SD_ROOT) < 0)
+        return -errno;
+    mounted = false;
+    rd32_card_detach();
+    return 0;
+}
+
+int volume_mount(struct volume *info, bool writable)
+{
+    *info = (struct volume){0};
+    if (mounted && volume_close() < 0)
+        return -EBUSY;
+    int rc = rd32_card_probe(writable);
+    if (rc < 0)
+        return rc;
+    struct inode *disk;
+    rc = open_blockdriver(RD32_CARD, MS_RDONLY, &disk);
+    if (rc >= 0)
+    {
+        rc = inspect(disk, info);
+        close_blockdriver(disk);
+    }
+    if (rc >= 0 &&
+        mount(RD32_CARD, SD_ROOT, "vfat", writable ? 0 : MS_RDONLY, NULL) < 0)
+        rc = -errno;
+    if (rc >= 0)
+    {
+        mounted = true;
+        struct statfs fs;
+        if (statfs(SD_ROOT, &fs) < 0)
+            rc = -errno;
+        else
+        {
+            info->cluster_size = fs.f_bsize;
+            info->free_bytes = (uint64_t)fs.f_bsize * fs.f_bavail;
+        }
+        struct stat st;
+        if (stat(SD_LIBRARY, &st) < 0)
+        {
+            if (errno != ENOENT)
+                rc = -errno;
+        }
+        else if (!S_ISDIR(st.st_mode))
+            rc = -ENOTDIR;
+        else
+        {
+            info->folder = true;
+            for (unsigned i = 0; !rc && i < SD_SLOTS; ++i)
+            {
+                if (stat(sd_games[i], &st) == 0)
+                {
+                    info->occupied |= 1u << i;
+                    if (S_ISREG(st.st_mode) &&
+                        (size_t)st.st_size == builtin_image().size)
+                        info->candidates |= 1u << i;
+                }
+                else if (errno != ENOENT)
+                    rc = -errno;
+            }
+        }
+    }
+    if (rc < 0)
+        volume_close();
+    return rc;
+}
+
+void volume_report(const struct volume *info)
+{
+    printf("SD FAT32 %u MiB free %u MiB game %s\n", info->capacity_mb,
+           (unsigned)(info->free_bytes >> 20),
+           info->candidates ? "candidate" : "absent");
+    DIR *root = opendir(SD_ROOT);
+    if (!root)
+        return;
+    for (unsigned i = 0; i < 20; ++i)
+    {
+        struct dirent *entry = readdir(root);
+        if (!entry)
+            break;
+        printf("SD entry %.32s\n", entry->d_name);
+    }
+    closedir(root);
+}
+
+int volume_space(const struct volume *info, size_t size)
+{
+    if (info->occupied == (1u << SD_SLOTS) - 1)
+        return -EEXIST;
+    uint64_t need = size;
+    if (!info->folder)
+        need += info->cluster_size;
+    return need > info->free_bytes ? -ENOSPC : 0;
+}
+
+int volume_store(const uint8_t *bytes, size_t size, unsigned *slot,
+                 image_progress progress)
+{
+    struct volume info;
+    int rc = volume_mount(&info, true);
+    if (rc)
+        return rc;
+    unsigned i = 0;
+    while (i < SD_SLOTS && (info.occupied & (1u << i)))
+        ++i;
+    rc = volume_space(&info, size);
+    if (!rc && !info.folder && mkdir(SD_LIBRARY, 0755) < 0)
+        rc = -errno;
+    if (!rc)
+    {
+        int fd = open(sd_games[i], O_CREAT | O_EXCL | O_WRONLY, 0644);
+        if (fd < 0)
+            rc = -errno;
+        else
+        {
+            size_t done = 0;
+            while (done < size)
+            {
+                if (progress && !progress(done, size))
+                {
+                    rc = -ECANCELED;
+                    break;
+                }
+                size_t n = size - done;
+                if (n > 16384)
+                    n = 16384;
+                ssize_t written = write(fd, bytes + done, n);
+                if (written != (ssize_t)n)
+                {
+                    rc = written < 0 ? -errno : -EIO;
+                    break;
+                }
+                done += n;
+            }
+            if (!rc && fsync(fd) < 0)
+                rc = -errno;
+            if (close(fd) < 0 && !rc)
+                rc = -errno;
+        }
+    }
+    if (volume_close() < 0)
+        rc = -EBUSY;
+    if (!rc)
+        *slot = i;
+    return rc;
+}
