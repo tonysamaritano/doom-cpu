@@ -124,14 +124,15 @@ class Viewer(Peer):
         print("Handshake passed", flush=True)
         self.step(self.tcp(16, b""))
 
-    def reconnect(self):
-        self.step(self.tcp(17, b""))
+    def reconnect(self, *, silent=False):
+        if not silent:
+            self.step(self.tcp(17, b""))
         for _ in range(600):
             if self.fin:
                 break
             self.step()
         require(self.fin, "Missing server FIN after input stopped")
-        self.step(self.tcp(16, b""))
+        self.step(self.tcp(17 if silent else 16, b""))
         require(not self.part, "Disconnect tore a frame")
         for _ in range(4):
             require(not self.step(), "Video after disconnect")

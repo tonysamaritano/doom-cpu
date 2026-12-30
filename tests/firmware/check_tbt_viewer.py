@@ -1,4 +1,4 @@
-"""Close two simulated viewers and check that local play continues on the TFT."""
+"""Check local play through disconnects and replace a silent viewer at Home."""
 
 import csv
 from pathlib import Path
@@ -101,6 +101,18 @@ def check(dump, root, guest):
             close_viewers(main)
         with trace.open() as file:
             rows = list(csv.DictReader(file))
+
+        # Join after Home has already been drawn. Without any input packets
+        # the board must close this session and mirror Home to a new peer.
+        with network(
+            guest, runner, rom, trace, [symbol("launcher_wait")], "tft", cycles=390_000_000
+        ) as idle:
+            idle.ping()
+            idle.connect()
+            idle.reconnect(silent=True)
+            require(len(idle.frames) >= 2, "Missing video in the first session")
+            require(idle.frames[-1] == idle.frames[0], "Home indices changed on reconnect")
+            require(idle.panels[-1] == idle.panels[1], "Home colors changed on reconnect")
     # The connected path rejects a second viewer. It must also leave an
     # empty backlog alone. Telnet already waits at accept before MII starts.
     accepts = sum(r["event"] == "retire" and int(r["pc"]) == int(accept, 16) for r in rows)
