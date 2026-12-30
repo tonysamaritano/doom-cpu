@@ -3,6 +3,24 @@ function(add_tbt_launcher)
     set(ui "${PROJECT_SOURCE_DIR}/firmware/nuttx/launcher")
     set(name nuttx-tbt)
     set(out "${PROJECT_BINARY_DIR}/targets/${name}")
+    # The data-only slot is outside both boot records and all OS allocations.
+    get_property(rom GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.WINDOW.ROM0.BASE")
+    get_property(code GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.WINDOW.ROM0.SIZE")
+    get_property(heap GLOBAL PROPERTY "DOOM_CPU_SOC.${PROFILE}.WINDOW.SRAM0.BASE")
+    math(EXPR start "${rom} + ${code}")
+    math(EXPR limit "${start} + 24 * 1024 * 1024")
+    if(NOT heap OR limit GREATER heap)
+        message(FATAL_ERROR "External IWAD would overlap the NuttX heap")
+    endif()
+    string(
+        APPEND regions
+        "
+__iwad_start = ${start};
+__iwad_end = ${limit};
+ASSERT(__iwad_start >= ORIGIN(ROM) + LENGTH(ROM), \"IWAD overlaps ROM\")
+ASSERT(__iwad_end <= ORIGIN(SRAM), \"IWAD overlaps SRAM\")
+"
+    )
     file(CONFIGURE OUTPUT "${out}/memory.ld" CONTENT "@regions@" @ONLY)
     set(facts TBT_OS="${VERSION}" TBT_MHZ="${CACHED_CPU_MHZ}" TBT_BAUD="${CACHED_BAUD}")
     set(meter_dir "${PROJECT_BINARY_DIR}/targets/power-meter")

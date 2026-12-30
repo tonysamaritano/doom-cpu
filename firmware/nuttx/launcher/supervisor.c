@@ -128,12 +128,13 @@ static int supervise(int argc, char **argv)
     for (;;)
     {
         launcher_wait(bypass);
-        session_set(ACTIVE);
+        if (!session_begin())
+            session_fault();
         if (!run_game() || session_offline())
             session_fault();
         telemetry_report();
         show_home(false);
-        session_set(MENU);
+        session_menu();
         puts("TBT HOME");
     }
 }
@@ -163,11 +164,11 @@ void __wrap_nsh_initialize(void)
         show_home(true);
 #endif
     __real_nsh_initialize();
-    session_set(MENU);
+    session_open(builtin_image());
     if (task_create("launcher", CONFIG_SYSTEM_NSH_PRIORITY,
                     CONFIG_SYSTEM_NSH_STACKSIZE, supervise, NULL) < 0)
     {
-        session_set(OFF);
+        session_close();
         devices_stop();
         puts("Launcher unavailable");
     }

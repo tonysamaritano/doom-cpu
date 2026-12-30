@@ -152,12 +152,12 @@ DOOM OS is the optional NuttX console that launches the game and returns to Home
 ```sh
 cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
 cmake --build --preset default --target tbt-home-test tbt-ownership-test tbt-deferred-inputs \
-  tbt-preview tbt-power-test power-meter-test-inputs
+  tbt-preview tbt-power-test tbt-images-test power-meter-test-inputs
 ctest --test-dir build -R '^(doom[.]tbt[.]|arty_power_tft[.])' --output-on-failure
 cmake --build --preset default --target check-nuttx-tbt-uac-boot-rtl check-nuttx-tbt-rtl \
   check-nuttx-tbt-sessions-rtl check-nuttx-tbt-stress-rtl check-nuttx-tbt-home-rtl check-nuttx-tbt-viewer-rtl \
   check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-cold-rtl \
-  check-nuttx-tbt-devices-rtl check-nuttx-tbt-pace-rtl
+  check-nuttx-tbt-devices-rtl check-nuttx-tbt-pace-rtl check-nuttx-tbt-switch-rtl
 ```
 
 The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The hosted guest suite builds the preview and runs the native tests. The preview checks every frame for unpainted pixels. The hosted NuttX suite checks the splash and Home at the panel pins, starts a game with BTN0, pauses, resumes, quits to Home and relaunches. The longer local [pin test](../../tests/firmware/check_tbt.py) also compares navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
@@ -165,6 +165,12 @@ The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/
 For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-shield) with JP1 open and only SW3 on. Leave Ethernet disconnected or use the direct cable. Run `python3 tools/arty/bringup.py nuttx-tbt --ask-panel` and lower SW3 when the menu appears. The loader checks the UART greeting. Confirm the picture separately.
 
 Tap **BTN2** for the next destination or **BTN3** for the previous one. Release **BTN0** to select **PLAY**, **INFO** or **SHELL**. Play opens the Hangar door before E1M1. **BTN1** leaves a detail page. SW2 skips the splash and initial menu. SW3 still selects ROM recovery.
+
+#### Game image ownership
+
+The launcher supports DOOM 1.9 shareware. A shell `doom` or Home PLAY request takes the built-in copy. The supervisor serializes game, library and transfer requests. A selected file must fit the dedicated DDR window and match the verified built-in release byte for byte. A partial read, an extra byte, a failed close or a cancelled load cannot publish an image. Game initialization binds the selected bytes after resetting deferred memory. No file remains open during play. Only successful teardown releases the image.
+
+The [switch test](../../tests/firmware/check_tbt_switch.py) uses a separate guest link to compare built-in, unaligned external, intentionally altered and built-in launches at the panel pins. Alternate test identities stay in the fixtures.
 
 #### Console devices
 

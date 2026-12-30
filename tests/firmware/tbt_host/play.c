@@ -7,6 +7,7 @@
 #include "doom_state.h"
 #include "doomgeneric.h"
 #include "doomkeys.h"
+#include "doomstat.h"
 #include "foreground.h"
 #include "frame_digest.h"
 #include "g_game.h"
@@ -68,9 +69,10 @@ void telemetry_play(bool resume)
         ++starts;
 }
 
+static bool measured_hangar;
 void telemetry_frame(bool hangar)
 {
-    (void)hangar;
+    measured_hangar = hangar;
 }
 
 void *sample_alloc(size_t bytes)
@@ -401,6 +403,12 @@ int main(int argc, char **argv)
     console_buttons_start(&game, IRQ_TIMER_HZ);
     exercise();
     CHECK(starts == 1 && resumes == sessions);
+    GameMode_t mode = gamemode;
+    gamemode = commercial;
+    measured_hangar = true;
+    home_drawn();
+    CHECK(!measured_hangar);
+    gamemode = mode;
     failed_resume();
     CHECK(resumes == sessions - 2);
 }

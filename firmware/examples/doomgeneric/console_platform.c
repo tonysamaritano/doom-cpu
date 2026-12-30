@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "console_buttons.h"
 #include "console_display.h"
+#include "console_image.h"
 #include "console_port.h"
 #include "console_wait.h"
 #ifdef ARTY_STREAM
@@ -88,12 +89,19 @@ int doom_run(void)
 {
     if (!game_claim(drain_game))
         return EXIT_FAILURE;
+#ifdef TBT_LAUNCHER
+    struct game_image image = session_image();
+    doomgeneric_benchmark_wad = image.bytes;
+    doomgeneric_benchmark_wad_size = image.size;
+#else
     doomgeneric_benchmark_wad = __doom_wad_start;
     doomgeneric_benchmark_wad_size =
         (uintptr_t)__doom_wad_end - (uintptr_t)__doom_wad_start;
-    char *args[] = {"doomgeneric", "-iwad",  "doom1.wad", "-warp",    "1",
-                    "1",           "-skill", "3",         "-nosound", "-nodeh",
-                    "-mb",         "6",      NULL};
+#endif
+    char *args[] = {
+        "doomgeneric", "-iwad", (char *)CONSOLE_IWAD, "-warp",  "1",   "1",
+        "-skill",      "3",     "-nosound",           "-nodeh", "-mb", "6",
+        NULL};
     singletics = true;
     doomgeneric_Create(sizeof(args) / sizeof(*args) - 1, args);
 

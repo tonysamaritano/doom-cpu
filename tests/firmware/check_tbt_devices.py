@@ -80,7 +80,9 @@ def check_reads(root, guest, metered):
         print(run.stdout.decode("ascii", "replace"), flush=True)
         run.check_returncode()
         require(
-            b"DEVICE CHECK OK" in run.stdout and (b"METER CHECK OK" in run.stdout) == metered,
+            b"IWAD WINDOW OK" in run.stdout
+            and b"DEVICE CHECK OK" in run.stdout
+            and (b"METER CHECK OK" in run.stdout) == metered,
             "Driver read check failed",
         )
 

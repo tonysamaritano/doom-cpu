@@ -30,8 +30,8 @@ static bool started;
 void home_drawn(void)
 {
     if (started)
-        telemetry_frame(gamestate == GS_LEVEL && gameepisode == 1 &&
-                        gamemap == 1);
+        telemetry_frame(gamestate == GS_LEVEL && gamemode != commercial &&
+                        gameepisode == 1 && gamemap == 1);
 }
 
 void home_palette(const uint8_t *colors)

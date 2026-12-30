@@ -242,6 +242,8 @@ void launcher_wait(bool bypass)
             return;
         if (page == PLAY && key == SELECT)
         {
+            if (!session_claim(REQUESTED))
+                continue;
             menu_open(foreground_pixels(DASHBOARD));
             for (unsigned i = 0; i < LAUNCH_FRAMES; ++i)
             {

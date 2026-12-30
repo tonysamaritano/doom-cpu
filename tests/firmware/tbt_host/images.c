@@ -1,0 +1,111 @@
+#include "game.h"
+#include "image_file.h"
+#include "session.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(test)                                                            \
+    do                                                                         \
+    {                                                                          \
+        if (!(test))                                                           \
+        {                                                                      \
+            fprintf(stderr, "Failed line %d: %s\n", __LINE__, #test);          \
+            exit(EXIT_FAILURE);                                                \
+        }                                                                      \
+    } while (0)
+
+static bool locked, preempt;
+static unsigned locks;
+void sched_lock(void)
+{
+    CHECK(!locked);
+    locked = true;
+    ++locks;
+}
+
+void sched_unlock(void)
+{
+    CHECK(locked);
+    locked = false;
+    if (preempt)
+    {
+        preempt = false;
+        CHECK(doom_main(1, NULL) == EXIT_FAILURE);
+    }
+}
+
+static bool cancel(size_t done, size_t total)
+{
+    CHECK(done < total);
+    return done == 0;
+}
+
+static void launch(const uint8_t *expected, const char *name)
+{
+    CHECK(session_requested() && session_begin());
+    CHECK(!session_claim(TRANSFER) && !session_claim(LIBRARY));
+    CHECK(!session_begin() && !session_requested());
+    struct game_image image = session_image();
+    CHECK(image.bytes == expected && !strcmp(image.name, name));
+    char *args[] = {"doom", "quit"};
+    CHECK(!doom_main(2, args) && session_quitting());
+    CHECK(!session_claim(REQUESTED));
+    CHECK(session_image().bytes == expected);
+    session_menu();
+    CHECK(!session_image().bytes && !session_image().size);
+}
+
+int main(int argc, char **argv)
+{
+    CHECK(argc == 2);
+    FILE *f = fopen(argv[1], "rb");
+    CHECK(f && !fseek(f, 0, SEEK_END));
+    long len = ftell(f);
+    CHECK(len > 16384 && !fseek(f, 0, SEEK_SET));
+    size_t size = (size_t)len;
+    uint8_t *stock = malloc(size), *data = malloc(size + 2);
+    CHECK(stock && data && fread(stock, 1, size, f) == size && !fclose(f));
+    CHECK(session_offline() && !session_claim(LIBRARY));
+    session_open((struct game_image){stock, size, "doom1.wad"});
+    CHECK(!doom_main(1, NULL) && !session_claim(LIBRARY));
+    launch(stock, "doom1.wad");
+    for (int i = 0; i < 2; ++i)
+    {
+        preempt = true;
+        unsigned before = locks;
+        CHECK(session_claim(i ? LIBRARY : TRANSFER));
+        CHECK(!preempt && !locked && locks > before);
+        CHECK(!session_claim(REQUESTED) && !session_claim(TRANSFER));
+        if (!i)
+        {
+            CHECK(!session_select(stock, size));
+            session_menu();
+        }
+    }
+    CHECK(image_read(argv[1], data, size - 1, size, NULL) == -EFBIG);
+    CHECK(image_read(argv[1], data, size, size - 1, NULL) == -EIO);
+    CHECK(image_read(argv[1], data, size + 1, size + 1, NULL) == -EIO);
+    CHECK(image_read(argv[1], data, size, size, cancel) == -ECANCELED);
+    CHECK(!session_requested() && !session_image().bytes);
+    CHECK(!image_read(argv[1], data + 1, size, size, NULL));
+    CHECK(!session_select(data + 1, size - 1));
+    for (size_t i = 0; i < size; i += 7919)
+    {
+        data[i + 1] ^= 1;
+        CHECK(!session_select(data + 1, size) && !session_image().bytes);
+        data[i + 1] ^= 1;
+    }
+    CHECK(session_select(data + 1, size));
+    launch(data + 1, "doom1.wad");
+    CHECK(!doom_main(1, NULL));
+    launch(stock, "doom1.wad");
+    // A test-only release checks that canonical identity follows content.
+    session_open((struct game_image){stock, size, "doom2.wad"});
+    CHECK(session_claim(LIBRARY) && session_select(data + 1, size));
+    launch(data + 1, "doom2.wad");
+    free(data);
+    free(stock);
+    puts("Image checks and exclusive admission passed");
+}
