@@ -292,7 +292,7 @@ Hold **BTN2 + BTN3** together on the board for 600 ms. Release both when the pau
 | Resume | Tap **BTN0** on Resume, or **BTN1** from either page. |
 | Quit to the launcher | Tap **BTN2** or **BTN3** to switch to Quit, then tap **BTN0** to confirm. |
 
-The serial and Telnet shells stay live. While paused, `doom` reports that the console is busy and `doom quit` ends the game. Use `doom` at the launcher to start a fresh E1M1. The viewer disconnects at Home and can rejoin after resume or relaunch. Release held controls before using them again. Turn a slide switch off and back on to repeat its action.
+The serial and Telnet shells stay live. While paused, `doom` reports that the console is busy and `doom quit` ends the game. Use `doom` at the launcher to start a fresh E1M1. The viewer disconnects at Home and can rejoin after resume or relaunch. The launcher polls the viewer queue before accepting or rejecting connections so empty checks leave `dmesg` available for network errors. Release held controls before using them again. Turn a slide switch off and back on to repeat its action.
 
 The [pause path](../examples/doomgeneric/console_home.c) runs in the game task between frames. It saves the indexed picture in the private game heap, keeps a copy of the current palette and restores both before restarting the tic clock. If the snapshot does not fit, play continues. See the [simulation results](../../docs/results/nuttx.md#tbt-home-and-relaunch).
 

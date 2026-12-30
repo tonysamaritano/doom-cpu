@@ -3,6 +3,7 @@
 import csv
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -50,20 +51,60 @@ def close_viewers(main):
         step()
 
 
+def check_log(root, guest, dialog):
+    # Let the idle listener run for a second. Exercise NSH's real RAM log.
+    turns = [
+        (PROMPT, b"doom"),
+        (b"ST_Init: Init status bar.", b"usleep 1100000"),
+        (PROMPT, b"dmesg"),
+        (PROMPT, b"echo LOG-END"),
+    ]
+    dialog.write_text("".join(f"{a.hex()} {b.hex()}0d\n" for a, b in turns))
+    run = subprocess.run(
+        [
+            root / "arty-console-stream-tft-sim/app/arty_game_sim",
+            "--console",
+            guest,
+            "--preload",
+            "--dialog",
+            dialog,
+            "--stop-on-line",
+            "LOG-END\r",
+            "--cycles",
+            "260000000",
+        ],
+        cwd=root / "arty-console-preload-rom",
+        capture_output=True,
+        check=True,
+    )
+    log = run.stdout.split(b"dmesg")[-1]
+    require(b"dmesg" in run.stdout and b"LOG-END" in log, "Missing dmesg output")
+    require(
+        b"accept failed: -11" not in log,
+        f"Idle accepts flooded dmesg: {log.count(b'accept failed: -11')}",
+    )
+
+
 def check(dump, root, guest):
-    entry = symbols_for(dump, guest)("remote_command")
+    symbol = symbols_for(dump, guest)
+    entry, accept = symbol("remote_command"), symbol("accept4")
     with tempfile.TemporaryDirectory(dir=guest.parent) as tmp:
         trace, dialog = (Path(tmp) / name for name in ("panel.csv", "dialog"))
+        check_log(root, guest, dialog)
         dialog.write_text(f"{PROMPT.hex()} {b'doom'.hex()}0d\n")
         runner = root / "arty-console-stream-tft-sim/app/arty_game_sim"
         rom = root / "arty-console-preload-rom"
-        with network(guest, runner, rom, trace, [entry], "tft", dialog=dialog) as main:
+        with network(guest, runner, rom, trace, [entry, accept], "tft", dialog=dialog) as main:
             close_viewers(main)
         with trace.open() as file:
             rows = list(csv.DictReader(file))
+    # The connected path rejects a second viewer. It must also leave an
+    # empty backlog alone. Telnet already waits at accept before MII starts.
+    accepts = sum(r["event"] == "retire" and int(r["pc"]) == int(accept, 16) for r in rows)
+    require(1 <= accepts <= 3, f"Repeated idle accept during play: {accepts}")
     end = max(int(r["count"]) for r in rows if r["event"] == "mii_in")
     after = [r for r in rows if int(r["count"]) > end]
-    ticks = sum(r["event"] == "retire" for r in after)
+    ticks = sum(r["event"] == "retire" and int(r["pc"]) == int(entry, 16) for r in after)
     frames = [r["value"] for r in after if r["event"] == "tft_end"]
     require(ticks > 8 and len(set(frames)) > 2, "No play after viewer close")
     print("After both viewers closed", ticks, "tics,", len(frames), "TFT frames")

@@ -52,8 +52,7 @@ static void handshake(uint32_t now)
     if (client < 0)
     {
         socklen_t len = sizeof(peer);
-        client =
-            accept4(listener, (struct sockaddr *)&peer, &len, SOCK_NONBLOCK);
+        client = console_accept(listener, (struct sockaddr *)&peer, &len);
         if (client < 0)
             return;
         if (peer.sin_addr.s_addr != htonl(STREAM_PEER))
