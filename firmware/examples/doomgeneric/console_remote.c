@@ -4,6 +4,9 @@
 #include "console_endpoint.h"
 #include "console_peer.h"
 #include "irq_timer.h"
+#ifdef TBT_STORAGE
+#include "keyboard.h"
+#endif
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -41,6 +44,9 @@ static struct sockaddr_in peer;
 
 static void disconnect(void)
 {
+#ifdef TBT_STORAGE
+    viewer_keyboard_release();
+#endif
     stream_detach(true);
     close(client);
     client = -1;
@@ -183,7 +189,14 @@ static void read_control(uint32_t now)
                          (struct sockaddr *)&from, &len);
     if (n >= 0 && from.sin_addr.s_addr == peer.sin_addr.s_addr &&
         peer_receive(&input, packet, n))
+    {
         activity = now;
+#ifdef TBT_STORAGE
+        viewer_keyboard_report(input.receiver.state.held & ~input.blocked,
+                               input.receiver.taps);
+        input.receiver.taps = 0;
+#endif
+    }
 }
 
 // The service sleeps until a connection arrives. While attached, sample
@@ -192,6 +205,13 @@ int remote_service(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
+#ifdef TBT_STORAGE
+    if (!viewer_keyboard_start())
+    {
+        puts("Viewer keyboard unavailable");
+        return 1;
+    }
+#endif
     if (!remote_start())
     {
         puts("Remote play unavailable, continuing locally");
@@ -230,6 +250,10 @@ int remote_service(int argc, char **argv)
             handshake(now);
         else if (wait[2].revents & POLLIN)
             read_control(now);
+#ifdef TBT_STORAGE
+        if (client >= 0 && now - activity > IRQ_TIMER_HZ / 5)
+            viewer_keyboard_release();
+#endif
         // Bound the higher priority task even when packets are queued.
         if (client >= 0)
             usleep(5000);
@@ -242,9 +266,15 @@ uint32_t remote_command(uint32_t now, int *yaw)
 {
     *yaw = 0;
     sched_lock();
-    uint32_t keys = 0;
-    if (sent == sizeof(hello) && (int32_t)(now - activity) <= IRQ_TIMER_HZ / 5)
-        keys = peer_sample(&input, yaw);
+    bool live =
+        sent == sizeof(hello) && (int32_t)(now - activity) <= IRQ_TIMER_HZ / 5;
+#ifdef TBT_STORAGE
+    if (live)
+        peer_sample(&input, yaw);
+    uint32_t keys = keyboard_sample(live);
+#else
+    uint32_t keys = live ? peer_sample(&input, yaw) : 0;
+#endif
     sched_unlock();
     return keys;
 }
@@ -253,6 +283,9 @@ void remote_resume(void)
 {
     sched_lock();
     peer_baseline(&input);
+#ifdef TBT_STORAGE
+    keyboard_baseline();
+#endif
     sched_unlock();
 }
 #endif

@@ -68,9 +68,10 @@ def exercise(dump, root, guest):
         (b"SD loaded slot", b"doom quit"),
         (b"TBT HOME", b"echo DONE"),
     ]
+    keyboard = guest.stem.endswith("-keyboard")
     edges = ["initial 0"]
     # SW3 opens the menu, SW1 moves down, BTN0 selects and confirms.
-    for save in (True, False):
+    for save in [] if keyboard else [True, False]:
         edges.append(f"after {start.hex()}")
         taps = [(32, 128), (40, 16), (48, 16)]
         if save:
@@ -120,6 +121,8 @@ def exercise(dump, root, guest):
         print("Menu and archive calls", calls, flush=True)
         require(calls == list(names.values()), "Missing game save or load")
         run.check_returncode()
+        if keyboard:
+            require(b"Keyboard events OK" in run.stdout, "Second keyboard not exercised")
         levels = re.findall(rb"SD (?:saved|loaded) slot 1 tic (\d+)", run.stdout)
         require(
             len(levels) == 2 and levels[0] == levels[1] and int(levels[0]) > 0, "Lost level time"

@@ -212,6 +212,12 @@ On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choo
 
 From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. These names select the first candidate for an edition. Use the on-screen library to choose an individual slot. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns. When the dashboard is active, shell launches and uploads use the library’s progress display. Press **BTN1** to cancel. With the dashboard bypassed at boot, follow the operation on serial or in the FTP client.
 
+#### Keyboard input
+
+In the storage build, the `doom://` viewer is a [NuttX keyboard lower half](launcher/keyboard.c) at `/dev/kbd0`. Each open gets an independent event queue. The viewer translates the existing INP1 controls into press and release events. It drains each report even while the game loads, preserves quick taps for one game tick and releases held keys on input expiry or disconnect. Mouse turning stays separate. The launcher’s Home and pause controls stay local.
+
+A board with another keyboard can start `keyboard_listen` as a NuttX task with that node’s path as its first argument. Use event mode with `CONFIG_INPUT_KEYBOARD_BYTESTREAM` off. The consumer distinguishes special keys from ASCII, folds letter case and combines held keys from both devices. The viewer still sends its defined controls only. This build has no USB host controller. The original non-storage images retain their existing control path to preserve their binaries.
+
 #### Saving and loading a game
 
 On `nuttx-library`, open DOOM’s menu with SW3 or Escape. Choose **Save Game**, select one of the six slots and confirm the proposed map name with BTN0 or Enter. Escape cancels name entry. Choose **Load Game** in the same edition to restore a slot after quitting. Built-in and SD shareware use the same slots. The Ultimate DOOM and DOOM II each have their own six.

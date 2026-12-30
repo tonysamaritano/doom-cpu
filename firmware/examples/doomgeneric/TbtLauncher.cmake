@@ -15,6 +15,7 @@ function(add_tbt_launcher name)
             image_file
             storage
             saves
+            keyboard
             volume
             transfer
         )

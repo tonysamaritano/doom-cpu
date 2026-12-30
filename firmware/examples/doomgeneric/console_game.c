@@ -110,7 +110,14 @@ void console_advance(struct console_game *game, uint64_t now)
         int yaw;
         uint32_t keys = held | remote_command((uint32_t)now, &yaw);
         if (menuactive && (keys & ((1u << STREAM_ENTER) | (1u << STREAM_YES))))
+        {
             keys |= 1u << BUTTON_FIRE;
+#ifdef TBT_STORAGE
+            // The name editor accepts Fire. Do not send a second
+            // confirmation for the same Enter press.
+            keys &= ~(1u << STREAM_ENTER);
+#endif
+        }
         if (yaw && !menuactive)
         {
             event_t motion = {.type = ev_mouse, .data2 = yaw};

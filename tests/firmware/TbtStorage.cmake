@@ -377,3 +377,53 @@ nuttx_game_check(
         "${out}/${slot_test}.bin"
     DEPENDS ${slot_test} arty-storage-tft-sim arty-console-preload-rom
 )
+
+# Register a second, independent keyboard only in the simulated guest.
+set(key_test "${name}-keyboard")
+doom_cpu_compile_source(
+    "${key_test}"
+    "${tests}/tbt_keyboard.c"
+    "${out}"
+    Os
+    OPTIONS ${ui_options}
+    DEPENDS ${provider} "${FLAGS}"
+)
+doom_cpu_link_rom(
+    "${key_test}"
+    "${out}"
+    "${SCRIPT}"
+    INPUTS "${out}/${key_test}.o" ${objects} ${inputs}
+    OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize --wrap=doom_run --wrap=remote_command
+    SECTIONS ${engine_sections}
+)
+add_custom_target(${key_test} DEPENDS ${name} "${out}/${key_test}.bin")
+nuttx_game_check(
+    check-nuttx-library-keyboard-rtl
+    nuttx-rtl
+    1800
+    CI
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_saves.py"
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${key_test}.bin"
+    DEPENDS ${key_test} arty-storage-tft-sim arty-console-preload-rom
+)
+
+nuttx_game_check(
+    check-nuttx-library-keyboard-mii-rtl
+    nuttx-rtl
+    1800
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_keyboard.py"
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${name}.bin"
+    DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
+)

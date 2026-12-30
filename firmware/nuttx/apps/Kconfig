@@ -6,3 +6,8 @@ config RD32_GAME
 config RD32_PERF
 	bool "RD32 cached SoC performance sample"
 	depends on SYSTEM_NSH && NSH_BUILTIN_APPS && RD32_CONSOLE_TIMER && !SMP
+
+config RD32_VIEWER_KEYBOARD
+	bool "Expose viewer input as a NuttX keyboard"
+	depends on INPUT
+	select INPUT_KEYBOARD
