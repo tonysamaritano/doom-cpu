@@ -14,8 +14,28 @@ function(add_tbt_launcher name)
             edition
             image_file
             storage
+            saves
             volume
             transfer
+        )
+        file(MAKE_DIRECTORY "${prepared}/storage")
+        list(APPEND platform console_archive.c)
+        foreach(unit IN ITEMS g_game m_menu p_saveg)
+            add_custom_command(
+                OUTPUT "${prepared}/storage/${unit}.c"
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/prepare_saves.py"
+                    "${engine}/${unit}.c" "${prepared}/storage/${unit}.c"
+                DEPENDS
+                    "${engine}/${unit}.c"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/prepare_saves.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/benchmark_sources.py"
+                VERBATIM
+            )
+        endforeach()
+        list(
+            TRANSFORM sources
+            REPLACE "^.*/(g_game|m_menu|p_saveg)[.]c$" "${prepared}/storage/\\1.c"
         )
     endif()
     set(out "${PROJECT_BINARY_DIR}/targets/${name}")

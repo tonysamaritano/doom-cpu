@@ -322,3 +322,58 @@ nuttx_game_check(
         cuts
     DEPENDS ${check} arty-storage-tft-sim arty-console-preload-rom
 )
+
+nuttx_game_check(
+    check-nuttx-library-saves-rtl
+    nuttx-rtl
+    1800
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_saves.py"
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${name}.bin"
+    DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
+)
+
+# This fixture injects short writes only on a synthetic card.
+set(slot_test "${name}-slots")
+doom_cpu_compile_source(
+    "${slot_test}"
+    "${tests}/tbt_saves.c"
+    "${out}"
+    Os
+    OPTIONS ${ui_options}
+    DEPENDS ${provider} "${FLAGS}"
+)
+doom_cpu_link_rom(
+    "${slot_test}"
+    "${out}"
+    "${SCRIPT}"
+    INPUTS "${out}/${slot_test}.o" ${objects} ${inputs}
+    OPTIONS
+        ${LINK_OPTIONS}
+        --wrap=nsh_initialize
+        --wrap=doom_run
+        --wrap=session_image
+        --wrap=volume_save
+    SECTIONS ${engine_sections}
+)
+add_custom_target(${slot_test} DEPENDS ${name} "${out}/${slot_test}.bin")
+nuttx_game_check(
+    check-nuttx-library-slots-rtl
+    nuttx-rtl
+    1200
+    CI
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_saves.py"
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${slot_test}.bin"
+    DEPENDS ${slot_test} arty-storage-tft-sim arty-console-preload-rom
+)

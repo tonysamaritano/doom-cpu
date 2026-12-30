@@ -9,6 +9,7 @@
 #include "session.h"
 #include "viewer.h"
 #ifdef TBT_STORAGE
+#include "saves.h"
 #include "storage.h"
 #include "volume.h"
 #endif
@@ -50,8 +51,15 @@ static bool retired(int pid)
     // sockets. Only removal of the TCB makes scratch safe to lend again.
     int rc;
     do
+    {
+#ifdef TBT_STORAGE
+        rc = waitpid(pid, NULL, WNOHANG);
+        if (rc == 0)
+            saves_service();
+#else
         rc = waitpid(pid, NULL, 0);
-    while (rc < 0 && errno == EINTR);
+#endif
+    } while (rc == 0 || (rc < 0 && errno == EINTR));
     if (rc != pid && !(rc < 0 && errno == ECHILD))
         return false;
     uint64_t start = timer_ticks();
@@ -72,6 +80,9 @@ static bool run_game(void)
         puts("Game heap unavailable");
         return true;
     }
+#ifdef TBT_STORAGE
+    saves_reset();
+#endif
     int pid = doom_spawn(session_game);
     if (pid > 0)
     {
