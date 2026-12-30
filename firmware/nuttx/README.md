@@ -223,7 +223,7 @@ cmake --build build/targets/arty-666 --target check-nuttx-library-pace-rtl
 cmake --build build/targets/arty-666 --target arty-a7-100t-storage-tft nuttx-library
 ```
 
-To reuse the compiler, downloads and FPGA tools from a completed default build, set up the fresh directory **before** the first configure. Use this instead of the configure line above, then run the same two build commands.
+To reuse LLVM, Verilator, Yosys and downloaded archives from a completed default build, set up the fresh directory **before** the first configure. Use this instead of the configure line above, then run the same two build commands. CMake unpacks the cached openXC7 archive in the new directory.
 
 ```sh
 mkdir -p build/targets/arty-666/toolchain
