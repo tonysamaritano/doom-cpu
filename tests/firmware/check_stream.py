@@ -98,8 +98,8 @@ class Viewer(Peer):
         )
         self.echo = True
 
-    def input(self, number, held, toggles):
-        body = struct.pack("!4sIIIII", b"INP1", self.session, number, held, toggles, 0)
+    def input(self, number, held, toggles, yaw=0):
+        body = struct.pack("!4sIIIII", b"INP1", self.session, number, held, toggles, yaw)
         length = len(body) + 8
         udp = struct.pack("!4H", 55001, 5028, length, 0) + body
         check = checksum(CLIENT + SERVER + struct.pack("!BBH", 0, 17, length) + udp)

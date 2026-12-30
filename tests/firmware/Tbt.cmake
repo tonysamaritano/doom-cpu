@@ -177,20 +177,18 @@ function(add_tbt_tests name out ui)
     foreach(
         check
         IN
-        ITEMS sessions stress viewer home rejoin
+        ITEMS sessions stress viewer home rejoin stall
     )
         set(image "${out}/${name}.bin")
         set(extra "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump")
         set(input ${name})
         set(preview "")
         set(lane 1800)
-        if(check STREQUAL "home")
+        # CI covers local recovery and a live viewer through two Home
+        # transitions. Keep the longer stress and fault cases local.
+        if(check STREQUAL "home" OR check STREQUAL "rejoin")
             set(lane 3600 CI)
         endif()
-        # Local extensions to the hosted pause, quit, kill and relaunch run.
-        # sessions checks four full games and heap history. stress links a second
-        # executable with 1000 simulated exits. viewer and rejoin run additional
-        # interactive MII clients to check disconnects during those transitions.
         if(check STREQUAL "home" OR check STREQUAL "sessions")
             list(APPEND input tbt-preview)
             set(preview "$<TARGET_FILE:tbt-preview>")

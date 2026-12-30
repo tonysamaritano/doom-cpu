@@ -156,11 +156,11 @@ cmake --build --preset default --target tbt-home-test tbt-ownership-test tbt-def
 ctest --test-dir build -R '^(doom[.]tbt[.]|arty_power_tft[.])' --output-on-failure
 cmake --build --preset default --target check-nuttx-tbt-uac-boot-rtl check-nuttx-tbt-rtl \
   check-nuttx-tbt-sessions-rtl check-nuttx-tbt-stress-rtl check-nuttx-tbt-home-rtl check-nuttx-tbt-viewer-rtl \
-  check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-cold-rtl \
+  check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-stall-rtl check-nuttx-tbt-cold-rtl \
   check-nuttx-tbt-devices-rtl check-nuttx-tbt-pace-rtl check-nuttx-tbt-switch-rtl
 ```
 
-The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The hosted guest suite builds the preview and runs the native tests. The preview checks every frame for unpainted pixels. The hosted NuttX suite checks the splash and Home at the panel pins, starts a game with BTN0, pauses, resumes, quits to Home and relaunches. The longer local [pin test](../../tests/firmware/check_tbt.py) also compares navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
+The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The hosted guest suite builds the preview and runs the native tests. The preview checks every frame for unpainted pixels. The hosted NuttX suite checks the splash and Home at the panel pins, starts a game with BTN0, pauses, resumes, quits to Home and relaunches. It also checks that one [viewer session](../../tests/firmware/check_tbt_rejoin.py) follows the panel and that input held at Home cannot move or fire in the game. The local [clock stall test](../../tests/firmware/check_tbt_stall.py) stops Ethernet transmission across launch and checks that the game starts on the panel before video resumes. The longer local [pin test](../../tests/firmware/check_tbt.py) also compares navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
 
 For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-shield) with JP1 open and only SW3 on. Leave Ethernet disconnected or use the direct cable. Run `python3 tools/arty/bringup.py nuttx-tbt --ask-panel` and lower SW3 when the menu appears. The loader checks the UART greeting. Confirm the picture separately.
 
@@ -328,7 +328,7 @@ The [foreground owner](launcher/foreground.c) controls the indexed frame, palett
 
 #### Watching the console
 
-Open the [browser viewer](../../src/doom-stream/README.md#browser-viewer) at Home or during play. Both launchers keep one session through menus, progress screens, play, pause and relaunch. The early splash runs before networking starts. SW2 skips the dashboard, so that mode has no menu picture. Menu navigation still uses the board buttons. At launch and resume the game drops accumulated movement and taps, and a held key needs a release before it acts again.
+Open the [browser viewer](../../src/doom-stream/README.md#browser-viewer) at Home or during play. Both launchers keep one session through menus, progress screens, play, pause and relaunch. The early splash runs before networking starts. SW2 skips the dashboard. In that mode start the viewer after the game starts, since the desktop client stops after five seconds without a complete picture. Menu navigation still uses the board buttons. At launch and resume the game drops accumulated movement and taps, and a held key needs a release before it acts again.
 
 A [resident task](../examples/doomgeneric/console_remote.c) owns both sockets. It sleeps in `poll` when idle, checks for a pending connection before accepting and expires a silent viewer after two seconds. No game task owns a viewer descriptor. The [viewer adapter](launcher/viewer.c) supplies the next destination when the foreground presents an idle panel. Static pages repeat while a viewer is attached so a late join sees the current page. Without a viewer the panel works locally.
 

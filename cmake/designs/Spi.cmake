@@ -8,11 +8,7 @@ doom_cpu_add_rtl_block(
 )
 doom_cpu_add_design(NAME spi ROOT spi TOP spi HDL verilog-2005 SIM_TESTS "../../tests/rtl/spi")
 doom_cpu_add_design_config(DESIGN spi NAME default)
-doom_cpu_add_rtl_block(
-    NAME sd_spi
-    SOURCES "../../rtl/peripherals/spi/sd_spi.v"
-    DEPENDS spi_byte
-)
+doom_cpu_add_rtl_block(NAME sd_spi SOURCES "../../rtl/peripherals/spi/sd_spi.v" DEPENDS spi_byte)
 doom_cpu_add_design(
     NAME sd_spi
     ROOT sd_spi

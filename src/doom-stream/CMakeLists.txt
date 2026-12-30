@@ -17,10 +17,12 @@ if(BUILD_TESTING)
     add_test(NAME doom_stream.protocol COMMAND doom-stream-test)
     set_property(TEST doom_stream.protocol PROPERTY LABELS host)
     find_program(STREAM_NODE node)
-    if(STREAM_NODE)
+    # The hosted media lane requires Node. A missing runtime must fail
+    # that lane instead of silently dropping the browser test.
+    if(DOOM_CPU_MEDIA OR STREAM_NODE)
         add_test(
             NAME doom_stream.heartbeat
-            COMMAND "${STREAM_NODE}" "${PROJECT_SOURCE_DIR}/tests/software/stream_heartbeat.mjs"
+            COMMAND node "${PROJECT_SOURCE_DIR}/tests/software/stream_heartbeat.mjs"
         )
         set_property(TEST doom_stream.heartbeat PROPERTY LABELS host)
     endif()

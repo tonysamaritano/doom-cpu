@@ -1,6 +1,7 @@
 """Run TBT with a simulated viewer while local pins pause and relaunch Doom."""
 
 import csv
+import hashlib
 from pathlib import Path
 import sys
 import tempfile
@@ -8,6 +9,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import PROMPT, require
 from check_stream import OPENING, network, symbols_for
+from check_tbt_pace import PANEL
 
 
 def play(viewer, *, card=False):
@@ -19,9 +21,16 @@ def play(viewer, *, card=False):
         # Even at a static page, keep the input lease alive. The simulator
         # advances by up to 2,000,000 clocks per quiet packet exchange.
         send = i % 51 == 0 or quiet >= 6
+        packet = b""
         if send:
             quiet = 0
-        if not viewer.step(viewer.input(i, 0, 0) if send else b""):
+            # Start neutral, then hold Fire and Forward and turn at Home.
+            # Keep the keys down across launch so a missing baseline is visible.
+            if not card and viewer.frames:
+                packet = viewer.input(i, 0b101, 0b101, yaw=700)
+            else:
+                packet = viewer.input(i, 0, 0)
+        if not viewer.step(packet):
             quiet += 1
         require(not viewer.fin, "Console closed a live viewer")
         if card and first and len(viewer.frames) == first + 38:
@@ -93,6 +102,12 @@ def check(dump, root, guest):
     pauses = times["launcher_pause"]
     entries = times["foreground_game"]
     require(len(pauses) == 2 and len(entries) == 3 and len(times["doom_run"]) == 2, "Lost session")
+    # The opening is already on screen before the first input sample.
+    # Compare draws 2 through 36 with the no-input pace check.
+    first_tick = times["remote_command"][0]
+    game = [v for t, v in frames if first_tick < t < pauses[0]]
+    digest = hashlib.sha256(",".join(map(str, game[1:36])).encode()).hexdigest()
+    require(len(game) >= 36 and digest == PANEL, "Menu input leaked into play")
     for a, b in zip(pauses, entries[1:]):
         require(a < b and not any(a < t < b for t in times["remote_command"]), "Tic while paused")
         require(any(a < t < b for t, _ in frames), "Pause page was not mirrored")
