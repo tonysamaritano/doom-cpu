@@ -7,10 +7,12 @@
 struct upload
 {
     uint8_t *bytes;
-    size_t size;
+    size_t capacity;
     bool (*ready)(unsigned port);
     image_progress progress;
     int (*commit)(void);
+    // Map an exact STOR label to an admitted length, or zero to refuse.
+    int (*select)(const char *name);
 };
 
 int transfer_receive(const struct upload *job);

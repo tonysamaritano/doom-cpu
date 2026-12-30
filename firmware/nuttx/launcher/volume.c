@@ -62,8 +62,12 @@ static void card_operations(void)
 // Fixed 8.3 slots. A torn or conflicting file occupies its name forever.
 // The operator can manage the card on a PC. Never rename or truncate it.
 const char *const sd_games[SD_SLOTS] = {
-    SD_LIBRARY "/DOOM1.WAD", SD_LIBRARY "/DOOM1A.WAD", SD_LIBRARY "/DOOM1B.WAD",
-    SD_LIBRARY "/DOOM1C.WAD"};
+    SD_LIBRARY "/DOOM1.WAD",  SD_LIBRARY "/DOOM1A.WAD",
+    SD_LIBRARY "/DOOM1B.WAD", SD_LIBRARY "/DOOM1C.WAD",
+    SD_LIBRARY "/DOOM.WAD",   SD_LIBRARY "/DOOMA.WAD",
+    SD_LIBRARY "/DOOMB.WAD",  SD_LIBRARY "/DOOMC.WAD",
+    SD_LIBRARY "/DOOM2.WAD",  SD_LIBRARY "/DOOM2A.WAD",
+    SD_LIBRARY "/DOOM2B.WAD", SD_LIBRARY "/DOOM2C.WAD"};
 
 static uint32_t le32(const uint8_t *p)
 {
@@ -201,7 +205,7 @@ int volume_mount(struct volume *info, bool writable)
             {
                 info->occupied |= 1u << i;
                 if (S_ISREG(st.st_mode) &&
-                    (size_t)st.st_size == builtin_image().size)
+                    st.st_size == (off_t)edition_info(i / SLOTS_PER_GAME).size)
                     info->candidates |= 1u << i;
             }
             else if (errno != ENOENT)
@@ -231,9 +235,12 @@ void volume_report(const struct volume *info)
     closedir(root);
 }
 
-int volume_space(const struct volume *info, size_t size)
+int volume_space(const struct volume *info, size_t size, enum edition id)
 {
-    if (info->occupied == (1u << SD_SLOTS) - 1)
+    if ((unsigned)id >= EDITIONS)
+        return -EINVAL;
+    unsigned slots = ((1u << SLOTS_PER_GAME) - 1) << (id * SLOTS_PER_GAME);
+    if ((info->occupied & slots) == slots)
         return -EEXIST;
     uint64_t need = size;
     if (!info->folder)
@@ -241,18 +248,18 @@ int volume_space(const struct volume *info, size_t size)
     return need > info->free_bytes ? -ENOSPC : 0;
 }
 
-int volume_store(const uint8_t *bytes, size_t size, unsigned *slot,
-                 image_progress progress)
+int volume_store(const uint8_t *bytes, size_t size, enum edition id,
+                 unsigned *slot, image_progress progress)
 {
     struct volume info;
     int rc = volume_mount(&info, true);
     if (rc)
         return rc;
-    unsigned i = 0;
-    while (i < SD_SLOTS && (info.occupied & (1u << i)))
+    rc = volume_space(&info, size, id);
+    unsigned i = id * SLOTS_PER_GAME;
+    while (!rc && (info.occupied & (1u << i)))
         ++i;
     writer = getpid();
-    rc = volume_space(&info, size);
     if (!rc && !info.folder && mkdir(SD_LIBRARY, 0755) < 0)
         rc = -errno;
     if (!rc)

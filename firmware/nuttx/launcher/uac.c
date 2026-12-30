@@ -255,8 +255,8 @@ static void field(int y, const char *name, const char *value)
 }
 
 #ifdef TBT_STORAGE
-void menu_library(enum library_item item, const char *space, const char *status,
-                  const char *activity, unsigned cells)
+void menu_library(enum library_item item, const char *title, const char *space,
+                  const char *status, const char *activity, unsigned cells)
 {
     static const char *const names[] = {"PLAY BUILT-IN", "PLAY SD CARD",
                                         "FTP TRANSFER", "RESCAN CARD"};
@@ -271,14 +271,14 @@ void menu_library(enum library_item item, const char *space, const char *status,
         field(82, "DIRECT FTP", address);
     }
     else
-        field(82, "DOOM", "SHAREWARE 1.9");
+        field(82, "GAME", title);
     field(97, "SD", space);
     center(160, 114, status, MINT, 1);
     if (activity)
     {
         for (unsigned i = 0; i < LOAD_CELLS; ++i)
             box(51 + 11 * i, 128, 9, 4, i < cells ? MINT : RAIL);
-        button(0, 320, "DOOM1.WAD", true);
+        button(0, 320, title, true);
         key(127, "1");
         type(150, 186, "CANCEL", ICE, 1);
     }

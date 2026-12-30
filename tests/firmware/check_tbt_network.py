@@ -116,7 +116,7 @@ def check(root, guest, wad):
         pins.write_text("initial 8\n")
         # The asynchronous FTP banner can share a line with the prompt.
         # A separate echo gives the runner an exact UART line to stop on.
-        ready = b"FTP ready 2121 DOOM1.WAD\r\n"
+        ready = b"FTP ready 2121 IWAD ONLY\r\n"
         dialog.write_text(
             f"{PROMPT.hex()} {b'cd /mnt/sd'.hex()}0d\n"
             f"{PROMPT.hex()} {b'doom transfer'.hex()}0d\n"

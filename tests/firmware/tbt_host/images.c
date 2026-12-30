@@ -65,8 +65,29 @@ static void launch(const uint8_t *expected, const char *name)
     CHECK(!session_image().bytes && !session_image().size);
 }
 
+static void large_readback(void)
+{
+    // Bigger than half the DDR staging window. The comparison needs one
+    // scratch chunk and must detect changes even at the final byte.
+    const size_t length = 14 * 1024 * 1024 + 13;
+    uint8_t *bytes = calloc(length, 1);
+    uint8_t scratch[16384];
+    char path[] = "tbt-readback-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(bytes && fd >= 0);
+    bytes[length - 1] = 42;
+    CHECK(write(fd, bytes, length) == (ssize_t)length && !close(fd));
+    CHECK(!image_compare(path, scratch, sizeof(scratch), bytes, length, NULL));
+    bytes[length - 1] ^= 1;
+    CHECK(image_compare(path, scratch, sizeof(scratch), bytes, length, NULL) ==
+          -EILSEQ);
+    CHECK(bytes[length - 1] == 43 && !unlink(path));
+    free(bytes);
+}
+
 int main(int argc, char **argv)
 {
+    large_readback();
     CHECK(argc == 2);
     FILE *f = fopen(argv[1], "rb");
     CHECK(f && !fseek(f, 0, SEEK_END));

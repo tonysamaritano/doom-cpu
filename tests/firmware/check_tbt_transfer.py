@@ -11,6 +11,10 @@ import time
 from pathlib import Path
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/arty"))
+from send_wad import send
+
+
 def reject(ftp, command, code):
     try:
         ftp.sendcmd(command)
@@ -97,6 +101,11 @@ def check(program, path, mode):
                         pass
                     else:
                         raise RuntimeError("Expected line length error")
+            elif mode == "delayed":
+                start = time.monotonic()
+                reply = send(path, port, console="127.0.0.1", host="127.0.0.1")
+                if reply != "226 Verified on card" or time.monotonic() - start <= 60:
+                    raise RuntimeError("Did not wait for verified storage")
             elif mode == "curl":
                 subprocess.run(
                     [
@@ -136,7 +145,7 @@ def check(program, path, mode):
                     ftp.connect("127.0.0.1", port)
                     upload(ftp, path.read_bytes(), mode)
             output = process.communicate(timeout=5)[0]
-            accepted = mode in ("complete", "curl", "duplicate")
+            accepted = mode in ("complete", "curl", "duplicate", "delayed")
             if process.returncode != (0 if accepted else 1) or (b"verified" in output) != accepted:
                 raise RuntimeError(f"Bad result for {mode}")
             print(mode, "OK", flush=True)
@@ -161,6 +170,7 @@ if __name__ == "__main__":
         "wrong",
         "reset",
         "stall",
+        "delayed",
     ):
         check(sys.argv[1], Path(sys.argv[2]), mode)
     for case in ("deadline", "peer"):

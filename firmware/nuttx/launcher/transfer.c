@@ -27,7 +27,7 @@ struct connection
     const struct upload *job;
     time_t deadline;
     int control, passive;
-    size_t received;
+    size_t received, size;
 };
 
 static time_t now(void)
@@ -66,7 +66,7 @@ static int wait_input(struct connection *c, int fd, unsigned seconds)
     time_t until = now() + seconds;
     do
     {
-        if (!c->job->progress(c->received, c->job->size))
+        if (!c->job->progress(c->received, c->size))
             return -ECANCELED;
         if (now() >= c->deadline)
             return -ETIMEDOUT;
@@ -131,7 +131,7 @@ static int receive_file(struct connection *c, int data)
         int rc = wait_input(c, data, 10);
         if (rc)
             return rc;
-        size_t left = job->size - c->received;
+        size_t left = c->size - c->received;
         uint8_t overflow;
         ssize_t n = recv(data, left ? job->bytes + c->received : &overflow,
                          left ? (left < 4096 ? left : 4096) : 1, MSG_DONTWAIT);
@@ -147,7 +147,7 @@ static int receive_file(struct connection *c, int data)
 
 static int store_file(struct connection *c)
 {
-    if (!reply(c->control, "150 Ready for DOOM1.WAD\r\n"))
+    if (!reply(c->control, "150 Ready for IWAD\r\n"))
         return -EIO;
     int data = peer(c, c->passive, 10);
     close(c->passive);
@@ -193,7 +193,7 @@ static int serve(struct connection *c)
     if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit)) < 0)
         return -errno;
     bool binary = false, login = false;
-    const char *answer = "220 UAC shareware inbox\r\n";
+    const char *answer = "220 UAC game inbox\r\n";
     char line[128], address[72];
     while (reply(fd, answer))
     {
@@ -245,14 +245,25 @@ static int serve(struct connection *c)
                 answer = address;
             }
         }
-        else if (!strcasecmp(line, "STOR DOOM1.WAD"))
+        else if (!strncasecmp(line, "STOR ", 5))
         {
-            if (binary && c->passive >= 0)
+            int size = c->job->select(line + 5);
+            if (size == -ENOSPC)
+                answer = "550 Card full\r\n";
+            else if (size == -EEXIST)
+                answer = "550 No free slot\r\n";
+            else if (size <= 0 || (size_t)size > c->job->capacity)
+                answer = "502 Unsupported IWAD name\r\n";
+            else if (!binary || c->passive < 0)
+                answer = "503 Use TYPE I and PASV\r\n";
+            else
+            {
+                c->size = (size_t)size;
                 return store_file(c);
-            answer = "503 Use TYPE I and PASV\r\n";
+            }
         }
         else
-            answer = "502 Only STOR DOOM1.WAD\r\n";
+            answer = "502 Unsupported command\r\n";
     }
     return -EIO;
 }
@@ -263,8 +274,10 @@ int transfer_receive(const struct upload *job)
     int listener = listen_port(TRANSFER_PORT, &port);
     if (listener < 0)
         return -EADDRINUSE;
-    struct connection c = {
-        .job = job, .deadline = now() + TRANSFER_SECONDS, .passive = -1};
+    struct connection c = {.job = job,
+                           .size = job->capacity,
+                           .deadline = now() + TRANSFER_SECONDS,
+                           .passive = -1};
     c.control = job->ready(port) ? peer(&c, listener, 120) : -ECANCELED;
     close(listener);
     if (c.control < 0)

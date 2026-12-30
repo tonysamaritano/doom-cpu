@@ -168,7 +168,7 @@ Tap **BTN2** for the next destination or **BTN3** for the previous one. Release 
 
 #### Game image ownership
 
-The launcher supports DOOM 1.9 shareware. A shell `doom` or Home PLAY request takes the built-in copy. The supervisor serializes game, library and transfer requests. A selected file must fit the dedicated DDR window and match the verified built-in release byte for byte. A partial read, an extra byte, a failed close or a cancelled load cannot publish an image. Game initialization binds the selected bytes after resetting deferred memory. No file remains open during play. Only successful teardown releases the image.
+A shell `doom` or Home PLAY request runs the built-in DOOM 1.9 shareware. The storage build also supports user-supplied copies of The Ultimate DOOM and DOOM II. Only the two exact retail releases listed in the [edition table](launcher/edition.c) are supported. No retail game data ships with the firmware. The supervisor serializes game, library and transfer requests. A selected file must fit the dedicated DDR window. Shareware must match the built-in copy byte for byte. Retail files must match both the length and SHA-256 digest for the selected release. A partial read, an extra byte, a failed close or a cancelled load cannot publish an image. Game initialization binds the selected bytes after resetting deferred memory. No file remains open during play. Only successful teardown releases the image.
 
 Opening the library reserves the console until the player goes back or chooses an action. A shell command cannot interrupt a selection or a load. Quit applies only to an active game. The [image test](../../tests/firmware/tbt_host/images.c) checks these transitions, cancellation on the last read, descriptor cleanup and rejection of a change in the last byte.
 
@@ -178,7 +178,7 @@ The [switch test](../../tests/firmware/check_tbt_switch.py) uses a separate gues
 
 The separate storage kernel uses the [parallel shield socket](../../docs/architecture/arty-a7-soc.md#display-shield-sd-socket). Its [SPI driver](boards/common/rd32_sd.c) registers the NuttX MMC/SD slot on first use. The launcher probes FAT32 at boot and leaves the card mounted read-only at `/mnt/sd` while Home is idle. Use 512-byte sectors with a FAT32 volume starting at sector zero or in the first MBR primary partition. The console never formats or repairs a card. Leave the card inserted during access. There is no card-detect pin.
 
-The [volume code](launcher/volume.c) reads through `/dev/sd0`, a block driver over `/dev/mmcsd0`. The storage profile omits the formatter and NuttX block-to-character adapter (BCH). The shell cannot open either raw block device as a file. The storage build limits FAT file creation and write access to the supervisor during a save. It rejects shell redirection before FAT can change a cached directory. The block driver also refuses writes on read-only probes and stops I/O after a failed sector until the next probe. A save uses exclusive creation in `DOOMOS`. The four reserved names are `DOOM1.WAD`, `DOOM1A.WAD`, `DOOM1B.WAD` and `DOOM1C.WAD`. Short files stay in place and take a slot. Manage unwanted files on a computer. A power failure during a FAT update can still damage the volume. Back up important data first.
+The [volume code](launcher/volume.c) reads through `/dev/sd0`, a block driver over `/dev/mmcsd0`. The storage profile omits the formatter and NuttX block-to-character adapter (BCH). The shell cannot open either raw block device as a file. The storage build limits FAT file creation and write access to the supervisor during a save. It rejects shell redirection before FAT can change a cached directory. The block driver also refuses writes on read-only probes and stops I/O after a failed sector until the next probe. A save uses exclusive creation in `DOOMOS`. Each edition has four slots. The first uses its standard filename and the others add A, B or C before the extension, as in `DOOM2A.WAD`. Short files stay in place and take a slot. Manage unwanted files on a computer. A power failure during a FAT update can still damage the volume. Back up important data first.
 
 The [simulated card fixture](../../tests/firmware/check_tbt_storage.py) uses disposable sector images and a [test-only writer](../../tests/firmware/tbt_volume.c). Never load the writer onto a board.
 
@@ -208,22 +208,25 @@ Use an ANSI terminal for the cyan UAC prompt and current directory. Up and Down 
 
 With the [launcher enabled](#tbt-console), build `nuttx-library` and pair it with `arty-a7-100t-storage-tft`. Use only a dedicated Ethernet cable to a trusted host or leave it unplugged. The kernel starts an unauthenticated Telnet shell. With operator approval and SW3 on, `python3 tools/arty/bringup.py nuttx-library --ask-panel` loads the volatile FPGA and guest images. After startup SW3 can go off. The installed flash image is unchanged.
 
-On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choose with **BTN0**, or go back with **BTN1**. Select the built-in game, a card entry or Rescan. A matching length earns a listing. The [full byte check](#game-image-ownership) runs on every launch. A different edition, including DOOM II, will fail. Once play begins, the engine reads from DDR. Quit to return to Home.
+On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choose with **BTN0**, or go back with **BTN1**. Select the built-in game, a card entry or Rescan. A matching name and length earn a listing. The [content check](#game-image-ownership) runs on every launch. Once play begins, the engine reads from DDR. Quit to return to Home.
 
-From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd` to try the first candidate, `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns.
+From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. Use the actual filename if a slot has a suffix. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns.
 
-#### Uploading shareware
+#### Uploading a game
 
 Connect a trusted host directly to the console. Configure the host interface as `10.0.0.2/30`. The storage guest uses `10.0.0.1`. Both anonymous FTP and the existing shell use cleartext. Keep the console off shared networks.
 
-Open **Library → FTP Transfer** or run `doom transfer`. Use the port shown on screen or printed after `FTP ready`. The receiver tries ports 2121 through 2128 so that a new transfer can start while earlier connections finish closing. For port 2121, run this from the repository root.
+Open **Library → FTP Transfer** or run `doom transfer`. Use the port shown on screen or printed after `FTP ready`. The receiver tries ports 2121 through 2128 so that a new transfer can start while earlier connections finish closing. Run one command from the repository root, substituting the displayed port and your local file path. Start a new transfer on the console for each file.
 
 ```sh
-curl -q --noproxy '*' --ftp-pasv -T build/downloads/doom-shareware/doom1.wad \
-  ftp://10.0.0.1:2121/DOOM1.WAD
+python3 tools/arty/send_wad.py --port 2121 "$HOME/Downloads/DOOM_ULTIMATE.WAD"
+python3 tools/arty/send_wad.py --port 2121 "$HOME/Downloads/DOOM2.WAD"
+python3 tools/arty/send_wad.py --port 2121 build/downloads/doom-shareware/doom1.wad
 ```
 
-Wait for completion before disconnecting. Each session accepts one binary upload with the name `DOOM1.WAD` over EPSV or PASV. It offers no directory listing, download or delete commands. The receiver stages the entire file in DDR and compares it with the built-in game before writing. It reuses a verified duplicate without writing. A file with a broken cluster chain still occupies its slot. The receiver skips it and can use the next free slot. A failed sector read stops the transfer. Occupied names are never overwritten. Success requires a fresh mount, readback, close, unmount and full comparison. Return to the library to play.
+The sender maps `DOOM_ULTIMATE.WAD` to `DOOM.WAD` on the card. The receiver accepts one binary upload per session over EPSV or PASV. It offers no directory listing, download or delete commands. It checks space and available slots for the chosen release before accepting data, then verifies the whole upload in DDR before writing. It compares existing files in 16 KiB chunks and reuses a verified duplicate. A file with a broken cluster chain still occupies its slot. The receiver skips it and can use the next free slot. A failed sector read stops the transfer. Occupied names are never overwritten.
+
+Keep the card inserted. Saving a large file can take several minutes after transmission ends. The sender waits for the console’s `226` reply. For a new file this requires a fresh mount, readback, close, unmount and full comparison. Return to the library to play.
 
 **BTN1** cancels an on-screen transfer. A timeout or a failure can leave a partial file, or a complete file whose verification was interrupted. Rescan and verify the entry on launch. Transfer is unavailable while playing or paused.
 

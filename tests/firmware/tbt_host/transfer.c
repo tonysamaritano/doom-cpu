@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <unistd.h>
 
 static unsigned char expected[5 * 1024 * 1024], bytes[sizeof(expected)];
 static size_t length;
@@ -23,6 +25,11 @@ static bool progress(size_t offset, size_t total)
     return offset <= total && total == length;
 }
 
+static int select_game(const char *name)
+{
+    return !strcasecmp(name, "DOOM1.WAD") ? length : 0;
+}
+
 static int commit(void)
 {
     if (memcmp(expected, bytes, length))
@@ -31,6 +38,8 @@ static int commit(void)
         return -EBUSY;
     if (!strcmp(mode, "timeout"))
         return -ETIMEDOUT;
+    if (!strcmp(mode, "delayed"))
+        sleep(65);
     puts("verified");
     return !strcmp(mode, "duplicate");
 }
@@ -65,7 +74,7 @@ int main(int argc, char **argv)
     length = fread(expected, 1, sizeof(expected), file);
     if (!length || !feof(file) || fclose(file))
         return 2;
-    struct upload job = {bytes, length, ready, progress, commit};
+    struct upload job = {bytes, length, ready, progress, commit, select_game};
     int rc = receive(&job);
     if (!strcmp(mode, "repeat"))
     {

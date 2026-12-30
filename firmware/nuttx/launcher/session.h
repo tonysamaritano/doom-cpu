@@ -22,6 +22,7 @@ void session_menu(void);
 void session_close(void);
 bool session_claim(enum session_state next);
 bool session_choose(enum session_state next);
+bool session_publish(struct game_image image);
 bool session_select(const uint8_t *bytes, size_t size);
 bool session_begin(void);
 enum session_state session_action(void);

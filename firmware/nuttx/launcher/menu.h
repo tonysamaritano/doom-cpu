@@ -40,6 +40,6 @@ enum library_item
     RESCAN,
     LIB_ITEMS
 };
-void menu_library(enum library_item item, const char *space, const char *status,
-                  const char *activity, unsigned cells);
+void menu_library(enum library_item item, const char *title, const char *space,
+                  const char *status, const char *activity, unsigned cells);
 #endif

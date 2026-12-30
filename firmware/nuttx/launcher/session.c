@@ -52,16 +52,23 @@ bool session_choose(enum session_state next)
            claim(BROWSE, next);
 }
 
-// Library is synchronous and owned by the supervisor. Compare the closed
-// file's DDR bytes with the complete, verified release outside the lock.
+// Only the supervisor can publish a closed, verified file. Publication
+// transfers the complete descriptor across the deferred memory reset.
+bool session_publish(struct game_image image)
+{
+    if (state != LIBRARY || !image.bytes || !image.size || !image.name)
+        return false;
+    selected = image;
+    state = REQUESTED;
+    return true;
+}
+
 bool session_select(const uint8_t *bytes, size_t size)
 {
     if (state != LIBRARY || !bytes || !size || size != builtin.size ||
         memcmp(bytes, builtin.bytes, size) != 0)
         return false;
-    selected = (struct game_image){bytes, size, builtin.name};
-    state = REQUESTED;
-    return true;
+    return session_publish((struct game_image){bytes, size, builtin.name});
 }
 
 bool session_begin(void)
@@ -124,8 +131,8 @@ int doom_main(int argc, char **argv)
 {
     bool stop = argc == 2 && !strcmp(argv[1], "quit");
 #ifdef TBT_STORAGE
-    if (argc == 2 && !stop)
-        return storage_request(argv[1]);
+    if ((argc == 2 && !stop) || (argc == 3 && !strcmp(argv[1], "sd")))
+        return storage_request(argv[1], argc == 3 ? argv[2] : NULL);
 #endif
     if (argc != 1 && !stop)
     {

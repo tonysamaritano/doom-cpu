@@ -10,11 +10,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import PROMPT, require
 
 
-def fat32(path, wad=None):
+def fat32(path, wad=None, *, large=False):
     boot = bytearray(512)
     boot[:11] = b"\xeb\x58\x90MSDOS5.0"
-    struct.pack_into("<HBHBHHBHHHII", boot, 11, 512, 1, 32, 2, 0, 0, 248, 0, 63, 255, 0, 131072)
-    struct.pack_into("<IHHIHH", boot, 36, 1024, 0, 0, 2, 1, 6)
+    # Use a sparse 12 GiB card to exercise totals above the RD32 word size.
+    sectors, cluster, table = (12 * 2048 * 1024, 64, 3072) if large else (131072, 1, 1024)
+    start_data = 32 + 2 * table
+    clusters = (sectors - start_data) // cluster
+    struct.pack_into(
+        "<HBHBHHBHHHII", boot, 11, 512, cluster, 32, 2, 0, 0, 248, 0, 63, 255, 0, sectors
+    )
+    struct.pack_into("<IHHIHH", boot, 36, table, 0, 0, 2, 1, 6)
     boot[64] = 128
     boot[66] = 41
     boot[71:90] = b"NO NAME    FAT32   "
@@ -23,19 +29,20 @@ def fat32(path, wad=None):
     used = 1 + (1 + blocks if wad else 0)
     info = bytearray(512)
     struct.pack_into("<I", info, 0, 0x41615252)
-    struct.pack_into("<III12xI", info, 484, 0x61417272, 131072 - 2080 - used, used + 2, 0xAA550000)
+    struct.pack_into("<III12xI", info, 484, 0x61417272, clusters - used, used + 2, 0xAA550000)
     with path.open("wb") as card:
-        card.truncate(131072 * 512)
+        card.truncate(sectors * 512)
         for start in (0, 6):
             card.seek(512 * start)
             card.write(boot + info)
-        for start in (32, 1056):
+        for start in (32, 32 + table):
             card.seek(512 * start)
             entries = [0xFFFFFF8, 0xFFFFFFF, 0xFFFFFFF]
             if wad:
                 entries += [0xFFFFFFF, *range(5, 4 + blocks), 0xFFFFFFF]
             card.write(struct.pack(f"<{len(entries)}I", *entries))
         if wad:
+            require(not large, "WAD fixture uses single-sector clusters")
             card.seek(512 * 2080)
             card.write(struct.pack("<11sB14xHI", b"DOOMOS     ", 16, 3, 0))
             card.seek(512 * 2081)
@@ -161,6 +168,10 @@ def probe(root, guest, case):
         cmd = b"doom sd" if case == "load" else b"doom card"
         if case == "shell":
             shell_dialog(dialog)
+        elif case == "large":
+            dialog.write_text(
+                f"{PROMPT.hex()} {b'df -h'.hex()}0d\n{PROMPT.hex()} {b'echo DONE'.hex()}0d\n"
+            )
         else:
             dialog.write_text(f"{PROMPT.hex()} {cmd.hex()}0d\n")
         options = []
@@ -180,7 +191,11 @@ def probe(root, guest, case):
                     sample[-1] ^= 1
                 wad = Path(tmp) / "sample"
                 wad.write_bytes(sample)
-            fat32(card, wad if existing or case in ("load", "list", "shell") else None)
+            fat32(
+                card,
+                wad if existing or case in ("load", "list", "shell") else None,
+                large=case == "large",
+            )
             if case == "shell":
                 alias = struct.pack("<11sB20x", b"READTH~1TXT", 32)
                 add_long_name(card, 512 * 2080 + 32, "Read This.txt", alias)
@@ -217,8 +232,8 @@ def probe(root, guest, case):
                 with card.open("r+b") as out:
                     out.seek(512 + 488)
                     out.write(struct.pack("<I", 0))
-        stop = "SD verified" if case == "load" else "SD done"
-        if case == "shell":
+        stop = "SD verified doom1.wad" if case == "load" else "SD done"
+        if case in ("shell", "large"):
             stop = "DONE"
         if fixture or install:
             stop = "TBT HOME"
@@ -257,6 +272,10 @@ def probe(root, guest, case):
         )
         run.check_returncode()
         expected = b"SD FAT32 64 MiB" if case == "valid" else b"SD unavailable"
+        if case == "large":
+            row = next(row for row in run.stdout.splitlines() if row.endswith(b" /mnt/sd"))
+            require(row.split()[1:4] == [b"11G", b"32K", b"11G"], "incorrect large volume totals")
+            expected = b"DONE\r\n"
         if case == "shell":
             check_shell(run.stdout)
             expected = b"DONE\r\n"

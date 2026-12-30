@@ -32,7 +32,23 @@ static ssize_t write_sector(void)
 
 static int check_fence(void)
 {
-    struct volume info;
+    // Two chunks of zeroes. This test uses no commercial game data.
+    static const uint8_t pin[] = {
+        0x87, 0xa1, 0xcc, 0x4d, 0x1c, 0x33, 0xd5, 0x37, 0x6e, 0x73, 0xf,
+        0xb3, 0xe8, 0x63, 0xa1, 0xd2, 0x60, 0x91, 0xea, 0x83, 0x6,  0x30,
+        0x4,  0xef, 0xb0, 0xb7, 0x52, 0xe4, 0x6f, 0xe,  0x1,  0x19};
+    struct release fixture = {"test.wad", "Fixture", sizeof(sent), pin};
+    if (edition_verify(fixture, sent, sizeof(sent), NULL) ||
+        edition_verify(fixture, sent, sizeof(sent), cancel) != -ECANCELED)
+        return -109;
+    sent[sizeof(sent) - 1] = 1;
+    if (edition_verify(fixture, sent, sizeof(sent), NULL) != -ENOEXEC)
+        return -110;
+    struct volume info = {.occupied = 0xf0, .free_bytes = 1024, .folder = true};
+    if (volume_space(&info, 10, ULTIMATE) != -EEXIST ||
+        volume_space(&info, 1025, DOOM_II) != -ENOSPC ||
+        volume_space(&info, 1024, DOOM_II))
+        return -111;
     if (write_sector() != -EROFS || volume_mount(&info, true))
         return -106;
     int fd = open(sd_games[0], O_RDONLY);
@@ -55,10 +71,10 @@ static int check(void)
     for (size_t i = 0; i < sizeof(sent); ++i)
         sent[i] = (uint8_t)(i * 31 + 17);
     unsigned slot;
-    int rc = volume_store(sent, sizeof(sent), &slot, cancel);
+    int rc = volume_store(sent, sizeof(sent), SHAREWARE, &slot, cancel);
     if (rc != -ECANCELED)
         return rc ? rc : -101;
-    rc = volume_store(sent, sizeof(received), &slot, NULL);
+    rc = volume_store(sent, sizeof(received), SHAREWARE, &slot, NULL);
     if (rc || slot != 1)
         return rc ? rc : -102;
     struct volume info;

@@ -1,7 +1,9 @@
 if(CONFIG_NSH_READLINE)
     target_sources(apps PRIVATE console_line.c)
     if(CONFIG_MMCSD)
-        target_sources(apps PRIVATE console_builtin.c)
+        # SHA-256 is the only digest needed for game admission. Use the
+        # pinned source without pulling the full crypto device library in.
+        target_sources(apps PRIVATE console_builtin.c "${CMAKE_SOURCE_DIR}/crypto/sha2.c")
     endif()
     if(CONFIG_READLINE_EDIT AND CONFIG_READLINE_TABCOMPLETION)
         # With editing and completion, O3 inlining exceeds the RD32I

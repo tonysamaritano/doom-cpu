@@ -5,16 +5,36 @@
 #include "transfer.h"
 #include "volume.h"
 #include <errno.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 
 extern uint8_t __iwad_start[], __iwad_end[];
 
-int storage_request(const char *command)
+// A shell request is published under the same scheduler lock as its
+// ownership claim. The supervisor alone controls the active edition.
+static enum edition requested, active;
+
+static enum edition lookup(const char *name)
 {
+    for (unsigned i = 0; i < EDITIONS; ++i)
+        if (!strcasecmp(name, edition_info(i).name))
+            return i;
+    return EDITIONS;
+}
+
+int storage_request(const char *command, const char *name)
+{
+    enum edition id = name ? lookup(name) : EDITIONS;
+    if (name && id == EDITIONS)
+    {
+        puts("Use DOOM1.WAD, DOOM.WAD or DOOM2.WAD");
+        return EXIT_FAILURE;
+    }
     enum session_state next;
     if (!strcmp(command, "card"))
         next = INSPECT;
@@ -24,10 +44,15 @@ int storage_request(const char *command)
         next = LIBRARY;
     else
     {
-        puts("Usage: doom [quit|card|sd|transfer]");
+        puts("Usage: doom [quit|card|sd [IWAD]|transfer]");
         return EXIT_FAILURE;
     }
-    if (session_claim(next))
+    sched_lock();
+    bool ok = session_claim(next);
+    if (ok)
+        requested = id;
+    sched_unlock();
+    if (ok)
         return EXIT_SUCCESS;
     puts("Console busy");
     return EXIT_FAILURE;
@@ -50,7 +75,9 @@ static bool draw(void)
     if (!foreground_idle(DASHBOARD))
         return false;
     menu_open(foreground_pixels(DASHBOARD));
-    menu_library(item, space, status, activity, cells);
+    const char *title =
+        active < EDITIONS ? edition_info(active).title : "GAME LIBRARY";
+    menu_library(item, title, space, status, activity, cells);
     menu_close();
     foreground_present(DASHBOARD, false);
     return foreground_idle(DASHBOARD);
@@ -109,11 +136,14 @@ static bool browse(unsigned *slot)
         *slot = first_slot(info.candidates);
         for (;;)
         {
+            active = item == INTERNAL ? SHAREWARE
+                     : item == CARD   ? *slot / SLOTS_PER_GAME
+                                      : EDITIONS;
             activity = NULL;
             status = item == INTERNAL   ? "ALWAYS AVAILABLE"
                      : item == RESCAN   ? "INSERT CARD AND SELECT"
                      : rc               ? "CHECK CARD AND RESCAN"
-                     : item == RECEIVE  ? "UPLOAD DOOM1.WAD"
+                     : item == RECEIVE  ? "SEND A SUPPORTED IWAD"
                      : *slot < SD_SLOTS ? "VERIFY ON LAUNCH"
                      : info.occupied    ? "UNSUPPORTED FILE"
                                         : "NO GAME INSTALLED";
@@ -163,22 +193,43 @@ static bool browse(unsigned *slot)
     }
 }
 
-static int load(unsigned slot, uint8_t *buffer)
+#define COMPARE_CHUNK 16384
+
+static size_t capacity(void)
+{
+    return (uintptr_t)__iwad_end - (uintptr_t)__iwad_start;
+}
+
+static unsigned candidates(const struct volume *info, enum edition id)
+{
+    unsigned mask = (1u << SLOTS_PER_GAME) - 1;
+    return info->candidates & (mask << (id * SLOTS_PER_GAME));
+}
+
+// One upload and one scratch chunk fit even when two complete copies
+// would exceed the DDR window. Never replace staged bytes on readback.
+static int load(unsigned slot, bool compare)
 {
     struct volume info;
     int rc = volume_mount(&info, false);
     if (rc)
         return rc;
     if (slot == SD_SLOTS)
-        slot = first_slot(info.candidates);
+        slot = first_slot(active == EDITIONS ? info.candidates
+                                             : candidates(&info, active));
     if (slot >= SD_SLOTS || !(info.candidates & (1u << slot)))
         rc = -ENOENT;
     else
     {
+        active = slot / SLOTS_PER_GAME;
+        size_t size = edition_info(active).size;
         cells = LOAD_CELLS + 1;
-        rc = image_read(sd_games[slot], buffer,
-                        (uintptr_t)__iwad_end - (uintptr_t)buffer,
-                        builtin_image().size, progress);
+        if (compare)
+            rc = image_compare(sd_games[slot], __iwad_end - COMPARE_CHUNK,
+                               COMPARE_CHUNK, __iwad_start, size, progress);
+        else
+            rc = image_read(sd_games[slot], __iwad_start, capacity(), size,
+                            progress);
     }
     int closed = volume_close();
     if (closed < 0)
@@ -186,9 +237,41 @@ static int load(unsigned slot, uint8_t *buffer)
     return rc == -EIO ? -ENODATA : rc;
 }
 
+static int play(void)
+{
+    activity = "VERIFYING";
+    cells = LOAD_CELLS + 1;
+    struct release game = edition_info(active);
+    int rc = edition_verify(game, __iwad_start, game.size, progress);
+    if (rc)
+        return rc;
+    struct game_image selected = {__iwad_start, game.size, game.name};
+    return session_publish(selected) ? 0 : -EBUSY;
+}
+
+// Snapshot at listener startup. The supervisor owns this transaction.
+// Recheck occupancy and space on the mounted card before creating a file.
+static struct volume inventory;
+
+static int select_upload(const char *name)
+{
+    enum edition id = lookup(name);
+    if (id == EDITIONS)
+        return 0;
+    size_t size = edition_info(id).size;
+    if (size > capacity() || capacity() - size < COMPARE_CHUNK)
+        return 0;
+    int rc = volume_space(&inventory, size, id);
+    if (rc && (rc != -EEXIST || !candidates(&inventory, id)))
+        return rc;
+    active = id;
+    cells = LOAD_CELLS + 1;
+    return size;
+}
+
 static bool ready(unsigned port)
 {
-    printf("FTP ready %u DOOM1.WAD\n", port);
+    printf("FTP ready %u IWAD ONLY\n", port);
     snprintf(label, sizeof(label), "PORT %u  ANONYMOUS", port);
     status = label;
     activity = "RECEIVING";
@@ -198,9 +281,12 @@ static bool ready(unsigned port)
 
 static int install(void)
 {
-    struct game_image game = builtin_image();
-    if (memcmp(__iwad_start, game.bytes, game.size))
-        return -ENOEXEC;
+    struct release game = edition_info(active);
+    activity = "VERIFYING";
+    cells = LOAD_CELLS + 1;
+    int verified = edition_verify(game, __iwad_start, game.size, progress);
+    if (verified)
+        return verified;
     // Keep the uploaded bytes intact while checking any existing slots.
     struct volume info;
     int rc = scan(&info, false);
@@ -208,34 +294,31 @@ static int install(void)
         return rc;
     activity = "CHECKING";
     status = "LOOKING FOR A MATCH";
+    unsigned matches = candidates(&info, active);
     for (unsigned i = 0; i < SD_SLOTS; ++i)
     {
-        if (!(info.candidates & (1u << i)))
+        if (!(matches & (1u << i)))
             continue;
-        uint8_t *prior = __iwad_start + game.size;
-        rc = load(i, prior);
+        rc = load(i, true);
         // A broken chain occupies its name but cannot match. A failed
         // sector is different: volume_close reports a lost device.
-        if (rc == -ENODATA)
+        if (rc == -ENODATA || rc == -EILSEQ)
             continue;
         if (rc)
             return rc;
-        if (!memcmp(prior, game.bytes, game.size))
-        {
-            puts("SD already installed");
-            return 1;
-        }
+        puts("SD already installed");
+        return 1;
     }
     unsigned slot;
     activity = "SAVING";
     status = "KEEP CARD INSERTED";
     cells = LOAD_CELLS + 1;
-    rc = volume_store(__iwad_start, game.size, &slot, progress);
+    rc = volume_store(__iwad_start, game.size, active, &slot, progress);
     if (rc)
         return rc;
     activity = "VERIFYING";
-    rc = load(slot, __iwad_start);
-    if (!rc && memcmp(__iwad_start, game.bytes, game.size))
+    rc = load(slot, true);
+    if (rc == -EILSEQ)
         rc = -EIO;
     if (!rc)
         printf("SD saved %s\n", sd_games[slot]);
@@ -246,7 +329,7 @@ static int commit_upload(void)
 {
     struct timespec time;
     clock_gettime(CLOCK_MONOTONIC, &time);
-    save_until = time.tv_sec + 45;
+    save_until = time.tv_sec + (active == SHAREWARE ? 45 : 240);
     int rc = install();
     clock_gettime(CLOCK_MONOTONIC, &time);
     if (time.tv_sec >= save_until)
@@ -257,17 +340,12 @@ static int commit_upload(void)
 
 static int receive(void)
 {
-    struct volume info;
-    int rc = scan(&info, false);
+    int rc = scan(&inventory, false);
     if (rc)
         return rc;
-    size_t size = builtin_image().size;
-    if (size > ((uintptr_t)__iwad_end - (uintptr_t)__iwad_start) / 2)
-        return -EFBIG;
-    rc = volume_space(&info, size);
-    if (rc && !info.candidates)
-        return rc;
-    struct upload job = {__iwad_start, size, ready, progress, commit_upload};
+    active = SHAREWARE;
+    struct upload job = {__iwad_start, capacity(),    ready,
+                         progress,     commit_upload, select_upload};
     return transfer_receive(&job);
 }
 
@@ -275,10 +353,12 @@ bool storage_run(enum session_state action)
 {
     struct volume info;
     unsigned slot = SD_SLOTS;
+    active = requested;
     visible = action == BROWSE;
     if (visible && !browse(&slot))
         return false;
     action = session_action();
+    item = action == TRANSFER ? RECEIVE : CARD;
     if (action == REQUESTED)
         return true;
     int rc = 0;
@@ -289,14 +369,14 @@ bool storage_run(enum session_state action)
         puts("SD loading");
         activity = "LOADING";
         status = "READING SD CARD";
-        rc = load(slot, __iwad_start);
-        if (!rc && session_select(__iwad_start, builtin_image().size))
+        rc = load(slot, false);
+        if (!rc)
+            rc = play();
+        if (!rc)
         {
-            puts("SD verified");
+            printf("SD verified %s\n", edition_info(active).name);
             return true;
         }
-        if (!rc)
-            rc = -ENOEXEC;
     }
     else if (action == TRANSFER)
     {

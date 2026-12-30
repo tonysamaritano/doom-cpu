@@ -30,6 +30,7 @@ nuttx_game_check(
         "${PROJECT_BINARY_DIR}/targets"
         "${out}/${name}.bin"
         shell
+        large
         fence
         valid
         invalid
@@ -86,7 +87,7 @@ if(UNIX)
     nuttx_game_check(
         check-nuttx-library-ftp
         nuttx-rtl
-        90
+        160
         COMMAND
             "${Python3_EXECUTABLE}"
             -I
@@ -152,6 +153,7 @@ doom_cpu_link_rom(
         --wrap=nsh_initialize
         --wrap=launcher_wait
         --wrap=transfer_receive
+        --wrap=clock_gettime
         ${short_reference}
     SECTIONS ${engine_sections}
 )
@@ -211,7 +213,12 @@ doom_cpu_link_rom(
     "${out}"
     "${SCRIPT}"
     INPUTS "${out}/${install_test}.o" ${objects} ${inputs}
-    OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize --wrap=launcher_wait --wrap=transfer_receive
+    OPTIONS
+        ${LINK_OPTIONS}
+        --wrap=nsh_initialize
+        --wrap=launcher_wait
+        --wrap=transfer_receive
+        --wrap=clock_gettime
     SECTIONS ${engine_sections}
 )
 add_custom_target(${whole} DEPENDS ${name} "${out}/${whole}.bin")
