@@ -51,7 +51,7 @@ target_compile_definitions(
     PRIVATE
         "MODEL_CONFIG=\"${model_config}\""
         "SIMULATE_LCD=${simulate_lcd}"
-        "CPU_MHZ=${CACHED_CPU_MHZ}"
+        "CPU_HZ=${CACHED_CPU_HZ}"
         "GFX_MHZ=${CACHED_GFX_MHZ}"
         "MEMORY_PERIOD_NS=${CACHED_MEMORY_PERIOD_NS}"
         "IMAGE_SIZE=${ARTY_GAME_IMAGE_SIZE}"

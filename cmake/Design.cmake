@@ -39,7 +39,7 @@ function(doom_cpu_add_design)
         DESIGN
         ""
         "NAME;ROOT;TOP;HDL;SIM_TESTS;SIM_VIEWER;SIM_APP;SIM_PROBES"
-        ""
+        "SIM_CACHE"
     )
     if(
         DEFINED DESIGN_UNPARSED_ARGUMENTS
@@ -58,7 +58,7 @@ function(doom_cpu_add_design)
     if(registered)
         message(FATAL_ERROR "Design '${DESIGN_NAME}' is already declared")
     endif()
-    foreach(field IN ITEMS ROOT TOP HDL)
+    foreach(field IN ITEMS ROOT TOP HDL SIM_CACHE)
         set_property(GLOBAL PROPERTY "${key}.${field}" "${DESIGN_${field}}")
     endforeach()
     foreach(field IN ITEMS SIM_TESTS SIM_VIEWER SIM_APP SIM_PROBES)
@@ -165,7 +165,7 @@ function(doom_cpu_resolve_design design config output)
     foreach(
         field
         IN
-        ITEMS TOP HDL MANIFEST SIM_TESTS SIM_VIEWER SIM_APP SIM_PROBES
+        ITEMS TOP HDL MANIFEST SIM_CACHE SIM_TESTS SIM_VIEWER SIM_APP SIM_PROBES
     )
         get_property(value GLOBAL PROPERTY "${design_key}.${field}")
         set(${output}_${field} "${value}" PARENT_SCOPE)

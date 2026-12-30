@@ -34,6 +34,10 @@ function(doom_cpu_add_simulation target)
     endif()
     ExternalProject_Get_Property(verilator INSTALL_DIR)
     # verilate() runs at configure time, after the pinned Verilator is installed.
+    set(model_cache "")
+    foreach(setting IN LISTS design_SIM_CACHE)
+        list(APPEND model_cache "-D${setting}:STRING=${${setting}}")
+    endforeach()
     ExternalProject_Add(
         ${target}
         EXCLUDE_FROM_ALL TRUE
@@ -42,7 +46,7 @@ function(doom_cpu_add_simulation target)
         BINARY_DIR "${sim_build_dir}"
         PREFIX "${PROJECT_BINARY_DIR}/sim-bootstrap/${target}"
         CMAKE_ARGS
-            "-DDOOM_CPU_SIM_MANIFEST:FILEPATH=${design_MANIFEST}"
+            ${model_cache} "-DDOOM_CPU_SIM_MANIFEST:FILEPATH=${design_MANIFEST}"
             "-DDOOM_CPU_SIM_DESIGN:STRING=${SIM_DESIGN}"
             "-DDOOM_CPU_SIM_CONFIG:STRING=${SIM_CONFIG}" "-DDOOM_CPU_SIM_APP:PATH=${SIM_APP}"
             "-Dverilator_DIR:PATH=${INSTALL_DIR}" ${rom_arg}
@@ -56,7 +60,7 @@ function(doom_cpu_add_simulation target)
 
     # Reconfigure before Ninja tries to regenerate a model with old RTL flags.
     set(model_inputs "${PROJECT_BINARY_DIR}/sim-bootstrap/${target}/model-inputs.txt")
-    set(resolved "")
+    set(resolved "SIM_CACHE=${model_cache}\n")
     foreach(
         field
         IN

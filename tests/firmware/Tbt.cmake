@@ -170,6 +170,7 @@ function(add_tbt_tests name out ui)
             "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
             "${PROJECT_BINARY_DIR}/targets"
             "${out}/${name}.bin"
+            "${CACHED_CPU_HZ}"
         DEPENDS ${name} arty-console-stream-tft-sim arty-power-tft-sim arty-console-preload-rom
     )
 

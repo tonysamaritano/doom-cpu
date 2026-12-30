@@ -133,6 +133,7 @@ doom_cpu_add_design(
     ROOT cached_system
     TOP cached_soc
     HDL verilog-2005
+    SIM_CACHE CACHED_CPU_HZ
     SIM_PROBES "../../sim/arty_game/issue.vlt"
 )
 set_property(GLOBAL PROPERTY DOOM_CPU_DESIGN.cached_soc.LAYOUT "${layout}")

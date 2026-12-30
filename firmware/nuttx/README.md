@@ -212,6 +212,19 @@ On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choo
 
 From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. These names select the first candidate for an edition. Use the on-screen library to choose an individual slot. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns. When the dashboard is active, shell launches and uploads use the library’s progress display. Press **BTN1** to cancel. With the dashboard bypassed at boot, follow the operation on serial or in the FTP client.
 
+#### Storage clock
+
+The default cached CPU runs at 65 MHz. The storage TFT also supports [66.600 MHz](../../docs/results/arty.md#storage-at-66600-mhz). Keep that build in its own directory so the board image, timer, serial divider, launcher and simulator use the same clock. From the repository root, with the launcher prerequisites installed, run
+
+```sh
+cmake --preset default -B build/targets/arty-666 -DCACHED_CPU_HZ=66600000 \
+  -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
+cmake --build build/targets/arty-666 --target check-nuttx-library-pace-rtl
+cmake --build build/targets/arty-666 --target arty-a7-100t-storage-tft nuttx-library
+```
+
+Use the default preset directory for the full regression suites and other cached Arty images. Only the storage TFT has a qualified route at the higher clock. Building the targets above leaves the board untouched.
+
 #### Uploading a game
 
 Connect a trusted host directly to the console. Configure the host interface as `10.0.0.2/30`. The storage guest uses `10.0.0.1`. Both anonymous FTP and the existing shell use cleartext. Keep the console off shared networks.

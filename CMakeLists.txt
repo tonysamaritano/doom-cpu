@@ -253,13 +253,34 @@ doom_cpu_add_simulation(
     APP sim/arty_game
     ROM arty-game-rom
 )
+# Only the storage TFT has a qualified fractional CPU clock.
+if(CACHED_STORAGE_ONLY)
+    set(storage_mapping ABC9_WIRE_PS 850)
+    set(storage_seed 6)
+else()
+    set(storage_seed 7)
+endif()
 function(arty_cached_synthesis name config rom)
+    if(CACHED_STORAGE_ONLY AND NOT config STREQUAL "storage-tft")
+        foreach(target IN ITEMS arty-${name}-synth arty-a7-100t-${name})
+            add_custom_target(
+                ${target}
+                COMMAND
+                    "${CMAKE_COMMAND}" -E echo
+                    "Only storage-tft supports ${CACHED_CPU_MHZ} MHz. Use the default clock for ${name}."
+                COMMAND "${CMAKE_COMMAND}" -E false
+                VERBATIM
+            )
+        endforeach()
+        return()
+    endif()
     doom_cpu_add_xc7_synthesis(
         arty-${name}-synth
         DESIGN arty_a7_game
         CONFIG ${config}
         ROM ${rom}
         ABC9
+        ${storage_mapping}
         PARTITIONS cached_graphics xc7_ddr3 ${ARGN}
     )
     add_dependencies(arty-${name}-synth uberddr3)
@@ -323,6 +344,9 @@ block()
         ${placement}
     )
     function(arty_cached_bitstream name seed)
+        if(CACHED_STORAGE_ONLY AND NOT name STREQUAL "storage-tft")
+            return()
+        endif()
         cmake_parse_arguments(PARSE_ARGV 2 profile "RIPUP" "CONFIGURE_PADS" "")
         if(profile_CONFIGURE_PADS)
             set(pads CONFIGURE_PADS "${profile_CONFIGURE_PADS}")
@@ -366,7 +390,7 @@ block()
         )
         arty_cached_bitstream(
             storage-tft
-            7
+            ${storage_seed}
             RIPUP
             CONFIGURE_PADS cmake/platforms/arty-a7/xadc_pads.py
             ${console_xdc}
