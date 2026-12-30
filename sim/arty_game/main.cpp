@@ -578,10 +578,10 @@ class Board
 
 #ifdef CACHED_FLASH
 #ifdef CACHED_SD
-    void load_card(const char *path)
+    void load_card(const char *path, std::string_view fault)
     {
         if (path)
-            card.load(path);
+            card.load(path, fault);
     }
 #endif
     void load_slot(const char *path)
@@ -1283,11 +1283,18 @@ try
 #ifdef CACHED_POWER
 #ifdef CACHED_SD
     const char *sd_path = nullptr;
+    std::string_view sd_fault;
     if (argc > 2 && std::string_view(argv[1]) == "--sd")
     {
         sd_path = argv[2];
         argv += 2;
         argc -= 2;
+        if (argc > 2 && std::string_view(argv[1]) == "--sd-fault")
+        {
+            sd_fault = argv[2];
+            argv += 2;
+            argc -= 2;
+        }
     }
 #endif
     const bool meter_fixture =
@@ -1586,7 +1593,7 @@ try
 #ifdef CACHED_FLASH
     board.load_slot(slot);
 #ifdef CACHED_SD
-    board.load_card(sd_path);
+    board.load_card(sd_path, sd_fault);
 #endif
 #endif
 #ifdef CACHED_ETHERNET

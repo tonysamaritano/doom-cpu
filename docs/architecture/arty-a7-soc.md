@@ -220,3 +220,5 @@ The optional `console-storage-tft` profile keeps the metered display, Ethernet a
 | 12 | Half-period in CPU cycles minus one, clamped to a minimum of 1. | 255 |
 
 Only accesses with byte lane zero enabled affect the device. Offset 4 reads zero. The peripheral stalls new requests until the final falling edge, independently of MISO. A CPU can safely issue a read after a data store without polling. A disconnected card cannot hold the bus. The software driver is responsible for card timeouts and sending the initial clocks with select high. See [timing](../results/arty.md#display-shield-storage).
+
+The storage simulator accepts `--sd image` before `--meter-fixture`. Writes change an in-memory copy of the affected sectors for the lifetime of one process. Use `--sd-fault low` for a stuck data line, `slow:2048` for delayed responses, `read:2115` or `write:2115` for an error at a sector, or a number such as `15` to remove the card after that many sector writes. A fresh initialization sequence reconnects a removed card with its earlier writes intact. The decode proof covers storage alongside the existing device combinations.

@@ -6,6 +6,8 @@
 #include <fstream>
 #include <map>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 
 // SDHC SPI peer. The fixture is always opened read-only. Sector writes live
 // in a private overlay so remounts see them but separate tests never do.
@@ -19,11 +21,17 @@ class SdCard
     uint32_t sectors = 0, sector = 0, argument = 0;
     uint64_t idle = 0, reads = 0, writes = 0;
     unsigned bits = 0, request = 0, remaining = 0, write_pos = 0;
+    uint64_t remove_at = UINT64_MAX;
+    uint64_t corrupt_read = UINT64_MAX, corrupt_write = UINT64_MAX;
+    unsigned read_delay = 0, write_busy = 1;
+    bool removed = false, unplugged = false, stuck = false;
     bool high = false, ready = false, multi = false, writing = false;
     uint8_t in = 0, out = 0xff;
 
     void block(const uint8_t *p, size_t bytes)
     {
+        if (bytes == 512)
+            output.insert(output.end(), read_delay, 0xff);
         output.push_back(0xfe);
         output.insert(output.end(), p, p + bytes);
         output.insert(output.end(), 2, 0xff);
@@ -35,7 +43,11 @@ class SdCard
             throw std::runtime_error("SD read beyond card");
         Sector data;
         if (auto it = changed.find(sector); it != changed.end())
+        {
             data = it->second;
+            if (sector == corrupt_read)
+                data[0] ^= 1;
+        }
         else
         {
             file.seekg(uint64_t(sector) * data.size());
@@ -131,11 +143,21 @@ class SdCard
             {
                 if (sector >= sectors)
                     throw std::runtime_error("SD write beyond card");
+                if (writes == remove_at)
+                {
+                    removed = unplugged = true;
+                    idle = 0;
+                    return;
+                }
+                if (sector == corrupt_write)
+                    incoming[0] ^= 1;
                 changed[sector++] = incoming;
                 ++writes;
                 writing = multi;
                 write_pos = 0;
-                output = {5, 0, 0xff};
+                output = {5};
+                output.insert(output.end(), write_busy, 0);
+                output.push_back(0xff);
             }
         }
         else if (remaining)
@@ -143,7 +165,12 @@ class SdCard
             if (--remaining)
                 argument = (argument << 8) | value;
             else
+            {
+                if ((request == 0 && value != 0x95) ||
+                    (request == 8 && value != 0x87))
+                    throw std::runtime_error("Invalid SD command CRC");
                 command();
+            }
         }
         else if (writing)
         {
@@ -164,20 +191,38 @@ class SdCard
     }
 
   public:
-    void load(const char *path)
+    void load(const char *path, std::string_view fault)
     {
         file.open(path, std::ios::binary | std::ios::ate);
         const auto bytes = file.tellg();
         if (bytes < 524288 || bytes % 524288 || bytes > int64_t(1) << 41)
             throw std::runtime_error("Expected an SDHC image in 512 KiB units");
         sectors = bytes / 512;
+        // Flip one data bit at a selected LBA or unplug after N writes.
+        if (fault.substr(0, 5) == "read:")
+            corrupt_read = std::stoull(std::string(fault.substr(5)));
+        else if (fault.substr(0, 6) == "write:")
+            corrupt_write = std::stoull(std::string(fault.substr(6)));
+        else if (fault == "low")
+            stuck = true;
+        else if (fault.substr(0, 5) == "slow:")
+        {
+            write_busy = std::stoul(std::string(fault.substr(5)));
+            read_delay = write_busy / 4;
+        }
+        else if (!fault.empty())
+            remove_at = std::stoull(std::string(fault));
     }
     bool sample(bool reset, bool cs, bool clk, bool mosi, bool flash_cs)
     {
         if (reset || cs)
         {
             if (!reset && !high && clk && mosi)
+            {
                 ++idle;
+                if (idle >= 74)
+                    removed = false;
+            }
             bits = remaining = write_pos = 0;
             multi = writing = false;
             output.clear();
@@ -187,7 +232,9 @@ class SdCard
         }
         if (!flash_cs)
             throw std::runtime_error("Both SPI selects asserted");
-        if (!sectors)
+        if (stuck)
+            return false;
+        if (!sectors || removed)
             return true;
         if (!high && clk)
         {
@@ -210,6 +257,8 @@ class SdCard
     }
     void report() const
     {
+        if (unplugged)
+            std::fprintf(stderr, "SD removed\n");
         std::fprintf(stderr, "SD reads %llu writes %llu changed %zu\n",
                      (unsigned long long)reads, (unsigned long long)writes,
                      changed.size());

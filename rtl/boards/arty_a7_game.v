@@ -324,11 +324,6 @@ module arty_a7_game
                        .sd_cs_n(sd_cs_n),
                        .sd_mosi(sd_mosi),
                        .sd_miso(sd_miso),
-`else
-                       .sd_clk(),
-                       .sd_cs_n(),
-                       .sd_mosi(),
-                       .sd_miso(1'b1),
 `endif
                        .gfx_clk(gfx_clk),
                        .gfx_reset(!gfx_ok),

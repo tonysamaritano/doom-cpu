@@ -52,7 +52,7 @@ function(_cached_map variant map)
     endforeach()
     # See CACHED_POWER in cached_soc.v. Even a tied-off decoder changes
     # the stock mapping. Omit its slot from unmetered RTL as well.
-    list(REMOVE_ITEM ABSENT meter)
+    list(REMOVE_ITEM ABSENT meter sd)
     foreach(port IN LISTS ABSENT)
         string(TOUPPER "${port}" id)
         string(APPEND HEADER "localparam integer ${id}_SLOT = -1;\n")

@@ -21,6 +21,13 @@ The first `arty-a7-100t-storage-tft` build on top of `c88d8a2` used the same 65 
 
 Rebuilding seed 7 reproduced its FASM byte for byte. The DDR checks, nine crossing checks and frame verification passed. The tightest crossing ran from MII RX to CPU at 8.838 ns against a 15.384 ns limit. The CPU margin is very small. These checks do not measure the shield's external data setup or hold time.
 
+A separate storage trial at 66.600 MHz based on `67327c9` (netlist SHA-256 prefix `050cb2441680e92b`) missed CPU timing on both routes. The other clock requirements stayed unchanged. Neither placement was used on the board.
+
+| Seed | CPU | Memory | Graphics | MII RX | MII TX | Outcome |
+|---:|---:|---:|---:|---:|---:|---|
+| 6 | 59.73 | 91.71 | 41.70 | 153.28 | 109.63 | CPU missed |
+| 2 | 55.72 | 102.35 | 41.85 | 136.95 | 79.67 | CPU missed |
+
 ## CPU clock trials on the metered TFT
 
 **The full console met timing at 66.600 MHz.** With six-input LUT mapping and seed 6, the longest CPU path took 14.777 ns, leaving 0.238 ns of slack. The router estimated a maximum of 67.673 MHz. The existing [65 MHz board image](#uac-console-drivers-on-the-metered-tft) has a 15.221 ns CPU path. A 66.600 MHz cycle lasts 15.015 ns, so the existing route falls short by 0.206 ns.

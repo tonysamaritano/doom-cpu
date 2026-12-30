@@ -28,7 +28,10 @@ int main(int argc, char **argv)
         return sd.rsp_data;
     };
     for (unsigned mask : {2u, 4u, 8u})
+    {
         request(2, true, 1, mask);
+        check(sd.cs_n && !request(2), "ignored select byte lane");
+    }
     for (unsigned bit = 8; bit < 32; ++bit)
         request(2, true, 1u << bit);
     check(sd.cs_n && request(3) == 255 && request(1) == 0, "initial state");
