@@ -133,7 +133,8 @@ static int supervise(int argc, char **argv)
     {
         launcher_wait(bypass);
 #ifdef TBT_STORAGE
-        if (session_action() == REQUESTED || storage_run(session_action()))
+        if (session_action() == REQUESTED ||
+            storage_run(session_action(), !bypass))
 #endif
         {
             if (!session_begin() || !run_game() || session_offline())

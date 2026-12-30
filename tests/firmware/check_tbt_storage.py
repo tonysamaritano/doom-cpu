@@ -317,6 +317,8 @@ def probe(root, guest, case):
         if case == "list":
             expected = b"game candidate"
         if case == "load":
+            # SW2 bypasses Home. Only the initial panel clear should finish.
+            require(b"LCD frames 1," in run.stderr, "unexpected dashboard during SD load")
             expected = b"SD verified"
         if install:
             require(b"TBT HOME" in run.stdout, "did not recover after installation")

@@ -210,7 +210,7 @@ With the [launcher enabled](#tbt-console), build `nuttx-library` and pair it wit
 
 On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choose with **BTN0**, or go back with **BTN1**. Select the built-in game, a card entry or Rescan. A matching name and length earn a listing. The [content check](#game-image-ownership) runs on every launch. Once play begins, the engine reads from DDR. Quit to return to Home.
 
-From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. These names select the first candidate for an edition. Use the on-screen library to choose an individual slot. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns. The on-screen library shows loading progress. A shell launch leaves the screen still while the console reads and checks the file.
+From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. These names select the first candidate for an edition. Use the on-screen library to choose an individual slot. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns. When the dashboard is active, shell launches and uploads use the library’s progress display. Press **BTN1** to cancel. With the dashboard bypassed at boot, follow the operation on serial or in the FTP client.
 
 #### Uploading a game
 
@@ -228,7 +228,7 @@ The sender maps `DOOM_ULTIMATE.WAD` to `DOOM.WAD` on the card. The receiver acce
 
 Keep the card inserted. Saving a large file can take several minutes after transmission ends. The sender waits for the console’s `226` reply. For a new file this requires a fresh mount, readback, close, unmount and full comparison. Return to the library to play.
 
-**BTN1** cancels an on-screen transfer. A timeout or a failure can leave a partial file, or a complete file whose verification was interrupted. Rescan and verify the entry on launch. Transfer is unavailable while playing or paused.
+A timeout or a failure can leave a partial file, or a complete file whose verification was interrupted. Rescan and verify the entry on launch. Transfer is unavailable while playing or paused.
 
 The [socket tests](../../tests/firmware/check_tbt_transfer.py) use loopback. The [edition fixture](../../tests/firmware/tbt_edition.c) substitutes a generated file and digest, then follows a named shell launch through the handoff to the game. The simulation stops before the engine can read the fixture. The [card tests](../../tests/firmware/check_tbt_storage.py) use an in-memory producer for short and full-size saves. The [network test](../../tests/firmware/check_tbt_network.py) sends a short reference through the simulated Ethernet pins and checks the saved file over Telnet. The button test drives the production guest with Ethernet disabled.
 

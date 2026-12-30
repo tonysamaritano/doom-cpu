@@ -86,7 +86,7 @@ Both games reported the expected edition and first map. The shell sent `doom qui
 | The Ultimate DOOM | 277 | 528,264,156 | 79,319 | 34.922 | 87.894 | 8.569 |
 | DOOM II | 277 | 528,266,155 | 79,320 | 34.922 | 88.302 | 8.656 |
 
-Each quit returned to Home and restored browsing. After the second quit, ping succeeded and two new Telnet sessions read `/etc/init.d/rcS`, listed `sd/` from `/mnt`, and confirmed both file sizes and the existing 4,196,020-byte `DOOM1.WAD`. These checks do not establish physical panel visibility or a cold boot.
+Each quit returned to Home and restored browsing. After the second quit, ping succeeded and two new Telnet sessions read `/etc/init.d/rcS`, listed `sd/` from `/mnt`, and confirmed both file sizes and the existing 4,196,020-byte `DOOM1.WAD`. The operator subsequently reported playing DOOM II on the console. The automated run did not verify panel visibility. No cold boot was tested.
 
 ## CPU clock trials on the metered TFT
 

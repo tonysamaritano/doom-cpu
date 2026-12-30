@@ -58,8 +58,8 @@ int storage_request(const char *command, const char *name)
     return EXIT_FAILURE;
 }
 
-// Only the supervisor runs the library. Shell operations also work with
-// SW2 set, before any framebuffer has been assigned to the dashboard.
+// Only the supervisor runs the library. SW2 can leave the shell running
+// without a dashboard, in which case storage owns neither display nor keys.
 static bool visible;
 static enum library_item item;
 static char space[24];
@@ -101,6 +101,12 @@ static bool progress(size_t done, size_t total)
     return draw();
 }
 
+static void free_space(const struct volume *info)
+{
+    snprintf(space, sizeof(space), "%u MIB FREE",
+             (unsigned)(info->free_bytes >> 20));
+}
+
 static int scan(struct volume *info, bool report)
 {
     int rc = volume_mount(info, false);
@@ -113,8 +119,7 @@ static int scan(struct volume *info, bool report)
     if (rc)
         strcpy(space, rc == -EINVAL ? "NEED FAT32" : "UNAVAILABLE");
     else
-        snprintf(space, sizeof(space), "%u MIB FREE",
-                 (unsigned)(info->free_bytes >> 20));
+        free_space(info);
     return rc;
 }
 
@@ -214,6 +219,7 @@ static int load(unsigned slot, bool compare)
     int rc = volume_mount(&info, false);
     if (rc)
         return rc;
+    free_space(&info);
     if (slot == SD_SLOTS)
         slot = first_slot(active == EDITIONS ? info.candidates
                                              : candidates(&info, active));
@@ -343,24 +349,37 @@ static int receive(void)
     int rc = scan(&inventory, false);
     if (rc)
         return rc;
-    active = SHAREWARE;
     struct upload job = {__iwad_start, capacity(),    ready,
                          progress,     commit_upload, select_upload};
     return transfer_receive(&job);
 }
 
-bool storage_run(enum session_state action)
+bool storage_run(enum session_state action, bool dashboard)
 {
     struct volume info;
     unsigned slot = SD_SLOTS;
     active = requested;
-    visible = action == BROWSE;
-    if (visible && !browse(&slot))
+    visible = dashboard && action != INSPECT;
+    if (action == BROWSE && !browse(&slot))
         return false;
     action = session_action();
     item = action == TRANSFER ? RECEIVE : CARD;
     if (action == REQUESTED)
         return true;
+    // A shell request has no library page to show during the first probe.
+    // Present the same progress UI before touching the card on either path.
+    if (visible)
+    {
+        activity = action == LIBRARY ? "LOADING" : "PREPARING";
+        status = "CHECKING SD CARD";
+        strcpy(space, "PROBING");
+        cells = 0;
+        if (!draw())
+        {
+            puts("Display unavailable. Continuing without progress.");
+            visible = false;
+        }
+    }
     int rc = 0;
     if (action == INSPECT)
         rc = scan(&info, true);

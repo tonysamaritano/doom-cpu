@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_nuttx_telnet import require
+from check_nuttx_telnet import PROMPT, require
 from check_stream import OPENING, symbols_for
 from check_tbt_storage import fat32
 
@@ -64,5 +64,102 @@ def exercise(dump, root, guest, wad):
         print("Library and load frames", len(before), "opening", after)
 
 
+def shell(dump, root, guest, wad, *, transfer=False, bypass=False, complete=False):
+    # Observe the actual display pins before the first block device operation.
+    symbol = symbols_for(dump, guest)
+    start, mount, home = map(symbol, ("storage_run", "volume_mount", "launcher_home"))
+    with tempfile.TemporaryDirectory(dir=guest.parent) as tmp:
+        pins, card, trace, dialog = (Path(tmp) / x for x in ("pins", "sd", "trace", "dialog"))
+        fat32(card, wad)
+        command = b"doom transfer" if transfer else b"doom sd DOOM1.WAD"
+        steps = [(PROMPT, command)]
+        if bypass:
+            # FTP's banner follows a prompt on the same line. Stop at an
+            # exact line from NSH instead, while the listener is still open.
+            steps.append((b"FTP ready 2121 IWAD ONLY\r\n", b"echo READY"))
+        dialog.write_text("".join(f"{mark.hex()} {cmd.hex()}0d\n" for mark, cmd in steps))
+        marker = b"FTP ready" if transfer else b"SD loading"
+        if bypass:
+            pins.write_text("initial 8\n")
+            stop = "READY"
+        elif complete:
+            pins.write_text("initial 0\n")
+            stop = "SD verified doom1.wad"
+        else:
+            pins.write_text(f"initial 0\nafter {marker.hex()}\n35000000 4\n37500000 0\n")
+            stop = "TBT HOME"
+        run = subprocess.run(
+            [
+                root / "arty-storage-tft-sim/app/arty_game_sim",
+                "--sd",
+                card,
+                "--meter-fixture",
+                "--flash",
+                guest,
+                "--mii-off",
+                "--console",
+                guest,
+                "--preload",
+                "--pins",
+                pins,
+                "--dialog",
+                dialog,
+                "--events",
+                trace,
+                ",".join((start, mount, home, symbol("foreground_present"))),
+                "--stop-on-line",
+                stop + "\r",
+                "--cycles",
+                "800000000" if complete else "230000000",
+            ],
+            cwd=root / "arty-console-preload-rom",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        print(
+            run.stdout.decode("ascii", "replace"), run.stderr.decode("ascii", "replace"), flush=True
+        )
+        with trace.open() as f:
+            rows = list(csv.DictReader(f))
+
+        def at(pc, first=0):
+            return next(
+                i
+                for i, r in enumerate(rows)
+                if i >= first and r["event"] == "retire" and int(r["pc"]) == int(pc, 16)
+            )
+
+        begin = at(start)
+        end = len(rows) if bypass or complete or run.returncode else at(home, begin)
+        frames = [i for i in range(begin, end) if rows[i]["event"] == "tft_end"]
+        if bypass:
+            # The panel may finish its initial hardware clear without a
+            # dashboard. No supervisor frame may be submitted.
+            present = int(symbol("foreground_present"), 16)
+            require(
+                not any(r["event"] == "retire" and int(r["pc"]) == present for r in rows),
+                "unexpected dashboard during SW2 bypass",
+            )
+        else:
+            require(
+                frames and frames[0] < at(mount, begin), "no shell progress frame before SD probe"
+            )
+            distinct = len({rows[i]["value"] for i in frames})
+            require(distinct >= (20 if complete else 2), "no visible progress")
+            if not complete:
+                require(
+                    b"SD unavailable -125" in run.stdout and b"TBT HOME" in run.stdout,
+                    "BTN1 failed",
+                )
+        require(b"writes 0 changed 0" in run.stderr, "unexpected SD write")
+        run.check_returncode()
+        print(command.decode(), "bypass", bypass, "progress frames", len(frames), flush=True)
+
+
 if __name__ == "__main__":
-    exercise(*map(Path, sys.argv[1:]))
+    args = list(map(Path, sys.argv[1:]))
+    shell(*args)
+    shell(*args, transfer=True)
+    shell(*args, transfer=True, bypass=True)
+    shell(*args, complete=True)
+    exercise(*args)
