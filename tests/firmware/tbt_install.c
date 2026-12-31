@@ -42,6 +42,7 @@ int __wrap_transfer_receive(const struct upload *job)
     advance = 0;
     if (expired != -ETIMEDOUT ||
         job->select("doom.wad") != (int)edition_info(ULTIMATE).size ||
+        job->select("HERETIC.WAD") != (int)edition_info(HERETIC).size ||
         job->select("DOOM1.WAD") != (int)image.size)
         return -EINVAL;
     memcpy(job->bytes, image.bytes, image.size);

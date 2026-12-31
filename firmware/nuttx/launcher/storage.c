@@ -88,12 +88,13 @@ int storage_request(const char *command, const char *name)
     if (!strcmp(command, "list"))
         return list_apps();
     enum edition id = name ? lookup(name) : EDITIONS;
+    bool heretic = !strcmp(command, "heretic");
     enum session_state next;
     if (!strcmp(command, "card"))
         next = INSPECT;
     else if (!strcmp(command, "transfer"))
         next = TRANSFER;
-    else if (!strcmp(command, "sd"))
+    else if (heretic || !strcmp(command, "sd"))
         next = LIBRARY;
     else
     {
@@ -107,11 +108,24 @@ int storage_request(const char *command, const char *name)
         error = "Console busy";
     else if (next == LIBRARY)
     {
-        if (name)
+        if (heretic)
+        {
+            id = HERETIC;
+            for (unsigned i = 0; i < apps.count; ++i)
+                if (apps.entries[i].game == id)
+                {
+                    file = &apps.entries[i];
+                    break;
+                }
+            if (!file)
+                error = "Use doom list or rescan for HERETIC.WAD";
+        }
+        else if (name)
             file = catalog_find(&apps, name);
         else if (apps.count && apps.entries[0].kind == CATALOG_GAME)
             file = &apps.entries[0];
-        if (file && file->kind != CATALOG_GAME && id == EDITIONS)
+        if (file && file->kind != CATALOG_GAME &&
+            (id == EDITIONS || file->bytes != edition_info(id).size))
             error = catalog_status(file);
         else if (name && !file && id == EDITIONS)
             error = "Use doom list for indexed files";

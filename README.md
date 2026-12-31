@@ -8,6 +8,8 @@ The [Arty A7-100T](docs/architecture/arty-a7-soc.md) played all 5,026 frames of 
 
 The [NuttX console](firmware/nuttx/README.md#arty-bring-up) boots over UART on the Arty. NuttShell [launched E1M1 on the board](docs/results/arty.md#nuttx-over-uart). In simulation, scripted controls play the level and quit back to the prompt. The [headless comparison](docs/results/nuttx.md#headless-demo1-throughput) measures the cost against bare TP1.
 
+The [storage launcher](firmware/nuttx/README.md#playing-from-the-library) runs DOOM and Heretic as separate NuttX tasks. Both use TP1 and the same display, controls and SD card. Supply your own Heretic IWAD.
+
 ## Quick start
 
 You need Git, CMake 3.28 or newer, Ninja, Clang with C++20, GNU Make, Bison and Python 3. On macOS, install the Xcode Command Line Tools.
@@ -105,4 +107,4 @@ cmake --preset default -DDOOM_CPU_LIBC_PYTHON="$PWD/build/venv/bin/python"
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before a pull request and [AGENTS.md](AGENTS.md) for the rules of the codebase.
 
-RISC-DOOM code and RTL use the [MIT license](LICENSE). [Third-party notices](THIRD_PARTY.md) cover the GPL-licensed Doom integration, the toolchain and the physical libraries. Game data is separate and is embedded only in firmware you build. This project is not affiliated with id Software or Bethesda.
+RISC-DOOM code and RTL use the [MIT license](LICENSE). [Third-party notices](THIRD_PARTY.md) cover the GPL-licensed Doom and Heretic integrations, the toolchain and the physical libraries. Local Doom builds embed the shareware IWAD. Retail game data stays separate. This project is not affiliated with id Software or Bethesda.

@@ -99,6 +99,11 @@ int __wrap_doom_run(void)
         CHECK(saves_read(1, loaded) == SAVE_LIMIT && loaded[0] == 'C');
         CHECK(saves_read(2, loaded) == SAVE_LIMIT && loaded[0] == 'E');
         CHECK(saves_write(2, loaded, SAVE_LIMIT) == 0);
+        active = HERETIC;
+        CHECK(saves_list(titles) == 0);
+        for (unsigned i = 0; i < SAVE_SLOTS; ++i)
+            CHECK(!titles[i][0]);
+        CHECK(saves_read(0, loaded) == -ENOENT);
         free(loaded);
         puts("Full menu OK");
         return 0;

@@ -7,6 +7,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -102,6 +103,15 @@ def check(program, path, mode):
                         pass
                     else:
                         raise RuntimeError("Expected line length error")
+            elif mode == "heretic":
+                with tempfile.TemporaryDirectory() as tmp:
+                    # Only exercise the sender name and transport here.
+                    # The firmware fixture checks the actual edition length.
+                    sample = Path(tmp) / "heretic.wad"
+                    shutil.copyfile(path, sample)
+                    reply = send(sample, port, console="127.0.0.1", host="127.0.0.1")
+                    if reply != "226 Verified on card":
+                        raise RuntimeError("Missing Heretic upload confirmation")
             elif mode == "delayed":
                 start = time.monotonic()
                 reply = send(path, port, console="127.0.0.1", host="127.0.0.1")
@@ -146,7 +156,7 @@ def check(program, path, mode):
                     ftp.connect("127.0.0.1", port)
                     upload(ftp, path.read_bytes(), mode)
             output = process.communicate(timeout=5)[0]
-            accepted = mode in ("complete", "curl", "duplicate", "delayed")
+            accepted = mode in ("complete", "curl", "duplicate", "delayed", "heretic")
             if process.returncode != (0 if accepted else 1) or (b"verified" in output) != accepted:
                 raise RuntimeError(f"Bad result for {mode}")
             print(mode, "OK", flush=True)
@@ -160,6 +170,7 @@ if __name__ == "__main__":
         "quit",
         "line",
         "complete",
+        "heretic",
         "duplicate",
         "repeat",
         "cancel",

@@ -70,7 +70,7 @@ ASSERT(__iwad_end <= ORIGIN(SRAM), \"IWAD overlaps SRAM\")
 SECTIONS {
     .engine : {
         KEEP(*(.text.start))
-        *.deferred.o(.text .text.*)
+        *.deferred.o(EXCLUDE_FILE (*heretic.deferred.o) .text .text.*)
         *(.text.memcpy .text.memset .text.memmove)
     } > ROM
 } INSERT BEFORE .text;
@@ -176,6 +176,11 @@ SECTIONS {
         list(APPEND objects "${out}/${unit}.o")
     endforeach()
     list(PREPEND objects ${game_objects})
+    if(storage_units)
+        include("${PROJECT_SOURCE_DIR}/firmware/examples/heretic/Heretic.cmake")
+        heretic_program(heretic_object)
+        list(APPEND objects "${heretic_object}")
+    endif()
     # Only the supervisor can spawn a game on scratch. Shell commands
     # run on standard NuttX task stacks, even when invoked in background.
     list(REMOVE_ITEM LINK_OPTIONS --wrap=task_spawn)

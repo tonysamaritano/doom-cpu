@@ -168,7 +168,7 @@ Tap **BTN2** for the next destination or **BTN3** for the previous one. Release 
 
 #### Game image ownership
 
-A shell `doom` or Home PLAY request runs the built-in DOOM 1.9 shareware. The storage build also supports user-supplied copies of The Ultimate DOOM and DOOM II. Only the two exact retail releases listed in the [edition table](launcher/edition.c) are supported. No retail game data ships with the firmware. The supervisor serializes game, library and transfer requests. A selected file must fit the dedicated DDR window. Shareware must match the built-in copy byte for byte. Retail files must match both the length and SHA-256 digest for the selected release. A partial read, an extra byte, a failed close or a cancelled load cannot publish an image. Game initialization binds the selected bytes after resetting deferred memory. No file remains open during play. Only successful teardown releases the image.
+A shell `doom` or Home PLAY request runs the built-in DOOM 1.9 shareware. The storage build also supports user-supplied copies of The Ultimate DOOM, DOOM II and Heretic. Only the exact retail releases listed in the [edition table](launcher/edition.c) are supported. No retail game data ships with the firmware. The supervisor serializes game, library and transfer requests. A selected file must fit the dedicated DDR window. Shareware must match the built-in copy byte for byte. Retail files must match both the length and SHA-256 digest for the selected release. A partial read, an extra byte, a failed close or a cancelled load cannot publish an image. Game initialization binds the selected bytes after resetting deferred memory. No file remains open during play. Only successful teardown releases the image.
 
 Opening the library reserves the console until the player goes back or chooses an action. A shell command cannot interrupt a selection or a load. Quit applies only to an active game. The [image test](../../tests/firmware/tbt_host/images.c) checks these transitions, cancellation on the last read, descriptor cleanup and rejection of a change in the last byte.
 
@@ -212,11 +212,21 @@ At boot, the [catalog](launcher/catalog.c) scans the top level of `/mnt/sd/DOOMO
 
 Home previews up to four entries. On PLAY, tap **BTN1** for **Apps**. Move with **BTN2** and **BTN3**, choose with **BTN0**, or go back with **BTN1**. The picker shows the built-in game, individual SD files, FTP and rescan. The detail strip shows the selected filename and size. The [content check](#game-image-ownership) runs on every SD launch. Renaming a supported WAD preserves its edition and save slots. Quit to return to Home.
 
-The scan checks the 12-byte header, directory bounds and file size. A DOOM title is a candidate until verification finishes. Other IWADs, including `HERETIC.WAD`, show **Engine Needed**. PWADs show **Add-on**. Invalid headers and unreadable files show **Invalid**. These entries cannot be started from the picker. The firmware includes only the DOOM engine. The FTP installer still accepts only the supported releases.
+The scan checks the 12-byte header, directory bounds and file size. Each recognized title is a candidate until verification finishes. Unknown IWADs show **Engine Needed**. PWADs show **Add-on**. Invalid headers and unreadable files show **Invalid**. These entries cannot be started from the picker. The FTP installer accepts only the supported releases.
 
 The index holds 32 regular files with a case-insensitive `.wad` extension. The scan examines up to 256 directory entries, skips dotfiles and accepts names up to 95 bytes. A partial scan is marked in `doom list`. Use `ls -l /mnt/sd/DOOMOS` for the directory itself.
 
 At the shell, `doom list` shows the indexed names, byte lengths and status. Use `doom sd DOOM2.WAD` or `doom sd "My Doom.WaD"` to select a file by name. With no name, `doom sd` tries the first candidate. Standard edition names can still request a matching installation slot if the exact file is absent. `doom card` reports capacity, free space and up to twenty root entries. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns. When the dashboard is active, shell launches and uploads use the library’s progress display. Press **BTN1** to cancel. With the dashboard bypassed at boot, follow the operation on serial or in the FTP client.
+
+#### Heretic
+
+Put your own `HERETIC.WAD` in `/mnt/sd/DOOMOS` or [upload it](#uploading-a-game). Select **Heretic** in Apps or run `heretic` to start the first indexed Heretic candidate at E1M1. Use `doom sd "filename.wad"` for a specific copy. The shell commands `heretic quit` and `doom quit` stop only their respective games. Wait for Home before switching games.
+
+[Chocolate Heretic](../examples/heretic/Heretic.cmake) is built only for the storage launcher. The build needs `patch` and fetches a [pinned engine archive](../../THIRD_PARTY.md#game-engine-and-data) on first use. It applies the console changes in the target directory. A partial link keeps the two engines' symbols private. The supervisor starts a named NuttX task for the verified edition. Each launch resets the deferred data, game heap and input. Both programs share the graphics owner, hardware counters, viewer and save service.
+
+The [wall adapter](../examples/heretic/walls.c) stages 128-byte columns and light tables for TP1. It waits for outstanding writes before reusing staging space or starting the next render pass. Short columns, special lighting, reduced detail, planes, sprites and translucency use the software renderer. No change to the FPGA image is required.
+
+This port supports single-player play without audio. The viewer uses the [usual controls](../../src/doom-stream/README.md). In play, N and Y cycle through inventory and Enter uses the selected artifact. Hold Backspace during play to fly up or down with W/S, look up or down with A/D, center the view with Space or drop with Enter. In menus, Backspace still goes back.
 
 #### Keyboard input
 
@@ -226,9 +236,9 @@ A board with another keyboard can start `keyboard_listen` as a NuttX task with t
 
 #### Saving and loading a game
 
-On `nuttx-library`, open DOOM’s menu with SW3 or Escape. Choose **Save Game**, select one of the six slots and confirm the proposed map name with BTN0 or Enter. Escape cancels name entry. Choose **Load Game** in the same edition to restore a slot after quitting. Built-in and SD shareware use the same slots. The Ultimate DOOM and DOOM II each have their own six.
+On `nuttx-library`, open DOOM’s menu with SW3 or Escape. Choose **Save Game**, select one of the six slots and confirm the proposed map name with BTN0 or Enter. Escape cancels name entry. Choose **Load Game** in the same edition to restore a slot after quitting. Built-in and SD shareware use the same slots. The Ultimate DOOM, DOOM II and Heretic each have their own six. In Heretic, open **Game Files** to save or load.
 
-The [archive adapter](../examples/doomgeneric/console_archive.c) uses DOOM’s serializer and its original 176 KiB limit. The game pauses for the [supervisor](launcher/saves.c) to access the FAT32 card through NuttX. The supervisor alternates between two files per slot under `/mnt/sd/DOOMOS/SAVES`. The prefixes are `SHR` for shareware, `ULT` for The Ultimate DOOM and `D2` for DOOM II. For example, `D2_1A.SAV` and `D2_1B.SAV` hold the two generations of DOOM II slot 1. A console header identifies the edition, slot and generation. A checksum covers these fields and the archive. Keep both files together when backing up. Only load saves from a trusted card.
+The [DOOM](../examples/doomgeneric/console_archive.c) and [Heretic](../examples/heretic/archive.c) adapters use each engine’s own serializer with the console’s 176 KiB limit. The game pauses for the [supervisor](launcher/saves.c) to access the FAT32 card through NuttX. The supervisor alternates between two files per slot under `/mnt/sd/DOOMOS/SAVES`. The prefixes are `SHR` for shareware, `ULT` for The Ultimate DOOM, `D2` for DOOM II and `HRT` for Heretic. For example, `D2_1A.SAV` and `D2_1B.SAV` hold the two generations of DOOM II slot 1. A console header identifies the edition, slot and generation. A checksum covers these fields and the archive. Keep both files together when backing up. Only load saves from a trusted card.
 
 The menu reads only the header and title of each file. Loading and saving check whole archives before choosing a generation. If a newer save has a readable title and a damaged archive, the menu can show that title while loading the older copy. If one file is unreadable, loading can use its partner and other slots remain available. The supervisor refuses to overwrite an unreadable file. It can reuse a zero-length regular file at a reserved slot name left by an interrupted write.
 
@@ -267,6 +277,7 @@ Open **Apps → FTP Transfer** or run `doom transfer`. Use the port shown on scr
 ```sh
 python3 tools/arty/send_wad.py --port 2121 "$HOME/Downloads/DOOM_ULTIMATE.WAD"
 python3 tools/arty/send_wad.py --port 2121 "$HOME/Downloads/DOOM2.WAD"
+python3 tools/arty/send_wad.py --port 2121 "$HOME/Downloads/HERETIC.WAD"
 python3 tools/arty/send_wad.py --port 2121 build/downloads/doom-shareware/doom1.wad
 ```
 
@@ -285,6 +296,16 @@ cmake --build --preset default --target check-nuttx-library-ftp \
   check-nuttx-library-catalog-rtl check-nuttx-library-cold-rtl \
   check-nuttx-library-load-rtl check-nuttx-library-buttons-rtl check-nuttx-library-viewer-rtl check-nuttx-library-pace-rtl \
   check-nuttx-library-cuts-rtl
+```
+
+The [two-game test](../../tests/firmware/check_tbt_heretic.py) is optional. It uses your local IWAD on a temporary FAT32 image, verifies both games at the TFT pins and checks that TP1 worked in each session. Run from the repository root with the storage launcher and NuttX tests enabled. Set `build_dir` to the build directory in use.
+
+```sh
+build_dir=build/targets/arty-666
+cmake --build "$build_dir" --target nuttx-library arty-storage-tft-sim arty-console-preload-rom
+python3 -IB tests/firmware/check_tbt_heretic.py "$build_dir/toolchain/llvm/bin/llvm-objdump" \
+  "$build_dir/targets" "$build_dir/targets/nuttx-library/nuttx-library.bin" \
+  "$HOME/Downloads/HERETIC.WAD"
 ```
 
 #### Console devices
@@ -474,7 +495,7 @@ Run `check-nuttx-game-memory` and `check-nuttx-game-strings` on the interpreter 
 
 The [external application](apps/CMakeLists.txt) registers `doom` with the shell. The [spawn hook](apps/game_stack.c) claims the stack at the bottom of scratch before NuttX writes any task state. A failed spawn returns the claim. After a successful spawn the stack belongs to that task until reboot. Invalid and duplicate invocations get independent heap stacks, and the engine refuses to start there.
 
-The owner [initializes engine globals](apps/game_memory.c) with interrupts enabled. The [build check](check_deferred.py) permits only [`doom_run` and `doom_release`](apps/game.h) across this boundary. Both launcher images explicitly select the private heap check, which rejects direct allocator imports from deferred objects. The single-run images use the system heap. Keep the shell and game at the same FIFO priority. The game must yield or block to let the shell run.
+The owner [initializes engine globals](apps/game_memory.c) with interrupts enabled. The [build check](check_deferred.py) allows [`doom_run` and `doom_release`](apps/game.h) across this boundary and also `heretic_run` when linked in the storage image. Both launcher images explicitly select the private heap check, which rejects direct allocator imports from deferred objects. The single-run images use the system heap. Keep the shell and game at the same FIFO priority. The game must yield or block to let the shell run.
 
 On exit, the owner stops input. Until initialization finishes it must leave the engine untouched. Once ready, it also [polls TP1 status](../examples/doomgeneric/console_display.c) for at most one game tic. The ordered read follows posted writes. Cleanup must work during a signal or engine error, so it uses the hardware counter and never sleeps or prints. A timeout or TP1 error turns an otherwise successful exit into failure. The shell remains usable. Reboot before reusing graphics memory.
 

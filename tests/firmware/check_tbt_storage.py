@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import PROMPT, require
 
 
-def fat32(path, wad=None, *, large=False):
+def fat32(path, wad=None, *, large=False, alias=b"DOOM1   WAD"):
     boot = bytearray(512)
     boot[:11] = b"\xeb\x58\x90MSDOS5.0"
     # Use a sparse 12 GiB card to exercise totals above the RD32 word size.
@@ -48,7 +48,7 @@ def fat32(path, wad=None, *, large=False):
             card.seek(512 * 2081)
             card.write(struct.pack("<11sB14xHI", b".          ", 16, 3, 0))
             card.write(struct.pack("<11sB14xHI", b"..         ", 16, 0, 0))
-            card.write(struct.pack("<11sB14xHI", b"DOOM1   WAD", 32, 4, wad.stat().st_size))
+            card.write(struct.pack("<11sB14xHI", alias, 32, 4, wad.stat().st_size))
             card.seek(512 * 2082)
             card.write(wad.read_bytes())
 
@@ -174,6 +174,8 @@ def probe(root, guest, case):
             steps = [b"doom transfer", b"doom sd DOOM.WAD"]
             if case == "edition-bad":
                 steps = steps[1:]
+            elif case == "edition-heretic":
+                steps = [b"heretic"]
             elif case == "edition-full":
                 steps = steps[:1]
             dialog.write_text(
@@ -197,6 +199,7 @@ def probe(root, guest, case):
                 "fence",
                 "edition",
                 "edition-bad",
+                "edition-heretic",
                 "duplicate",
                 "conflict",
                 "install-broken",
@@ -207,6 +210,8 @@ def probe(root, guest, case):
                 sample = bytearray(wad.read_bytes()[:17921])
                 if case == "edition-bad":
                     sample = b"\xa5" * 20480 + b"\xa4"
+                if case == "edition-heretic":
+                    sample = struct.pack("<4sII", b"IWAD", 1, 12) + b"\xa5" * (20482 - 12)
                 if case == "conflict":
                     sample[-1] ^= 1
                 wad = Path(tmp) / "sample"
@@ -215,6 +220,7 @@ def probe(root, guest, case):
                 card,
                 wad if existing or case in ("load", "list", "shell") else None,
                 large=case == "large",
+                alias=b"HERETIC WAD" if case == "edition-heretic" else b"DOOM1   WAD",
             )
             if case == "shell":
                 alias = struct.pack("<11sB20x", b"READTH~1TXT", 32)
@@ -261,7 +267,7 @@ def probe(root, guest, case):
             stop = "DONE"
         if case == "edition":
             stop = "SD edition ready"
-        if fixture or install or case in ("edition-bad", "edition-full"):
+        if fixture or install or case in ("edition-bad", "edition-full", "edition-heretic"):
             stop = "TBT HOME"
         # Stuck MISO now exercises two distinct probes, boot and an explicit
         # rescan. A third automatic retry at Home would exceed this window.
@@ -303,6 +309,12 @@ def probe(root, guest, case):
             require(b"SD verified doom.wad" in run.stdout, "wrong edition selected")
             require(b"writes 0 changed 0" not in run.stderr, "no edition save")
             require(b"SD edition ready" in run.stdout, "wrong handoff")
+            return
+        if case == "edition-heretic":
+            require(b"SD verified heretic.wad" in run.stdout, "wrong edition selected")
+            require(b"SD heretic dispatched" in run.stdout, "wrong engine")
+            require(b"TBT HOME" in run.stdout, "did not return to Home")
+            require(b"writes 0 changed 0" in run.stderr, "unexpected card write")
             return
         if case in ("edition-bad", "edition-full"):
             require(b"SD verified" not in run.stdout, "published wrong edition")

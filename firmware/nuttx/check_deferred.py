@@ -1,4 +1,4 @@
-"""Only the session's two entry points may cross into the deferred application."""
+"""Only the session's game entry points may cross into the deferred application."""
 
 import argparse
 import re
@@ -37,6 +37,8 @@ def check(objdump, objects, heap):
     }
     refs = set(re.findall(r"\*UND\*\s+\w+ (\S+)$", symbols(objdump, early), re.MULTILINE))
     allowed = {"doom_run", "doom_release"}
+    if any(obj.endswith("/heretic.deferred.o") for obj in late):
+        allowed.add("heretic_run")
     shared = definitions & refs
     if not allowed <= shared:
         sys.exit("Missing session entry points")

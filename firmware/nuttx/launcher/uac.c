@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #ifdef TBT_STORAGE
 #include "catalog.h"
+#include "session.h"
 #include <nuttx/config.h>
 #include <stdio.h>
 #endif
@@ -352,7 +353,7 @@ void menu_apps(const struct catalog *apps, unsigned selected)
             if (chosen)
             {
                 action = apps->mounted ? "START" : NULL;
-                detail = apps->mounted ? "INSTALL DOOM OVER DIRECT ETHERNET"
+                detail = apps->mounted ? "INSTALL IWAD OVER DIRECT ETHERNET"
                                        : "INSERT CARD AND RESCAN";
             }
         }
@@ -453,7 +454,11 @@ void menu_draw(enum page page)
     if (page == RESUME || page == QUIT_GAME)
     {
         panel("SESSION PAUSED", AMBER);
+#ifdef TBT_STORAGE
+        field(87, "PROGRAM", session_heretic() ? "HERETIC" : "DOOM");
+#else
         field(87, "PROGRAM", "DOOM");
+#endif
         field(105, "STATE", "SUSPENDED");
         field(123, "1 / BACK", "RESUME");
         button(0, 159, "RESUME", page == RESUME);

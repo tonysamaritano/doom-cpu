@@ -260,6 +260,7 @@ doom_cpu_link_rom(
         --wrap=nsh_initialize
         --wrap=transfer_receive
         --wrap=edition_info
+        --wrap=heretic_run
         --wrap=session_begin
         ${short_reference}
     SECTIONS ${engine_sections}
@@ -279,6 +280,7 @@ nuttx_game_check(
         "${out}/${name}.bin"
         edition
         edition-bad
+        edition-heretic
         edition-full
     DEPENDS ${edition_test} arty-storage-tft-sim arty-console-preload-rom
 )

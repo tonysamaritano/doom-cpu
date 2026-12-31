@@ -62,12 +62,14 @@ static void card_operations(void)
 // Fixed 8.3 slots. A torn or conflicting file occupies its name forever.
 // The operator can manage the card on a PC. Never rename or truncate it.
 const char *const sd_games[SD_SLOTS] = {
-    SD_LIBRARY "/DOOM1.WAD",  SD_LIBRARY "/DOOM1A.WAD",
-    SD_LIBRARY "/DOOM1B.WAD", SD_LIBRARY "/DOOM1C.WAD",
-    SD_LIBRARY "/DOOM.WAD",   SD_LIBRARY "/DOOMA.WAD",
-    SD_LIBRARY "/DOOMB.WAD",  SD_LIBRARY "/DOOMC.WAD",
-    SD_LIBRARY "/DOOM2.WAD",  SD_LIBRARY "/DOOM2A.WAD",
-    SD_LIBRARY "/DOOM2B.WAD", SD_LIBRARY "/DOOM2C.WAD"};
+    SD_LIBRARY "/DOOM1.WAD",    SD_LIBRARY "/DOOM1A.WAD",
+    SD_LIBRARY "/DOOM1B.WAD",   SD_LIBRARY "/DOOM1C.WAD",
+    SD_LIBRARY "/DOOM.WAD",     SD_LIBRARY "/DOOMA.WAD",
+    SD_LIBRARY "/DOOMB.WAD",    SD_LIBRARY "/DOOMC.WAD",
+    SD_LIBRARY "/DOOM2.WAD",    SD_LIBRARY "/DOOM2A.WAD",
+    SD_LIBRARY "/DOOM2B.WAD",   SD_LIBRARY "/DOOM2C.WAD",
+    SD_LIBRARY "/HERETIC.WAD",  SD_LIBRARY "/HERETICA.WAD",
+    SD_LIBRARY "/HERETICB.WAD", SD_LIBRARY "/HERETICC.WAD"};
 
 static uint32_t le32(const uint8_t *p)
 {

@@ -6,6 +6,7 @@ enum edition
     SHAREWARE,
     ULTIMATE,
     DOOM_II,
+    HERETIC,
     EDITIONS
 };
 

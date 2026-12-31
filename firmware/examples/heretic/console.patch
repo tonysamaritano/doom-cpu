@@ -1,0 +1,318 @@
+--- a/doomtype.h
++++ b/doomtype.h
+@@ -105,5 +105,6 @@
+ // Use builtin bool type with C++.
+
+-typedef bool boolean;
++// NuttX includes stdbool from stdio. Sprite rotation also stores -1.
++typedef int boolean;
+
+ #else
+--- a/heretic/r_data.c
++++ b/heretic/r_data.c
+@@ -265,4 +265,13 @@
+ ================
+ */
++
++// Bound speculative TP1 staging to the current lump or composite.
++int R_ColumnBytes(int tex, int col)
++{
++    col &= texturewidthmask[tex];
++    int lump = texturecolumnlump[tex][col];
++    int length = lump > 0 ? W_LumpLength(lump) : texturecompositesize[tex];
++    return length - texturecolumnofs[tex][col];
++}
+
+ byte *R_GetColumn(int tex, int col)
+--- a/heretic/r_segs.c
++++ b/heretic/r_segs.c
+@@ -27,4 +27,5 @@
+ #include "doomdef.h"
+ #include "r_local.h"
++#include "walls.h"
+
+ // OPTIMIZE: closed two sided lines as single sided
+@@ -240,5 +241,4 @@
+             dc_colormap = walllights[index];
+             dc_x = rw_x;
+-            dc_iscale = 0xffffffffu / (unsigned) rw_scale;
+         }
+
+@@ -252,5 +252,5 @@
+             dc_texturemid = rw_midtexturemid;
+             dc_source = R_GetColumn(midtexture, texturecolumn);
+-            colfunc();
++            raven_wall(midtexture, texturecolumn, TP1_WALL_SOLID);
+             ceilingclip[rw_x] = viewheight;
+             floorclip[rw_x] = -1;
+@@ -270,5 +270,5 @@
+                     dc_texturemid = rw_toptexturemid;
+                     dc_source = R_GetColumn(toptexture, texturecolumn);
+-                    colfunc();
++                    raven_wall(toptexture, texturecolumn, TP1_WALL_UPPER);
+                     ceilingclip[rw_x] = mid;
+                 }
+@@ -294,5 +294,5 @@
+                     dc_texturemid = rw_bottomtexturemid;
+                     dc_source = R_GetColumn(bottomtexture, texturecolumn);
+-                    colfunc();
++                    raven_wall(bottomtexture, texturecolumn, TP1_WALL_LOWER);
+                     floorclip[rw_x] = mid;
+                 }
+@@ -630,4 +630,5 @@
+         floorplane = R_CheckPlane(floorplane, rw_x, rw_stopx - 1);
+
++    raven_walls();
+     R_RenderSegLoop();
+
+--- a/heretic/d_main.c
++++ b/heretic/d_main.c
+@@ -174,9 +174,4 @@
+             D_PageDrawer();
+             break;
+-    }
+-
+-    if (testcontrols)
+-    {
+-        V_DrawMouseSpeedBox(testcontrols_mousespeed);
+     }
+
+@@ -623,12 +618,5 @@
+ void CheckAbortStartup(void)
+ {
+-    // haleyjd: removed WATCOMC
+-    // haleyjd FIXME: this should actually work in text mode too, but how to
+-    // get input before SDL video init?
+-    if(using_graphical_startup)
+-    {
+-        if(TXT_GetChar() == 27)
+-            CleanExit();
+-    }
++    // The desktop startup UI is disabled.
+ }
+
+@@ -636,5 +624,5 @@
+ {
+     thermCurrent++;
+-    DrawThermo();
++    // The supervisor displays progress.
+     CheckAbortStartup();
+ }
+--- a/heretic/g_game.c
++++ b/heretic/g_game.c
+@@ -21,4 +21,5 @@
+ #include <string.h>
+ #include "doomdef.h"
++#include "archive.h"
+ #include "doomkeys.h"
+ #include "deh_str.h"
+@@ -128,5 +129,5 @@
+ // TODO: Heretic uses 16-bit shorts for consistency?
+ byte consistancy[MAXPLAYERS][BACKUPTICS];
+-char *savegamedir;
++char *savegamedir = "";
+
+ boolean testcontrols = false;
+@@ -1673,8 +1674,14 @@
+     gameaction = ga_nothing;
+
+-    SV_OpenRead(savename);
++    boolean loaded = raven_load(savename);
+
+     free(savename);
+     savename = NULL;
++
++    if (!loaded)
++    {
++        P_SetMessage(&players[consoleplayer], "SD LOAD FAILED", true);
++        return;
++    }
+
+     // Skip the description field
+@@ -2182,10 +2189,7 @@
+     if (timingdemo)
+     {
+-        float fps;
+         endtime = I_GetTime();
+         realtics = endtime - starttime;
+-        fps = ((float) gametic * TICRATE) / realtics;
+-        I_Error("timed %i gametics in %i realtics (%f fps)",
+-                gametic, realtics, fps);
++        I_Error("timed %i gametics in %i realtics", gametic, realtics);
+     }
+
+@@ -2244,13 +2248,8 @@
+ {
+     int i;
+-    char *filename;
+     char verString[VERSIONSIZE];
+-    char *description;
+-
+-    filename = SV_Filename(savegameslot);
+-
+-    description = savedescription;
+-
+-    SV_Open(filename);
++    char *description = savedescription;
++
++    raven_begin();
+     SV_Write(description, SAVESTRINGSIZE);
+     memset(verString, 0, sizeof(verString));
+@@ -2271,11 +2270,10 @@
+     P_ArchiveThinkers();
+     P_ArchiveSpecials();
+-    SV_Close(filename);
++    boolean saved = raven_store(savegameslot);
+
+     gameaction = ga_nothing;
+     savedescription[0] = 0;
+-    P_SetMessage(&players[consoleplayer], DEH_String(TXT_GAMESAVED), true);
+-
+-    free(filename);
+-}
+-
++    P_SetMessage(&players[consoleplayer],
++                 saved ? DEH_String(TXT_GAMESAVED) : "SD SAVE FAILED", true);
++}
++
+--- a/heretic/p_saveg.c
++++ b/heretic/p_saveg.c
+@@ -26,5 +26,4 @@
+ #include "v_video.h"
+
+-static FILE *SaveGameFP;
+
+ int vanilla_savegame_limit = 1;
+@@ -55,54 +54,5 @@
+ //==========================================================================
+ //
+-// SV_Open
+-//
+-//==========================================================================
+-
+-void SV_Open(char *fileName)
+-{
+-    SaveGameFP = M_fopen(fileName, "wb");
+-}
+-
+-void SV_OpenRead(char *filename)
+-{
+-    SaveGameFP = M_fopen(filename, "rb");
+-
+-    if (SaveGameFP == NULL)
+-    {
+-        I_Error("Could not load savegame %s", filename);
+-    }
+-}
+-
+-//==========================================================================
+-//
+-// SV_Close
+-//
+-//==========================================================================
+-
+-void SV_Close(char *fileName)
+-{
+-    SV_WriteByte(SAVE_GAME_TERMINATOR);
+-
+-    // Enforce the same savegame size limit as in Vanilla Heretic
+-
+-    if (vanilla_savegame_limit && ftell(SaveGameFP) > SAVEGAMESIZE)
+-    {
+-        I_Error("Savegame buffer overrun");
+-    }
+-
+-    fclose(SaveGameFP);
+-}
+-
+-//==========================================================================
+-//
+-// SV_Write
+-//
+-//==========================================================================
+-
+-void SV_Write(void *buffer, int size)
+-{
+-    fwrite(buffer, size, 1, SaveGameFP);
+-}
+-
++// Serialize to the session buffer.
+ void SV_WriteByte(byte val)
+ {
+@@ -134,14 +84,4 @@
+ //
+ //==========================================================================
+-
+-void SV_Read(void *buffer, int size)
+-{
+-    int retval = fread(buffer, 1, size, SaveGameFP);
+-    if (retval != size)
+-    {
+-        I_Error("Incomplete read in SV_Read: Expected %d, got %d bytes",
+-            size, retval);
+-    }
+-}
+
+ byte SV_ReadByte(void)
+--- a/heretic/mn_menu.c
++++ b/heretic/mn_menu.c
+@@ -22,4 +22,5 @@
+ #include "deh_str.h"
+ #include "doomdef.h"
++#include "saves.h"
+ #include "doomkeys.h"
+ #include "i_input.h"
+@@ -637,24 +638,10 @@
+ void MN_LoadSlotText(void)
+ {
+-    FILE *fp;
+-    int i;
+-    char *filename;
+-
+-    for (i = 0; i < 6; i++)
+-    {
+-        int retval;
+-        filename = SV_Filename(i);
+-        fp = M_fopen(filename, "rb+");
+-	free(filename);
+-
+-        if (!fp)
+-        {
+-            SlotText[i][0] = 0; // empty the string
+-            SlotStatus[i] = 0;
+-            continue;
+-        }
+-        retval = fread(&SlotText[i], 1, SLOTTEXTLEN, fp);
+-        fclose(fp);
+-        SlotStatus[i] = retval == SLOTTEXTLEN;
++    char titles[SAVE_SLOTS][SAVE_TITLE];
++    saves_list(titles);
++    for (int i = 0; i < SAVE_SLOTS; ++i)
++    {
++        M_StringCopy(SlotText[i], titles[i], SLOTTEXTLEN);
++        SlotStatus[i] = SlotText[i][0] != 0;
+     }
+     slottextloaded = true;
+@@ -845,5 +832,5 @@
+ {
+     // map from IWAD or PWAD?
+-    if (W_IsIWADLump(maplumpinfo) && strcmp(savegamedir, ""))
++    if (W_IsIWADLump(maplumpinfo))
+     {
+         M_snprintf(SlotText[slot], SLOTTEXTLEN,
+@@ -893,5 +880,5 @@
+         ptr = SlotText[option];
+
+-        if (!strcmp(ptr, "") && joypadsave)
++        if (!strcmp(ptr, ""))
+         {
+             SetDefaultSaveName(option);
+--- a/m_misc.c
++++ b/m_misc.c
+@@ -223,5 +223,5 @@
+     return file;
+ #else
+-    return fopen(filename, mode);
++    return NULL;  // No direct file access from the game task.
+ #endif
+ }

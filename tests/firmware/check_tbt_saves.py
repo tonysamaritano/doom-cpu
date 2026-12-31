@@ -16,9 +16,11 @@ from check_tbt_storage import fat32
 
 
 def full_menu(card):
-    # Twelve maximum-length archives. Copy slot three's A file over B.
+    # Populate all six shareware slots, leaving every Heretic slot empty.
+    # Copy slot three's A file over B.
     block = 5
     with card.open("r+b") as f:
+
         def entry(name, mode, cluster, size=0):
             f.write(struct.pack("<11sB14xHI", name.ljust(11), mode, cluster, size))
 
@@ -41,7 +43,7 @@ def full_menu(card):
             checksum = zlib.crc32(body, 0xFFFFFFFF) ^ 0xFFFFFFFF
             file = struct.pack("<I", checksum) + body
             f.seek(entries + i * 32)
-            entry(f"SHR_{slot+1}{'AB'[bank]}  SAV".encode(), 32, block, len(file))
+            entry(f"SHR_{slot + 1}{'AB'[bank]}  SAV".encode(), 32, block, len(file))
             f.seek((2078 + block) * 512)
             if i == 3:
                 bad = 2078 + block

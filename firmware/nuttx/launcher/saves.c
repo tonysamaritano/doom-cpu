@@ -97,7 +97,7 @@ static int inspect(struct copy *copy, enum edition id, unsigned slot,
 {
     // Keep even the dotted name below eleven characters. The pinned
     // NuttX VFAT lookup counts the dot when deciding to try a short name.
-    static const char *const names[EDITIONS] = {"SHR", "ULT", "D2"};
+    static const char *const names[EDITIONS] = {"SHR", "ULT", "D2", "HRT"};
     snprintf(copy->path, sizeof(copy->path), SD_SAVES "/%s_%u%c.SAV", names[id],
              slot + 1, 'A' + bank);
     struct stat st;

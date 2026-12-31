@@ -9,8 +9,8 @@ def send(path, port, *, console="10.0.0.1", host="10.0.0.2", progress=None):
     name = path.name.upper()
     if name == "DOOM_ULTIMATE.WAD":
         name = "DOOM.WAD"
-    if name not in ("DOOM.WAD", "DOOM1.WAD", "DOOM2.WAD"):
-        raise ValueError("Use DOOM1.WAD, DOOM_ULTIMATE.WAD, DOOM.WAD or DOOM2.WAD")
+    if name not in ("DOOM.WAD", "DOOM1.WAD", "DOOM2.WAD", "HERETIC.WAD"):
+        raise ValueError("Use DOOM1.WAD, DOOM_ULTIMATE.WAD, DOOM.WAD, DOOM2.WAD or HERETIC.WAD")
     # The board may spend up to four minutes validating, saving and
     # rereading after the data socket closes. Only 226 confirms the save.
     with path.open("rb") as source, ftplib.FTP(timeout=300, source_address=(host, 0)) as client:

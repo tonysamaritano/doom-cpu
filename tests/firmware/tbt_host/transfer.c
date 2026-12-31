@@ -28,6 +28,8 @@ static bool progress(size_t offset, size_t total)
 
 static int select_game(const char *name)
 {
+    if (!strcmp(mode, "heretic"))
+        return !strcmp(name, "HERETIC.WAD") ? (int)length : 0;
     if (!strcasecmp(name, "DOOM.WAD"))
         return -ENOSPC;
     if (!strcasecmp(name, "DOOM2.WAD"))
