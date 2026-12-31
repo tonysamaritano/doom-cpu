@@ -92,6 +92,16 @@ Both games reported the expected edition and first map. The shell sent `doom qui
 
 Each quit returned to Home and restored browsing. After the second quit, ping succeeded and two new Telnet sessions read `/etc/init.d/rcS`, listed `sd/` from `/mnt`, and confirmed both file sizes and the existing 4,196,020-byte `DOOM1.WAD`. The operator subsequently reported playing DOOM II on the console. The automated run did not verify panel visibility. No cold boot was tested.
 
+### Heretic in the 66.600 MHz storage simulation
+
+At `ed34538` the [two-game test](../../tests/firmware/check_tbt_heretic.py) ran the storage guest with SHA-256 `b7481dfe51ebd622b913ae1e766286eb1fae174ced0b646abaae225d2fe158fb`. It verified Heretic on a simulated FAT32 card, launched E1M1, returned Home, launched built-in DOOM and returned Home again. The simulator counted 21,893 SD reads and zero writes.
+
+The panel completed Heretic frame 17 exactly 31,130,257 CPU clocks after frame 1. That gives **34.23 FPS** over 16 intervals. TP1 processed 252 floor and ceiling spans per draw. All 17 panel hashes matched the sequence checked against the software renderer.
+
+A separate run preloaded the same IWAD and bypassed card loading. The opening went from 12.45 FPS at `836cca4` to 34.49 FPS at `ed34538` over the first 16 render intervals. The longer run averaged 35.05 FPS over 79 intervals. Across that run and a moving camera test, all 129 indexed frame hashes and 126 completed panel hashes matched the native renderer at the corresponding game tics.
+
+The [DOOM pacing test](../../tests/firmware/check_tbt_pace.py) retained the 35-frame panel digest. It measured 66,600,036 clocks for 35 tics, including 34,784,536 work clocks against a 36,000,000-clock budget.
+
 ## CPU clock trials on the metered TFT
 
 **The full console met timing at 66.600 MHz.** With six-input LUT mapping and seed 6, the longest CPU path took 14.777 ns, leaving 0.238 ns of slack. The router estimated a maximum of 67.673 MHz. The existing [65 MHz board image](#uac-console-drivers-on-the-metered-tft) has a 15.221 ns CPU path. A 66.600 MHz cycle lasts 15.015 ns, so the existing route falls short by 0.206 ns.
