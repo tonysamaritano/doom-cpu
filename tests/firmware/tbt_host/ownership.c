@@ -5,10 +5,12 @@
 #include "irq_timer.h"
 #include "lcd.h"
 #include "session.h"
+#include "viewer.h"
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 
+static bool watching;
 uint32_t registers[4], pins;
 uint8_t doom_framebuffer[64000];
 
@@ -72,7 +74,7 @@ static void wrong_owner(void)
     }
     if (!setjmp(rejected))
     {
-        foreground_present(GAME, true);
+        foreground_present(GAME);
         verify(false, "wrong-owner present was accepted");
     }
     if (!setjmp(rejected))
@@ -155,6 +157,17 @@ static void viewer(void)
         check(yaw == (i == 3 ? 5 : 0));
         check(!peer_sample(&p, &yaw) && !yaw);
     }
+    state.held = 1;
+    state.yaw += 400;
+    state.toggles ^= 1;
+    stream_encode(packet, 0, 4, &state);
+    check(peer_receive(&p, packet, sizeof(packet)));
+    peer_baseline(&p);
+    check(!peer_receive(&p, packet, sizeof(packet)));
+    check(!peer_sample(&p, &yaw) && !yaw);
+    stream_encode(packet, 0, 5, &state);
+    check(peer_receive(&p, packet, sizeof(packet)));
+    check(!peer_sample(&p, &yaw) && !yaw);
 }
 
 int main(void)
@@ -184,13 +197,23 @@ int main(void)
     busy = false;
     transfer(DASHBOARD);
     check(queue.resyncs == 2);
-    foreground_present(DASHBOARD, false);
+    foreground_present(DASHBOARD);
     check(registers[LCD_PRESENT] == LCD_PRESENT_PANEL_ONLY);
+    now += IRQ_TIMER_HZ;
+    check(foreground_refresh() &&
+          registers[LCD_PRESENT] == LCD_PRESENT_PANEL_ONLY);
+    watching = true;
+    check(foreground_refresh() && registers[LCD_PRESENT] == 0);
+    registers[LCD_PRESENT] = LCD_PRESENT_PANEL_ONLY;
+    check(foreground_refresh() &&
+          registers[LCD_PRESENT] == LCD_PRESENT_PANEL_ONLY);
+    now += IRQ_TIMER_HZ / 2;
+    check(foreground_refresh() && registers[LCD_PRESENT] == 0);
     change(1);
     pins = 0; // Raw release has not yet reached the debouncer.
     check(foreground_game(drain));
     check(foreground_sync(GAME).held == 0);
-    foreground_present(GAME, true);
+    foreground_present(GAME);
     check(registers[LCD_PRESENT] == 0);
     check(foreground_release(NULL));
     wrong_owner();
@@ -200,4 +223,14 @@ int main(void)
     viewer();
     puts("Drain failure, all eight levels both ways, overflow and viewer "
          "baseline passed");
+}
+
+bool viewer_connected(void)
+{
+    return watching;
+}
+
+bool viewer_mirror(void)
+{
+    return watching;
 }

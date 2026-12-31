@@ -2,7 +2,7 @@
 // The application starts in the boot ROM only after memory is available.
 module arty_a7_game
     #(parameter integer ENABLE_TP1 = 1, ENABLE_STREAM = 0, ENABLE_TFT = 0,
-                        CPU_MHZ = 65, GFX_DIVIDE = 40,
+                        CPU_HZ = 65000000, GFX_DIVIDE = 40,
 `ifdef CACHED_CONSOLE
       parameter integer INPUTS_BITS = 9, UART0_RX_DEPTH = 1,
                         UART0_RX_TRIGGER = 1, UART0_TX_DEPTH = 1,
@@ -18,6 +18,10 @@ module arty_a7_game
 `endif
 `ifdef ARTY_LCD_PINS
 `ifdef CACHED_TFT
+`ifdef CACHED_SD
+     input wire sd_miso,
+     output wire sd_mosi, sd_clk,
+`endif
      output wire [7 : 0] tft_data,
      output wire tft_wr_n, tft_rd_n, sd_cs_n, lcd_cs_n, lcd_dc, lcd_reset_n,
 `else
@@ -47,7 +51,9 @@ module arty_a7_game
 `ifdef CACHED_TFT
     wire unused_initialized;
     assign tft_rd_n = 1;
+`ifndef CACHED_SD
     assign sd_cs_n = 1;
+`endif
 `endif
 `else
     localparam ENABLE_LCD = 0;
@@ -58,10 +64,17 @@ module arty_a7_game
     wire feedback, locked, clk, ddr, ref200, ddr90;
     wire [5 : 0] clocks;
     wire cpu_clk, gfx_clk, cpu_locked;
-    localparam CPU_DIVIDE = CPU_MHZ == 65 ? 10 : (1000 / CPU_MHZ);
+    // Keep the qualified high_speed.cpu_pll instance name for both maps.
+    // A nested generate inserts another hierarchy level in the netlist.
+`ifdef ARTY_CPU_MMCM
+    localparam DEDICATED = CPU_HZ == 66600000;
+`else
+    localparam DEDICATED = CPU_HZ == 65000000;
+`endif
+    localparam CPU_DIVIDE = DEDICATED ? 10 : (1000000000 / CPU_HZ);
     generate
-        if ((CPU_MHZ != 65 && CPU_DIVIDE * CPU_MHZ != 1000) || GFX_DIVIDE < 1 ||
-            GFX_DIVIDE > 126)
+        if ((!DEDICATED && CPU_DIVIDE * CPU_HZ != 1000000000) ||
+            GFX_DIVIDE < 1 || GFX_DIVIDE > 126)
         begin : invalid_clock
             unsupported_arty_clock invalid();
         end
@@ -100,18 +113,26 @@ module arty_a7_game
     BUFG graphics_clock(.I(clocks[5]),
                         .O(gfx_clk));
     generate
-        if (CPU_MHZ == 65)
+        if (DEDICATED)
         begin : high_speed
-            // A buffered 100 MHz copy of the DDR reference feeds a second
-            // PLL. The CPU never clocks the DDR controller or graphics RAM.
+            // Use a dedicated clock generator on the buffered 100 MHz copy.
+            // The CPU never clocks the DDR controller or graphics RAM.
             wire ref100, local_feedback, core_output;
             wire [4 : 0] unused_clocks;
             BUFG reference(.I(clocks[4]),
                            .O(ref100));
+`ifdef ARTY_CPU_MMCM
+            // 100 / 5 * 41.625 = 832.5 MHz VCO, divided by 12.5.
+            MMCME2_BASE #(.CLKIN1_PERIOD(10.0),
+                          .DIVCLK_DIVIDE(5),
+                          .CLKFBOUT_MULT_F(41.625),
+                          .CLKOUT0_DIVIDE_F(12.500))
+`else
             PLLE2_BASE #(.CLKIN1_PERIOD(10.0),
                          .DIVCLK_DIVIDE(1),
                          .CLKFBOUT_MULT(13),
                          .CLKOUT0_DIVIDE(20))
+`endif
                 cpu_pll(.CLKIN1(ref100),
                         .CLKFBIN(local_feedback),
                         .CLKFBOUT(local_feedback),
@@ -268,7 +289,7 @@ module arty_a7_game
                  .ENABLE_LCD(ENABLE_LCD),
                  .ENABLE_STREAM(ENABLE_STREAM),
                  .ENABLE_TFT(ENABLE_TFT),
-                 .CLOCK_HZ(CPU_MHZ * 1000000),
+                 .CLOCK_HZ(CPU_HZ),
                  .UART0_BAUD(BAUD),
 `ifdef CACHED_CONSOLE
                  .INPUTS_BITS(INPUTS_BITS),
@@ -312,6 +333,12 @@ module arty_a7_game
                        .flash_cs_n(),
                        .flash_mosi(),
                        .flash_miso(1'b0),
+`endif
+`ifdef CACHED_SD
+                       .sd_clk(sd_clk),
+                       .sd_cs_n(sd_cs_n),
+                       .sd_mosi(sd_mosi),
+                       .sd_miso(sd_miso),
 `endif
                        .gfx_clk(gfx_clk),
                        .gfx_reset(!gfx_ok),

@@ -281,6 +281,7 @@ if(BUILD_TESTING)
             tbt-preview
             tbt-deferred-inputs
             tbt-ownership-test
+            tbt-images-test
             tbt-home-test
             tbt-power-test
     )

@@ -43,6 +43,8 @@ endmodule
             console-flash-net
             console-stream
             console-flash-stream
+            console-power
+            console-storage
     )
         doom_cpu_resolve_design(cached_soc ${config} model)
         set(cells ${model_SOURCES})
@@ -50,7 +52,7 @@ endmodule
             FILTER cells
             INCLUDE
             REGEX
-                "/(risc_doom_core|line_cache|uart|cached_graphics|perf_counters|flash_reader|mii_mac|cached_boot_rom)[.]v$"
+                "/(risc_doom_core|line_cache|uart|cached_graphics|perf_counters|flash_reader|mii_mac|power_meter|sd_spi|cached_boot_rom)[.]v$"
         )
         set(devices ${model_SOURCES})
         list(FILTER devices INCLUDE REGEX "/(irq_timer|input_levels)[.]v$")
@@ -79,7 +81,7 @@ connect -nounset -set f_inputs_levels with_inputs.controls.levels"
         set(flash 0)
         set(net 0)
         set(extra "")
-        if(config MATCHES "^console-flash-")
+        if(config MATCHES "^console-(flash-|power|storage)")
             set(flash 1)
             set(extra " c:with_flash.reader")
             string(
@@ -89,7 +91,7 @@ connect -nounset -set f_flash_valid with_flash.reader.req_valid
 connect -nounset -set f_flash_word with_flash.reader.req_word"
             )
         endif()
-        if(config MATCHES "-(net|stream)$")
+        if(config MATCHES "-(net|stream|power|storage)$")
             set(net 1)
             string(APPEND extra " c:with_net.mac")
             string(
@@ -102,7 +104,28 @@ connect -nounset -set f_net_mask with_net.mac.req_mask
 connect -nounset -set f_net_data with_net.mac.req_data"
             )
         endif()
-        if(config MATCHES "-stream$")
+        if(config MATCHES "-(power|storage)$")
+            string(APPEND extra " c:meter_device")
+            string(
+                APPEND device_ports
+                "
+connect -nounset -set f_meter_valid meter_device.read
+connect -nounset -set f_meter_word meter_device.word"
+            )
+        endif()
+        if(config STREQUAL "console-storage")
+            string(APPEND extra " c:with_sd.socket")
+            string(
+                APPEND device_ports
+                "
+connect -nounset -set f_sd_valid with_sd.socket.req_valid
+connect -nounset -set f_sd_write with_sd.socket.req_write
+connect -nounset -set f_sd_word with_sd.socket.req_word
+connect -nounset -set f_sd_data with_sd.socket.req_data
+connect -nounset -set f_sd_mask with_sd.socket.req_mask"
+            )
+        endif()
+        if(config MATCHES "-(stream|power|storage)$")
             string(APPEND device_ports "\nconnect -nounset -set f_mac_irq with_net.mac.rx_irq")
         endif()
         list(APPEND inputs ${cells} ${model_HEADERS} ${devices})
@@ -117,7 +140,7 @@ connect -nounset -set f_net_data with_net.mac.req_data"
         list(TRANSFORM model_PARAMETERS REPLACE "=" " ")
         list(JOIN model_PARAMETERS " -set " params)
         set(lcd 0)
-        if(config MATCHES "(lcd|stream)$")
+        if(config MATCHES "(lcd|stream|power|storage)$")
             set(lcd 1)
         endif()
         string(

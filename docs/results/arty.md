@@ -6,6 +6,92 @@ The board measurements below belong to the image and guest versions listed in ea
 
 See the [indexed video results](arty-stream.md) for routed timing, board playback, input response and the simulated CPU cost of streaming.
 
+## Display shield storage
+
+The first `arty-a7-100t-storage-tft` build on top of `c88d8a2` used the same 65 MHz CPU, 83⅓ MHz memory and 25 MHz display and Ethernet targets. The synthesized netlist SHA-256 starts with `4ecedf342d0dd194`. All six placements used the same clocks and timing rip-up. Frequencies are routed estimates in MHz.
+
+| Seed | CPU | Memory | Graphics | MII RX | MII TX | Outcome |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 63.82 | 96.16 | 39.88 | 154.63 | 102.54 | CPU missed |
+| 2 | 64.93 | 92.85 | 39.53 | 162.89 | 108.42 | CPU missed |
+| 4 | 62.54 | 88.79 | 40.37 | 154.23 | 104.76 | CPU missed |
+| 6 | 62.27 | 79.55 | 42.15 | 158.83 | 91.75 | CPU and memory missed |
+| 7 | 65.08 | 88.07 | 42.50 | 161.34 | 107.49 | Passed |
+| 12 | 64.23 | 91.09 | 40.86 | 152.09 | 96.95 | CPU missed |
+
+Rebuilding seed 7 reproduced its FASM byte for byte. The DDR checks, nine crossing checks and frame verification passed. The tightest crossing ran from MII RX to CPU at 8.838 ns against a 15.384 ns limit. The CPU margin is very small. These checks do not measure the shield's external data setup or hold time.
+
+The intermediate `67327c9` metered TFT without storage also routed at its registered seed 2. The CPU, memory, graphics, MII RX and MII TX estimates in MHz were 66.10, 88.00, 36.49, 165.70 and 88.87 respectively. This was a route-only check. The subsequent isolation of the optional ports restored the pre-storage metered design's synthesized cell types, parameters, connections and ports.
+
+### Volatile storage trial
+
+On 2026-12-30 the 65 MHz seed 7 image ran with in-progress software based on `67327c9`. This test used a dedicated link-local Ethernet pair and the Python standard FTP client. The following SHA-256 values identify the two artifacts.
+
+| Artifact | SHA-256 |
+|---|---|
+| SRAM configuration | `a01ff7b33815fb0ece594de59a9e2f3c88e8da1062f8ace6161d240805246ee7` |
+| DDR guest | `f98a80cadee7c872d33577f4dfbf6bf91807713e6e67fdd7732b653d879bdd4a` |
+
+The first read-only probe reported FAT32, 15,193 MiB capacity and 15,121 MiB free. The 4,196,020-byte shareware upload took 27.93 seconds to send. The client received FTP 226 after about 49.8 seconds including the save and readback. All 18 original root names remained and `DOOMOS` appeared. The final probe reported 15,116 MiB free. Existing file contents were not compared.
+
+Shell commands launched the card, built-in and card copies in order. Each run reported 276 frames and returned to Home. These are serial observations. This trial predates the revised login, duplicate check and save timeout. It did not test cold power-up, confirm the physical panel or write flash.
+
+### Storage at 66.600 MHz
+
+The full storage TFT design met timing at exactly 66.600 MHz on 2026-12-30. These trials used the [dedicated CPU MMCM](#cpu-clock-trials-on-the-metered-tft), the display shield SD controller, XADC and Ethernet. The first two routes used the six-input LUT limit on `67327c9`. The remaining three used normal wide LUT mapping on `304aad9`. All kept the DDR, graphics and Ethernet clocks, timing weight 30, criticality exponent 4, alternate router weights and timing rip-up. Values are routed estimates in MHz.
+
+| Mapping | Netlist SHA-256 prefix | Seed | CPU | Memory | Graphics | MII RX | MII TX | CPU slack (ns) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| LUT6 | `050cb2441680` | 6 | 59.730 | 91.709 | 41.696 | 153.280 | 109.625 | −1.727 |
+| LUT6 | `050cb2441680` | 2 | 55.723 | 102.354 | 41.852 | 136.949 | 79.675 | −2.931 |
+| Wide | `bb33c823ab50` | 7 | 64.927 | 99.602 | 39.882 | 154.059 | 105.175 | −0.387 |
+| Wide | `bb33c823ab50` | 12 | 64.284 | 92.251 | 42.854 | 135.740 | 87.982 | −0.541 |
+| Wide, 850 ps | `63b44e075dbe` | 6 | **66.716** | 86.520 | 49.400 | 152.346 | 101.760 | **+0.026** |
+
+For the passing experiment, `scratchpad -set synth_xilinx.abc9.W 850` before `synth_xilinx -family xc7 -abc9` raised the estimated wire cost used for LUT mapping from 300 to 850 ps. The CPU RTL and timing requirements stayed unchanged. All nine crossings passed. The smallest crossing margin was 8.094 ns from CPU to MII TX. Decoding the packed image reproduced all 9,012 source frames and 436 zero-filled frames. The router estimates 26 ps of CPU slack. This is a timing model estimate. The lab run did not measure the silicon margin. A new placement needs its own checks. The [registered storage build](../../firmware/nuttx/README.md#storage-clock) selects this recipe at 66.600 MHz. The default stays at 65 MHz.
+
+On 2026-12-30 the registration change on top of `38a68da` reproduced seed 6. The mapped netlist `00dd02b78d88` matched all 28,932 cell names, types, parameters and connections. The FASM files differed in 229 routing comments containing generated names. The configuration digest was `dfacfaa49f15`. The packed files differed only in their timestamp. Both had SHA-256 `3934dea833831f8dda11b0de8748b32ce881497111076b3c398a0e745d5f7810` from the sync word onward. Compared with `fda9650`, the default storage and metered builds preserved all 27,788 and 27,784 mapped cells respectively, including their connections.
+
+With the status bar change from `4c000a0` and the viewer queue fix from `38a68da`, the library simulation used 34,936,868 work clocks at 65 MHz and 35,155,222 at 66.600 MHz over 35 tics. The stream and power builds used 35,004,843 and 35,027,355 work clocks at 65 MHz. The regression limit is now 36 million clocks for all three builds, about 2.4% above the slowest result. This tightens the prior allowance of about 10%. All four runs matched the [pinned panel sequence](../../tests/firmware/check_tbt_pace.py) without a viewer. These were simulator runs. The hardware readings below belong to the earlier experiment.
+
+The isolated NuttX build used a 66,600,000 Hz timer and 133 clocks per UART bit. The matching RTL simulation scheduled 999 CPU, 375 graphics and 1,250 memory edges per repeat. It rendered the same 35-frame sequence in 66,599,855 clocks, including pacing. Selecting the card copy through the button pins with Ethernet off produced the expected opening frame, 8,285 sector reads and zero writes. The default build still uses 65 MHz.
+
+The Arty then ran this pair in volatile SRAM and DDR with SW3 selecting recovery. The ROM verified the DDR image before launching. The shell read the existing FAT32 file twice with a built-in launch between them. Each run returned to Home after `doom quit` eight seconds after status bar initialization. The final JTAG status passed. The card was only read during this trial. The serial trace does not establish physical panel visibility or a cold restart.
+
+| SHA-256 | Value |
+|---|---|
+| FPGA configuration | `dfacfaa49f151e04868430f33aeff97c1030608598d807109fa3c95b4907a6b8` |
+| Packed bitstream | `35acd587e12f02ca44fbae04499a3340ab9675bd78c13870f09942fec5316386` |
+| NuttX guest | `6f1d822305f57994ab8f6c2744cb1332aafd47aa0ff24503d7608c3a98da5265` |
+
+| Source in order | Draws | Timer ticks | Samples | FPS | Input (mJ/draw) | Core + BRAM (mJ/draw) |
+|---|---:|---:|---:|---:|---:|---:|
+| Card | 276 | 526,299,519 | 79,024 | 34.926 | 87.889 | 8.518 |
+| Built-in | 276 | 526,301,430 | 79,025 | 34.926 | 87.876 | 8.524 |
+| Card | 276 | 526,299,463 | 79,024 | 34.926 | 87.867 | 8.526 |
+
+Across 828 draws the [run meter](../../firmware/nuttx/README.md#console-devices) recorded 87.877 mJ per draw at the board input and 8.523 mJ per draw on the combined FPGA core and BRAM rail. The interval covers paced gameplay. It excludes file loading, and the shared rail powers more than the CPU.
+
+### Retail games over FTP
+
+On 2026-12-30 the Arty ran the same 66.600 MHz FPGA configuration as the [storage trial](#storage-at-66600-mhz) with a different guest. The guest at `c32bf9f` had SHA-256 `7b1d3da5847b006b406dec1378938524b2ebd305c16850b550b0e8ff12090094`. SW3 selected UART recovery and the ROM verified the DDR copy. This was a volatile test. The console used the display shield’s existing FAT32 volume with 15,193 MiB capacity and 15,116 MiB initially free.
+
+The [sender](../../tools/arty/send_wad.py) uploaded two local IWADs over the direct Ethernet cable. Each new file passed the [edition check](../../firmware/nuttx/launcher/edition.c) before creation. FTP returned `226 Verified on card` after a fresh mount and byte comparison. Send time runs from opening the client to its final data callback. The next interval ends at the server’s reply. Startup runs from the shell launch request to status bar initialization, including a separate SD read and SHA-256 check.
+
+| Game | File in `/mnt/sd/DOOMOS` | Bytes | Send (s) | Verify and save (s) | Startup (s) |
+|---|---|---:|---:|---:|---:|
+| The Ultimate DOOM | `DOOM.WAD` | 12,408,292 | 83.25 | 80.88 | 40.59 |
+| DOOM II | `DOOM2.WAD` | 14,604,584 | 98.47 | 95.25 | 47.96 |
+
+Both games reported the expected edition and first map. The shell sent `doom quit` eight seconds after status bar initialization. The [meter](../../firmware/nuttx/README.md#console-devices) covers paced gameplay only. The FPGA core and BRAM share a rail.
+
+| Game | Draws | Timer ticks | Samples | FPS | Input (mJ/draw) | Core + BRAM (mJ/draw) |
+|---|---:|---:|---:|---:|---:|---:|
+| The Ultimate DOOM | 277 | 528,264,156 | 79,319 | 34.922 | 87.894 | 8.569 |
+| DOOM II | 277 | 528,266,155 | 79,320 | 34.922 | 88.302 | 8.656 |
+
+Each quit returned to Home and restored browsing. After the second quit, ping succeeded and two new Telnet sessions read `/etc/init.d/rcS`, listed `sd/` from `/mnt`, and confirmed both file sizes and the existing 4,196,020-byte `DOOM1.WAD`. The operator subsequently reported playing DOOM II on the console. The automated run did not verify panel visibility. No cold boot was tested.
+
 ## CPU clock trials on the metered TFT
 
 **The full console met timing at 66.600 MHz.** With six-input LUT mapping and seed 6, the longest CPU path took 14.777 ns, leaving 0.238 ns of slack. The router estimated a maximum of 67.673 MHz. The existing [65 MHz board image](#uac-console-drivers-on-the-metered-tft) has a 15.221 ns CPU path. A 66.600 MHz cycle lasts 15.015 ns, so the existing route falls short by 0.206 ns.

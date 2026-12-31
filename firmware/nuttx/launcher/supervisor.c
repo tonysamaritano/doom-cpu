@@ -1,14 +1,17 @@
 /* NuttShell is always available. Its built-in posts a request. Only the
  * supervisor can lend scratch, the private heap and graphics to a child. */
 #include "supervisor.h"
-#include "console_endpoint.h"
 #include "devices.h"
 #include "game.h"
 #include "irq_timer.h"
 #include "launcher.h"
 #include "monitor.h"
-#include "protocol.h"
 #include "session.h"
+#include "viewer.h"
+#ifdef TBT_STORAGE
+#include "storage.h"
+#include "volume.h"
+#endif
 #include <errno.h>
 #include <nuttx/config.h>
 #include <nuttx/sched.h>
@@ -61,27 +64,6 @@ static bool retired(int pid)
     return true;
 }
 
-// NuttX also checks sockets in TIME_WAIT when binding. A fresh listener
-// would exclude the next game for two minutes. Spawn inherits this descriptor.
-static int listener = -1;
-
-int session_listener(void)
-{
-    return listener;
-}
-
-static void start_listener(void)
-{
-    if (listener >= 0)
-        return;
-    listener = console_endpoint(SOCK_STREAM, STREAM_SESSION);
-    if (listener >= 0 && listen(listener, 1) < 0)
-    {
-        close(listener);
-        listener = -1;
-    }
-}
-
 static bool run_game(void)
 {
     child = STARTING;
@@ -90,7 +72,6 @@ static bool run_game(void)
         puts("Game heap unavailable");
         return true;
     }
-    start_listener();
     int pid = doom_spawn(session_game);
     if (pid > 0)
     {
@@ -125,15 +106,24 @@ static int supervise(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
+    viewer_start();
     for (;;)
     {
         launcher_wait(bypass);
-        session_set(ACTIVE);
-        if (!run_game() || session_offline())
-            session_fault();
-        telemetry_report();
+#ifdef TBT_STORAGE
+        if (session_action() == REQUESTED ||
+            storage_run(session_action(), !bypass))
+#endif
+        {
+            if (!session_begin() || !run_game() || session_offline())
+                session_fault();
+            telemetry_report();
+        }
         show_home(false);
-        session_set(MENU);
+#ifdef TBT_STORAGE
+        volume_home();
+#endif
+        session_menu();
         puts("TBT HOME");
     }
 }
@@ -162,12 +152,17 @@ void __wrap_nsh_initialize(void)
     if (!bypass)
         show_home(true);
 #endif
+#ifdef TBT_STORAGE
+    // Draw the splash before probing removable media. NSH must also
+    // have a mount when SW2 bypasses the dashboard.
+    volume_home();
+#endif
     __real_nsh_initialize();
-    session_set(MENU);
+    session_open(builtin_image());
     if (task_create("launcher", CONFIG_SYSTEM_NSH_PRIORITY,
                     CONFIG_SYSTEM_NSH_STACKSIZE, supervise, NULL) < 0)
     {
-        session_set(OFF);
+        session_close();
         devices_stop();
         puts("Launcher unavailable");
     }

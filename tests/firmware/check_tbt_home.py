@@ -30,11 +30,12 @@ def exercise(dump, root, guest, pages, mode):
     home = b"TBT HOME"
     dialog = [(PROMPT, b"doom"), (paused, b"doom")]
     pins = ["initial 0", f"after {start.hex()}", "8500000 96", f"after {paused.hex()}", "100000 0"]
-    if mode == "resume":
-        # Launch the first session from the panel. Wait for the splash,
-        # Home and the shell to settle before pressing and releasing BTN0.
+    if mode in ("resume", "kill"):
+        # The resident viewer takes a task slot. Launch from the panel so
+        # the first child is still PID 7, without an intervening NSH task.
         pins[1:1] = [f"after {PROMPT.hex()}", "1000000 1", "3900000 0"]
         dialog = [(paused, b"doom")]
+    if mode == "resume":
         # Inspect Quit, then Back. A second Home selects Quit explicitly.
         pins += [
             "4000000 64",

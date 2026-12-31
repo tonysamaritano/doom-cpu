@@ -7,6 +7,7 @@
 #include "doom_state.h"
 #include "doomgeneric.h"
 #include "doomkeys.h"
+#include "doomstat.h"
 #include "foreground.h"
 #include "frame_digest.h"
 #include "g_game.h"
@@ -17,6 +18,7 @@
 #include "m_menu.h"
 #include "monitor.h"
 #include "session.h"
+#include "viewer.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,7 +56,7 @@ size_t doomgeneric_benchmark_wad_size;
 static struct console_game game;
 static struct button_stream queue;
 static unsigned delay, sessions, presses;
-static bool detached, quit, jam;
+static bool in_pause, quit, jam;
 static uint16_t at_resume;
 static uint8_t snapshot[FRAME_SIZE];
 static bool allocated, starve;
@@ -68,9 +70,10 @@ void telemetry_play(bool resume)
         ++starts;
 }
 
+static bool measured_hangar;
 void telemetry_frame(bool hangar)
 {
-    (void)hangar;
+    measured_hangar = hangar;
 }
 
 void *sample_alloc(size_t bytes)
@@ -129,17 +132,12 @@ void session_fault(void)
 }
 bool session_quitting(void)
 {
-    return quit && detached;
-}
-void remote_pause(void)
-{
-    CHECK(!detached);
-    detached = true;
+    return quit && in_pause;
 }
 void remote_resume(void)
 {
-    CHECK(detached);
-    detached = false;
+    CHECK(in_pause);
+    in_pause = false;
 }
 static bool drained(void)
 {
@@ -148,7 +146,8 @@ static bool drained(void)
 
 bool launcher_pause(void)
 {
-    CHECK(detached && allocated && foreground_menu());
+    CHECK(!in_pause && allocated && foreground_menu());
+    in_pause = true;
     memset(foreground_pixels(DASHBOARD), 0x5a, sizeof(doom_framebuffer));
     foreground_color(DASHBOARD, 19, 0x1234);
     registers[LCD_PRESENT] = 0;
@@ -237,7 +236,7 @@ static void suspend(unsigned seconds, uint16_t extra)
     uint32_t digest = state(), frame = frame_digest(doom_framebuffer);
     CHECK(home_continue(&game, drained) && sessions == before + 1);
     CHECK(state() == digest && frame_digest(doom_framebuffer) == frame);
-    CHECK(!detached && game.input.clock.deadline == now);
+    CHECK(!in_pause && game.input.clock.deadline == now);
     CHECK(registers[LCD_PRESENT] == LCD_PRESENT_PANEL_ONLY);
     const byte *rgb = native_palette + 255 * 3;
     unsigned last =
@@ -263,7 +262,7 @@ static void repeat(void)
         now += 600 * (IRQ_TIMER_HZ / 1000);
         home_controls(HOME, now, true);
         CHECK(home_continue(&game, drained));
-        CHECK(!allocated && !detached && state() == hash &&
+        CHECK(!allocated && !in_pause && state() == hash &&
               frame_digest(doom_framebuffer) == picture);
     }
     CHECK(sessions == initial + 1000 && allocations == prior + 1000);
@@ -363,13 +362,13 @@ static void failed_resume(void)
         now += IRQ_TIMER_HZ;
         home_controls(HOME, now, false);
         CHECK(!home_continue(&game, drained));
-        CHECK(detached);
+        CHECK(in_pause);
         if (quit)
         {
             CHECK(allocated &&
                   foreground_pixels(DASHBOARD) == doom_framebuffer);
             // Model disposal of the private heap and the next launch.
-            allocated = detached = false;
+            allocated = in_pause = false;
             CHECK(foreground_game(drained));
         }
         else
@@ -401,6 +400,22 @@ int main(int argc, char **argv)
     console_buttons_start(&game, IRQ_TIMER_HZ);
     exercise();
     CHECK(starts == 1 && resumes == sessions);
+    GameMode_t mode = gamemode;
+    gamemode = commercial;
+    measured_hangar = true;
+    home_drawn();
+    CHECK(!measured_hangar);
+    gamemode = mode;
     failed_resume();
     CHECK(resumes == sessions - 2);
+}
+
+bool viewer_connected(void)
+{
+    return false;
+}
+
+bool viewer_mirror(void)
+{
+    return false;
 }

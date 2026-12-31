@@ -130,6 +130,18 @@ set_target_properties(
 add_test(NAME input_levels.script COMMAND pin-script-test)
 
 add_executable(
+    arty-clock-test
+    EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/software/clock_schedule.cpp"
+)
+target_compile_features(arty-clock-test PRIVATE cxx_std_17)
+set_target_properties(
+    arty-clock-test
+    PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/arty-clock-test"
+)
+add_test(NAME arty.clock-schedule COMMAND arty-clock-test)
+
+add_executable(
     button-stream-test
     EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_LIST_DIR}/software/button_stream.c"
@@ -262,6 +274,7 @@ add_dependencies(
     doom-stream-test
     spi-lcd-test
     pin-script-test
+    arty-clock-test
     button-stream-test
     arty-samples-test
     arty-edges-test
@@ -305,6 +318,14 @@ set_tests_properties(
 )
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/SocLint.cmake")
+add_test(
+    NAME arty.storage-clock
+    COMMAND
+        "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_LIST_DIR}/cmake/check_storage_clock.py"
+        "${PROJECT_BINARY_DIR}/targets/storage-clock-test" "${CMAKE_COMMAND}" "${CMAKE_C_COMPILER}"
+        "${CMAKE_CXX_COMPILER}"
+)
+set_tests_properties(arty.storage-clock PROPERTIES LABELS host TIMEOUT 240)
 
 # The timer tests also verilate two cores. Configure with their current
 # options before Ninja can regenerate either model using the old defines.
@@ -532,6 +553,7 @@ add_custom_target(
         rd32-interpreter-test
         spi-lcd-test
         pin-script-test
+        arty-clock-test
         button-stream-test
         console-drain-test
         doom-poc-test

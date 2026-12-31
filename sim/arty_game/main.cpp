@@ -2,6 +2,9 @@
 #include "Vcached_soc___024root.h"
 #include "console_events.h"
 #include "ddr_fill.h"
+#ifdef CACHED_SD
+#include "sd_card.h"
+#endif
 #ifdef CACHED_FLASH
 #include "flash_pins.h"
 #endif
@@ -14,6 +17,7 @@
 #ifdef CACHED_TFT
 #include "tft_pins.h"
 #endif
+#include "clock_schedule.h"
 #include "tp1_profile.h"
 #include "uart_dialog.h"
 #include "uart_stop_line.h"
@@ -27,7 +31,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <numeric>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -150,41 +153,16 @@ class Ddr
     }
 };
 
-enum Clock
-{
-    cpu = 1,
-    graphics = 2,
-    memory = 4,
-};
-
-// Use the smallest integer time base for all three clocks. One repeat has
-// 39 CPU, 15 graphics and 50 memory edges. Preserve coincident rising edges.
-// Only rising edges clock logic here. A falling edge may share an eval
-// with the next domain unless the same clock must rise twice in a row.
-std::vector<unsigned> clock_schedule()
-{
-    constexpr unsigned ticks = std::lcm(std::lcm(CPU_MHZ, GFX_MHZ), 1000);
-    constexpr unsigned c = ticks / CPU_MHZ, g = ticks / GFX_MHZ;
-    constexpr unsigned m = (ticks / 1000) * MEMORY_PERIOD_NS;
-    constexpr unsigned repeat = std::lcm(std::lcm(c, g), m);
-    std::vector<unsigned> result;
-    for (unsigned t = 0; t < repeat; ++t)
-    {
-        unsigned edges = (t % c == 0 ? cpu : 0) | (t % g == 0 ? graphics : 0) |
-                         (t % m == 0 ? memory : 0);
-        if (!edges)
-            continue;
-        if (!result.empty() && (edges & result.back()))
-            result.push_back(0);
-        result.push_back(edges);
-    }
-    result.push_back(0);
-    return result;
-}
+using arty::cpu;
+using arty::graphics;
+using arty::memory;
 
 class Board
 {
     Soc &soc;
+#ifdef CACHED_SD
+    SdCard card;
+#endif
 #ifdef CACHED_FLASH
     FlashPins flash;
 #endif
@@ -204,7 +182,8 @@ class Board
     std::vector<uint64_t> spi_clocks;
     std::ofstream *timeline = nullptr;
     size_t written = 0;
-    const std::vector<unsigned> edges = clock_schedule();
+    const std::vector<unsigned> edges =
+        arty::clock_schedule<CPU_HZ, GFX_MHZ, MEMORY_PERIOD_NS>();
     Tp1Profile *observer = nullptr;
     std::optional<uint32_t> profile_pc;
     ConsoleEvents *events = nullptr;
@@ -219,8 +198,7 @@ class Board
     uint32_t last_pc = 0;
     bool allow_halt = false;
     // Sample the wire at the requested rate, independently of the DUT divider.
-    static constexpr unsigned bit =
-        static_cast<unsigned>(CPU_MHZ * 1e6 / UART0_BAUD + 0.5);
+    static constexpr unsigned bit = (CPU_HZ + UART0_BAUD / 2) / UART0_BAUD;
 
     // UART and the LCD finish independently. Commit each row once both
     // observations exist, so an interrupted replay retains the complete prefix.
@@ -234,8 +212,8 @@ class Board
             auto &out = *timeline;
             char hash[9];
             std::snprintf(hash, sizeof(hash), "%08x", m.digest);
-            out << written + 1 << ',' << CPU_MHZ * 1'000'000 << ',' << hash
-                << ',' << m.clocks << ',' << m.instructions << ',';
+            out << written + 1 << ',' << CPU_HZ << ',' << hash << ','
+                << m.clocks << ',' << m.instructions << ',';
             if (written < spi_clocks.size())
                 out << spi_clocks[written];
             out << std::endl;
@@ -311,6 +289,11 @@ class Board
             mii.drive(soc, rising & graphics);
 #endif
             soc.eval();
+#ifdef CACHED_SD
+            if (rising & cpu)
+                soc.sd_miso = card.sample(soc.reset, soc.sd_cs_n, soc.sd_clk,
+                                          soc.sd_mosi, soc.flash_cs_n);
+#endif
 #ifdef CACHED_FLASH
             if (rising & cpu)
                 soc.flash_miso = flash.sample(soc.reset, soc.flash_cs_n,
@@ -566,6 +549,13 @@ class Board
     }
 
 #ifdef CACHED_FLASH
+#ifdef CACHED_SD
+    void load_card(const char *path, std::string_view fault)
+    {
+        if (path)
+            card.load(path, fault);
+    }
+#endif
     void load_slot(const char *path)
     {
         flash.load(path);
@@ -573,6 +563,9 @@ class Board
 
     void finish_flash(bool wait_panel)
     {
+#ifdef CACHED_SD
+        card.report();
+#endif
 #ifdef CACHED_TFT
         const auto &mirror = tft;
 #else
@@ -989,7 +982,7 @@ class Board
             {
                 // After the last reply the guest enters the same wait loop
                 // used after frame 5026. No PLAY marker until a fresh press.
-                for (unsigned cycle = 0; cycle < CPU_MHZ * 50'000; ++cycle)
+                for (unsigned cycle = 0; cycle < CPU_HZ / 20; ++cycle)
                 {
                     tick();
                     if (!soc.tx)
@@ -1012,7 +1005,7 @@ class Board
             if (full)
             {
                 expect("DONE\n");
-                run(CPU_MHZ * 20000);
+                run(CPU_HZ / 50);
                 if (panel.frame_count() != total)
                     fail("Unexpected automatic replay");
             }
@@ -1260,6 +1253,22 @@ try
         return 0;
     }
 #ifdef CACHED_POWER
+#ifdef CACHED_SD
+    const char *sd_path = nullptr;
+    std::string_view sd_fault;
+    if (argc > 2 && std::string_view(argv[1]) == "--sd")
+    {
+        sd_path = argv[2];
+        argv += 2;
+        argc -= 2;
+        if (argc > 2 && std::string_view(argv[1]) == "--sd-fault")
+        {
+            sd_fault = argv[2];
+            argv += 2;
+            argc -= 2;
+        }
+    }
+#endif
     const bool meter_fixture =
         argc > 1 && std::string_view(argv[1]) == "--meter-fixture";
     if (meter_fixture)
@@ -1555,6 +1564,9 @@ try
     Board board(soc, limit, pins ? &*pins : nullptr);
 #ifdef CACHED_FLASH
     board.load_slot(slot);
+#ifdef CACHED_SD
+    board.load_card(sd_path, sd_fault);
+#endif
 #endif
 #ifdef CACHED_ETHERNET
     board.mii_divider(link == "--mii-off" ? 0 : link == "--mii-10" ? 10 : 1);

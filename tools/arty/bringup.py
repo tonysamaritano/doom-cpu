@@ -16,6 +16,7 @@ STREAMS = ("nuttx-stream", "nuttx-stream-tft")
 CONSOLES = {
     "nuttx-telnet": "nuttx-telnet",
     "nuttx-tbt": "nuttx-tbt",
+    "nuttx-library": "nuttx-library",
     **dict.fromkeys(STREAMS, "nuttx-doom-stream"),
     "nuttx": "nuttx-nsh",
     "nuttx-recovery": "nuttx-nsh",
@@ -47,6 +48,7 @@ IMAGES = {
     "nuttx-stream": "arty-a7-100t-stream",
     "nuttx-stream-tft": "arty-a7-100t-stream-tft",
     "nuttx-tbt": "arty-a7-100t-stream-tft",
+    "nuttx-library": "arty-a7-100t-storage-tft",
     "nuttx-recovery": "arty-a7-100t-flash",
     "nuttx-lcd": "arty-a7-100t-console-lcd",
 }
@@ -346,6 +348,7 @@ def parse_args(argv=None):
         "nuttx checks NuttShell. nuttx-lcd also launches the LCD game. "
         "nuttx-telnet and stream modes start an unauthenticated shell on 10.0.0.1 (direct cable only). "
         "nuttx-stream drives Pico IO8–IO13. nuttx-stream-tft and nuttx-tbt drive IO2–IO10 and A0–A4. "
+        "nuttx-library adds shield SD on IO10–13. Use SW3 and the dedicated cable only. "
         "nuttx-tbt needs SW3 on and stops at the launcher before network shell startup. "
         "Disconnect the other panel. Stream modes need SW3 on for UART boot. "
         "nuttx-recovery tests UART rescue on the flash reader image (hold SW3 on). "
@@ -414,7 +417,7 @@ def parse_args(argv=None):
             parser.error("--play cannot be combined with --timed, --frames or --ask-panel")
         if args.lcd_speed != "fast":
             parser.error("--play requires --lcd-speed fast")
-    panel_modes = (*LCD_GUESTS, "nuttx-lcd", "nuttx-tbt", *STREAMS)
+    panel_modes = (*LCD_GUESTS, "nuttx-lcd", "nuttx-tbt", "nuttx-library", *STREAMS)
     if args.ask_panel and args.mode not in panel_modes:
         parser.error(f"--ask-panel requires one of {', '.join(panel_modes)}")
     if args.trials is not None and (args.mode not in ("pixels", "tp1", "ddr3") or args.trials < 1):

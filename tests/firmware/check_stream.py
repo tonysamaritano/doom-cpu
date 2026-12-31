@@ -98,8 +98,8 @@ class Viewer(Peer):
         )
         self.echo = True
 
-    def input(self, number, held, toggles):
-        body = struct.pack("!4sIIIII", b"INP1", self.session, number, held, toggles, 0)
+    def input(self, number, held, toggles, yaw=0):
+        body = struct.pack("!4sIIIII", b"INP1", self.session, number, held, toggles, yaw)
         length = len(body) + 8
         udp = struct.pack("!4H", 55001, 5028, length, 0) + body
         check = checksum(CLIENT + SERVER + struct.pack("!BBH", 0, 17, length) + udp)
@@ -124,14 +124,15 @@ class Viewer(Peer):
         print("Handshake passed", flush=True)
         self.step(self.tcp(16, b""))
 
-    def reconnect(self):
-        self.step(self.tcp(17, b""))
+    def reconnect(self, *, silent=False):
+        if not silent:
+            self.step(self.tcp(17, b""))
         for _ in range(600):
             if self.fin:
                 break
             self.step()
         require(self.fin, "Missing server FIN after input stopped")
-        self.step(self.tcp(16, b""))
+        self.step(self.tcp(17 if silent else 16, b""))
         require(not self.part, "Disconnect tore a frame")
         for _ in range(4):
             require(not self.step(), "Video after disconnect")
@@ -170,10 +171,24 @@ class Viewer(Peer):
 
 
 @contextmanager
-def network(game, simulator, rom, trace, pcs, mirror, link="--mii", dialog=None, pins=None):
+def network(
+    game,
+    simulator,
+    rom,
+    trace,
+    pcs,
+    mirror,
+    link="--mii",
+    dialog=None,
+    pins=None,
+    *,
+    options=(),
+    cycles=None,
+):
     entry, *_ = pcs
     cmd = [
         simulator,
+        *options,
         link,
         "--console",
         game,
@@ -188,14 +203,15 @@ def network(game, simulator, rom, trace, pcs, mirror, link="--mii", dialog=None,
         "--stop-after-frames",
         "1",
         "--cycles",
-        "440000000" if pins else "260000000",
+        str(cycles or (440000000 if pins else 260000000)),
     ]
     with subprocess.Popen(cmd, cwd=rom, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             while True:
                 line = proc.stdout.readline()
                 require(line, "MII did not start")
-                if line == b"MII ready\n":
+                # A launcher can stop at the prompt, before UART sends a newline.
+                if line.endswith(b"MII ready\n"):
                     break
             viewer = Viewer(proc, mirror)
             yield viewer

@@ -19,6 +19,10 @@ module cached_soc
      input wire [3 : 0] eth_rxd,
      output wire eth_tx_en,
      output wire [3 : 0] eth_txd,
+`ifdef CACHED_SD
+     input wire sd_miso,
+     output wire sd_cs_n, sd_clk, sd_mosi,
+`endif
      input wire flash_miso,
      output wire flash_cs_n, flash_clk, flash_mosi,
      output wire tx, halted, executing,
@@ -272,6 +276,32 @@ module cached_soc
             assign {flash_cs_n, flash_clk, flash_mosi} = 3'b100;
         end
     endgenerate
+`ifdef CACHED_SD
+    // Omit even tied-off terms in all other builds. They change ABC9
+    // mapping and invalidate the timing of previously routed boards.
+    wire sd, sd_response, sd_ready;
+    wire [31 : 0] sd_data;
+    generate
+        if (SD_SLOT >= 0)
+        begin : with_sd
+            assign sd = held[SD_SLOT];
+            sd_spi socket(.clk(clk),
+                          .reset(local_reset),
+                          .req_valid(offered && sd),
+                          .req_write(write),
+                          .req_word(address[3 : 2]),
+                          .req_mask(mask),
+                          .req_data(data),
+                          .req_ready(sd_ready),
+                          .rsp_valid(sd_response),
+                          .rsp_data(sd_data),
+                          .cs_n(sd_cs_n),
+                          .sclk(sd_clk),
+                          .mosi(sd_mosi),
+                          .miso(sd_miso));
+        end
+    endgenerate
+`endif
     wire ethernet, eth_response, eth_fault, eth_ready;
     wire [31 : 0] eth_data;
     generate
@@ -319,7 +349,11 @@ module cached_soc
         end
     endgenerate
     wire invalid = !(external_data || rom || scratch || display || serial ||
-                     counters || timer || inputs || flash || ethernet
+                     counters || timer || inputs || flash ||
+`ifdef CACHED_SD
+                     sd ||
+`endif
+                     ethernet
 `ifdef CACHED_POWER
                      || meter
 `endif
@@ -533,12 +567,19 @@ module cached_soc
                     : timer       ? timer_ready
                     : inputs      ? inputs_ready
                     : ethernet    ? eth_ready
-                    : flash       ? flash_ready
-                    : display     ? gfx_ready
-                                  : 1'b1;
+`ifdef CACHED_SD
+                    : sd ? sd_ready
+`endif
+                    : flash   ? flash_ready
+                    : display ? gfx_ready
+                              : 1'b1;
     assign other_response = d_response || local_response || uart_response ||
                             timer_response || inputs_response ||
-                            flash_response || eth_response || immediate;
+                            flash_response ||
+`ifdef CACHED_SD
+                            sd_response ||
+`endif
+                            eth_response || immediate;
     assign answered = other_response || gfx_response;
     always @(posedge clk)
     begin
@@ -573,8 +614,11 @@ module cached_soc
                         : timer_response  ? timer_data
                         : inputs_response ? inputs_data
                         : eth_response    ? eth_data
-                        : flash_response  ? flash_data
-                        : gfx_response    ? gfx_data
+`ifdef CACHED_SD
+                        : sd_response ? sd_data
+`endif
+                        : flash_response ? flash_data
+                        : gfx_response   ? gfx_data
 `ifdef CACHED_POWER
                         : meter ? meter_data
 `endif

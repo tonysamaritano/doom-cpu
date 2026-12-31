@@ -6,6 +6,7 @@
 #include "indexed_frame.h"
 #include "launcher.h"
 #include "rd32_io.h"
+#include "session.h"
 #include "soc.h"
 #include "supervisor.h"
 #include <errno.h>
@@ -136,10 +137,19 @@ void __wrap_launcher_wait(bool bypass)
         supervisor = getpid();
         fault = *(volatile const uint32_t *)INPUTS_BASE & 3;
         check_devices();
+        extern volatile uint32_t __iwad_start[], __iwad_end[];
+        volatile uint32_t *last =
+            (volatile uint32_t *)((uintptr_t)__iwad_end - 4);
+        *__iwad_start = 0x12345678;
+        *last = 0xabcdef01;
+        check(*__iwad_start == 0x12345678 && *last == 0xabcdef01);
+        puts("IWAD WINDOW OK");
         rounds = fault == DRAIN ? ROUNDS : 10;
         check(doom_main(1, NULL) == EXIT_SUCCESS);
         check(doom_main(1, NULL) == EXIT_FAILURE);
     }
+    else
+        check(session_claim(REQUESTED));
     if (round_id == rounds)
     {
         check(released == rounds - 3);

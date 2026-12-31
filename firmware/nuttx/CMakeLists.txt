@@ -56,11 +56,11 @@ list(FILTER port_libs INCLUDE REGEX "${port_pattern}")
 function(nuttx_variant suffix fragments)
     set(result "${boot_work}${suffix}")
     set(generated "${boot_work}/generated")
-    if(suffix STREQUAL "-telnet" OR suffix STREQUAL "-stream")
+    if(suffix MATCHES "^-(telnet|stream|storage)$")
         set(generated "${result}/generated")
         set(net_view rd32imd-console-net)
-        if(suffix STREQUAL "-stream")
-            set(net_view rd32imd-console-stream)
+        if(NOT suffix STREQUAL "-telnet")
+            set(net_view rd32imd-console${suffix})
         endif()
         get_property(net_header GLOBAL PROPERTY DOOM_CPU_SOC.${net_view}.C_HEADER)
         get_property(net_regions GLOBAL PROPERTY DOOM_CPU_SOC.${net_view}.REGIONS)
@@ -117,6 +117,11 @@ nuttx_variant(
     "${nsh_config};${shell_files};telnet.config;controls.config;game.config"
     ${net_libs}
 )
+nuttx_variant(
+    -storage
+    "${nsh_config};${shell_files};telnet.config;controls.config;game.config;storage.config"
+    ${net_libs}
+)
 nuttx_variant(-game "${nsh_config};${shell_files};controls.config;game.config" ${nsh_libs})
 # The oversized argument test must reach the release error return past DEBUGASSERT.
 nuttx_variant(-release polled.config ${port_libs})
@@ -136,12 +141,12 @@ set(nsh_marker NSH-session-complete)
 set(nsh_hooks --wrap=readline_fd --wrap=_exit)
 # Start reading before the last slot fills on a continuous 8N1 stream.
 set(game_hooks ${nsh_hooks} --wrap=task_spawn)
-foreach(variant IN ITEMS game stream)
+foreach(variant IN ITEMS game stream storage)
     set(depth ${CACHED_CONSOLE_RX_DEPTH})
     set(game_profile ${profile})
-    if(variant STREQUAL "stream")
+    if(NOT variant STREQUAL "game")
         set(depth ${CACHED_STREAM_RX_DEPTH})
-        set(game_profile rd32imd-console-stream)
+        set(game_profile rd32imd-console-${variant})
     endif()
     math(EXPR wire_budget "(${depth} - 1) * 10 * ${CACHED_UART_CLKS_PER_BIT}")
     set(game_link

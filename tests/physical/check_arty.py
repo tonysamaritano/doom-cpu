@@ -468,10 +468,22 @@ class ArtyTests(unittest.TestCase):
         verify_ddr3.check_plls(cpu + reference, clocks)
         network = dict(clocks, mii_rx=25, mii_tx=25)
         verify_ddr3.check_plls(cpu + reference, network)
+        fractional = dict(network, cpu_clk=66.6)
+        mmcm = ["R.MMCME2_ADV." + field for field in sorted(verify_ddr3.cpu_mmcm())]
+        verify_ddr3.check_plls(reference + mmcm, fractional)
+        for i in range(len(mmcm)):
+            with self.assertRaises(ValueError):
+                verify_ddr3.check_plls(reference + mmcm[:i] + mmcm[i + 1 :], fractional)
         for features, targets in [
             (reference + cpu, dict(network, mii_tx=20)),
             (reference + cpu, dict(clocks, mii_tx=25)),
             (reference + cpu, dict(network, gfx_clk=20)),
+            (reference, fractional),
+            (reference + mmcm, network),
+            (reference + cpu + mmcm, fractional),
+            (direct + mmcm, fractional),
+            (reference + mmcm[:-1] + [mmcm[-1].replace("R.", "L.")], fractional),
+            (reference + mmcm + ["R.MMCME2_ADV.EXTRA"], fractional),
             (direct + cpu, slow),
             (direct + cpu, clocks),
             (reference, clocks),

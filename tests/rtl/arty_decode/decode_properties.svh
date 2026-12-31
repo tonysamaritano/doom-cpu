@@ -18,6 +18,25 @@ wire [21 : 0] f_flash_word;
 `else
 wire f_flash_valid = 0;
 `endif
+`ifdef CACHED_POWER
+wire f_meter_valid;
+wire [3 : 0] f_meter_word;
+wire f_power = 1;
+`else
+wire f_power = 0;
+`endif
+`ifdef CACHED_SD
+wire f_sd_valid, f_sd_write;
+wire [1 : 0] f_sd_word;
+wire [3 : 0] f_sd_mask;
+wire [31 : 0] f_sd_data;
+wire f_card = 1;
+wire f_sd_response = sd_response;
+wire [31 : 0] f_sd_reply = sd_data;
+`else
+wire f_card = 0, f_sd_valid = 0, f_sd_response = 0;
+wire [31 : 0] f_sd_reply = 0;
+`endif
 wire f_video, f_control, f_panel, f_video_write;
 wire [31 : 0] f_video_address, f_video_data;
 wire [3 : 0] f_video_mask;
@@ -25,7 +44,7 @@ wire [13 : 0] f_scratch_word;
 
 // Check the published byte ranges independently of the generated masks.
 // No alignment, mask, direction or request-valid assumptions.
-function [11 : 0] f_windows;
+function [13 : 0] f_windows;
     input [31 : 0] a;
     begin
         f_windows[0] = a < 32'h00004000;
@@ -43,13 +62,15 @@ function [11 : 0] f_windows;
             (!f_flash && f_net && a >= 32'h40000100 && a < 32'h40000110);
         f_windows[11] =
             f_flash && f_net && a >= 32'h40000100 && a < 32'h40000110;
+        f_windows[12] = f_power && a >= 32'h40000140 && a < 32'h40000180;
+        f_windows[13] = f_card && a >= 32'h40000110 && a < 32'h40000120;
     end
 endfunction
 
-wire [11 : 0] f_live = f_windows(data_address);
-wire [11 : 0] f_held = f_windows(address);
-wire [11 : 0] f_pc = f_windows(pc);
-wire [11 : 0] f_retire = f_windows(retire_pc);
+wire [13 : 0] f_live = f_windows(data_address);
+wire [13 : 0] f_held = f_windows(address);
+wire [13 : 0] f_pc = f_windows(pc);
+wire [13 : 0] f_retire = f_windows(retire_pc);
 wire [2 : 0] f_word_index = address[4 : 2];
 wire f_timer_ok =
          mask == 15 && (f_word_index == 5 ||
@@ -101,17 +122,35 @@ always @*
             assert (f_timer_data == data);
     end
 `endif
-wire f_invalid =
-         !(|f_held) || ((f_held[6] || (f_flash && f_held[10])) && write);
+wire f_meter = f_held[12] && !write && mask == 15;
+wire f_invalid = !(|f_held) || (f_held[12] && !f_meter) ||
+                 ((f_held[6] || (f_flash && f_held[10])) && write);
 wire f_display = f_held[2] || f_held[5] || f_held[7];
 wire f_bad_fetch = fetching && !f_pc[0] && !f_pc[3];
 always @*
 begin
-    assert (WINDOW_COUNT == ((f_console ? 10 : 8) + f_flash + f_net));
+    assert (WINDOW_COUNT ==
+            ((f_console ? 10 : 8) + f_flash + f_net + f_power + f_card));
     assert (f_irq == irq);
     if (!f_console)
         assert (!f_irq && !timer_response && !inputs_response);
     assert (!(f_flash_valid && f_net_valid));
+    assert (f_sd_valid == (offered && f_held[13]));
+`ifdef CACHED_SD
+    if (f_sd_valid)
+    begin
+        assert (!f_flash_valid && !f_net_valid && accepted == sd_ready);
+        assert ({f_sd_word, f_sd_write, f_sd_data, f_sd_mask} ==
+                {address[3 : 2], write, data, mask});
+    end
+    if (sd_response)
+        assert (answered && other_response && ready);
+`endif
+`ifdef CACHED_POWER
+    assert (f_meter_valid == (offered && f_meter));
+    if (f_meter_valid)
+        assert (accepted && f_meter_word == address[5 : 2]);
+`endif
     assert (ethernet == (f_net && f_held[f_flash ? 11 : 10]));
     assert (f_net_valid == (offered && f_net && f_held[f_flash ? 11 : 10]));
 `ifdef CACHED_ETHERNET
@@ -173,7 +212,7 @@ begin
     if (offered && f_invalid)
         assert (accepted &&
                 !(f_uart || f_ddr || f_video || f_perf || f_flash_valid ||
-                  f_net_valid || f_sram || literal));
+                  f_net_valid || f_sd_valid || f_sram || literal));
     if (immediate)
         assert (answered);
 
@@ -193,7 +232,7 @@ begin
         assert (!f_fetch && !i_accepted);
         if (!offered)
             assert (!f_uart && !f_video && !f_perf && !f_flash_valid &&
-                    !f_net_valid);
+                    !f_net_valid && !f_sd_valid);
         assert (fetch_ready == (!reset && !literal && filling == 0));
     end
 end
@@ -217,7 +256,12 @@ begin
             assert (f_irq ==
                     (!reset &&
                      $past(|(f_enabled[IRQ_SOURCE_COUNT : 1] & f_sources))));
+`ifdef CACHED_POWER
+        assert (f_inputs_meta ==
+                ($past(reset) ? 0 : $past({METER_SIGNATURE, 7'b0, buttons})));
+`else
         assert (f_inputs_meta == ($past(reset) ? 0 : $past({23'b0, buttons})));
+`endif
         assert (f_inputs_levels == ($past(reset) ? 0 : $past(f_inputs_meta)));
         assert (inputs_response ==
                 (!reset && $past(f_inputs_request && !reset)));
@@ -237,8 +281,8 @@ begin
             assert ({address, write, mask, data} ==
                     $past({data_address, store, store_mask, store_data}));
         end
-        assert (immediate ==
-                $past(offered && (f_held[0] || f_held[6] || f_invalid)));
+        assert (immediate == $past(offered && (f_held[0] || f_held[6] ||
+                                               f_meter || f_invalid)));
         assert (response == $past(answered));
         assert (timer_response == (!reset && $past(f_timer_request)));
         if (timer_response)
@@ -263,10 +307,12 @@ begin
                 assert (load == $past(inputs_data));
             // Everted endpoints can reply together. Check the full
             // priority mux, including that collision, without assumptions.
-            if ($past((eth_response || flash_response) && !d_response &&
-                      !local_response && !uart_response && !timer_response &&
-                      !inputs_response))
-                assert (load == $past(eth_response ? eth_data : flash_data));
+            if ($past((eth_response || f_sd_response || flash_response) &&
+                      !d_response && !local_response && !uart_response &&
+                      !timer_response && !inputs_response))
+                assert (load == $past(eth_response    ? eth_data
+                                      : f_sd_response ? f_sd_reply
+                                                      : flash_data));
         end
         if ($past(fetch_ready && fetch))
             assert (fetching && pc == $past(fetch_address));

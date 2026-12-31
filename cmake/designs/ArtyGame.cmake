@@ -24,11 +24,19 @@ doom_cpu_add_design(NAME arty_a7_game ROOT arty_a7_game TOP arty_a7_game HDL ver
 # The board translates clock, baud, boot address and panel pins.
 # Forward every other setting unchanged or fail during configuration.
 function(_doom_cpu_arty_game_board config model)
+    if(CACHED_STORAGE_ONLY AND NOT config STREQUAL "storage-tft")
+        return()
+    endif()
     set(key "DOOM_CPU_DESIGN.cached_soc.CONFIG.${model}")
     get_property(devices GLOBAL PROPERTY "${key}.DEPENDS")
     get_property(defines GLOBAL PROPERTY "${key}.DEFINES")
     get_property(parameters GLOBAL PROPERTY "${key}.PARAMETERS")
     get_property(rom GLOBAL PROPERTY "${key}.ROM_PROFILE")
+    if(CACHED_STORAGE_ONLY)
+        # A nested generate renames high_speed.cpu_pll and changes placement
+        # inputs. The wrapper checks the selected primitive against CPU_HZ.
+        list(APPEND defines ARTY_CPU_MMCM)
+    endif()
     if("ENABLE_LCD=1" IN_LIST parameters)
         list(APPEND defines ARTY_LCD_PINS)
     endif()
@@ -65,7 +73,7 @@ function(_doom_cpu_arty_game_board config model)
         ROM_PROFILE ${rom}
         DEFINES ${defines}
         PARAMETERS
-            CPU_MHZ=${CACHED_CPU_MHZ}
+            CPU_HZ=${CACHED_CPU_HZ}
             GFX_DIVIDE=${ARTY_GAME_GFX_DIVIDE}
             BAUD=${CACHED_BAUD}
             ${parameters}
@@ -82,3 +90,4 @@ _doom_cpu_arty_game_board(stream console-flash-stream)
 _doom_cpu_arty_game_board(stream-tft console-flash-stream-tft)
 doom_cpu_add_rtl_block(NAME arty_xadc SOURCES "../../rtl/boards/arty_xadc.v")
 _doom_cpu_arty_game_board(power-tft console-power-tft)
+_doom_cpu_arty_game_board(storage-tft console-storage-tft)

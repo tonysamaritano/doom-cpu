@@ -16,6 +16,16 @@ if(BUILD_TESTING)
     target_compile_features(doom-stream-test PRIVATE cxx_std_17)
     add_test(NAME doom_stream.protocol COMMAND doom-stream-test)
     set_property(TEST doom_stream.protocol PROPERTY LABELS host)
+    find_program(STREAM_NODE node)
+    # The hosted media lane requires Node. A missing runtime must fail
+    # that lane instead of silently dropping the browser test.
+    if(DOOM_CPU_MEDIA OR STREAM_NODE)
+        add_test(
+            NAME doom_stream.heartbeat
+            COMMAND node "${PROJECT_SOURCE_DIR}/tests/software/stream_heartbeat.mjs"
+        )
+        set_property(TEST doom_stream.heartbeat PROPERTY LABELS host)
+    endif()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(viewer_test
         "${Python3_EXECUTABLE}"

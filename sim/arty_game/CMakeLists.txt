@@ -6,6 +6,9 @@ endif()
 if("CACHED_ETHERNET" IN_LIST design_DEFINES)
     target_compile_definitions(arty_game_sim PRIVATE CACHED_ETHERNET)
 endif()
+if("CACHED_SD" IN_LIST design_DEFINES)
+    target_compile_definitions(arty_game_sim PRIVATE CACHED_SD)
+endif()
 if("CACHED_POWER" IN_LIST design_DEFINES)
     target_compile_definitions(arty_game_sim PRIVATE CACHED_POWER)
 endif()
@@ -48,7 +51,7 @@ target_compile_definitions(
     PRIVATE
         "MODEL_CONFIG=\"${model_config}\""
         "SIMULATE_LCD=${simulate_lcd}"
-        "CPU_MHZ=${CACHED_CPU_MHZ}"
+        "CPU_HZ=${CACHED_CPU_HZ}"
         "GFX_MHZ=${CACHED_GFX_MHZ}"
         "MEMORY_PERIOD_NS=${CACHED_MEMORY_PERIOD_NS}"
         "IMAGE_SIZE=${ARTY_GAME_IMAGE_SIZE}"

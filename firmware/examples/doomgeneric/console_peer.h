@@ -11,6 +11,17 @@ struct console_peer
 #endif
 };
 
+#ifdef TBT_LAUNCHER
+// Retain the sequence watermark, but discard every menu action. Held keys
+// require a release and mouse movement starts from the current position.
+static inline void peer_baseline(struct console_peer *peer)
+{
+    peer->blocked = peer->receiver.state.held;
+    peer->receiver.taps = 0;
+    peer->receiver.previous_yaw = peer->receiver.state.yaw;
+}
+#endif
+
 static inline bool peer_receive(struct console_peer *peer,
                                 const uint8_t *packet, size_t bytes)
 {
@@ -24,11 +35,7 @@ static inline bool peer_receive(struct console_peer *peer,
     // A new viewer supplies a baseline. Ignore accumulated presses and
     // motion, and require a release of each key held across the handoff.
     if (first)
-    {
-        peer->blocked = r->state.held;
-        r->taps = 0;
-        r->previous_yaw = r->state.yaw;
-    }
+        peer_baseline(peer);
     r->taps &= ~peer->blocked;
     peer->blocked &= r->state.held;
 #endif

@@ -13,13 +13,6 @@
 #include "foreground.h"
 #include "supervisor.h"
 
-static inline void game_stream(const uint8_t dest[6], const uint8_t src[6],
-                               uint32_t local, uint32_t peer, uint16_t port,
-                               uint32_t session)
-{
-    foreground_stream(dest, src, local, peer, port, session);
-}
-
 static inline bool game_claim(bool (*drain)(void))
 {
     return foreground_game(drain);
@@ -33,10 +26,6 @@ static inline void game_palette(const uint8_t *colors)
 {
     home_palette(colors);
     foreground_palette(GAME, colors);
-}
-static inline void game_present(bool mirror)
-{
-    foreground_present(GAME, mirror);
 }
 static inline bool game_continue(struct console_game *game, bool (*drain)(void))
 {

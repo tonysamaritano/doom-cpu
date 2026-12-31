@@ -57,10 +57,54 @@ def divider_for(mhz):
     raise ValueError(f"Expected an integer divisor of 1 GHz, got {mhz} MHz")
 
 
+def cpu_mmcm():
+    # Qualified openXC7 encoding for 100 MHz / 5 * 41.625 / 12.5.
+    # Fractional phase and waveform bits also live in outputs 5 and 6.
+    settings = {
+        "IN_USE",
+        "ZINV_RST",
+        "COMP.Z_ZHOLD",
+        "DIVCLK_DIVCLK_HIGH_TIME[5:0] = 6'b000010",
+        "DIVCLK_DIVCLK_LOW_TIME[5:0] = 6'b000011",
+        "DIVCLK_DIVCLK_EDGE[0]",
+        "CLKFBOUT_CLKOUT2_EDGE[0]",
+        "CLKFBOUT_CLKOUT2_FRAC_EN[0]",
+        "CLKFBOUT_CLKOUT2_FRAC[2:0] = 3'b101",
+        "CLKOUT0_CLKOUT2_FRAC_EN[0]",
+        "CLKOUT0_CLKOUT2_FRAC_WF_R[0]",
+        "CLKOUT0_CLKOUT2_FRAC[2:0] = 3'b100",
+        "CLKOUT5_CLKOUT2_FRACTIONAL_FRAC_WF_F[0]",
+        "CLKOUT5_CLKOUT2_FRACTIONAL_PHASE_MUX_F[2:0] = 3'b010",
+        "CLKOUT6_CLKOUT2_FRACTIONAL_PHASE_MUX_F[2:0] = 3'b110",
+        "LKTABLE[39:0] = 40'b1111111111001111101011111010010000000001",
+        "FILTREG1_RESERVED[11:0] = 12'b000000001000",
+        "POWER_REG_POWER_REG_POWER_REG[15:0] = 16'b1001100100000000",
+        "LOCKREG3_RESERVED[0]",
+        "TABLE[9:0] = 10'b0011010000",
+    }
+    for name, count in [
+        ("CLKFBOUT", 20),
+        ("CLKOUT0", 5),
+        *((f"CLKOUT{i}", 1) for i in range(1, 6)),
+    ]:
+        settings.add(f"{name}_CLKOUT1_OUTPUT_ENABLE[0]")
+        settings.add(f"{name}_CLKOUT1_PHASE_MUX[2:0] = 3'b000")
+        for edge in ("HIGH", "LOW"):
+            settings.add(f"{name}_CLKOUT1_{edge}_TIME[5:0] = 6'b{count:06b}")
+        prefix = name + "_CLKOUT2_" + ("FRACTIONAL_" if name == "CLKOUT5" else "")
+        settings.add(prefix + "DELAY_TIME[5:0] = 6'b000000")
+        if count == 1:
+            settings.add(prefix + "NO_COUNT[0]")
+    return settings
+
+
 def check_plls(features, clocks=None):
     # A feature from a different tile must never complete a partial PLL.
-    tiles = {}
+    tiles, mmcms = {}, {}
     for feature in features:
+        tile, separator, setting = feature.partition(".MMCME2_ADV.")
+        if separator:
+            mmcms.setdefault(tile, set()).add(setting)
         tile, separator, setting = feature.partition(".PLLE2_ADV.")
         if separator:
             tiles.setdefault(tile, set()).add(setting)
@@ -91,7 +135,14 @@ def check_plls(features, clocks=None):
             expected.update(("mii_rx", "mii_tx"))
         if clocks.keys() != expected or divider_for(clocks["clk"]) != 12:
             raise ValueError(f"Unexpected Arty DDR3 clock configuration {clocks}")
-        if clocks["cpu_clk"] == 65:
+        if clocks["cpu_clk"] == 66.6:
+            dividers.append(10)
+            if len(mmcms) != 1 or next(iter(mmcms.values())) != cpu_mmcm():
+                raise ValueError(
+                    "Expected one 66.6 MHz CPU MMCM with the qualified fractional settings"
+                )
+            mmcms.clear()
+        elif clocks["cpu_clk"] == 65:
             # Output 4 feeds a buffered 100 MHz reference to the second PLL.
             dividers.append(10)
             if not clock_matches(take_pll(13), "CLKOUT0", 20):
@@ -99,6 +150,8 @@ def check_plls(features, clocks=None):
         else:
             dividers.append(divider_for(clocks["cpu_clk"]))
         dividers.append(divider_for(clocks["gfx_clk"]))
+    if mmcms:
+        raise ValueError(f"Unexpected MMCMs in {sorted(mmcms)}")
     if tiles:
         raise ValueError(f"Unexpected PLLs in {sorted(tiles)}")
     for output, divider in enumerate(dividers):

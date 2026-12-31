@@ -1,0 +1,2 @@
+# The dedicated cable uses the static address set by netinit.
+telnetd &

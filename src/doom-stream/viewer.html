@@ -308,6 +308,9 @@
         ctx.putImageData(image, 0, 0);
         notice.hidden = true;
         const now = performance.now();
+        // Background tabs can throttle the interval beyond the input lease.
+        // A complete picture proves this page is still handling messages.
+        if (now - lastSent >= heartbeat) send();
         if (previous === undefined) start = now;
         else {
           skipped += (number - previous - 1) >>> 0;
@@ -401,6 +404,8 @@
         Digit6: 22,
         Digit7: 23,
       };
+      const heartbeat = 80;
+      let lastSent = 0;
       const down = new Set();
       let held = 0,
         toggles = 0,
@@ -413,6 +418,7 @@
         state.setUint32(4, toggles);
         state.setUint32(8, yaw);
         ws.send(state.buffer);
+        lastSent = performance.now();
       }
       function change(code, pressed) {
         if (pressed) down.add(code);
@@ -484,7 +490,7 @@
           send();
         }
       }
-      setInterval(send, 80);
+      setInterval(send, heartbeat);
       connect();
     </script>
   </body>

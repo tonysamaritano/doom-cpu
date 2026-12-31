@@ -15,6 +15,7 @@
 #include <nuttx/config.h>
 #include <string.h>
 
+#ifndef TBT_LAUNCHER
 static uint8_t destination[6];
 static uint32_t session;
 static enum
@@ -39,6 +40,7 @@ void stream_detach(bool keep_panel)
     output = keep_panel ? PANEL : DISABLED;
 }
 #endif
+#endif
 
 void I_SetPalette(byte *palette)
 {
@@ -51,8 +53,9 @@ void DG_DrawFrame(void)
     tp_fence();
 #ifdef TBT_LAUNCHER
     home_drawn();
-#endif
-#ifdef ARTY_STREAM
+    if (rd32_panel_idle(rd32_panel_status()))
+        foreground_present(GAME);
+#elif defined(ARTY_STREAM)
     if (output == DISABLED)
         return;
     uint32_t status = rd32_panel_status();

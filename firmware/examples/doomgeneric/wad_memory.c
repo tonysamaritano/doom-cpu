@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "console_image.h"
 #include "w_file.h"
 
 #include <limits.h>
@@ -13,7 +14,7 @@ int doomgeneric_wad_available(const char *path)
 {
     const char *name = strrchr(path, '/');
     name = name ? name + 1 : path;
-    return strcmp(name, "doom1.wad") == 0 && doomgeneric_benchmark_wad &&
+    return strcmp(name, CONSOLE_IWAD) == 0 && doomgeneric_benchmark_wad &&
            doomgeneric_benchmark_wad_size >= 12 &&
            doomgeneric_benchmark_wad_size <= UINT_MAX &&
            memcmp(doomgeneric_benchmark_wad, "IWAD", 4) == 0;

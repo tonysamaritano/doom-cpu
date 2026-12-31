@@ -123,8 +123,41 @@ function(add_tbt_tests name out ui)
         DEPENDS ${stress} arty-console-stream-tft-sim arty-power-tft-sim arty-console-preload-rom
     )
 
-    # Local comparison against the pre-driver cycle budgets. Replays a full
-    # second of the production game on each of the two TFT configurations.
+    # Keep non-product release identities and altered palettes in a test link.
+    set(switch "${name}-switch")
+    doom_cpu_compile_source(
+        "${switch}"
+        "${tests}/tbt_switch.c"
+        "${out}"
+        O2
+        OPTIONS ${test_GUEST_OPTIONS} "-I${ui}"
+        DEPENDS ${test_GUEST_DEPENDS}
+    )
+    doom_cpu_link_rom(
+        "${switch}"
+        "${out}"
+        "${test_SCRIPT}"
+        INPUTS "${out}/${switch}.o" ${test_LINK_INPUTS}
+        OPTIONS ${test_LINK_OPTIONS} --wrap=launcher_wait --wrap=home_drawn
+    )
+    add_custom_target(${switch} DEPENDS ${name} "${out}/${switch}.bin")
+    nuttx_game_check(
+        check-nuttx-tbt-switch-rtl
+        nuttx-rtl
+        1500
+        COMMAND
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${tests}/check_tbt_switch.py"
+            "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+            "${PROJECT_BINARY_DIR}/targets"
+            "${out}/${switch}.bin"
+        DEPENDS ${switch} arty-console-stream-tft-sim arty-console-preload-rom
+    )
+
+    # Replay one second on both TFT configurations with the same work
+    # limit as the storage launcher.
     nuttx_game_check(
         check-nuttx-tbt-pace-rtl
         nuttx-rtl
@@ -137,26 +170,25 @@ function(add_tbt_tests name out ui)
             "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
             "${PROJECT_BINARY_DIR}/targets"
             "${out}/${name}.bin"
+            "${CACHED_CPU_HZ}"
         DEPENDS ${name} arty-console-stream-tft-sim arty-power-tft-sim arty-console-preload-rom
     )
 
     foreach(
         check
         IN
-        ITEMS sessions stress viewer home rejoin
+        ITEMS sessions stress viewer home rejoin stall
     )
         set(image "${out}/${name}.bin")
         set(extra "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump")
         set(input ${name})
         set(preview "")
         set(lane 1800)
-        if(check STREQUAL "home")
+        # CI covers local recovery and a live viewer through two Home
+        # transitions. Keep the longer stress and fault cases local.
+        if(check STREQUAL "home" OR check STREQUAL "rejoin")
             set(lane 3600 CI)
         endif()
-        # Local extensions to the hosted pause, quit, kill and relaunch run.
-        # sessions checks four full games and heap history. stress links a second
-        # executable with 1000 simulated exits. viewer and rejoin run additional
-        # interactive MII clients to check disconnects during those transitions.
         if(check STREQUAL "home" OR check STREQUAL "sessions")
             list(APPEND input tbt-preview)
             set(preview "$<TARGET_FILE:tbt-preview>")
@@ -202,6 +234,22 @@ function(add_tbt_tests name out ui)
     )
     set_target_properties(tbt-ownership-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
     add_test(NAME doom.tbt.ownership COMMAND tbt-ownership-test)
+
+    add_executable(
+        tbt-images-test
+        EXCLUDE_FROM_ALL
+        "${tests}/tbt_host/images.c"
+        "${ui}/session.c"
+        "${ui}/image_file.c"
+    )
+    target_include_directories(
+        tbt-images-test
+        PRIVATE "${tests}/tbt_host/session" "${ui}" "${ui}/../apps" "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    set_target_properties(tbt-images-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out}")
+    add_dependencies(tbt-images-test doomgeneric-wad)
+    add_test(NAME doom.tbt.images COMMAND tbt-images-test "${test_WAD}")
+    set_tests_properties(doom.tbt.images PROPERTIES LABELS "doom;guest-ci" TIMEOUT 60)
 
     # Share native Doom with the level tests. Only the input adapter is TBT-specific.
     add_executable(

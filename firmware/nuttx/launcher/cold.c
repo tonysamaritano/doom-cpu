@@ -14,7 +14,7 @@ static bool progress(unsigned cells)
     menu_open(foreground_pixels(DASHBOARD));
     menu_splash(cells);
     menu_close();
-    foreground_present(DASHBOARD, false);
+    foreground_present(DASHBOARD);
     return foreground_idle(DASHBOARD);
 }
 
@@ -70,7 +70,7 @@ bool cold_load(bool bypass)
         menu_open(foreground_pixels(DASHBOARD));
         menu_bad_data();
         menu_close();
-        foreground_present(DASHBOARD, false);
+        foreground_present(DASHBOARD);
         foreground_idle(DASHBOARD);
     }
     return false;

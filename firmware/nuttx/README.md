@@ -135,7 +135,7 @@ cmake --build --preset default --target check-nuttx-flash-stream-tft check-nuttx
 cmake --build --preset default --target arty-a7-100t-stream-tft
 ```
 
-1. **Power off and disconnect the Pico wiring.** Verify the controller, header labels, jack clearance and supply connections before fitting the shield. The [Arty reference manual](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=23) rules out 5 V signals. Check that the shield cannot feed a regulator output back into the Arty’s 3.3 V rail. Leave the SD socket empty. Touch and SD are unused.
+1. **Power off and disconnect the Pico wiring.** Verify the controller, header labels, jack clearance and supply connections before fitting the shield. The [Arty reference manual](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=23) rules out 5 V signals. Check that the shield cannot feed a regulator output back into the Arty’s 3.3 V rail. For the regular TFT image leave the SD socket empty. Only the [storage variant](#display-shield-storage) drives it. Touch is unused.
 2. Match the [pin map](../../cmake/platforms/arty-a7/arty-a7-100t-tft.xdc). DB0–7 use IO8, IO9, IO2–7. A0–4 carry RD, WR, RS, CS and RESET. RD and SD select (IO10) stay high.
 3. With power still off, [open MODE jumper JP1](https://assets.testequity.com/te1/Documents/pdf/digilent/Digilent_Arty_A7_Reference_Manual.pdf#page=17) to prevent automatic configuration from the old Pico image. Fit the verified shield and leave all switches off. Connect power. Ethernet is optional.
 4. With operator approval and the streaming game already installed, run `python3 tools/arty/bringup.py nuttx-stream-tft --boot-installed --ask-panel`. This checks JTAG configuration only. The ROM loads the existing game from flash. With no compatible slot, use SW3 and the [UART procedure](#ethernet-game) with mode `nuttx-stream-tft`, omitting `--boot-installed`.
@@ -152,19 +152,117 @@ DOOM OS is the optional NuttX console that launches the game and returns to Home
 ```sh
 cmake --preset default -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
 cmake --build --preset default --target tbt-home-test tbt-ownership-test tbt-deferred-inputs \
-  tbt-preview tbt-power-test power-meter-test-inputs
+  tbt-preview tbt-power-test tbt-images-test power-meter-test-inputs
 ctest --test-dir build -R '^(doom[.]tbt[.]|arty_power_tft[.])' --output-on-failure
 cmake --build --preset default --target check-nuttx-tbt-uac-boot-rtl check-nuttx-tbt-rtl \
   check-nuttx-tbt-sessions-rtl check-nuttx-tbt-stress-rtl check-nuttx-tbt-home-rtl check-nuttx-tbt-viewer-rtl \
-  check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-cold-rtl \
-  check-nuttx-tbt-devices-rtl check-nuttx-tbt-pace-rtl
+  check-nuttx-tbt-rejoin-rtl check-nuttx-tbt-stall-rtl check-nuttx-tbt-cold-rtl \
+  check-nuttx-tbt-devices-rtl check-nuttx-tbt-pace-rtl check-nuttx-tbt-switch-rtl
 ```
 
-The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The hosted guest suite builds the preview and runs the native tests. The preview checks every frame for unpainted pixels. The hosted NuttX suite checks the splash and Home at the panel pins, starts a game with BTN0, pauses, resumes, quits to Home and relaunches. The longer local [pin test](../../tests/firmware/check_tbt.py) also compares navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
+The `nuttx-tbt` target builds the single UART image at `build/targets/nuttx-tbt/nuttx-tbt.bin`. Its splash animation starts after the loader has verified the upload. The hosted guest suite builds the preview and runs the native tests. The preview checks every frame for unpainted pixels. The hosted NuttX suite checks the splash and Home at the panel pins, starts a game with BTN0, pauses, resumes, quits to Home and relaunches. It also checks that one [viewer session](../../tests/firmware/check_tbt_rejoin.py) follows the panel and that input held at Home cannot move or fire in the game. The local [clock stall test](../../tests/firmware/check_tbt_stall.py) stops Ethernet transmission across launch and checks that the game starts on the panel before video resumes. The longer local [pin test](../../tests/firmware/check_tbt.py) also compares navigation, detail screens and Hangar against the host renderer, then checks the E1M1 opening and an interactive serial shell.
 
 For a volatile run with operator approval, follow the [TFT setup](#parallel-tft-shield) with JP1 open and only SW3 on. Leave Ethernet disconnected or use the direct cable. Run `python3 tools/arty/bringup.py nuttx-tbt --ask-panel` and lower SW3 when the menu appears. The loader checks the UART greeting. Confirm the picture separately.
 
 Tap **BTN2** for the next destination or **BTN3** for the previous one. Release **BTN0** to select **PLAY**, **INFO** or **SHELL**. Play opens the Hangar door before E1M1. **BTN1** leaves a detail page. SW2 skips the splash and initial menu. SW3 still selects ROM recovery.
+
+#### Game image ownership
+
+A shell `doom` or Home PLAY request runs the built-in DOOM 1.9 shareware. The storage build also supports user-supplied copies of The Ultimate DOOM and DOOM II. Only the two exact retail releases listed in the [edition table](launcher/edition.c) are supported. No retail game data ships with the firmware. The supervisor serializes game, library and transfer requests. A selected file must fit the dedicated DDR window. Shareware must match the built-in copy byte for byte. Retail files must match both the length and SHA-256 digest for the selected release. A partial read, an extra byte, a failed close or a cancelled load cannot publish an image. Game initialization binds the selected bytes after resetting deferred memory. No file remains open during play. Only successful teardown releases the image.
+
+Opening the library reserves the console until the player goes back or chooses an action. A shell command cannot interrupt a selection or a load. Quit applies only to an active game. The [image test](../../tests/firmware/tbt_host/images.c) checks these transitions, cancellation on the last read, descriptor cleanup and rejection of a change in the last byte.
+
+The [switch test](../../tests/firmware/check_tbt_switch.py) uses a separate guest link to compare built-in, unaligned external, intentionally altered and built-in launches at the panel pins. Alternate test identities stay in the fixtures.
+
+#### Display shield storage
+
+The separate storage kernel uses the [parallel shield socket](../../docs/architecture/arty-a7-soc.md#display-shield-sd-socket). Its [SPI driver](boards/common/rd32_sd.c) registers the NuttX MMC/SD slot on first use. The launcher probes FAT32 at boot and leaves the card mounted read-only at `/mnt/sd` while Home is idle. Use 512-byte sectors with a FAT32 volume starting at sector zero or in the first MBR primary partition. The console never formats or repairs a card. Leave the card inserted during access. There is no card-detect pin.
+
+The [volume code](launcher/volume.c) reads through `/dev/sd0`, a block driver over `/dev/mmcsd0`. The storage profile omits the formatter and NuttX block-to-character adapter (BCH). The shell cannot open either raw block device as a file. The storage build limits FAT file creation and write access to the supervisor during a save. It rejects shell redirection before FAT can change a cached directory. The block driver also refuses writes on read-only probes and stops I/O after a failed sector until the next probe. A save uses exclusive creation in `DOOMOS`. Each edition has four slots. The first uses its standard filename and the others add A, B or C before the extension, as in `DOOM2A.WAD`. Short files stay in place and take a slot. Manage unwanted files on a computer. A power failure during a FAT update can still damage the volume. Back up important data first.
+
+The [simulated card fixture](../../tests/firmware/check_tbt_storage.py) uses disposable sector images and a [test-only writer](../../tests/firmware/tbt_volume.c). Never load the writer onto a board.
+
+#### Browsing the card
+
+The storage build needs `genromfs` and `xxd` on the build host. NuttX mounts the firmware’s read-only ROMFS at `/etc` and runs [rcS](boards/arty-a7-100t/etc/init.d/rcS) once after network setup. It starts Telnet in the background. The serial shell still works without Ethernet or a card. No startup commands come from removable media.
+
+From either shell at Home, try
+
+```sh
+cat /etc/init.d/rcS
+ls /mnt
+cd /mnt/sd
+pwd
+ls -l
+df -h
+cd DOOMOS
+ls -l
+cd ..
+```
+
+A new card may have no `DOOMOS` directory. To rescan after inserting a card, run `cd /` and `doom card`, then wait for `TBT HOME` on serial before browsing. The launcher unmounts the card while FTP receives bytes in DDR. During this time `ls /mnt` can be empty. It mounts the card for saving, remounts it for verification and restores read-only browsing at Home. Launching a card game also releases the mount after loading and restores it on quit. Close open files before a transfer or rescan and leave the card inserted until all activity ends.
+
+Use an ANSI terminal for the cyan UAC prompt and current directory. Up and Down recall commands, Left and Right edit the line, and Tab completes command names. NuttX keeps 16 interactive history entries in RAM shared by serial and Telnet sessions. Startup scripts stay out of history. A background command that cannot open its input or output reports a launch error and returns to the prompt. Keep secrets out of the shell.
+
+#### Playing from the library
+
+With the [launcher enabled](#tbt-console), build `nuttx-library` and pair it with `arty-a7-100t-storage-tft`. Use only a dedicated Ethernet cable to a trusted host or leave it unplugged. The kernel starts an unauthenticated Telnet shell. With operator approval and SW3 on, `python3 tools/arty/bringup.py nuttx-library --ask-panel` loads the volatile FPGA and guest images. After startup SW3 can go off. The installed flash image is unchanged.
+
+On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choose with **BTN0**, or go back with **BTN1**. Select the built-in game, a card entry or Rescan. A matching name and length earn a listing. The [content check](#game-image-ownership) runs on every launch. Once play begins, the engine reads from DDR. Quit to return to Home.
+
+From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. These names select the first candidate for an edition. Use the on-screen library to choose an individual slot. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns. When the dashboard is active, shell launches and uploads use the library’s progress display. Press **BTN1** to cancel. With the dashboard bypassed at boot, follow the operation on serial or in the FTP client.
+
+#### Storage clock
+
+The default cached CPU runs at 65 MHz. The storage TFT also supports [66.600 MHz](../../docs/results/arty.md#storage-at-66600-mhz). Keep that build in its own directory so the board image, timer, serial divider, launcher and simulator use the same clock. From the repository root, with the launcher prerequisites installed, run
+
+```sh
+cmake --preset default -B build/targets/arty-666 -DCACHED_CPU_HZ=66600000 \
+  -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON
+cmake --build build/targets/arty-666 --target check-nuttx-library-pace-rtl
+cmake --build build/targets/arty-666 --target arty-a7-100t-storage-tft nuttx-library
+```
+
+To reuse LLVM, Verilator, Yosys and downloaded archives from a completed default build, set up the fresh directory **before** the first configure. Use this instead of the configure line above, then run the same two build commands. CMake unpacks the cached openXC7 archive in the new directory.
+
+```sh
+mkdir -p build/targets/arty-666/toolchain
+ln -s "$PWD/build/toolchain/llvm" build/targets/arty-666/toolchain/llvm
+ln -s "$PWD/build/downloads" build/targets/arty-666/downloads
+cmake --preset default -B build/targets/arty-666 -DCACHED_CPU_HZ=66600000 \
+  -DDOOM_CPU_TBT_LAUNCHER=ON -DDOOM_CPU_NUTTX_TESTS=ON \
+  -DDOOM_CPU_CACHED_GUEST_TOOLS=ON -DDOOM_CPU_CACHED_RTL_TOOLS="$PWD/build/toolchain"
+```
+
+Use the default preset directory for the full regression suites and other cached Arty images. Only the storage TFT has a qualified route at the higher clock. Building the targets above leaves the board untouched.
+
+#### Uploading a game
+
+Connect a trusted host directly to the console. Configure the host interface as `10.0.0.2/30`. The storage guest uses `10.0.0.1`. Both anonymous FTP and the existing shell use cleartext. Keep the console off shared networks.
+
+Open **Library → FTP Transfer** or run `doom transfer`. Use the port shown on screen or printed after `FTP ready`. The receiver tries ports 2121 through 2128 so that a new transfer can start while earlier connections finish closing. Run one command from the repository root, substituting the displayed port and your local file path. Start a new transfer on the console for each file.
+
+```sh
+python3 tools/arty/send_wad.py --port 2121 "$HOME/Downloads/DOOM_ULTIMATE.WAD"
+python3 tools/arty/send_wad.py --port 2121 "$HOME/Downloads/DOOM2.WAD"
+python3 tools/arty/send_wad.py --port 2121 build/downloads/doom-shareware/doom1.wad
+```
+
+The sender maps `DOOM_ULTIMATE.WAD` to `DOOM.WAD` on the card. The receiver accepts one binary upload per session over EPSV or PASV. It offers no directory listing, download or delete commands. It checks space and available slots for the chosen release before accepting data, then verifies the whole upload in DDR before writing. It compares existing files in 16 KiB chunks and reuses a verified duplicate. A file with a broken cluster chain still occupies its slot. The receiver skips it and can use the next free slot. A failed sector read stops the transfer. Occupied names are never overwritten.
+
+Keep the card inserted. Saving a large file can take several minutes after transmission ends. The sender waits for the console’s `226` reply. For a new file this requires a fresh mount, readback, close, unmount and full comparison. Return to the library to play.
+
+A timeout or a failure can leave a partial file, or a complete file whose verification was interrupted. Rescan and verify the entry on launch. Transfer is unavailable while playing or paused.
+
+The [socket tests](../../tests/firmware/check_tbt_transfer.py) use loopback. The [edition fixture](../../tests/firmware/tbt_edition.c) substitutes a generated file and digest, then follows a named shell launch through the handoff to the game. The simulation stops before the engine can read the fixture. The [card tests](../../tests/firmware/check_tbt_storage.py) use an in-memory producer for short and full-size saves. The [network test](../../tests/firmware/check_tbt_network.py) sends a short reference through the simulated Ethernet pins and checks the saved file over Telnet. The button test drives the production guest with Ethernet disabled.
+
+```sh
+cmake --build --preset default --target check-nuttx-library-ftp \
+  check-nuttx-library-network-rtl check-nuttx-library-volume-rtl \
+  check-nuttx-library-install-rtl check-nuttx-library-edition-rtl check-nuttx-library-whole-rtl \
+  check-nuttx-library-load-rtl check-nuttx-library-buttons-rtl check-nuttx-library-viewer-rtl check-nuttx-library-pace-rtl \
+  check-nuttx-library-cuts-rtl
+```
 
 #### Console devices
 
@@ -181,7 +279,7 @@ Each read returns one [complete record](boards/common/rd32_devices.h). A short b
 
 The panel writer draws into the 320 × 200 buffer, writes a complete RGB888 palette when needed and submits [`RD32_PANEL_PRESENT`](boards/common/rd32_io.h) for local display. Palette writes and submissions return `EAGAIN` while busy. A second writer gets `EBUSY`. This ownership rule coordinates cooperating tasks in a shared address space.
 
-Live Stats reads through the file handles. During play the foreground owner uses the same board routines directly for display, input and frame accounting. The [pace test](../../tests/firmware/check_tbt_pace.py) checks for device file operations during play and compares render work and TFT output with the [pre-driver baseline](../../docs/results/nuttx.md#console-drivers).
+Live Stats reads through the file handles. During play the foreground owner uses the same board routines directly for display, input and frame accounting. The storage build keeps the engine and its libc copy and clear routines together so changes to shell code cannot shift them into different instruction cache sets. It aligns the private game heap to 4 KiB so small changes in earlier allocations for the shell or SD card do not shift the game data within a page. The [pace test](../../tests/firmware/check_tbt_pace.py) checks for device file operations during play and compares render work and TFT output with the [pre-driver baseline](../../docs/results/nuttx.md#console-drivers).
 
 #### UAC live statistics
 
@@ -218,15 +316,21 @@ Hold **BTN2 + BTN3** together on the board for 600 ms. Release both when the pau
 | Resume | Tap **BTN0** on Resume, or **BTN1** from either page. |
 | Quit to the launcher | Tap **BTN2** or **BTN3** to switch to Quit, then tap **BTN0** to confirm. |
 
-The serial and Telnet shells stay live. While paused, `doom` reports that the console is busy and `doom quit` ends the game. Use `doom` at the launcher to start a fresh E1M1. The viewer disconnects at Home and can rejoin after resume or relaunch. Release held controls before using them again. Turn a slide switch off and back on to repeat its action.
+The serial and Telnet shells stay live. While paused, `doom` reports that the console is busy and `doom quit` ends the game. Use `doom` at the launcher to start a fresh E1M1. Release held controls before using them again. Turn a slide switch off and back on to repeat its action.
 
 The [pause path](../examples/doomgeneric/console_home.c) runs in the game task between frames. It saves the indexed picture in the private game heap, keeps a copy of the current palette and restores both before restarting the tic clock. If the snapshot does not fit, play continues. See the [simulation results](../../docs/results/nuttx.md#tbt-home-and-relaunch).
 
 The [session state](launcher/session.c) records requests from the shell. The [foreground owner](launcher/foreground.c) controls the display, palette and button queue together. It masks held buttons on transfer and waits for outstanding panel work before handing the screen over. A stalled panel cancels the transfer. An operation by the wrong owner takes the session offline until reset.
 
-The [supervisor](launcher/supervisor.c) owns the stream listener and lends one child the scratch stack. After the child disappears it drains TP1, checks the guard and resets the [game heap](launcher/game_heap.c), keeping its backing memory reserved for relaunch. A failed check blocks relaunch until reset. Leave the supervisor running. Use `doom quit` for normal shutdown. NuttX installs signal handlers on first dispatch, so a kill sent before the child runs can be ignored. Killing the supervisor requires reset.
+The [supervisor](launcher/supervisor.c) lends one child the scratch stack. After the child disappears it drains TP1, checks the guard and resets the [game heap](launcher/game_heap.c), keeping its backing memory reserved for relaunch. A failed check blocks relaunch until reset. Leave the supervisor running. Use `doom quit` for normal shutdown. NuttX installs signal handlers on first dispatch, so a kill sent before the child runs can be ignored. Killing the supervisor requires reset.
 
-The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. The first input packet from a viewer establishes its starting keys and mouse position. Menu updates go to the panel only. Touch and SD remain unused.
+The [foreground owner](launcher/foreground.c) controls the indexed frame, palette, display requests and debounced button queue. A handoff waits for the panel and drains outstanding game drawing before the menu writes. Only this owner submits a picture. The hardware reads the same 320 × 200 indices and palette for the TFT and the Ethernet stream. Only the storage launcher uses the SD slot. Touch remains unused.
+
+#### Watching the console
+
+Open the [browser viewer](../../src/doom-stream/README.md#browser-viewer) at Home or during play. Both launchers keep one session through menus, progress screens, play, pause and relaunch. The early splash runs before networking starts. SW2 skips the dashboard. In that mode start the viewer after the game starts, since the desktop client stops after five seconds without a complete picture. Menu navigation still uses the board buttons. At launch and resume the game drops accumulated movement and taps, and a held key needs a release before it acts again.
+
+A [resident task](../examples/doomgeneric/console_remote.c) owns both sockets. It sleeps in `poll` when idle, checks for a pending connection before accepting and expires a silent viewer after two seconds. No game task owns a viewer descriptor. The [viewer adapter](launcher/viewer.c) supplies the next destination when the foreground presents an idle panel. Static pages repeat while a viewer is attached so a late join sees the current page. Without a viewer the panel works locally.
 
 The [Phobos console](launcher/uac.c) draws into the 320 × 200 indexed buffer. The TFT displays it at 320 × 240. The [packer](launcher/pack_uac.py) uses the same shareware IWAD as the game. It extracts the UAC emblem from DOOR2_1 and packs the launcher art into the first record so the splash can appear while the game data loads. The generated atlas stays in the build directory.
 
@@ -243,7 +347,7 @@ cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON
 cmake --build --preset default --target check-nuttx-ci
 ```
 
-CI runs the interpreter and port checks (`nuttx`) and selected pin tests (`nuttx-pins-ci`). The latter boot the Ethernet shell over UART and flash, start the TFT game without a viewer and exercise control, mirrored frames, loss of the transmit clock and reconnection. The TFT cases share one simulator build for each boot path.
+CI runs the interpreter and port checks (`nuttx`) and selected pin tests (`nuttx-pins-ci`). The latter boot the Ethernet shell over UART and flash, start the TFT game without a viewer and exercise control, mirrored frames, loss of the transmit clock and reconnection. With the launcher enabled, the same lane runs the loopback FTP client and receiver, simulated SD installation, edition selection and the Ethernet transfer through MII. These use shareware and synthetic data. The TFT cases share one simulator build for each boot path.
 
 After a core or cached SoC change, rebuild both streaming simulators before testing. With the option above enabled, run the short replay, both live panels, network startup faults, a stalled transmitter and the slow link alongside the base suites.
 
