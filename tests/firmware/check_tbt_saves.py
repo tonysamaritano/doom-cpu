@@ -127,6 +127,8 @@ def check_gaps(frames, requests):
 def exercise(dump, root, guest):
     if guest.stem.endswith("-slots"):
         slots(root, guest)
+        # Leave a zero-length file at the reserved name, then reuse it.
+        slots(root, guest, 11, "Slot writes OK")
         return slots(root, guest, "menu", "Full menu OK")
     symbol = symbols_for(dump, guest)
     names = {

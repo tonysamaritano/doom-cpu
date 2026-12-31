@@ -51,6 +51,11 @@ static void check_keyboard(void)
     require(!keyboard_sample(true));
     viewer_keyboard_report(1, 0);
     require(keyboard_sample(true) == 1);
+    // A viewer holding Fire must not mask Use on a second keyboard.
+    keyboard_event(&second, 'e', KEYBOARD_PRESS);
+    require(keyboard_sample(true) == (1 | (1u << STREAM_USE)));
+    keyboard_event(&second, 'e', KEYBOARD_RELEASE);
+    require(keyboard_sample(true) == 1);
     keyboard_event(&second, ' ', KEYBOARD_PRESS);
     require(keyboard_sample(true) == 1);
     viewer_keyboard_release();

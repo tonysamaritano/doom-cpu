@@ -95,6 +95,8 @@ int __wrap_doom_run(void)
         for (unsigned i = 0; i < SAVE_SLOTS; ++i)
             CHECK(titles[i][0] == "BCEHJL"[i]);
         CHECK(saves_read(1, loaded) == SAVE_LIMIT && loaded[0] == 'C');
+        CHECK(saves_write(1, loaded, SAVE_LIMIT) < 0);
+        CHECK(saves_read(1, loaded) == SAVE_LIMIT && loaded[0] == 'C');
         CHECK(saves_read(2, loaded) == SAVE_LIMIT && loaded[0] == 'E');
         CHECK(saves_write(2, loaded, SAVE_LIMIT) == 0);
         free(loaded);
