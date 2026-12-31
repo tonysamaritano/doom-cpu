@@ -19,7 +19,7 @@ struct volume
     bool folder;
 };
 
-void volume_home(void);
+bool volume_home(void);
 int volume_mount(struct volume *info, bool writable);
 int volume_close(void);
 int volume_saves(bool writable);

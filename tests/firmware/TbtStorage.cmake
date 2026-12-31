@@ -109,6 +109,39 @@ if(UNIX)
 endif()
 
 nuttx_game_check(
+    check-nuttx-library-catalog-rtl
+    nuttx-rtl
+    600
+    CI
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_catalog.py"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${out}/${name}.bin"
+        "${doomgeneric_wad}"
+    DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
+)
+
+nuttx_game_check(
+    check-nuttx-library-cold-rtl
+    nuttx-rtl
+    1800
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -I
+        -B
+        "${tests}/check_tbt_cold.py"
+        --library
+        "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin/llvm-objdump"
+        "${PROJECT_BINARY_DIR}/targets"
+        "${cold}/slot.bin"
+        "${doomgeneric_wad}"
+    DEPENDS ${slot} arty-storage-tft-sim arty-flash-rom
+)
+
+nuttx_game_check(
     check-nuttx-library-buttons-rtl
     nuttx-rtl
     2400

@@ -9,6 +9,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_nuttx_telnet import PROMPT, require
 from check_stream import OPENING, symbols_for
+from check_tbt_catalog import populate
 from check_tbt_storage import fat32
 
 
@@ -16,9 +17,19 @@ def exercise(dump, root, guest, wad):
     symbol = symbols_for(dump, guest)
     with tempfile.TemporaryDirectory(dir=guest.parent) as tmp:
         pins, card, trace = (Path(tmp) / x for x in ("pins", "sd", "trace"))
-        fat32(card, wad)
+        populate(card, wad)
         edges = ["initial 0"]
-        for mark, key in (("TBT 0", 4), ("SD library 0 0", 64), ("SD library 1 0", 1)):
+        # Rescan, try the unsupported IWAD, then play the renamed shareware.
+        for mark, key in (
+            (PROMPT.decode(), 4),
+            ("SD library 0 0", 32),
+            ("SD library 3 5", 1),
+            ("SD library 0 0", 64),
+            ("SD library 1 0", 64),
+            ("SD library 1 1", 1),
+            ("SD library 1 1", 32),
+            ("SD library 1 0", 1),
+        ):
             edges.extend([f"after {mark.encode().hex()}", "200000 " + str(key), "2500000 0"])
         pins.write_text("\n".join(edges) + "\n")
         run = subprocess.run(
@@ -50,7 +61,10 @@ def exercise(dump, root, guest, wad):
         )
         print(run.stdout.decode("ascii", "replace"), flush=True)
         run.check_returncode()
-        require(b"SD verified" in run.stdout and b"TBT GAME" in run.stdout, "selection failed")
+        require(run.stdout.count(b"SD index 4") == 2, "rescan failed")
+        require(
+            b"SD verified doom1.wad" in run.stdout and b"TBT GAME" in run.stdout, "selection failed"
+        )
         before, after = [], []
         frames = before
         with trace.open() as f:
@@ -70,8 +84,12 @@ def shell(dump, root, guest, wad, *, transfer=False, bypass=False, complete=Fals
     start, mount, home = map(symbol, ("storage_run", "volume_mount", "launcher_home"))
     with tempfile.TemporaryDirectory(dir=guest.parent) as tmp:
         pins, card, trace, dialog = (Path(tmp) / x for x in ("pins", "sd", "trace", "dialog"))
-        fat32(card, wad)
-        command = b"doom transfer" if transfer else b"doom sd DOOM1.WAD"
+        if transfer or complete:
+            fat32(card, wad)
+            command = b"doom transfer" if transfer else b"doom sd DOOM1.WAD"
+        else:
+            populate(card, wad)
+            command = b'doom sd "my DOOM.wad"'
         steps = [(PROMPT, command)]
         if bypass:
             # FTP's banner follows a prompt on the same line. Stop at an

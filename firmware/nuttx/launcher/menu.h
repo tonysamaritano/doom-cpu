@@ -32,13 +32,16 @@ void menu_launch(unsigned step);
 void menu_bad_data(void);
 
 #ifdef TBT_STORAGE
+struct catalog;
+void menu_installed(const struct catalog *apps);
+void menu_apps(const struct catalog *apps, unsigned selected);
+
 enum library_item
 {
     INTERNAL,
     CARD,
     RECEIVE,
-    RESCAN,
-    LIB_ITEMS
+    RESCAN
 };
 void menu_library(enum library_item item, const char *title, const char *space,
                   const char *status, const char *activity, unsigned cells);

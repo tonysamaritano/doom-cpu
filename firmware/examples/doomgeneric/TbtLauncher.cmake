@@ -11,6 +11,7 @@ function(add_tbt_launcher name)
         list(APPEND options -DTBT_STORAGE=1)
         list(APPEND LINK_OPTIONS --wrap=g_fat_operations --wrap=nsh_builtin)
         set(storage_units
+            catalog
             edition
             image_file
             storage

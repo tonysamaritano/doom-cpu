@@ -168,11 +168,12 @@ static int attach(struct volume *info, bool writable)
 
 // Leave the root available to NSH even when DOOMOS is absent or invalid.
 // A later library operation must unmount and reprobe the card first.
-void volume_home(void)
+bool volume_home(void)
 {
     struct volume info;
     if (state == IDLE)
         attach(&info, false);
+    return state == MOUNTED;
 }
 
 int volume_mount(struct volume *info, bool writable)

@@ -208,9 +208,15 @@ Use an ANSI terminal for the cyan UAC prompt and current directory. Up and Down 
 
 With the [launcher enabled](#tbt-console), build `nuttx-library` and pair it with `arty-a7-100t-storage-tft`. Use only a dedicated Ethernet cable to a trusted host or leave it unplugged. The kernel starts an unauthenticated Telnet shell. With operator approval and SW3 on, `python3 tools/arty/bringup.py nuttx-library --ask-panel` loads the volatile FPGA and guest images. After startup SW3 can go off. The installed flash image is unchanged.
 
-On PLAY, tap **BTN1** to open the library. Move with **BTN2** and **BTN3**, choose with **BTN0**, or go back with **BTN1**. Select the built-in game, a card entry or Rescan. A matching name and length earn a listing. The [content check](#game-image-ownership) runs on every launch. Once play begins, the engine reads from DDR. Quit to return to Home.
+At boot, the [catalog](launcher/catalog.c) scans the top level of `/mnt/sd/DOOMOS` after the first Home screen and before NSH starts. This works with SW2 on, too. The index stays in memory. It refreshes after an FTP session, **Rescan Card** or `doom card`. No index file is written.
 
-From the shell, `doom card` reports capacity, free space and up to twenty root entries. Use `doom sd DOOM.WAD` for The Ultimate DOOM, `doom sd DOOM2.WAD` for DOOM II or `doom sd DOOM1.WAD` for shareware. These names select the first candidate for an edition. Use the on-screen library to choose an individual slot. With no filename, `doom sd` tries the first candidate. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns. When the dashboard is active, shell launches and uploads use the library’s progress display. Press **BTN1** to cancel. With the dashboard bypassed at boot, follow the operation on serial or in the FTP client.
+Home previews up to four entries. On PLAY, tap **BTN1** for **Apps**. Move with **BTN2** and **BTN3**, choose with **BTN0**, or go back with **BTN1**. The picker shows the built-in game, individual SD files, FTP and rescan. The detail strip shows the selected filename and size. The [content check](#game-image-ownership) runs on every SD launch. Renaming a supported WAD preserves its edition and save slots. Quit to return to Home.
+
+The scan checks the 12-byte header, directory bounds and file size. A DOOM title is a candidate until verification finishes. Other IWADs, including `HERETIC.WAD`, show **Engine Needed**. PWADs show **Add-on**. Invalid headers and unreadable files show **Invalid**. These entries cannot be started from the picker. The firmware includes only the DOOM engine. The FTP installer still accepts only the supported releases.
+
+The index holds 32 regular files with a case-insensitive `.wad` extension. The scan examines up to 256 directory entries, skips dotfiles and accepts names up to 95 bytes. A partial scan is marked in `doom list`. Use `ls -l /mnt/sd/DOOMOS` for the directory itself.
+
+At the shell, `doom list` shows the indexed names, byte lengths and status. Use `doom sd DOOM2.WAD` or `doom sd "My Doom.WaD"` to select a file by name. With no name, `doom sd` tries the first candidate. Standard edition names can still request a matching installation slot if the exact file is absent. `doom card` reports capacity, free space and up to twenty root entries. Use `doom` for the built-in game and `doom quit` during play. Requests run on the supervisor after the shell returns. When the dashboard is active, shell launches and uploads use the library’s progress display. Press **BTN1** to cancel. With the dashboard bypassed at boot, follow the operation on serial or in the FTP client.
 
 #### Keyboard input
 
@@ -256,7 +262,7 @@ Use the default preset directory for the full regression suites and other cached
 
 Connect a trusted host directly to the console. Configure the host interface as `10.0.0.2/30`. The storage guest uses `10.0.0.1`. Both anonymous FTP and the existing shell use cleartext. Keep the console off shared networks.
 
-Open **Library → FTP Transfer** or run `doom transfer`. Use the port shown on screen or printed after `FTP ready`. The receiver tries ports 2121 through 2128 so that a new transfer can start while earlier connections finish closing. Run one command from the repository root, substituting the displayed port and your local file path. Start a new transfer on the console for each file.
+Open **Apps → FTP Transfer** or run `doom transfer`. Use the port shown on screen or printed after `FTP ready`. The receiver tries ports 2121 through 2128 so that a new transfer can start while earlier connections finish closing. Run one command from the repository root, substituting the displayed port and your local file path. Start a new transfer on the console for each file.
 
 ```sh
 python3 tools/arty/send_wad.py --port 2121 "$HOME/Downloads/DOOM_ULTIMATE.WAD"
@@ -276,6 +282,7 @@ The [socket tests](../../tests/firmware/check_tbt_transfer.py) use loopback. The
 cmake --build --preset default --target check-nuttx-library-ftp \
   check-nuttx-library-network-rtl check-nuttx-library-volume-rtl \
   check-nuttx-library-install-rtl check-nuttx-library-edition-rtl check-nuttx-library-whole-rtl \
+  check-nuttx-library-catalog-rtl check-nuttx-library-cold-rtl \
   check-nuttx-library-load-rtl check-nuttx-library-buttons-rtl check-nuttx-library-viewer-rtl check-nuttx-library-pace-rtl \
   check-nuttx-library-cuts-rtl
 ```
