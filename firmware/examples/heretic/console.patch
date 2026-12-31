@@ -32,34 +32,49 @@
 +#include "walls.h"
 
  // OPTIMIZE: closed two sided lines as single sided
-@@ -240,5 +241,4 @@
-             dc_colormap = walllights[index];
+@@ -180,5 +181,4 @@
+ {
+     angle_t angle;
+-    unsigned index;
+     int yl, yh, mid;
+     fixed_t texturecolumn;
+@@ -234,11 +234,5 @@
+                 rw_offset - FixedMul(finetangent[angle], rw_distance);
+             texturecolumn >>= FRACBITS;
+-            // calculate lighting
+-            index = rw_scale >> LIGHTSCALESHIFT;
+-            if (index >= MAXLIGHTSCALE)
+-                index = MAXLIGHTSCALE - 1;
+-            dc_colormap = walllights[index];
              dc_x = rw_x;
 -            dc_iscale = 0xffffffffu / (unsigned) rw_scale;
          }
 
-@@ -252,5 +252,5 @@
+@@ -251,6 +245,5 @@
+             dc_yh = yh;
              dc_texturemid = rw_midtexturemid;
-             dc_source = R_GetColumn(midtexture, texturecolumn);
+-            dc_source = R_GetColumn(midtexture, texturecolumn);
 -            colfunc();
 +            raven_wall(midtexture, texturecolumn, TP1_WALL_SOLID);
              ceilingclip[rw_x] = viewheight;
              floorclip[rw_x] = -1;
-@@ -270,5 +270,5 @@
+@@ -269,6 +262,5 @@
+                     dc_yh = mid;
                      dc_texturemid = rw_toptexturemid;
-                     dc_source = R_GetColumn(toptexture, texturecolumn);
+-                    dc_source = R_GetColumn(toptexture, texturecolumn);
 -                    colfunc();
 +                    raven_wall(toptexture, texturecolumn, TP1_WALL_UPPER);
                      ceilingclip[rw_x] = mid;
                  }
-@@ -294,5 +294,5 @@
+@@ -293,6 +285,5 @@
+                     dc_yh = yh;
                      dc_texturemid = rw_bottomtexturemid;
-                     dc_source = R_GetColumn(bottomtexture, texturecolumn);
+-                    dc_source = R_GetColumn(bottomtexture, texturecolumn);
 -                    colfunc();
 +                    raven_wall(bottomtexture, texturecolumn, TP1_WALL_LOWER);
                      floorclip[rw_x] = mid;
                  }
-@@ -630,4 +630,5 @@
+@@ -630,4 +621,5 @@
          floorplane = R_CheckPlane(floorplane, rw_x, rw_stopx - 1);
 
 +    raven_walls();
@@ -315,4 +330,70 @@
 -    return fopen(filename, mode);
 +    return NULL;  // No direct file access from the game task.
  #endif
+ }
+--- a/heretic/r_main.c
++++ b/heretic/r_main.c
+@@ -21,4 +21,5 @@
+ #include "m_bbox.h"
+ #include "r_local.h"
++#include "graphics.h"
+ #include "tables.h"
+
+@@ -640,4 +641,5 @@
+ // draw the border
+ //
++    raven_view();
+     R_DrawViewBorder();         // erase old menu stuff
+ }
+--- a/heretic/r_plane.c
++++ b/heretic/r_plane.c
+@@ -21,4 +21,5 @@
+ #include "i_system.h"
+ #include "r_local.h"
++#include "graphics.h"
+
+ planefunction_t floorfunc, ceilingfunc;
+@@ -60,4 +61,5 @@
+ //
+ lighttable_t **planezlight;
++static const byte *localflat;
+ fixed_t planeheight;
+
+@@ -167,5 +169,8 @@
+     ds_x2 = x2;
+
+-    spanfunc();                 // high or low detail
++    if (localflat)
++        raven_span(localflat);
++    else
++        spanfunc();
+ }
+
+@@ -498,4 +503,8 @@
+             light = 0;
+         planezlight = zlight[light];
++        localflat = NULL;
++        if (ds_source == tempSource && !detailshift && !fixedcolormap
++            && spanfunc == R_DrawSpan)
++            localflat = raven_flat(lumpnum);
+
+         pl->top[pl->maxx + 1] = 0xff;
+--- a/m_fixed.c
++++ b/m_fixed.c
+@@ -47,15 +47,4 @@
+ fixed_t FixedDiv(fixed_t a, fixed_t b)
+ {
+-    if ((abs(a) >> 14) >= abs(b))
+-    {
+-	return (a^b) < 0 ? INT_MIN : INT_MAX;
+-    }
+-    else
+-    {
+-	int64_t result;
+-
+-	result = ((int64_t) a << FRACBITS) / b;
+-
+-	return (fixed_t) result;
+-    }
++    return __builtin_rd32i_d_fixdiv(a, b);
  }

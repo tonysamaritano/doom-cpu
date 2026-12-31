@@ -114,6 +114,12 @@ void foreground_present(enum foreground owner)
         last_page = timer_ticks();
 }
 
+void foreground_try_present(void)
+{
+    if (rd32_panel_idle(rd32_panel_status()))
+        foreground_present(GAME);
+}
+
 // The panel retains a static page. Reissue that same page for a late
 // viewer and for the client's picture timeout. Finish before editing it.
 bool foreground_refresh(void)

@@ -5,4 +5,3 @@
 void raven_walls(void);
 void raven_wall(int texture, int column, enum tp1_wall_tier tier);
 int R_ColumnBytes(int texture, int column);
-void raven_lights(void);

@@ -11,7 +11,7 @@ from check_nuttx_telnet import PROMPT, require
 from check_stream import symbols_for
 from check_tbt_storage import fat32
 
-# First E1M1 draw of Chocolate Heretic 3.1.0 with the software column loop.
+# First E1M1 draw of Chocolate Heretic 3.1.0 with the original software renderer.
 HERETIC_PANEL = 1780387818
 DOOM_PANEL = 2995004944
 CALLS = (
@@ -19,6 +19,9 @@ CALLS = (
     "doom_run",
     "remote_command",
     "heretic_raven_wall",
+    "heretic_R_DrawPlanes",
+    "heretic_raven_span",
+    "heretic_R_DrawMasked",
     "foreground_release",
     "edition_verify",
 )
@@ -32,11 +35,13 @@ def check(output, log, trace, names):
     require(output.count(b"TBT HOME") == 2, "failed to return Home twice")
     require(b"writes 0 changed 0" in log, "unexpected SD writes")
     events = []
+    tp1 = []
     panels = []
     with trace.open() as file:
         for row in csv.DictReader(file):
             if row["event"] == "retire":
                 events.append(names[int(row["pc"])])
+                tp1.append(int(row["tp1_writes"]))
             elif row["event"] == "tft_end":
                 panels.append((len(events), int(row["value"]), int(row["tp1_writes"])))
     starts = [name for name in events if name in ("heretic_run", "doom_run")]
@@ -44,7 +49,13 @@ def check(output, log, trace, names):
     first = events.index("heretic_run")
     second = events.index("doom_run")
     require("edition_verify" in events[:first], "engine ran before checking the SD file")
-    require("heretic_raven_wall" in events[first:second], "no Heretic walls")
+    planes = events.index("heretic_R_DrawPlanes", first, second)
+    masked = events.index("heretic_R_DrawMasked", planes, second)
+    require("heretic_raven_wall" in events[first:planes], "no Heretic walls")
+    require(
+        "heretic_raven_span" in events[planes:masked] and tp1[masked] > tp1[planes],
+        "no TP1 writes during the Heretic plane pass",
+    )
     for start, end, digest in ((first, second, HERETIC_PANEL), (second, len(events), DOOM_PANEL)):
         require("remote_command" in events[start:end], "no game input")
         require("foreground_release" in events[start:end], "screen was not released")

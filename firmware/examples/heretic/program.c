@@ -6,6 +6,7 @@
 #include "doomdef.h"
 #include "doomkeys.h"
 #include "foreground.h"
+#include "graphics.h"
 #include "i_system.h"
 #include "i_timer.h"
 #include "i_video.h"
@@ -18,7 +19,6 @@
 #include "session.h"
 #include "texel_pipeline_v1.h"
 #include "v_video.h"
-#include "walls.h"
 #include <stdlib.h>
 
 void D_Display(void);
@@ -51,7 +51,7 @@ void I_SetPalette(byte *palette)
 
 void I_FinishUpdate(void)
 {
-    foreground_present(GAME);
+    foreground_try_present();
     telemetry_frame(false);
 }
 
@@ -199,8 +199,6 @@ int heretic_run(void)
             if (saves_resync() || level != levelstarttic)
                 start_clock();
         }
-        if (!foreground_idle(GAME))
-            return EXIT_FAILURE;
         D_Display();
     }
     return EXIT_SUCCESS;

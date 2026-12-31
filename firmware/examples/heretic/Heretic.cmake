@@ -119,7 +119,11 @@ function(heretic_program result)
         )
         list(APPEND parts "${work}/${unit}.o")
     endforeach()
-    foreach(unit IN ITEMS program platform walls archive)
+    foreach(
+        unit
+        IN
+        ITEMS program platform graphics walls archive
+    )
         doom_cpu_compile_source(
             "${unit}"
             "${port}/${unit}.c"
