@@ -139,13 +139,14 @@ function(heretic_program result)
     set(image "${out}/heretic.deferred.o")
     add_custom_command(
         OUTPUT "${image}"
-        COMMAND "${bin}/ld.lld" -r --gc-sections -u heretic_run -o "${work}/game.rel" ${parts}
+        COMMAND
+            "${bin}/lld" -flavor gnu -r --gc-sections -u heretic_run -o "${work}/game.rel" ${parts}
         COMMAND
             "${Python3_EXECUTABLE}" -I -B "${port}/isolate.py" "${bin}" "${work}/game.rel"
             "${image}"
         DEPENDS
             ${parts}
-            "${bin}/ld.lld"
+            "${bin}/lld"
             "${bin}/llvm-objcopy"
             "${bin}/llvm-objdump"
             "${port}/isolate.py"
