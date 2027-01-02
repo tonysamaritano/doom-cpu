@@ -96,7 +96,11 @@ class Ddr
 #else
     static constexpr uint32_t initial_word = 0;
 #endif
-    Image memory = Image(1u << 26, initial_word);
+  public:
+    static constexpr size_t capacity_bytes = 1u << 28;
+
+  private:
+    Image memory = Image(capacity_bytes / sizeof(uint32_t), initial_word);
 
   public:
     uint64_t reads = 0, writes = 0;
@@ -1505,7 +1509,11 @@ try
             return 1;
         }
     }
-    auto image = rom_only ? Image{} : load_rom(argv[2], IMAGE_SIZE);
+    // The preload ROM jumps directly into DDR. Its fixture can include
+    // data beyond the boot image. UART and flash retain their image limit.
+    auto image = rom_only ? Image{}
+                          : load_rom(argv[2], preload ? Ddr::capacity_bytes
+                                                      : IMAGE_SIZE);
     if ((!rom_only && image.empty()) || !std::ifstream("boot.mem"))
     {
         std::fprintf(stderr, "Missing boot.mem or required game image\n");

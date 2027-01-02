@@ -18,6 +18,62 @@ extern uint8_t __iwad_start[], __iwad_end[];
 // A shell request is published under the same scheduler lock as its
 // ownership claim. The supervisor alone controls the active edition.
 static enum edition requested, active;
+static struct catalog apps;
+static const struct wad_entry *selection;
+static bool refresh = true;
+
+const struct catalog *storage_catalog(void)
+{
+    return &apps;
+}
+
+static void index_card(bool mounted)
+{
+    catalog_scan(&apps, mounted ? SD_LIBRARY : NULL);
+    printf("SD index %u%s\n", apps.count,
+           !mounted       ? " offline"
+           : apps.partial ? " partial"
+                          : "");
+    refresh = false;
+}
+
+void storage_home(void)
+{
+    bool mounted = volume_home();
+    if (refresh || apps.mounted != mounted)
+        index_card(mounted);
+}
+
+// Print on the caller's NSH terminal. Only MENU guarantees a stable
+// snapshot. Never hold the scheduler lock while writing to a terminal.
+static int list_apps(void)
+{
+    struct catalog *copy = malloc(sizeof(*copy));
+    if (!copy)
+        return EXIT_FAILURE;
+    sched_lock();
+    bool ready = session_action() == MENU;
+    if (ready)
+        *copy = apps;
+    sched_unlock();
+    if (ready)
+    {
+        printf("%u WADs%s\n", copy->count,
+               !copy->mounted  ? " (offline)"
+               : copy->partial ? " (partial)"
+                               : "");
+        for (unsigned i = 0; i < copy->count; ++i)
+        {
+            const struct wad_entry *e = &copy->entries[i];
+            printf("%s  %lu  %s\n", e->name, (unsigned long)e->bytes,
+                   catalog_status(e));
+        }
+    }
+    else
+        puts("Console busy");
+    free(copy);
+    return ready ? EXIT_SUCCESS : EXIT_FAILURE;
+}
 
 static enum edition lookup(const char *name)
 {
@@ -29,32 +85,62 @@ static enum edition lookup(const char *name)
 
 int storage_request(const char *command, const char *name)
 {
+    if (!strcmp(command, "list"))
+        return list_apps();
     enum edition id = name ? lookup(name) : EDITIONS;
-    if (name && id == EDITIONS)
-    {
-        puts("Use DOOM1.WAD, DOOM.WAD or DOOM2.WAD");
-        return EXIT_FAILURE;
-    }
+    bool heretic = !strcmp(command, "heretic");
     enum session_state next;
     if (!strcmp(command, "card"))
         next = INSPECT;
     else if (!strcmp(command, "transfer"))
         next = TRANSFER;
-    else if (!strcmp(command, "sd"))
+    else if (heretic || !strcmp(command, "sd"))
         next = LIBRARY;
     else
     {
-        puts("Usage: doom [quit|card|sd [IWAD]|transfer]");
+        puts("Usage: doom [quit|list|card|sd [IWAD]|transfer]");
         return EXIT_FAILURE;
     }
     sched_lock();
-    bool ok = session_claim(next);
-    if (ok)
-        requested = id;
+    const struct wad_entry *file = NULL;
+    const char *error = NULL;
+    if (session_action() != MENU)
+        error = "Console busy";
+    else if (next == LIBRARY)
+    {
+        if (heretic)
+        {
+            id = HERETIC;
+            for (unsigned i = 0; i < apps.count; ++i)
+                if (apps.entries[i].game == id)
+                {
+                    file = &apps.entries[i];
+                    break;
+                }
+            if (!file)
+                error = "Use doom list or rescan for HERETIC.WAD";
+        }
+        else if (name)
+            file = catalog_find(&apps, name);
+        else if (apps.count && apps.entries[0].kind == CATALOG_GAME)
+            file = &apps.entries[0];
+        if (file && file->kind != CATALOG_GAME &&
+            (id == EDITIONS || file->bytes != edition_info(id).size))
+            error = catalog_status(file);
+        else if (name && !file && id == EDITIONS)
+            error = "Use doom list for indexed files";
+    }
+    if (!error && session_claim(next))
+    {
+        selection = file && file->kind == CATALOG_GAME ? file : NULL;
+        requested = selection ? selection->game : id;
+    }
+    else if (!error)
+        error = "Console busy";
     sched_unlock();
-    if (ok)
+    if (!error)
         return EXIT_SUCCESS;
-    puts("Console busy");
+    puts(error);
     return EXIT_FAILURE;
 }
 
@@ -131,69 +217,53 @@ static unsigned first_slot(unsigned mask)
     return i;
 }
 
-static bool browse(unsigned *slot)
+static bool browse(void)
 {
-    item = INTERNAL;
+    unsigned row = 0;
     for (;;)
     {
-        struct volume info;
-        int rc = scan(&info, false);
-        *slot = first_slot(info.candidates);
-        for (;;)
+        unsigned count = apps.count + 3;
+        item = !row                ? INTERNAL
+               : row <= apps.count ? CARD
+               : row == count - 2  ? RECEIVE
+                                   : RESCAN;
+        if (!foreground_idle(DASHBOARD))
+            return false;
+        menu_open(foreground_pixels(DASHBOARD));
+        menu_apps(&apps, row);
+        menu_close();
+        foreground_present(DASHBOARD);
+        if (!foreground_idle(DASHBOARD))
+            return false;
+        printf("SD library %d %u\n", (int)item, row ? row - 1 : 0);
+        enum library_key key = launcher_library_key();
+        if (key == LIB_HOME)
+            return false;
+        if (key != LIB_OPEN)
         {
-            active = item == INTERNAL ? SHAREWARE
-                     : item == CARD   ? *slot / SLOTS_PER_GAME
-                                      : EDITIONS;
-            activity = NULL;
-            status = item == INTERNAL   ? "ALWAYS AVAILABLE"
-                     : item == RESCAN   ? "INSERT CARD AND SELECT"
-                     : rc               ? "CHECK CARD AND RESCAN"
-                     : item == RECEIVE  ? "SEND A SUPPORTED IWAD"
-                     : *slot < SD_SLOTS ? "VERIFY ON LAUNCH"
-                     : info.occupied    ? "UNSUPPORTED FILE"
-                                        : "NO GAME INSTALLED";
-            if (item == CARD && *slot < SD_SLOTS)
-            {
-                snprintf(label, sizeof(label), "%s  CHECK AT LAUNCH",
-                         strrchr(sd_games[*slot], '/') + 1);
-                status = label;
-            }
-            if (!draw())
-                return false;
-            printf("SD library %d %u\n", (int)item, *slot);
-            enum library_key key = launcher_library_key();
-            if (key == LIB_HOME)
-                return false;
-            if (key == LIB_OPEN)
-            {
-                if (item == INTERNAL)
-                    return session_choose(REQUESTED);
-                if (item == RESCAN)
-                    break;
-                if (!rc && item == CARD && *slot < SD_SLOTS)
-                    return session_choose(LIBRARY);
-                if (!rc && item == RECEIVE)
-                    return session_choose(TRANSFER);
+            row = (row + (key == LIB_NEXT ? 1 : count - 1)) % count;
+            continue;
+        }
+        if (item == INTERNAL)
+            return session_choose(REQUESTED);
+        if (item == CARD)
+        {
+            const struct wad_entry *file = &apps.entries[row - 1];
+            if (file->kind != CATALOG_GAME)
                 continue;
-            }
-            if (item == CARD && *slot < SD_SLOTS)
-            {
-                int next = (int)*slot + (key == LIB_NEXT ? 1 : -1);
-                while (next >= 0 && next < SD_SLOTS &&
-                       !(info.candidates & (1u << next)))
-                    next += key == LIB_NEXT ? 1 : -1;
-                if (next >= 0 && next < SD_SLOTS)
-                {
-                    *slot = next;
-                    continue;
-                }
-            }
-            item = (item + (key == LIB_NEXT ? 1 : LIB_ITEMS - 1)) % LIB_ITEMS;
-            *slot = first_slot(info.candidates);
-            if (key == LIB_PREV && item == CARD)
-                for (unsigned i = 0; i < SD_SLOTS; ++i)
-                    if (info.candidates & (1u << i))
-                        *slot = i;
+            selection = file;
+            active = file->game;
+            return session_choose(LIBRARY);
+        }
+        if (item == RECEIVE && apps.mounted)
+            return session_choose(TRANSFER);
+        if (item == RESCAN)
+        {
+            struct volume info;
+            if (volume_mount(&info, false) == -EBUSY)
+                continue;
+            index_card(volume_home());
+            row = 0;
         }
     }
 }
@@ -220,22 +290,35 @@ static int load(unsigned slot, bool compare)
     if (rc)
         return rc;
     free_space(&info);
-    if (slot == SD_SLOTS)
-        slot = first_slot(active == EDITIONS ? info.candidates
-                                             : candidates(&info, active));
-    if (slot >= SD_SLOTS || !(info.candidates & (1u << slot)))
-        rc = -ENOENT;
+    if (!compare && selection)
+    {
+        // Only directory entries can supply the path. Check the exact
+        // length again on this mount, then verify every byte in play().
+        char path[sizeof(SD_LIBRARY "/") + WAD_NAME];
+        snprintf(path, sizeof(path), SD_LIBRARY "/%s", selection->name);
+        cells = LOAD_CELLS + 1;
+        rc = image_read(path, __iwad_start, capacity(),
+                        edition_info(active).size, progress);
+    }
     else
     {
-        active = slot / SLOTS_PER_GAME;
-        size_t size = edition_info(active).size;
-        cells = LOAD_CELLS + 1;
-        if (compare)
-            rc = image_compare(sd_games[slot], __iwad_end - COMPARE_CHUNK,
-                               COMPARE_CHUNK, __iwad_start, size, progress);
+        if (slot == SD_SLOTS)
+            slot = first_slot(active == EDITIONS ? info.candidates
+                                                 : candidates(&info, active));
+        if (slot >= SD_SLOTS || !(info.candidates & (1u << slot)))
+            rc = -ENOENT;
         else
-            rc = image_read(sd_games[slot], __iwad_start, capacity(), size,
-                            progress);
+        {
+            active = slot / SLOTS_PER_GAME;
+            size_t size = edition_info(active).size;
+            cells = LOAD_CELLS + 1;
+            if (compare)
+                rc = image_compare(sd_games[slot], __iwad_end - COMPARE_CHUNK,
+                                   COMPARE_CHUNK, __iwad_start, size, progress);
+            else
+                rc = image_read(sd_games[slot], __iwad_start, capacity(), size,
+                                progress);
+        }
     }
     int closed = volume_close();
     if (closed < 0)
@@ -357,12 +440,12 @@ static int receive(void)
 bool storage_run(enum session_state action, bool dashboard)
 {
     struct volume info;
-    unsigned slot = SD_SLOTS;
     active = requested;
     visible = dashboard && action != INSPECT;
-    if (action == BROWSE && !browse(&slot))
+    if (action == BROWSE && !browse())
         return false;
     action = session_action();
+    refresh = action == TRANSFER || action == INSPECT;
     item = action == TRANSFER ? RECEIVE : CARD;
     if (action == REQUESTED)
         return true;
@@ -388,7 +471,7 @@ bool storage_run(enum session_state action, bool dashboard)
         puts("SD loading");
         activity = "LOADING";
         status = "READING SD CARD";
-        rc = load(slot, false);
+        rc = load(SD_SLOTS, false);
         if (!rc)
             rc = play();
         if (!rc)

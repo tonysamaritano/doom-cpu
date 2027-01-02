@@ -23,7 +23,7 @@ static enum
 // In NuttX 13.1.1 MS_RDONLY only affects block driver lookup. Refusing
 // writes there is too late to protect the FAT directory cache. Keep the
 // storage kernel's single FAT mount readable by NSH, but reserve creation
-// for the task performing the verified upload, even during its write mount.
+// for the supervisor during a verified upload or game save.
 extern const struct mountpt_operations __real_g_fat_operations;
 struct mountpt_operations __wrap_g_fat_operations;
 static pid_t writer = -1;
@@ -62,12 +62,14 @@ static void card_operations(void)
 // Fixed 8.3 slots. A torn or conflicting file occupies its name forever.
 // The operator can manage the card on a PC. Never rename or truncate it.
 const char *const sd_games[SD_SLOTS] = {
-    SD_LIBRARY "/DOOM1.WAD",  SD_LIBRARY "/DOOM1A.WAD",
-    SD_LIBRARY "/DOOM1B.WAD", SD_LIBRARY "/DOOM1C.WAD",
-    SD_LIBRARY "/DOOM.WAD",   SD_LIBRARY "/DOOMA.WAD",
-    SD_LIBRARY "/DOOMB.WAD",  SD_LIBRARY "/DOOMC.WAD",
-    SD_LIBRARY "/DOOM2.WAD",  SD_LIBRARY "/DOOM2A.WAD",
-    SD_LIBRARY "/DOOM2B.WAD", SD_LIBRARY "/DOOM2C.WAD"};
+    SD_LIBRARY "/DOOM1.WAD",    SD_LIBRARY "/DOOM1A.WAD",
+    SD_LIBRARY "/DOOM1B.WAD",   SD_LIBRARY "/DOOM1C.WAD",
+    SD_LIBRARY "/DOOM.WAD",     SD_LIBRARY "/DOOMA.WAD",
+    SD_LIBRARY "/DOOMB.WAD",    SD_LIBRARY "/DOOMC.WAD",
+    SD_LIBRARY "/DOOM2.WAD",    SD_LIBRARY "/DOOM2A.WAD",
+    SD_LIBRARY "/DOOM2B.WAD",   SD_LIBRARY "/DOOM2C.WAD",
+    SD_LIBRARY "/HERETIC.WAD",  SD_LIBRARY "/HERETICA.WAD",
+    SD_LIBRARY "/HERETICB.WAD", SD_LIBRARY "/HERETICC.WAD"};
 
 static uint32_t le32(const uint8_t *p)
 {
@@ -168,11 +170,12 @@ static int attach(struct volume *info, bool writable)
 
 // Leave the root available to NSH even when DOOMOS is absent or invalid.
 // A later library operation must unmount and reprobe the card first.
-void volume_home(void)
+bool volume_home(void)
 {
     struct volume info;
     if (state == IDLE)
         attach(&info, false);
+    return state == MOUNTED;
 }
 
 int volume_mount(struct volume *info, bool writable)
@@ -248,6 +251,80 @@ int volume_space(const struct volume *info, size_t size, enum edition id)
     return need > info->free_bytes ? -ENOSPC : 0;
 }
 
+static int write_file(const char *path, int flags, const uint8_t *bytes,
+                      size_t size, image_progress progress)
+{
+    int fd = open(path, flags | O_WRONLY, 0644);
+    if (fd < 0)
+        return -errno;
+    int rc = 0;
+    size_t done = 0;
+    while (done < size)
+    {
+        if (progress && !progress(done, size))
+        {
+            rc = -ECANCELED;
+            break;
+        }
+        size_t n = size - done;
+        if (n > 16384)
+            n = 16384;
+        ssize_t written = write(fd, bytes + done, n);
+        if (written != (ssize_t)n)
+        {
+            rc = written < 0 ? -errno : -EIO;
+            break;
+        }
+        done += n;
+    }
+    // NuttX fat_close can lose the status of its own flush.
+    // Even a successful sync still needs remount and readback.
+    if (!rc && fsync(fd) < 0)
+        rc = -errno;
+    if (close(fd) < 0 && !rc)
+        rc = -errno;
+    return rc;
+}
+
+static int save_directory(const char *path, bool create)
+{
+    struct stat st;
+    if (stat(path, &st) == 0)
+        return S_ISDIR(st.st_mode) ? 0 : -ENOTDIR;
+    if (!create || errno != ENOENT)
+        return -errno;
+    writer = getpid();
+    int rc = mkdir(path, 0755) < 0 ? -errno : 0;
+    writer = -1;
+    return rc;
+}
+
+int volume_saves(bool writable)
+{
+    struct volume info;
+    int rc = attach(&info, writable);
+    if (rc)
+        return rc;
+    // FAT reports ENOTDIR for an absent intermediate component. Check
+    // each directory before searching for a slot on a fresh card.
+    rc = save_directory(SD_LIBRARY, writable);
+    if (!rc)
+        rc = save_directory(SD_SAVES, writable);
+    if (rc)
+        volume_close();
+    return rc;
+}
+
+int volume_save(const char *path, bool replace, const uint8_t *bytes,
+                size_t size)
+{
+    writer = getpid();
+    int rc = write_file(path, replace ? O_TRUNC : O_CREAT | O_EXCL, bytes, size,
+                        NULL);
+    writer = -1;
+    return rc;
+}
+
 int volume_store(const uint8_t *bytes, size_t size, enum edition id,
                  unsigned *slot, image_progress progress)
 {
@@ -263,39 +340,7 @@ int volume_store(const uint8_t *bytes, size_t size, enum edition id,
     if (!rc && !info.folder && mkdir(SD_LIBRARY, 0755) < 0)
         rc = -errno;
     if (!rc)
-    {
-        int fd = open(sd_games[i], O_CREAT | O_EXCL | O_WRONLY, 0644);
-        if (fd < 0)
-            rc = -errno;
-        else
-        {
-            size_t done = 0;
-            while (done < size)
-            {
-                if (progress && !progress(done, size))
-                {
-                    rc = -ECANCELED;
-                    break;
-                }
-                size_t n = size - done;
-                if (n > 16384)
-                    n = 16384;
-                ssize_t written = write(fd, bytes + done, n);
-                if (written != (ssize_t)n)
-                {
-                    rc = written < 0 ? -errno : -EIO;
-                    break;
-                }
-                done += n;
-            }
-            // NuttX fat_close can lose the status of its own flush.
-            // Even a successful sync still needs remount and readback.
-            if (!rc && fsync(fd) < 0)
-                rc = -errno;
-            if (close(fd) < 0 && !rc)
-                rc = -errno;
-        }
-    }
+        rc = write_file(sd_games[i], O_CREAT | O_EXCL, bytes, size, progress);
     writer = -1;
     if (volume_close() < 0)
         rc = -EBUSY;

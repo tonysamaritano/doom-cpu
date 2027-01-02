@@ -8,6 +8,7 @@ void launcher_wait(bool bypass);
 bool launcher_pause(void);
 
 #ifdef TBT_STORAGE
+void launcher_indexed(void);
 enum library_key
 {
     LIB_OPEN,

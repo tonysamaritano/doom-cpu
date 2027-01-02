@@ -53,8 +53,7 @@ void DG_DrawFrame(void)
     tp_fence();
 #ifdef TBT_LAUNCHER
     home_drawn();
-    if (rd32_panel_idle(rd32_panel_status()))
-        foreground_present(GAME);
+    foreground_try_present();
 #elif defined(ARTY_STREAM)
     if (output == DISABLED)
         return;

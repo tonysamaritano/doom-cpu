@@ -54,6 +54,9 @@ def check_updates(root, original):
     kconfig = root / stage.REGISTRATION
     kconfig.parent.mkdir(parents=True)
     kconfig.write_bytes(original)
+    fat = root / stage.FAT_DIRECTORY
+    fat.parent.mkdir(parents=True)
+    fat.write_bytes(stage.FAT_ORIGINAL)
     (root / "nuttx/libs/libc/machine").mkdir(parents=True)
     (root / "apps").mkdir()
     pair = []
@@ -155,6 +158,13 @@ def check_release(src):
                         with tempfile.TemporaryDirectory(dir=work) as scratch:
                             check_updates(Path(scratch), data)
                         data = check_registration(data)
+                    if entry.name == stage.FAT_DIRECTORY:
+                        data = stage.fix_fat(data)
+                        if (
+                            hashlib.sha256(data).hexdigest()
+                            != "75ebdf82d71845535ae216346201eb503418697151244fbec41f29894b5175af"
+                        ):
+                            sys.exit("Unexpected changes to FAT directory handling")
                     value = hashlib.sha256(data).hexdigest()
                 else:
                     sys.exit(f"Unexpected archive entry {entry.name}")

@@ -154,6 +154,9 @@ class SdCard
                 if (writes == remove_at)
                 {
                     removed = unplugged = true;
+                    // Reinitialization inserts the same card again. Each
+                    // simulated removal happens at a single write boundary.
+                    remove_at = UINT64_MAX;
                     idle = 0;
                     return;
                 }

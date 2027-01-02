@@ -5,6 +5,8 @@
 #include "phobos.inc"
 #include <stdbool.h>
 #ifdef TBT_STORAGE
+#include "catalog.h"
+#include "session.h"
 #include <nuttx/config.h>
 #include <stdio.h>
 #endif
@@ -230,7 +232,7 @@ void menu_pan(enum page from, enum page to, unsigned step)
         key(35, "3");
         type(55, 186, "MOVE", ICE, 1);
         key(121, "1");
-        type(142, 186, "LIBRARY", MINT, 1);
+        type(142, 186, "APPS", MINT, 1);
         key(234, "0");
         type(255, 186, "PLAY", ICE, 1);
         return;
@@ -255,11 +257,160 @@ static void field(int y, const char *name, const char *value)
 }
 
 #ifdef TBT_STORAGE
+// Only the short display label is normalized. The file system always
+// receives the original spelling, including spaces and the extension.
+static void display_name(char *out, const char *name, unsigned n)
+{
+    for (unsigned i = 0; i < n; ++i)
+    {
+        char c = name[i];
+        if (c >= 'a' && c <= 'z')
+            c -= 'a' - 'A';
+        out[i] = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' ||
+                         c == '.'
+                     ? c
+                     : ' ';
+    }
+    out[n] = 0;
+}
+
+static const char *app_title(const struct wad_entry *entry, char *buf)
+{
+    if (entry->kind == CATALOG_GAME)
+        return entry->game == SHAREWARE ? "DOOM SHAREWARE"
+                                        : catalog_status(entry);
+    unsigned n = strlen(entry->name) - 4;
+    display_name(buf, entry->name, n > 19 ? 19 : n);
+    return buf;
+}
+
+void menu_installed(const struct catalog *apps)
+{
+    if (!apps->count)
+        return;
+    unsigned rows = apps->count > 4 ? 4 : apps->count;
+    char buf[24];
+    int h = 26 + 13 * rows;
+    box(14, 53, 136, h, GLASS);
+    rim(14, 53, 136, h, RAIL);
+    box(14, 53, 3, 17, MINT);
+    type(23, 58, "SD LIBRARY", ICE, 1);
+    snprintf(buf, sizeof(buf), "%02u%s", apps->count, apps->partial ? "+" : "");
+    right(142, 58, buf, MINT);
+    box(21, 70, 121, 1, RAIL);
+    for (unsigned i = 0; i < rows; ++i)
+    {
+        const struct wad_entry *e = &apps->entries[i];
+        int y = 76 + 13 * i;
+        box(23, y + 1, 4, 5, e->kind == CATALOG_GAME ? MINT : AMBER);
+        const char *title = app_title(e, buf);
+        if (title == buf)
+            buf[16] = 0;
+        type(32, y, title, WHITE, 1);
+    }
+}
+
+void menu_apps(const struct catalog *apps, unsigned selected)
+{
+    unsigned count = apps->count + 3;
+    unsigned first = selected > 2 ? selected - 2 : 0;
+    if (first + 5 > count)
+        first = count > 5 ? count - 5 : 0;
+    chart(destinations[PLAY].crop, 0);
+    box(11, 44, 298, 103, GLASS);
+    rim(11, 44, 298, 103, RAIL);
+    corners(11, 44, 298, 103, 5, ICE);
+    char buf[32];
+    type(21, 50, "APPLICATIONS", ICE, 1);
+    snprintf(buf, sizeof(buf), "%02u / %02u", selected + 1, count);
+    right(299, 50, buf, WHITE);
+    box(20, 61, 280, 1, RAIL);
+    const char *action = "PLAY";
+    const char *detail = "DOOM SHAREWARE / BUILT IN";
+    for (unsigned row = first; row < count && row < first + 5; ++row)
+    {
+        bool chosen = selected == row;
+        int y = 64 + 16 * (row - first);
+        const char *title = "DOOM SHAREWARE", *tag = "BUILT IN";
+        int ink = MINT;
+        if (row && row <= apps->count)
+        {
+            const struct wad_entry *e = &apps->entries[row - 1];
+            title = app_title(e, buf);
+            tag = e->kind == CATALOG_GAME ? "SD CARD" : catalog_status(e);
+            if (e->kind != CATALOG_GAME)
+            {
+                ink = AMBER;
+                if (chosen)
+                    action = NULL;
+            }
+        }
+        else if (row == count - 2)
+        {
+            title = "FTP TRANSFER";
+            tag = apps->mounted ? "RECEIVE" : "NO CARD";
+            ink = ICE;
+            if (chosen)
+            {
+                action = apps->mounted ? "START" : NULL;
+                detail = apps->mounted ? "INSTALL IWAD OVER DIRECT ETHERNET"
+                                       : "INSERT CARD AND RESCAN";
+            }
+        }
+        else if (row == count - 1)
+        {
+            title = "RESCAN CARD";
+            tag = !apps->mounted  ? "OFFLINE"
+                  : apps->partial ? "PARTIAL INDEX"
+                  : apps->count   ? "REFRESH"
+                                  : "NO WADS";
+            ink = ICE;
+            if (chosen)
+            {
+                action = "SCAN";
+                detail = "INDEX /MNT/SD/DOOMOS";
+            }
+        }
+        if (chosen)
+        {
+            box(17, y, 286, 15, BLACK);
+            box(17, y, 3, 15, ink);
+        }
+        rim(25, y + 4, 8, 7, ink);
+        if (chosen)
+            box(27, y + 6, 4, 3, ink);
+        type(40, y + 4, title, chosen ? WHITE : ICE, 1);
+        right(296, y + 4, tag, ink);
+    }
+    box(0, 156, 320, 23, GLASS);
+    if (selected && selected <= apps->count)
+    {
+        const struct wad_entry *e = &apps->entries[selected - 1];
+        unsigned n = strlen(e->name);
+        display_name(buf, e->name, n > 26 ? 26 : n);
+        type(13, 164, buf, WHITE, 1);
+        snprintf(buf, sizeof(buf), "%lu KIB", (unsigned long)(e->bytes / 1024));
+        right(307, 164, buf, MINT);
+    }
+    else
+        center(160, 164, detail, WHITE, 1);
+    key(18, "2");
+    key(35, "3");
+    type(55, 186, "MOVE", ICE, 1);
+    key(121, "1");
+    type(142, 186, "HOME", ICE, 1);
+    if (action)
+    {
+        key(222, "0");
+        type(243, 186, action, ICE, 1);
+    }
+    else
+        right(302, 186, "UNAVAILABLE", AMBER);
+}
+
 void menu_library(enum library_item item, const char *title, const char *space,
                   const char *status, const char *activity, unsigned cells)
 {
-    static const char *const names[] = {"PLAY BUILT-IN", "PLAY SD CARD",
-                                        "FTP TRANSFER", "RESCAN CARD"};
     chart(destinations[PLAY].crop, 0);
     panel(activity ? activity : "GAME LIBRARY", activity ? AMBER : WHITE);
     if (item == RECEIVE)
@@ -284,16 +435,7 @@ void menu_library(enum library_item item, const char *title, const char *space,
     }
     else
     {
-        for (int i = 0; i < LIB_ITEMS; ++i)
-            box(132 + i * 15, 129, 12, 3, i == (int)item ? MINT : RAIL);
-        button(0, 320, names[item], true);
-        key(18, "2");
-        key(35, "3");
-        type(55, 186, "MOVE", ICE, 1);
-        key(121, "1");
-        type(142, 186, "HOME", ICE, 1);
-        key(222, "0");
-        type(243, 186, "SELECT", ICE, 1);
+        button(0, 320, "RETURNING HOME", true);
     }
 }
 #endif
@@ -312,7 +454,11 @@ void menu_draw(enum page page)
     if (page == RESUME || page == QUIT_GAME)
     {
         panel("SESSION PAUSED", AMBER);
+#ifdef TBT_STORAGE
+        field(87, "PROGRAM", session_heretic() ? "HERETIC" : "DOOM");
+#else
         field(87, "PROGRAM", "DOOM");
+#endif
         field(105, "STATE", "SUSPENDED");
         field(123, "1 / BACK", "RESUME");
         button(0, 159, "RESUME", page == RESUME);

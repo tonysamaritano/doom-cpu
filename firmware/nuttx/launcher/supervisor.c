@@ -9,8 +9,9 @@
 #include "session.h"
 #include "viewer.h"
 #ifdef TBT_STORAGE
+#include "foreground.h"
+#include "saves.h"
 #include "storage.h"
-#include "volume.h"
 #endif
 #include <errno.h>
 #include <nuttx/config.h>
@@ -29,6 +30,10 @@ static volatile enum
     BAD_STACK
 } child;
 
+#ifdef TBT_STORAGE
+static bool raven;
+#endif
+
 static int session_game(int argc, char **argv)
 {
     (void)argc;
@@ -41,6 +46,10 @@ static int session_game(int argc, char **argv)
     child = GUARDED;
     doom_prepare_memory();
     child = READY;
+#ifdef TBT_STORAGE
+    if (raven)
+        return heretic_run();
+#endif
     return doom_run();
 }
 
@@ -50,8 +59,15 @@ static bool retired(int pid)
     // sockets. Only removal of the TCB makes scratch safe to lend again.
     int rc;
     do
+    {
+#ifdef TBT_STORAGE
+        rc = waitpid(pid, NULL, WNOHANG);
+        if (rc == 0)
+            saves_service();
+#else
         rc = waitpid(pid, NULL, 0);
-    while (rc < 0 && errno == EINTR);
+#endif
+    } while (rc == 0 || (rc < 0 && errno == EINTR));
     if (rc != pid && !(rc < 0 && errno == ECHILD))
         return false;
     uint64_t start = timer_ticks();
@@ -64,6 +80,15 @@ static bool retired(int pid)
     return true;
 }
 
+static bool release_game(void)
+{
+#ifdef TBT_STORAGE
+    if (raven)
+        return foreground_release(NULL);
+#endif
+    return doom_release();
+}
+
 static bool run_game(void)
 {
     child = STARTING;
@@ -72,7 +97,13 @@ static bool run_game(void)
         puts("Game heap unavailable");
         return true;
     }
+#ifdef TBT_STORAGE
+    saves_reset();
+    raven = session_heretic();
+    int pid = game_spawn(raven ? "heretic" : "doom", session_game);
+#else
     int pid = doom_spawn(session_game);
+#endif
     if (pid > 0)
     {
         printf("TBT GAME %d\n", pid);
@@ -80,7 +111,7 @@ static bool run_game(void)
             return false;
         // A cancelled startup can leave uninitialized globals. Never call
         // into those objects or release memory after an unsafe teardown.
-        if (child == READY && !doom_release())
+        if (child == READY && !release_game())
             return false;
         if (child == BAD_STACK || (child != STARTING && !doom_stack_intact()))
         {
@@ -119,10 +150,10 @@ static int supervise(int argc, char **argv)
                 session_fault();
             telemetry_report();
         }
-        show_home(false);
 #ifdef TBT_STORAGE
-        volume_home();
+        storage_home();
 #endif
+        show_home(false);
         session_menu();
         puts("TBT HOME");
     }
@@ -155,7 +186,9 @@ void __wrap_nsh_initialize(void)
 #ifdef TBT_STORAGE
     // Draw the splash before probing removable media. NSH must also
     // have a mount when SW2 bypasses the dashboard.
-    volume_home();
+    storage_home();
+    if (!bypass && storage_catalog()->count)
+        launcher_indexed();
 #endif
     __real_nsh_initialize();
     session_open(builtin_image());

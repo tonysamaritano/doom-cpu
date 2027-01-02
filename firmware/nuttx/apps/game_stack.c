@@ -13,7 +13,11 @@ static const uint32_t pattern = 0x421695ef;
 
 // A supervisor can supply the stack directly when it serializes launches
 // and waits for each child's teardown. The standalone shell uses the hook.
+#ifdef CONFIG_MMCSD
+int game_spawn(const char *name, main_t entry)
+#else
 int doom_spawn(main_t entry)
+#endif
 {
     posix_spawnattr_t attr;
     int err = posix_spawnattr_init(&attr);
@@ -22,7 +26,10 @@ int doom_spawn(main_t entry)
     err = posix_spawnattr_setstacksize(&attr, sizeof(stack));
     if (!err)
         err = posix_spawnattr_setstackaddr(&attr, stack);
-    int pid = err ? -err : task_spawn("doom", entry, NULL, &attr, NULL, NULL);
+#ifndef CONFIG_MMCSD
+    const char *name = "doom";
+#endif
+    int pid = err ? -err : task_spawn(name, entry, NULL, &attr, NULL, NULL);
     posix_spawnattr_destroy(&attr);
     return pid;
 }

@@ -227,6 +227,7 @@ function(add_tbt_tests name out ui)
         tbt-ownership-test
         PRIVATE
             "${tests}/tbt_host"
+            "${PROJECT_SOURCE_DIR}/firmware/examples/heretic"
             "${ui}"
             "${CMAKE_CURRENT_SOURCE_DIR}"
             "${PROJECT_SOURCE_DIR}/firmware/examples/arty-game-boot"

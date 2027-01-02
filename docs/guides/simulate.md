@@ -37,7 +37,7 @@ The interpreter starts `--profile rd32imd-console` at the application entry poin
 
 For cached RTL, run `--console IMAGE` in `build/targets/arty-game-rom/` to upload and verify the image over simulated UART. The `DDR readback` line reports CPU clocks from the final block acknowledgement through the ROM's `V` marker. Only this wait scales with the image size. Include both upload and readback in `--cycles`.
 
-For tests that exclude upload time, run `--console IMAGE --preload` in `build/targets/arty-console-preload-rom/`. On each boot the simulator copies the image into DDR, logs the skipped upload and starts the [test ROM](../../tests/firmware/arty_console_preload.S). Both paths use the same console options after the image and optional flag.
+For tests that exclude upload time, run `--console IMAGE --preload` in `build/targets/arty-console-preload-rom/`. On each boot the simulator copies the image into DDR, logs the skipped upload and starts the [test ROM](../../tests/firmware/arty_console_preload.S). A preload file may include fixture data beyond the boot image, up to the simulated DDR capacity. UART uploads still use the profile’s image limit. Both paths use the same console options after the image and optional flag.
 
 Console simulations start with a [nonzero pattern](../../sim/common/ddr_fill.h) in DDR so the guest must initialize its own data. The [DDR test](../../tests/firmware/arty_console_ddr.S) compares data loads with a trapped instruction fetch beyond the image. On cached RTL a warm reset must preserve a marker outside the image on both launch paths.
 

@@ -109,15 +109,40 @@ bool session_quitting(void)
     return state == STOPPING;
 }
 
-static bool request_stop(void)
+#ifdef TBT_STORAGE
+// The supervisor publishes a canonical release name only after verification.
+bool session_heretic(void)
+{
+    return selected.name && !strcmp(selected.name, edition_info(HERETIC).name);
+}
+#endif
+
+static bool request_stop(bool heretic)
 {
     sched_lock();
     bool playing = state == ACTIVE;
+#ifdef TBT_STORAGE
+    playing = playing && session_heretic() == heretic;
+#else
+    (void)heretic;
+#endif
     if (playing)
         state = STOPPING;
     sched_unlock();
     return playing;
 }
+
+#ifdef TBT_STORAGE
+int heretic_main(int argc, char **argv)
+{
+    if (argc == 1)
+        return storage_request("heretic", NULL);
+    if (argc == 2 && !strcmp(argv[1], "quit"))
+        return request_stop(true) ? EXIT_SUCCESS : EXIT_FAILURE;
+    puts("Usage: heretic [quit]");
+    return EXIT_FAILURE;
+}
+#endif
 
 int doom_main(int argc, char **argv)
 {
@@ -131,7 +156,7 @@ int doom_main(int argc, char **argv)
         puts("Usage: doom [quit]");
         return EXIT_FAILURE;
     }
-    bool available = stop ? request_stop() : session_claim(REQUESTED);
+    bool available = stop ? request_stop(false) : session_claim(REQUESTED);
     if (!available)
         puts(session_offline() ? "Console unavailable. Reset required."
                                : "Console busy");

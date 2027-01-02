@@ -11,11 +11,33 @@ function(add_tbt_launcher name)
         list(APPEND options -DTBT_STORAGE=1)
         list(APPEND LINK_OPTIONS --wrap=g_fat_operations --wrap=nsh_builtin)
         set(storage_units
+            catalog
             edition
             image_file
             storage
+            saves
+            keyboard
             volume
             transfer
+        )
+        file(MAKE_DIRECTORY "${prepared}/storage")
+        list(APPEND platform console_archive.c)
+        foreach(unit IN ITEMS g_game m_menu p_saveg)
+            add_custom_command(
+                OUTPUT "${prepared}/storage/${unit}.c"
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/prepare_saves.py"
+                    "${engine}/${unit}.c" "${prepared}/storage/${unit}.c"
+                DEPENDS
+                    "${engine}/${unit}.c"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/prepare_saves.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/benchmark_sources.py"
+                VERBATIM
+            )
+        endforeach()
+        list(
+            TRANSFORM sources
+            REPLACE "^.*/(g_game|m_menu|p_saveg)[.]c$" "${prepared}/storage/\\1.c"
         )
     endif()
     set(out "${PROJECT_BINARY_DIR}/targets/${name}")
@@ -48,7 +70,7 @@ ASSERT(__iwad_end <= ORIGIN(SRAM), \"IWAD overlaps SRAM\")
 SECTIONS {
     .engine : {
         KEEP(*(.text.start))
-        *.deferred.o(.text .text.*)
+        *.deferred.o(EXCLUDE_FILE (*heretic.deferred.o) .text .text.*)
         *(.text.memcpy .text.memset .text.memmove)
     } > ROM
 } INSERT BEFORE .text;
@@ -154,6 +176,11 @@ SECTIONS {
         list(APPEND objects "${out}/${unit}.o")
     endforeach()
     list(PREPEND objects ${game_objects})
+    if(storage_units)
+        include("${PROJECT_SOURCE_DIR}/firmware/examples/heretic/Heretic.cmake")
+        heretic_program(heretic_object)
+        list(APPEND objects "${heretic_object}")
+    endif()
     # Only the supervisor can spawn a game on scratch. Shell commands
     # run on standard NuttX task stacks, even when invoked in background.
     list(REMOVE_ITEM LINK_OPTIONS --wrap=task_spawn)

@@ -10,3 +10,6 @@ int remote_service(int argc, char **argv);
 bool remote_start(void);
 uint32_t remote_command(uint32_t now, int *yaw);
 void remote_resume(void);
+#ifdef TBT_STORAGE
+void remote_rebase(uint32_t preserve);
+#endif

@@ -170,6 +170,21 @@ set_target_properties(
 )
 add_test(NAME display.tp1-drain COMMAND console-drain-test)
 
+add_executable(
+    heretic-span-test
+    EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_LIST_DIR}/software/heretic_span.c"
+)
+target_include_directories(
+    heretic-span-test
+    PRIVATE "${PROJECT_SOURCE_DIR}/firmware/examples/heretic"
+)
+set_target_properties(
+    heretic-span-test
+    PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/targets/heretic-span-test"
+)
+add_test(NAME heretic.span COMMAND heretic-span-test)
+
 foreach(test IN ITEMS samples edges memory fuzz)
     add_executable(
         arty-${test}-test
@@ -276,6 +291,7 @@ add_dependencies(
     pin-script-test
     arty-clock-test
     button-stream-test
+    heretic-span-test
     arty-samples-test
     arty-edges-test
     arty-memory-test
@@ -558,6 +574,7 @@ add_custom_target(
         console-drain-test
         doom-poc-test
         doom-stream-test
+        heretic-span-test
         arty-samples-test
         arty-edges-test
         arty-memory-test

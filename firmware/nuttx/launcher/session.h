@@ -1,6 +1,9 @@
 #pragma once
 #include "console_image.h"
 #include <stdbool.h>
+#ifdef TBT_STORAGE
+bool session_heretic(void);
+#endif
 
 // MENU is the only state that accepts a new owner. Only the supervisor
 // returns the console to MENU, after retiring the child or closing files.

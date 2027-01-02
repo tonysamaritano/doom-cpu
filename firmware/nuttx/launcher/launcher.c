@@ -4,6 +4,9 @@
 #include "menu.h"
 #include "monitor.h"
 #include "session.h"
+#ifdef TBT_STORAGE
+#include "storage.h"
+#endif
 #include <sched.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -156,7 +159,7 @@ static bool pan(enum page from, enum page to)
     return ok;
 }
 
-static bool present(enum page page)
+static bool paint(enum page page)
 {
     if (!foreground_idle(DASHBOARD))
         return false;
@@ -165,9 +168,18 @@ static bool present(enum page page)
     sched_lock();
     menu_open(foreground_pixels(DASHBOARD));
     menu_draw(page);
+#ifdef TBT_STORAGE
+    if (page == PLAY)
+        menu_installed(storage_catalog());
+#endif
     menu_close();
     sched_unlock();
-    if (!submit())
+    return submit();
+}
+
+static bool present(enum page page)
+{
+    if (!paint(page))
         return false;
     printf("TBT %u\n", (unsigned)page);
     return true;
@@ -227,6 +239,13 @@ bool launcher_pause(void)
 }
 
 #ifdef TBT_STORAGE
+// Finish the already-visible Home screen after the initial SD probe.
+// Preserve queued input and do not replay the splash or Home marker.
+void launcher_indexed(void)
+{
+    paint(PLAY);
+}
+
 enum library_key launcher_library_key(void)
 {
     unsigned key = tap(&held, NULL);

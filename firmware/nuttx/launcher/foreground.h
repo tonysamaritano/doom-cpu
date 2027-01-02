@@ -21,6 +21,8 @@ uint8_t *foreground_pixels(enum foreground owner);
 void foreground_palette(enum foreground owner, const uint8_t *colors);
 void foreground_color(enum foreground owner, unsigned index, uint16_t color);
 void foreground_present(enum foreground owner);
+// A running game may skip a presentation while scanout is busy.
+void foreground_try_present(void);
 bool foreground_refresh(void);
 enum button_result foreground_take(enum foreground owner,
                                    struct button_sample *sample);

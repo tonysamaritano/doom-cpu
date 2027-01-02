@@ -15,6 +15,10 @@ The [engine patches](firmware/examples/doomgeneric/patches/) modify GPL-covered 
 
 The Doom v1.9 shareware IWAD is separate game data. The [build step](firmware/examples/doomgeneric/PrepareWad.cmake) verifies a local copy or downloads it when a Doom target needs it. The game data and Doom branding are outside this project's MIT grant. The firmware ROMs and ELFs embed the IWAD. Keep them out of source contributions and release archives.
 
+The storage launcher builds [Chocolate Heretic 3.1.0](https://github.com/chocolate-doom/chocolate-doom/tree/chocolate-doom-3.1.0/src/heretic) from a [pinned source archive](firmware/examples/heretic/Inputs.cmake). The extracted tree retains upstream notices and [COPYING.md](https://github.com/chocolate-doom/chocolate-doom/blob/chocolate-doom-3.1.0/COPYING.md). The [console patch](firmware/examples/heretic/console.patch) follows the terms of the patched files. The C adapter and headers in [the port](firmware/examples/heretic/) are GPL-2.0-or-later. The small SDL headers declare the types and constants used when building without the desktop front end. No SDL library is linked.
+
+Heretic game data and branding are outside this project's MIT grant. Supply your own IWAD separately. Neither the source archive nor the console image contains it. Keep IWADs, save files, simulated cards and game images out of contributions.
+
 ## Console dependencies
 
 The optional [console inputs](firmware/nuttx/Inputs.cmake) include [Apache NuttX and Apps](https://nuttx.apache.org/download/). Each release archive carries its own LICENSE and NOTICE. The configuration tools run directly from the [Kconfiglib](https://github.com/ulfalizer/Kconfiglib) wheel under the ISC license.
