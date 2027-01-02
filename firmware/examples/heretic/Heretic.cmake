@@ -75,6 +75,7 @@ function(heretic_program result)
     )
     set(flags
         "@${FLAGS}"
+        ${doomgeneric_paths}
         "-I${port}"
         "-I${src}"
         "-I${src}/heretic"
