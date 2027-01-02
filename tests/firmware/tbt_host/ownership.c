@@ -4,6 +4,7 @@
 #include "foreground.h"
 #include "irq_timer.h"
 #include "lcd.h"
+#include "raven_input.h"
 #include "session.h"
 #include "viewer.h"
 #include <setjmp.h>
@@ -170,6 +171,39 @@ static void viewer(void)
     check(!peer_sample(&p, &yaw) && !yaw);
 }
 
+// Drive actual INP1 reports through the peer and Heretic edge mask.
+static void reload(uint32_t held, uint32_t expected)
+{
+    struct console_peer p = {0};
+    struct stream_controls state = {0};
+    uint8_t packet[STREAM_INPUT_SIZE];
+    int yaw;
+    uint32_t toggles = (1u << STREAM_MENU) | (1u << STREAM_PAUSE);
+    stream_encode(packet, 0, 1, &state);
+    check(peer_receive(&p, packet, sizeof(packet)));
+    state.held = state.toggles = held | toggles;
+    stream_encode(packet, 0, 2, &state);
+    check(peer_receive(&p, packet, sizeof(packet)));
+    uint32_t delivered = raven_keys(peer_sample(&p, &yaw), false);
+    check(delivered == (expected | toggles));
+    peer_rebase(&p, raven_movement());
+    delivered = raven_after_load(delivered);
+    check(!peer_receive(&p, packet, sizeof(packet)));
+    stream_encode(packet, 0, 3, &state);
+    check(peer_receive(&p, packet, sizeof(packet)));
+    uint32_t keys = raven_keys(peer_sample(&p, &yaw), false);
+    check(keys == expected && !(delivered & keys));
+    state.held = 0;
+    stream_encode(packet, 0, 4, &state);
+    check(peer_receive(&p, packet, sizeof(packet)));
+    check(!peer_sample(&p, &yaw));
+    state.held = held | toggles;
+    state.toggles = 0;
+    stream_encode(packet, 0, 5, &state);
+    check(peer_receive(&p, packet, sizeof(packet)));
+    check(raven_keys(peer_sample(&p, &yaw), false) == (expected | toggles));
+}
+
 int main(void)
 {
     registers[LCD_STATUS] = LCD_IDLE;
@@ -221,6 +255,11 @@ int main(void)
     change(0);
     pending_press();
     viewer();
+    reload(1u << STREAM_FORWARD, 1u << STREAM_FORWARD);
+    reload((1u << STREAM_BACKSPACE) | (1u << STREAM_FORWARD),
+           1u << STREAM_KEY_COUNT);
+    reload((1u << STREAM_BACKSPACE) | (1u << STREAM_STRAFE_LEFT),
+           1u << (STREAM_KEY_COUNT + 2));
     puts("Drain failure, all eight levels both ways, overflow and viewer "
          "baseline passed");
 }

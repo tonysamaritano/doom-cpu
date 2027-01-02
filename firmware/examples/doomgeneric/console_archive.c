@@ -64,6 +64,8 @@ bool archive_open(const char *name)
 void archive_close(void)
 {
     release();
+    if (saves_recovered())
+        players[consoleplayer].message = "SD SAVE RECOVERED";
     printf("SD loaded slot %d tic %d\n", slot + 1, leveltime);
 }
 

@@ -2,12 +2,14 @@
 #include "console_remote.h"
 #include "keyboard.h"
 #include "protocol.h"
+#include "volume.h"
 #include <fcntl.h>
 #include <nuttx/config.h>
 #include <nuttx/input/keyboard.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 static struct keyboard_lowerhalf_s second;
@@ -71,7 +73,45 @@ static void check_keyboard(void)
     keyboard_event(&second, KEYCODE_UP, KEYBOARD_SPECREL);
     require(keyboard_sample(false) == 1u << STREAM_FORWARD);
     require(!keyboard_sample(false));
+    // Keep movement across a level load, but suppress toggles and
+    // never undo a focus change until that key has been released.
+    uint32_t forward = 1u << STREAM_FORWARD;
+    uint32_t toggles = (1u << STREAM_MENU) | (1u << STREAM_PAUSE);
+    viewer_keyboard_report(forward | toggles, 0);
+    remote_rebase(forward);
+    require(keyboard_sample(true) == forward);
+    viewer_keyboard_release();
+    require(!keyboard_sample(true));
+    keyboard_event(&second, KEYCODE_UP, KEYBOARD_SPECPRESS);
+    keyboard_event(&second, 27, KEYBOARD_PRESS);
+    remote_rebase(forward);
+    require(keyboard_sample(false) == forward);
+    remote_resume();
+    remote_rebase(forward);
+    require(!keyboard_sample(false));
+    keyboard_event(&second, KEYCODE_UP, KEYBOARD_SPECREL);
+    keyboard_event(&second, 27, KEYBOARD_RELEASE);
+    require(!keyboard_sample(false));
     puts("Keyboard events OK");
+}
+
+// The next task must reach the intact save from the keyboard-driven menu
+// even with a truncated partner claiming the same generation.
+int __real_volume_save(const char *, bool, const uint8_t *, size_t);
+int __wrap_volume_save(const char *path, bool replace, const uint8_t *data,
+                       size_t size)
+{
+    int rc = __real_volume_save(path, replace, data, size);
+    if (rc)
+        return rc;
+    uint8_t damaged[100];
+    require(size >= sizeof(damaged) && !strcmp(path, SD_SAVES "/SHR_1A.SAV"));
+    memcpy(damaged, data, sizeof(damaged));
+    damaged[0] ^= 1;
+    require(!__real_volume_save(SD_SAVES "/SHR_1B.SAV", false, damaged,
+                                sizeof(damaged)));
+    puts("Damaged partner installed");
+    return 0;
 }
 
 int __real_doom_run(void);

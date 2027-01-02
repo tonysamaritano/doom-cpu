@@ -64,6 +64,7 @@ nuttx_game_check(
         "${PROJECT_BINARY_DIR}/targets"
         "${out}/${name}.bin"
         load
+        load-named
     DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
 )
 if(UNIX)
@@ -444,7 +445,12 @@ doom_cpu_link_rom(
     "${out}"
     "${SCRIPT}"
     INPUTS "${out}/${key_test}.o" ${objects} ${inputs}
-    OPTIONS ${LINK_OPTIONS} --wrap=nsh_initialize --wrap=doom_run --wrap=remote_command
+    OPTIONS
+        ${LINK_OPTIONS}
+        --wrap=nsh_initialize
+        --wrap=doom_run
+        --wrap=remote_command
+        --wrap=volume_save
     SECTIONS ${engine_sections}
 )
 add_custom_target(${key_test} DEPENDS ${name} "${out}/${key_test}.bin")
@@ -478,3 +484,62 @@ nuttx_game_check(
         "${out}/${name}.bin"
     DEPENDS ${name} arty-storage-tft-sim arty-console-preload-rom
 )
+
+# The retail IWAD stays outside the source tree and the flash image.
+set(DOOM_CPU_HERETIC_WAD "" CACHE FILEPATH "Local Heretic IWAD for the optional lifecycle test")
+if(DOOM_CPU_HERETIC_WAD)
+    set(lifecycle "${name}-heretic")
+    set(test_engine "${out}/test-heretic.deferred.o")
+    set(bin "${DOOM_CPU_TOOLCHAIN_DIR}/llvm/bin")
+    # Expose only the state observed or driven by the level-change test.
+    add_custom_command(
+        OUTPUT "${test_engine}"
+        COMMAND
+            "${bin}/llvm-objcopy" --globalize-symbol=heretic_players
+            --globalize-symbol=heretic_gameaction --globalize-symbol=heretic_commands
+            --globalize-symbol=heretic_paused --globalize-symbol=heretic_MenuActive
+            "${heretic_object}" "${test_engine}"
+        DEPENDS "${heretic_object}" "${bin}/llvm-objcopy"
+        VERBATIM
+    )
+    set(test_objects ${objects})
+    list(REMOVE_ITEM test_objects "${heretic_object}")
+    doom_cpu_compile_source(
+        "${lifecycle}"
+        "${tests}/tbt_heretic.c"
+        "${out}"
+        O2
+        OPTIONS ${heretic_test_flags}
+        DEPENDS "${out}/heretic/prepared" ${provider} "${FLAGS}" "${output}/soc.h"
+    )
+    doom_cpu_link_rom(
+        "${lifecycle}"
+        "${out}"
+        "${SCRIPT}"
+        INPUTS ${test_objects} "${test_engine}" ${inputs} "${out}/${lifecycle}.o"
+        OPTIONS
+            ${LINK_OPTIONS}
+            --wrap=nsh_initialize
+            --wrap=launcher_wait
+            --wrap=remote_command
+            --wrap=volume_save
+            --wrap=console_command
+        SECTIONS ${engine_sections}
+    )
+    nuttx_game_check(
+        check-nuttx-library-heretic-rtl
+        nuttx-rtl
+        1800
+        COMMAND
+            "${Python3_EXECUTABLE}"
+            -I
+            -B
+            "${tests}/check_tbt_heretic_lifecycle.py"
+            "${bin}/llvm-objdump"
+            "${PROJECT_BINARY_DIR}/targets"
+            "${out}/${lifecycle}.bin"
+            "${DOOM_CPU_HERETIC_WAD}"
+            "${rom}"
+        DEPENDS ${name} "${out}/${lifecycle}.bin" arty-storage-tft-sim arty-console-preload-rom
+    )
+endif()

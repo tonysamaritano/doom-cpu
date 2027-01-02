@@ -13,6 +13,35 @@ import tempfile
 PORT = Path(__file__).resolve().parent
 REGISTRATION = "nuttx/arch/Kconfig"
 
+FAT_DIRECTORY = "nuttx/fs/fat/fs_fat32dirent.c"
+# NuttX 13.1.1 counts the dot against the on-disk key length. Keep this
+# correction pinned to the exact upstream block until the next OS upgrade.
+FAT_ORIGINAL = b"""      if (strlen((FAR const char *)dirinfo->fd_lfname) <= DIR_MAXFNAME)
+        {
+          /* Get short file name for given path */
+
+          char name[DIR_MAXFNAME];
+          FAR const char *tmp;
+
+          memcpy(name, dirinfo->fd_lfname, DIR_MAXFNAME);
+          tmp = (FAR const char *)name;
+"""
+FAT_FIXED = b"""      /* The dotted 8.3 spelling includes one extra character. Parse the
+       * original terminated component, not a truncated eleven-byte copy.
+       */
+
+      if (strlen((FAR const char *)dirinfo->fd_lfname) <= DIR_MAXFNAME + 1)
+        {
+          FAR const char *tmp = (FAR const char *)dirinfo->fd_lfname;
+
+"""
+
+
+def fix_fat(source):
+    if source.count(FAT_ORIGINAL) != 1:
+        raise ValueError("Unexpected FAT short-name parser")
+    return source.replace(FAT_ORIGINAL, FAT_FIXED)
+
 
 def register(source, patch):
     """Only insert lines in arch/Kconfig at the exact unified diff positions."""
@@ -171,9 +200,9 @@ def stage(work, os_archive, apps_archive):
         PORT / "apps": "apps/external",
         PORT / "boards": "boards",
     }
-    # Only the pinned inputs and registration patch require a new extraction.
+    # Only the pinned inputs and OS patches require a new extraction.
     pins = (PORT / "Inputs.cmake").read_bytes() + (PORT / "Release.cmake").read_bytes()
-    key = digest(pins + patch)[:20]
+    key = digest(pins + patch + FAT_ORIGINAL + FAT_FIXED)[:20]
     work.mkdir(parents=True, exist_ok=True)
     generation = work / key
     if not generation.exists():
@@ -186,6 +215,9 @@ def stage(work, os_archive, apps_archive):
         target = src / REGISTRATION
         target.write_bytes(register(target.read_bytes(), patch))
         expected[REGISTRATION] = digest(target.read_bytes())
+        target = src / FAT_DIRECTORY
+        target.write_bytes(fix_fat(target.read_bytes()))
+        expected[FAT_DIRECTORY] = digest(target.read_bytes())
         (pending / "upstream.json").write_text(json.dumps(expected, sort_keys=True))
         pending.rename(generation)
 

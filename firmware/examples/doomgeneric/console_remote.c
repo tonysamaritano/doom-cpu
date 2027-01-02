@@ -279,13 +279,26 @@ uint32_t remote_command(uint32_t now, int *yaw)
     return keys;
 }
 
-void remote_resume(void)
+#ifdef TBT_STORAGE
+// Retain only continuous controls during a level change. A key blocked
+// at an earlier ownership transfer still needs its physical release.
+void remote_rebase(uint32_t preserve)
 {
     sched_lock();
-    peer_baseline(&input);
-#ifdef TBT_STORAGE
-    keyboard_baseline();
-#endif
+    peer_rebase(&input, preserve);
+    keyboard_baseline(preserve);
     sched_unlock();
+}
+#endif
+
+void remote_resume(void)
+{
+#ifdef TBT_STORAGE
+    remote_rebase(0);
+#else
+    sched_lock();
+    peer_baseline(&input);
+    sched_unlock();
+#endif
 }
 #endif

@@ -97,6 +97,7 @@ function(heretic_program result)
         -fwrapv
         -std=gnu11
     )
+    set(heretic_test_flags ${flags} PARENT_SCOPE)
     set(parts "")
     foreach(source IN LISTS units)
         cmake_path(GET source STEM unit)

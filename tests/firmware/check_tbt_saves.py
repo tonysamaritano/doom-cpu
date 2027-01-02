@@ -15,7 +15,8 @@ from check_stream import symbols_for
 from check_tbt_storage import fat32
 
 
-def full_menu(card):
+def full_menu(card, mode):
+    conflicts = mode == "conflicts"
     # Populate all six shareware slots, leaving every Heretic slot empty.
     # Copy slot three's A file over B.
     block = 5
@@ -37,11 +38,24 @@ def full_menu(card):
         chain = [end, end]
         for i in range(12):
             slot, bank = divmod(i, 2)
-            which = i if i != 5 else 4
+            which = 4 if i == 5 and mode != "ties" else i
             data = bytes([65 + which]) + bytes(0x2C000 - 2) + b"\x1d"
-            body = struct.pack("<4sIII", b"UAC1", 0, slot, which + 1) + data
+            generation = which + 1
+            if conflicts:
+                # Slot 4 loses A, slot 5 loses B, slot 6 is genuinely ambiguous.
+                data = data[:99] + b"\x1d"
+                if i == 0:
+                    generation = 3
+                if slot == 5:
+                    generation = 11
+            body = struct.pack("<4sIII", b"UAC1", 0, slot, generation) + data
             checksum = zlib.crc32(body, 0xFFFFFFFF) ^ 0xFFFFFFFF
             file = struct.pack("<I", checksum) + body
+            if conflicts and i in (0, 3):
+                # Damage the first title byte of the newer copy in each bank order.
+                file = file[:20] + b"\0" + file[21:]
+            if (mode == "ties" and bank) or (conflicts and i in (6, 9)):
+                file = file[:16] + struct.pack("<I", (i ^ 1) + 1) + file[20:]
             f.seek(entries + i * 32)
             entry(f"SHR_{slot + 1}{'AB'[bank]}  SAV".encode(), 32, block, len(file))
             f.seek((2078 + block) * 512)
@@ -58,15 +72,15 @@ def full_menu(card):
         for info in (1, 7):
             f.seek(info * 512 + 488)
             f.write(struct.pack("<II", 131072 - 2080 - (block - 2), block))
-    return f"error:{bad}"
+    return f"error:{bad}" if mode == "menu" else None
 
 
 def slots(root, guest, fault=None, stop="Slot recovery OK"):
     with tempfile.TemporaryDirectory(dir=guest.parent) as tmp:
         card, dialog, pins = [Path(tmp) / n for n in ("sd", "dialog", "pins")]
         fat32(card)
-        if fault == "menu":
-            fault = full_menu(card)
+        if fault in ("menu", "conflicts", "ties"):
+            fault = full_menu(card, fault)
         dialog.write_text(f"{PROMPT.hex()} {b'doom'.hex()}0d\n")
         pins.write_text("initial 8\n")
         run = subprocess.run(
@@ -98,6 +112,11 @@ def slots(root, guest, fault=None, stop="Slot recovery OK"):
             print(run.stdout.decode("ascii", "replace"), flush=True)
             print(run.stderr.decode("ascii", "replace")[-500:], flush=True)
             raise AssertionError(f"Failed at fault {fault}")
+        if stop == "Full conflicts OK":
+            # Bound the exceptional twelve-archive scan separately from
+            # the 500 ms prefix-only menu check in the guest.
+            elapsed = re.search(rb"Six full conflicts (\d+) ms", run.stdout)
+            require(elapsed and int(elapsed[1]) < 4500, "Full conflict scan stalled")
         if isinstance(fault, int):
             require(b"SD removed" in run.stderr, "Cut not reached")
         writes = int(re.search(rb"SD reads \d+ writes (\d+)", run.stderr)[1])
@@ -131,7 +150,9 @@ def exercise(dump, root, guest):
         slots(root, guest)
         # Leave a zero-length file at the reserved name, then reuse it.
         slots(root, guest, 11, "Slot writes OK")
-        return slots(root, guest, "menu", "Full menu OK")
+        slots(root, guest, "menu", "Full menu OK")
+        slots(root, guest, "conflicts", "Slot conflicts OK")
+        return slots(root, guest, "ties", "Full conflicts OK")
     symbol = symbols_for(dump, guest)
     names = {
         int(symbol(k), 16): k
@@ -142,6 +163,7 @@ def exercise(dump, root, guest):
             "M_LoadSelect",
             "G_DoLoadGame",
             "P_UnArchivePlayers",
+            "saves_recovered",
         )
     }
     operations = {int(symbol("saves_" + op), 16): op for op in ("list", "write", "read")}
@@ -218,6 +240,7 @@ def exercise(dump, root, guest):
         require(calls == list(names.values()), "Missing game save or load")
         run.check_returncode()
         if keyboard:
+            require(b"Damaged partner installed" in run.stdout, "Missing damaged save")
             require(b"Keyboard events OK" in run.stdout, "Second keyboard not exercised")
         levels = re.findall(rb"SD (?:saved|loaded) slot 1 tic (\d+)", run.stdout)
         require(

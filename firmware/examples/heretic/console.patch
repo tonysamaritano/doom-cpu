@@ -144,7 +144,14 @@
 +    }
 
      // Skip the description field
-@@ -2182,10 +2189,7 @@
+@@ -1714,4 +1721,6 @@
+     {                           // Missing savegame termination marker
+         I_Error("Bad savegame");
+     }
++    if (saves_recovered())
++        P_SetMessage(&players[consoleplayer], "SD SAVE RECOVERED", true);
+ }
+@@ -2182,10 +2191,7 @@
      if (timingdemo)
      {
 -        float fps;
@@ -156,7 +163,7 @@
 +        I_Error("timed %i gametics in %i realtics", gametic, realtics);
      }
 
-@@ -2244,13 +2248,8 @@
+@@ -2244,13 +2250,8 @@
  {
      int i;
 -    char *filename;
@@ -173,7 +180,7 @@
 +    raven_begin();
      SV_Write(description, SAVESTRINGSIZE);
      memset(verString, 0, sizeof(verString));
-@@ -2271,11 +2270,10 @@
+@@ -2271,11 +2272,10 @@
      P_ArchiveThinkers();
      P_ArchiveSpecials();
 -    SV_Close(filename);

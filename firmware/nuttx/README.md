@@ -228,7 +228,7 @@ The [console patch](../examples/heretic/console.patch) uses the same fixed-point
 
 The [wall adapter](../examples/heretic/walls.c) caches opaque columns by texture and wrapped column. The [plane adapter](../examples/heretic/graphics.c) caches 64×64 flats by resolved lump number. Both wait for TP1 before replacing live pixels. Heretic advances two independent 16.16 coordinates. TP1 adds a single packed pair of 6.10 coordinates. The [span check](../examples/heretic/span.h) starts a new command before the packed step would select a different texel. Short columns, shifted flats, sky, special lighting, reduced detail, sprites and translucency retain their software paths. The FPGA image is unchanged.
 
-This port supports single-player play without audio. The viewer uses the [usual controls](../../src/doom-stream/README.md). In play, N and Y cycle through inventory and Enter uses the selected artifact. Hold Backspace during play to fly up or down with W/S, look up or down with A/D, center the view with Space or drop with Enter. In menus, Backspace still goes back.
+This port supports single-player play without audio. The viewer uses the [usual controls](../../src/doom-stream/README.md). In play, N and Y cycle through inventory and Enter uses the selected artifact. Hold Backspace during play to fly up or down with W/S, look up or down with A/D, center the view with E or drop with Enter. In menus, Backspace still goes back. Held movement continues across Heretic level changes on the board, keyboard and viewer. After a handoff from Home, release held keys before using them again.
 
 #### Keyboard input
 
@@ -242,7 +242,7 @@ On `nuttx-library`, open DOOM’s menu with SW3 or Escape. Choose **Save Game**,
 
 The [DOOM](../examples/doomgeneric/console_archive.c) and [Heretic](../examples/heretic/archive.c) adapters use each engine’s own serializer with the console’s 176 KiB limit. The game pauses for the [supervisor](launcher/saves.c) to access the FAT32 card through NuttX. The supervisor alternates between two files per slot under `/mnt/sd/DOOMOS/SAVES`. The prefixes are `SHR` for shareware, `ULT` for The Ultimate DOOM, `D2` for DOOM II and `HRT` for Heretic. For example, `D2_1A.SAV` and `D2_1B.SAV` hold the two generations of DOOM II slot 1. A console header identifies the edition, slot and generation. A checksum covers these fields and the archive. Keep both files together when backing up. Only load saves from a trusted card.
 
-The menu reads only the header and title of each file. Loading and saving check whole archives before choosing a generation. If a newer save has a readable title and a damaged archive, the menu can show that title while loading the older copy. If one file is unreadable, loading can use its partner and other slots remain available. The supervisor refuses to overwrite an unreadable file. It can reuse a zero-length regular file at a reserved slot name left by an interrupted write.
+The menu normally reads the header and title of each file. When two generations tie with different checksums, it validates both archives. A single valid copy remains selectable. Two valid but conflicting saves require manual recovery. Loading and saving check whole archives before choosing a generation. If a newer save has a readable title and a damaged archive, the menu can show that title while loading the older copy. If one file is unreadable or damaged, loading can use its partner and other slots remain available. Both games display **SD SAVE RECOVERED** when they restore a valid save beside a bad copy. Check your progress before saving again. The supervisor refuses to overwrite an unreadable file. It can reuse a zero-length regular file at a reserved slot name left by an interrupted write.
 
 The supervisor syncs, closes, remounts and compares the new file before reporting success. The last valid generation stays available if the new file is short or damaged and FAT remains intact. If you see **SD SAVE FAILED**, keep playing, check the card and free space, close any shell readers and retry. Flash is unchanged. Home takes precedence before a game tick. An in-progress save finishes before the next Home check.
 
@@ -291,13 +291,24 @@ A timeout or a failure can leave a partial file, or a complete file whose verifi
 
 The [socket tests](../../tests/firmware/check_tbt_transfer.py) use loopback. The [edition fixture](../../tests/firmware/tbt_edition.c) substitutes a generated file and digest, then follows a named shell launch through the handoff to the game. The simulation stops before the engine can read the fixture. The [card tests](../../tests/firmware/check_tbt_storage.py) use an in-memory producer for short and full-size saves. The [network test](../../tests/firmware/check_tbt_network.py) sends a short reference through the simulated Ethernet pins and checks the saved file over Telnet. The button test drives the production guest with Ethernet disabled.
 
+The [save tests](../../tests/firmware/check_tbt_saves.py) exercise the game menus and both banks on disposable cards. The [slot fixture](../../tests/firmware/tbt_saves.c) distinguishes a damaged generation from two valid but conflicting copies. The [keyboard fixture](../../tests/firmware/tbt_keyboard.c) reopens the surviving save through DOOM’s menu after a fresh launch.
+
 ```sh
 cmake --build --preset default --target check-nuttx-library-ftp \
   check-nuttx-library-network-rtl check-nuttx-library-volume-rtl \
   check-nuttx-library-install-rtl check-nuttx-library-edition-rtl check-nuttx-library-whole-rtl \
   check-nuttx-library-catalog-rtl check-nuttx-library-cold-rtl \
   check-nuttx-library-load-rtl check-nuttx-library-buttons-rtl check-nuttx-library-viewer-rtl check-nuttx-library-pace-rtl \
+  check-nuttx-library-saves-rtl check-nuttx-library-slots-rtl check-nuttx-library-keyboard-rtl \
   check-nuttx-library-cuts-rtl
+```
+
+To run the [Heretic lifecycle test](../../tests/firmware/check_tbt_heretic_lifecycle.py), point CMake at your own IWAD. The test checks its digest against the guest, preloads the game data into simulated DDR and uses a temporary FAT32 card. It saves, restarts with a damaged partner, verifies the recovery message and checks held controls across level loads. It prints the test guest digest. Clear `DOOM_CPU_HERETIC_WAD` to remove the optional test.
+
+```sh
+cmake --preset default -DDOOM_CPU_NUTTX_TESTS=ON -DDOOM_CPU_TBT_LAUNCHER=ON \
+  -DDOOM_CPU_HERETIC_WAD="$HOME/Downloads/HERETIC.WAD"
+cmake --build --preset default --target check-nuttx-library-heretic-rtl
 ```
 
 The [two-game test](../../tests/firmware/check_tbt_heretic.py) is optional. It uses your local IWAD on a temporary FAT32 image, verifies both games at the TFT pins and checks that TP1 worked in each session. Run from the repository root with the storage launcher and NuttX tests enabled. Set `build_dir` to the build directory in use.
@@ -595,7 +606,7 @@ For [deferred signals](arch/rd32i/src/signal.c), the recipient resumes in a tram
 - `nuttx-configure` selects the cached console ISA and configures the real OS and Apps with the project LLVM. Unset shell overrides for compiler flags, include paths and library paths before running it. The release's own `mkversion` reads its archived `.version`. The boot profile excludes the build timestamp. `build.txt` points to the selected Ninja directory. Changes to the [configuration script](configure.py), port file list, Kconfig, defconfig or CMake inputs select a fresh configuration. Ordinary C and assembly edits keep the same one.
 - `check-nuttx` compares the staged files and links against both archives. It tests interrupted updates, checks architecture defaults independently with an empty Apps menu and rejects shifted or malformed patch hunks. The [ABI test](../../tests/firmware/nuttx_abi.c) uses the full build's flags to check integer types, limits and format strings.
 
-Keep architecture support in [arch/rd32i](arch/rd32i/) and board choices in [boards/arty-a7-100t](boards/arty-a7-100t/). The [registration patch](patches/0001-rd32i.patch) only inserts lines into the staged OS `arch/Kconfig`. The custom board lives outside the OS tree. The [cached console](../../docs/guides/simulate.md#cached-console) provides the simulated hardware.
+Keep architecture support in [arch/rd32i](arch/rd32i/) and board choices in [boards/arty-a7-100t](boards/arty-a7-100t/). The [registration patch](patches/0001-rd32i.patch) only inserts lines into the staged OS `arch/Kconfig`. The [staging step](stage.py) also corrects the pinned VFAT parser so the dot in an eight-character basename plus extension does not count against the eleven-byte directory key. The custom board lives outside the OS tree. The [cached console](../../docs/guides/simulate.md#cached-console) provides the simulated hardware.
 
 The SoC map generates the interrupt numbers and masks in `generated/rd32_soc.h`. An IRQ number is the bit index. Use the mask for register access. The [saved context](arch/rd32i/include/irq.h) uses the [two-stack regression](../../tests/firmware/arty_console_switch.S) layout. The [mask functions](arch/rd32i/src/control.S) return the previous enable bit on save or enable. Restore that value when leaving a nested critical section.
 

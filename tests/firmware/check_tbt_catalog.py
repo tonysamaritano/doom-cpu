@@ -18,6 +18,9 @@ def populate(card, wad):
     first = 4 + (wad.stat().st_size + 511) // 512
     files = [
         (b"HERETIC WAD", b"IWAD", 12),
+        (b"HERETICAWAD", b"IWAD", 12),
+        (b"HERETICBWAD", b"IWAD", 12),
+        (b"HERETICCWAD", b"IWAD", 12),
         (b"PATCH   WAD", b"PWAD", 12),
         (b"NOTES   TXT", b"IWAD", 12),
         (b"BROKEN  WAD", b"IWAD", 0xFFFFFFF0),
@@ -76,12 +79,13 @@ def check(root, guest, wad):
         print(run.stdout.decode("ascii", "replace"), flush=True)
         run.check_returncode()
         out = run.stdout
-        require(0 <= out.find(b"SD index 4\r\n") < out.find(PROMPT), "Missing boot index")
-        require(out.count(b"ENGINE NEEDED") == 2, "Shell accepted unsupported IWAD")
+        require(0 <= out.find(b"SD index 7\r\n") < out.find(PROMPT), "Missing boot index")
+        require(out.count(b"ENGINE NEEDED") == 5, "Shell accepted unsupported IWAD")
         require(b"TBT 0" not in out and b"DONE\r\n" in out, "Shell bypass failed")
         for name, kind in [
             (b"My Doom.WaD", b"SHAREWARE"),
             (b"HERETIC.WAD", b"ENGINE NEEDED"),
+            *((f"HERETIC{suffix}.WAD".encode(), b"ENGINE NEEDED") for suffix in "ABC"),
             (b"PATCH.WAD", b"ADD-ON"),
             (b"BROKEN.WAD", b"INVALID"),
         ]:

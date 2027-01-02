@@ -88,6 +88,28 @@ int __wrap_doom_run(void)
     if (titles[0][0])
     {
         unsigned ms = TICK2MSEC(clock_systime_ticks() - start);
+        if (titles[0][0] == 'A')
+        {
+            for (unsigned i = 0; i < SAVE_SLOTS; ++i)
+                CHECK(titles[i][0] == "ACEGIK"[i]);
+            printf("Six full conflicts %u ms\n", ms);
+            puts("Full conflicts OK");
+            free(loaded);
+            return 0;
+        }
+        if (saves_read(0, loaded) == 100)
+        {
+            for (unsigned i = 0; i < SAVE_SLOTS; ++i)
+                CHECK(titles[i][0] == "BCEHI"[i]);
+            CHECK(saves_read(3, loaded) == 100 && loaded[0] == 'H');
+            CHECK(saves_recovered());
+            CHECK(saves_read(4, loaded) == 100 && loaded[0] == 'I');
+            CHECK(saves_read(5, loaded) == -EILSEQ);
+            CHECK(saves_write(5, payload, sizeof(payload)) == -EILSEQ);
+            free(loaded);
+            puts("Slot conflicts OK");
+            return 0;
+        }
         printf("Full menu %u ms\n", ms);
         CHECK(ms < 500);
         // Newer copy of slot two has an unreadable first sector.
@@ -98,6 +120,7 @@ int __wrap_doom_run(void)
         CHECK(saves_write(1, loaded, SAVE_LIMIT) < 0);
         CHECK(saves_read(1, loaded) == SAVE_LIMIT && loaded[0] == 'C');
         CHECK(saves_read(2, loaded) == SAVE_LIMIT && loaded[0] == 'E');
+        CHECK(!saves_recovered());
         CHECK(saves_write(2, loaded, SAVE_LIMIT) == 0);
         active = HERETIC;
         CHECK(saves_list(titles) == 0);

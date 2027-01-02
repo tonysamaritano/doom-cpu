@@ -148,6 +148,9 @@ def check_shell(output):
 
 
 def probe(root, guest, case):
+    named = case == "load-named"
+    if named:
+        case = "load"
     install = case.startswith("install") or case in ("duplicate", "conflict", "whole")
     fixture = (
         case in ("write", "slow", "fence")
@@ -169,6 +172,8 @@ def probe(root, guest, case):
         # dashboard bypass for its existing file and removal checks.
         pins.write_text("initial 0\n" if case == "fence" else "initial 8\n")
         cmd = b"doom sd" if case == "load" else b"doom card"
+        if named:
+            cmd = b"doom sd MYDOOM19.WAD"
         if edition:
             # The shell must select the second edition even with shareware first.
             steps = [b"doom transfer", b"doom sd DOOM.WAD"]
@@ -216,12 +221,19 @@ def probe(root, guest, case):
                     sample[-1] ^= 1
                 wad = Path(tmp) / "sample"
                 wad.write_bytes(sample)
+            alias = b"HERETICAWAD" if case == "edition-heretic" else b"DOOM1   WAD"
             fat32(
                 card,
                 wad if existing or case in ("load", "list", "shell") else None,
                 large=case == "large",
-                alias=b"HERETIC WAD" if case == "edition-heretic" else b"DOOM1   WAD",
+                alias=b"MYDOOM19WAD" if named else alias,
             )
+            if case == "edition":
+                # Interrupted installations may occupy all four slots at boot.
+                with card.open("r+b") as out:
+                    out.seek(512 * 2081 + 96)
+                    for suffix in b" ABC":
+                        out.write(struct.pack("<7sB3sB20x", b"HERETIC", suffix, b"WAD", 32))
             if case == "shell":
                 alias = struct.pack("<11sB20x", b"READTH~1TXT", 32)
                 add_long_name(card, 512 * 2080 + 32, "Read This.txt", alias)

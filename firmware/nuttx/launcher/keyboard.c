@@ -169,10 +169,10 @@ void viewer_keyboard_report(uint32_t held, uint32_t taps)
     }
 }
 
-void keyboard_baseline(void)
+void keyboard_baseline(uint32_t preserve)
 {
-    keys.blocked = keys.held;
-    local.blocked = local.held;
+    keys.blocked |= keys.held & ~preserve;
+    local.blocked |= local.held & ~preserve;
     keys.taps = local.taps = 0;
 }
 

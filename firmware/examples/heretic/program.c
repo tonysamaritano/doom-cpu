@@ -14,7 +14,7 @@
 #include "m_controls.h"
 #include "monitor.h"
 #include "p_local.h"
-#include "protocol.h"
+#include "raven_input.h"
 #include "saves.h"
 #include "session.h"
 #include "texel_pipeline_v1.h"
@@ -62,17 +62,7 @@ int I_GetTime(void)
 
 static void input(uint32_t keys, int yaw)
 {
-    // Keep INP1 unchanged. Expand chords before edge detection so releasing
-    // the modifier first also releases the corresponding Heretic action.
-    static const unsigned char chords[] = {
-        STREAM_FORWARD,      STREAM_BACK, STREAM_STRAFE_LEFT,
-        STREAM_STRAFE_RIGHT, STREAM_USE,  STREAM_ENTER};
-    enum
-    {
-        ACTIONS = sizeof(chords) / sizeof(chords[0])
-    };
-    _Static_assert(STREAM_KEY_COUNT + ACTIONS <= 32, "input mask");
-    static const unsigned char codes[STREAM_KEY_COUNT + ACTIONS] = {
+    static const unsigned char codes[STREAM_KEY_COUNT + RAVEN_ACTIONS] = {
         [BUTTON_FIRE] = KEY_RCTRL,
         [BUTTON_USE] = ' ',
         [BUTTON_FORWARD] = KEY_UPARROW,
@@ -103,16 +93,7 @@ static void input(uint32_t keys, int yaw)
         KEY_DEL,
         KEY_END,
         KEY_HOME};
-    if (!MenuActive && (keys & (1u << STREAM_BACKSPACE)))
-    {
-        keys &= ~(1u << STREAM_BACKSPACE);
-        for (unsigned i = 0; i < ACTIONS; ++i)
-        {
-            uint32_t bit = 1u << chords[i];
-            if (keys & bit)
-                keys = (keys & ~bit) | (1u << (STREAM_KEY_COUNT + i));
-        }
-    }
+    keys = raven_keys(keys, MenuActive);
     uint32_t changed = keys ^ game.delivered;
     game.delivered = keys;
     while (changed)
@@ -141,13 +122,17 @@ static void input(uint32_t keys, int yaw)
     D_ProcessEvents();
 }
 
-static void start_clock(void)
+static void start_clock(bool level_changed)
 {
     struct input_sample start = console_resync();
     game.hz = IRQ_TIMER_HZ;
     console_start(&game.input, tic_clock_start(start.at, game.hz, TICRATE),
                   start.held);
-    remote_resume();
+    // G_DoLoadLevel clears gamekeydown. Replay movement on the first
+    // playable tic, without turning a held menu or pause into a new press.
+    if (level_changed)
+        game.delivered = raven_after_load(game.delivered);
+    remote_rebase(level_changed ? raven_movement() : 0);
 }
 
 int heretic_run(void)
@@ -176,7 +161,7 @@ int heretic_run(void)
     I_SetPalette(W_CacheLumpName("PLAYPAL", PU_STATIC));
     G_InitNew(sk_medium, 1, 1);
     puts("HERETIC E1M1");
-    start_clock();
+    start_clock(false);
     while (home_continue(&game, drain))
     {
         uint64_t now = console_wait(&game.input.clock);
@@ -197,7 +182,7 @@ int heretic_run(void)
             G_Ticker();
             ++gametic;
             if (saves_resync() || level != levelstarttic)
-                start_clock();
+                start_clock(level != levelstarttic);
         }
         D_Display();
     }

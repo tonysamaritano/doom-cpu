@@ -21,6 +21,7 @@ static struct
     unsigned slot, size;
     void *buffer;
     int result;
+    bool recovered;
 } request;
 
 void saves_reset(void)
@@ -32,6 +33,7 @@ void saves_reset(void)
 
 static int exchange(unsigned slot, void *buffer, unsigned size)
 {
+    request.recovered = false;
     request.slot = slot;
     request.buffer = buffer;
     request.size = size;
@@ -57,6 +59,11 @@ int saves_write(unsigned slot, uint8_t *data, unsigned size)
     if (slot >= SAVE_SLOTS || size > SAVE_LIMIT || size < SAVE_TITLE)
         return -EINVAL;
     return exchange(slot, data, size);
+}
+
+bool saves_recovered(void)
+{
+    return request.result > 0 && request.recovered;
 }
 
 bool saves_resync(void)
@@ -93,10 +100,8 @@ struct copy
 };
 
 static int inspect(struct copy *copy, enum edition id, unsigned slot,
-                   unsigned bank, struct record *r)
+                   unsigned bank, struct record *r, bool prefix)
 {
-    // Keep even the dotted name below eleven characters. The pinned
-    // NuttX VFAT lookup counts the dot when deciding to try a short name.
     static const char *const names[EDITIONS] = {"SHR", "ULT", "D2", "HRT"};
     snprintf(copy->path, sizeof(copy->path), SD_SAVES "/%s_%u%c.SAV", names[id],
              slot + 1, 'A' + bank);
@@ -112,8 +117,7 @@ static int inspect(struct copy *copy, enum edition id, unsigned slot,
         copy->owned = true;
     if (st.st_size < HEADER || st.st_size > sizeof(*r))
         return 0;
-    bool listing = request.slot == SAVE_SLOTS;
-    int rc = listing
+    int rc = prefix
                  ? image_prefix(copy->path, (uint8_t *)r, HEADER + SAVE_TITLE)
                  : image_read(copy->path, (uint8_t *)r, sizeof(*r), st.st_size,
                               NULL);
@@ -127,7 +131,11 @@ static int inspect(struct copy *copy, enum edition id, unsigned slot,
     // The native header is 50 bytes, followed by game state and EOF.
     if (!r->generation || size < 51 || !memchr(r->data, 0, SAVE_TITLE))
         return 0;
-    if (!listing &&
+    // Both menus use an empty title to disable a slot. A damaged title
+    // must not displace a usable partner in the prefix-only listing.
+    if (prefix && !r->data[0])
+        return 0;
+    if (!prefix &&
         (r->data[size - 1] != 0x1d || r->checksum != checksum(r, st.st_size)))
         return 0;
     copy->generation = r->generation;
@@ -163,7 +171,8 @@ static int store(struct copy *target, enum edition id, unsigned slot,
     return rc;
 }
 
-static int visit(enum edition id, unsigned slot, struct record *r)
+static int select_copy(enum edition id, unsigned slot, struct record *r,
+                       bool prefix)
 {
     struct copy copies[2] = {0};
     bool listing = request.slot == SAVE_SLOTS;
@@ -171,7 +180,7 @@ static int visit(enum edition id, unsigned slot, struct record *r)
     int size = 0, missing = -ENOENT;
     for (unsigned i = 0; i < 2; ++i)
     {
-        int n = inspect(&copies[i], id, slot, i, r);
+        int n = inspect(&copies[i], id, slot, i, r, prefix);
         if (n < 0)
         {
             // Don't overwrite a copy we couldn't inspect. A read or menu
@@ -198,17 +207,39 @@ static int visit(enum edition id, unsigned slot, struct record *r)
     }
     if (size && copies[0].generation == copies[1].generation &&
         copies[0].checksum != copies[1].checksum)
-    {
-        if (!listing)
-            return -EILSEQ;
-        ((char *)request.buffer)[SAVE_TITLE * slot] = 0;
-    }
+        return -EILSEQ;
     if (listing)
         return 0;
     if (!request.size)
+    {
+        const struct copy *other = &copies[1 - newest];
+        request.recovered =
+            missing != -ENOENT || (other->occupied && !other->generation);
         return size ? size : missing;
+    }
     unsigned next = size ? 1 - newest : copies[0].occupied;
     return store(&copies[next], id, slot, copies[newest].generation + 1, r);
+}
+
+static int visit(enum edition id, unsigned slot, struct record *r)
+{
+    if (request.slot != SAVE_SLOTS)
+        return select_copy(id, slot, r, false);
+
+    // A damaged generation can tie the intact partner. Only pay for two
+    // full reads on an ambiguous pair, and never offer a genuine conflict.
+    char *title = (char *)request.buffer + SAVE_TITLE * slot;
+    int rc = select_copy(id, slot, r, true);
+    if (rc == -EILSEQ)
+    {
+        *title = 0;
+        rc = select_copy(id, slot, r, false);
+        if (rc)
+            *title = 0;
+        if (rc == -EILSEQ)
+            return 0;
+    }
+    return rc;
 }
 
 static int process(enum edition id)

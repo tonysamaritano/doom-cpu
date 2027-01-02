@@ -9,7 +9,7 @@ void viewer_keyboard_release(void);
 
 // Game, with the scheduler locked. No device calls in a tic.
 uint32_t keyboard_sample(bool viewer_live);
-void keyboard_baseline(void);
+void keyboard_baseline(uint32_t preserve);
 
 // Entry point for a second keyboard task. Pass its event-mode node as
 // argv[1] when the board registers the additional lower half.

@@ -14,6 +14,8 @@ enum
 int saves_list(char titles[][SAVE_TITLE]);
 int saves_read(unsigned slot, uint8_t *data);
 int saves_write(unsigned slot, uint8_t *data, unsigned size);
+// Read after a successful load, before the next slot operation.
+bool saves_recovered(void);
 bool saves_resync(void);
 
 void saves_reset(void);

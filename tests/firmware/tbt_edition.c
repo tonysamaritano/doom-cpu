@@ -44,6 +44,8 @@ int __wrap_transfer_receive(const struct upload *job)
     printf("SD selected %d\n", size);
     if (size != SAMPLE_SIZE)
         return size < 0 ? size : -EINVAL;
+    if (job->select("HERETIC.WAD") != -EEXIST)
+        return -EINVAL;
     memset(job->bytes, 0xa5, SAMPLE_SIZE);
     int rc = job->commit();
     // Force a fresh read from the card before starting the game.

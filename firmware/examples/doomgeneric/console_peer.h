@@ -20,6 +20,15 @@ static inline void peer_baseline(struct console_peer *peer)
     peer->receiver.taps = 0;
     peer->receiver.previous_yaw = peer->receiver.state.yaw;
 }
+
+// A level load may carry continuous keys across the reset, but never
+// unblock a press that predates the current session.
+static inline void peer_rebase(struct console_peer *peer, uint32_t preserve)
+{
+    uint32_t blocked = peer->blocked;
+    peer_baseline(peer);
+    peer->blocked = blocked | (peer->blocked & ~preserve);
+}
 #endif
 
 static inline bool peer_receive(struct console_peer *peer,
